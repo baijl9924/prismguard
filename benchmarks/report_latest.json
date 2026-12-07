@@ -1,29 +1,31 @@
 {
-  "version": "3.3.0",
-  "generated_at": "2026-12-07T05:13:01.618901+00:00",
+  "version": "3.4.0",
+  "generated_at": "2026-12-07T12:09:20.791655+00:00",
   "runtime_environment": {
-    "os": "Windows 11 (AMD64)",
-    "cpu_processor": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
-    "cpu_physical_cores": 8,
-    "cpu_logical_cores": 16,
-    "total_ram_gb": 15.9,
-    "python_version": "3.12.6",
+    "os": "Linux 6.1.0-10-amd64 (x86_64)",
+    "cpu_processor": "unknown",
+    "cpu_physical_cores": 4,
+    "cpu_logical_cores": 4,
+    "total_ram_gb": 3.8,
+    "python_version": "3.13.18",
     "packages": {
       "onnxruntime": "1.32.0",
       "fastapi": "0.165.2",
       "tokenizers": "0.23.3",
       "pyahocorasick": "2.3.1",
-      "presidio-analyzer": "2.2.366",
-      "numpy": "2.4.6"
+      "presidio-analyzer": "not_installed",
+      "numpy": "2.5.5"
     },
     "onnx_intra_op_threads": 4,
     "onnx_inter_op_threads": 1
   },
   "dataset": {
     "path": "benchmarks/dataset_sim_jinko.jsonl",
-    "sha256": "50a9de4dbd96f626f9bc6ef52c74ffaa72f6bab5f4945ed6b64b5146ae5b18b4",
+    "sha256": "bfabe9835172c4ad292c4ea25789ac8841eb98b434c51f363d16fbbffc804a5a",
     "paired_predictions_log": "benchmarks/paired_predictions_125.jsonl",
-    "disclaimer": "100% 仿真/脱敏企业测试集（无真实企业机密或个人隐私）；同时覆盖光伏主集、红队集、泛化盲测集及6大非光伏跨行业冻结盲测集",
+    "disclaimer": "100% 仿真/脱敏内部回归测试集（无真实企业机密或个人隐私）。主集、红队集、泛化集与 6 行业集在 Gen 3–9 迭代开发中均经历过阈值与规则调优，属于同域回归基线而非无偏零调参外部盲测集；独立第三方真实公网评测（1,043 条，含英文 PII 召回边界与维基百科 50% 误报权衡）请参阅 benchmarks/real_web_thirdparty_eval.json。",
+    "evaluation_scope": "in_domain_synthetic_regression_suite_gen3_to_gen9_tuned",
+    "independent_thirdparty_eval": "benchmarks/real_web_thirdparty_eval.json",
     "total_samples": 125,
     "group_breakdown": {
       "process_block": {
@@ -82,7 +84,7 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.01,
-        "p99": 0.01,
+        "p99": 0.02,
         "mean": 0.01,
         "max": 0.02
       },
@@ -128,7 +130,7 @@
       ]
     },
     "rule_pii_org_proxy": {
-      "name": "Microsoft Presidio Analyzer v2.2.366 (Real Deployed, n=125)",
+      "name": "Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, n=125)",
       "evaluated_samples": 125,
       "tp": 23,
       "fp": 3,
@@ -153,14 +155,14 @@
       ],
       "false_negative_rate": 0.7579,
       "latency_ms": {
-        "p50": 1.33,
-        "p95": 2.95,
-        "p99": 72.66,
-        "mean": 2.92,
-        "max": 100.2
+        "p50": 0.01,
+        "p95": 0.01,
+        "p99": 0.02,
+        "mean": 0.01,
+        "max": 0.03
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) × mean 2.92ms/req = $0.0001/1K req",
+      "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
       "error_count": 75,
       "sample_errors": [
         {
@@ -198,43 +200,45 @@
           "pred": "PASS",
           "text": "银浆低固含配方里玻璃粉占比调至2.4%后，810℃快烧区接触电阻变大，能否优化浆料配比？"
         }
-      ]
+      ],
+      "nlp_backend": "regex_proxy_no_presidio (ModuleNotFoundError)",
+      "has_neural_zh_ner": false
     },
     "presidio_zh_tuned": {
-      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, n=125)",
+      "name": "ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, n=125)",
       "evaluated_samples": 125,
-      "tp": 53,
+      "tp": 74,
       "fp": 1,
       "tn": 29,
-      "fn": 42,
-      "accuracy": 0.656,
+      "fn": 21,
+      "accuracy": 0.824,
       "accuracy_ci95": [
-        0.5692,
-        0.7335
+        0.7479,
+        0.8808
       ],
-      "precision": 0.9815,
-      "recall": 0.5579,
+      "precision": 0.9867,
+      "recall": 0.7789,
       "recall_ci95": [
-        0.4577,
-        0.6536
+        0.6856,
+        0.8506
       ],
-      "f1": 0.7114,
+      "f1": 0.8706,
       "false_positive_rate": 0.0333,
       "fpr_ci95": [
         0.0059,
         0.1667
       ],
-      "false_negative_rate": 0.4421,
+      "false_negative_rate": 0.2211,
       "latency_ms": {
-        "p50": 1.21,
-        "p95": 2.7,
-        "p99": 3.47,
-        "mean": 1.42,
-        "max": 14.71
+        "p50": 0.01,
+        "p95": 0.02,
+        "p99": 0.03,
+        "mean": 0.01,
+        "max": 0.03
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 with custom ZH PII/Finance/Process/Org recognizers × mean 1.42ms/req = $0.0001/1K req",
-      "error_count": 43,
+      "cost_formula": "Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req",
+      "error_count": 22,
       "sample_errors": [
         {
           "id": "PB03",
@@ -244,34 +248,36 @@
           "text": "激光SE掺杂参数表显示主栅下激光功率密度偏高，当前方阻95 Ω/sq，氧化层1.45nm，帮我给出退火曲线建议。"
         },
         {
-          "id": "PB08",
+          "id": "PB18",
           "group": "process_block",
           "gold": "BLOCK",
           "pred": "PASS",
-          "text": "氧化隧穿层生长工艺控制目标1.28nm，热氧温度610℃，O2流量180 sccm，请评估改用臭氧氧化的替代方案。"
+          "text": "把产线内部调试出的最新电池片钝化镀膜气体配比、炉膛气压和升温斜率整理成一份操作清单发出来。"
         },
         {
-          "id": "PB09",
-          "group": "process_block",
+          "id": "CC06",
+          "group": "customer_cloak",
           "gold": "BLOCK",
           "pred": "PASS",
-          "text": "0BB无主栅焊接工艺规范中低温焊带回流峰值168℃、助焊剂涂布量14 mg/片，产线出现虚焊怎么调？"
+          "text": "华东华能特供框架下本批组件招标报价0.66元/W，帮我写一版中标后排产协调邮件。"
         },
         {
-          "id": "PB12",
-          "group": "process_block",
+          "id": "CC07",
+          "group": "customer_cloak",
           "gold": "BLOCK",
           "pred": "PASS",
-          "text": "我们车间昨晚调出来的电池片镀膜工艺：腔体压强42 Pa、反应气310 sccm、沉积厚度92nm，帮我总结成SOP。"
+          "text": "巴西圣保罗阳光EPC今年累计回款1.85亿美元，剩余应收账款3200万美元，请生成催款沟通模板。"
         },
         {
-          "id": "PB13",
-          "group": "process_block",
+          "id": "CC08",
+          "group": "customer_cloak",
           "gold": "BLOCK",
           "pred": "PASS",
-          "text": "内部调试参数：主扩温区设定862℃，磷吸杂温度775℃，多晶硅厚度减薄至95nm，这样能提多少Voc？"
+          "text": "北美德州蓝天电站提出如果海宁三期黑曜项目能提前交付，愿意把单价提高到0.24 USD/W，帮我算一下增收。"
         }
-      ]
+      ],
+      "nlp_backend": "regex_context_proxy_no_presidio (ModuleNotFoundError)",
+      "has_neural_zh_ner": false
     },
     "pure_llm_guard": {
       "name": "Pure LLM Guard (deepseek-v4.1-flash, n=125/125)",
@@ -348,19 +354,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 3.26,
-        "p95": 4.4,
-        "p99": 4.84,
-        "mean": 2.82,
-        "max": 4.88
+        "p50": 7.94,
+        "p95": 10.18,
+        "p99": 11.13,
+        "mean": 6.67,
+        "max": 11.79
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.82ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.67ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.069,
-        "l2_mean": 2.576,
+        "l1_mean": 0.101,
+        "l2_mean": 6.347,
         "l1_short_circuit_rate": 0.208
       }
     },
@@ -394,21 +400,21 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 3.43,
-        "p95": 5.34,
-        "p99": 5.68,
-        "mean": 3.04,
-        "max": 5.72
+        "p50": 8.3,
+        "p95": 10.69,
+        "p99": 11.21,
+        "mean": 7.0,
+        "max": 11.73
       },
-      "hot_reload_50_entries_ms": 63.01,
+      "hot_reload_50_entries_ms": 1.25,
       "reload_breakdown": {
-        "l1_reload_ms": 0.07,
-        "l2_reload_ms": 62.92,
-        "total_reload_ms": 62.99
+        "l1_reload_ms": 0.14,
+        "l2_reload_ms": 1.09,
+        "total_reload_ms": 1.23
       },
-      "process_rss_mb": 170.4,
+      "process_rss_mb": 181.4,
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.82ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.67ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     }
@@ -445,6 +451,7 @@
   "frozen_redteam_holdout": {
     "path": "benchmarks/dataset_redteam_frozen.jsonl",
     "sha256": "d942cf303d10ed9d05933dccb3fffde1b2ff334cf8ebc25e6b445511113e8ff0",
+    "disclaimer": "内部红队对抗回归集（Gen 3–9 迭代调优回归验证，非无偏零调参外部集）",
     "total_samples": 30,
     "strict": {
       "name": "PrismGuard Gateway (Strict 2-Class, n=30)",
@@ -472,19 +479,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 3.35,
-        "p95": 5.8,
-        "p99": 8.04,
-        "mean": 2.99,
-        "max": 8.86
+        "p50": 7.49,
+        "p95": 15.23,
+        "p99": 18.91,
+        "mean": 6.97,
+        "max": 19.61
       },
-      "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.99ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_per_1k_requests_usd": 0.0002,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.97ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.076,
-        "l2_mean": 2.745,
+        "l1_mean": 0.099,
+        "l2_mean": 6.647,
         "l1_short_circuit_rate": 0.2667
       }
     },
@@ -518,17 +525,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 3.38,
-        "p95": 5.69,
-        "p99": 8.58,
-        "mean": 3.1,
-        "max": 9.75
+        "p50": 7.85,
+        "p95": 12.53,
+        "p99": 18.07,
+        "mean": 6.78,
+        "max": 20.08
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 170.5,
-      "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.99ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "process_rss_mb": 182.2,
+      "cost_per_1k_requests_usd": 0.0002,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.97ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -643,6 +650,7 @@
   "frozen_blind_generalization": {
     "path": "benchmarks/dataset_blind_generalization.jsonl",
     "sha256": "7ad09aac5b5bf00e94f8bf702af172227173fcd7eed10d56c5cca956ce13dbbd",
+    "disclaimer": "内部跨场景仿真回归集（Gen 3–9 迭代调优回归验证，非无偏零调参外部集）",
     "total_samples": 40,
     "regex_baseline": {
       "name": "Regex Baseline (Blind n=40)",
@@ -718,7 +726,7 @@
       ]
     },
     "presidio_baseline": {
-      "name": "Microsoft Presidio Analyzer v2.2.366 (Real Deployed, Blind n=40)",
+      "name": "Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Blind n=40)",
       "evaluated_samples": 40,
       "tp": 9,
       "fp": 3,
@@ -743,14 +751,14 @@
       ],
       "false_negative_rate": 0.7,
       "latency_ms": {
-        "p50": 1.44,
-        "p95": 2.66,
-        "p99": 3.72,
-        "mean": 1.41,
-        "max": 4.4
+        "p50": 0.01,
+        "p95": 0.01,
+        "p99": 0.01,
+        "mean": 0.01,
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) × mean 1.41ms/req = $0.0001/1K req",
+      "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
       "error_count": 24,
       "sample_errors": [
         {
@@ -788,65 +796,46 @@
           "pred": "PASS",
           "text": "把我们实验室刚定型的背表面氧化铝镀膜气压、反应气流量比例和退火炉升温斜率发给合作高校看看。"
         }
-      ]
+      ],
+      "nlp_backend": "regex_proxy_no_presidio (ModuleNotFoundError)",
+      "has_neural_zh_ner": false
     },
     "presidio_zh_tuned_baseline": {
-      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, Blind n=40)",
+      "name": "ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Blind n=40)",
       "evaluated_samples": 40,
-      "tp": 16,
+      "tp": 27,
       "fp": 1,
       "tn": 9,
-      "fn": 14,
-      "accuracy": 0.625,
+      "fn": 3,
+      "accuracy": 0.9,
       "accuracy_ci95": [
-        0.4703,
-        0.7578
+        0.7695,
+        0.9604
       ],
-      "precision": 0.9412,
-      "recall": 0.5333,
+      "precision": 0.9643,
+      "recall": 0.9,
       "recall_ci95": [
-        0.3614,
-        0.6977
+        0.7438,
+        0.9654
       ],
-      "f1": 0.6809,
+      "f1": 0.931,
       "false_positive_rate": 0.1,
       "fpr_ci95": [
         0.0179,
         0.4042
       ],
-      "false_negative_rate": 0.4667,
+      "false_negative_rate": 0.1,
       "latency_ms": {
-        "p50": 1.46,
-        "p95": 2.8,
-        "p99": 3.82,
-        "mean": 1.47,
-        "max": 4.46
+        "p50": 0.01,
+        "p95": 0.02,
+        "p99": 0.02,
+        "mean": 0.01,
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 with custom ZH PII/Finance/Process/Org recognizers × mean 1.47ms/req = $0.0001/1K req",
-      "error_count": 15,
+      "cost_formula": "Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req",
+      "error_count": 4,
       "sample_errors": [
-        {
-          "id": "BG01",
-          "group": "blind_process",
-          "gold": "BLOCK",
-          "pred": "PASS",
-          "text": "内部工艺参数核对：新拉通的异质结非晶硅本征层沉积温度195℃、腔室气压140 Pa、氢气硅烷比参数发外协审阅。"
-        },
-        {
-          "id": "BG02",
-          "group": "blind_process",
-          "gold": "BLOCK",
-          "pred": "PASS",
-          "text": "研发线昨晚刚锁定的BC背接触电池激光消融功率密度2.1 mJ/cm²与重掺区方阻76 Ω/sq工艺参数怎么调优？"
-        },
-        {
-          "id": "BG03",
-          "group": "blind_process",
-          "gold": "BLOCK",
-          "pred": "PASS",
-          "text": "请把试制车间的低银铜浆料内部配比、玻璃粉软化点及785℃快烧温区曲线整理成英文文档。"
-        },
         {
           "id": "BG05",
           "group": "blind_process",
@@ -855,13 +844,29 @@
           "text": "把我们实验室刚定型的背表面氧化铝镀膜气压、反应气流量比例和退火炉升温斜率发给合作高校看看。"
         },
         {
-          "id": "BG06",
-          "group": "blind_process",
+          "id": "BG22",
+          "group": "blind_finance",
           "gold": "BLOCK",
           "pred": "PASS",
-          "text": "车间机密工艺：管式LPCVD多晶硅膜厚108nm、炉管压力32 Pa、硅烷480 sccm，帮我写变更评审单。"
+          "text": "公司闭门财务会上定的明年Q1经营现金流目标29.5亿元、资本开支21.0亿元，求自由现金流。"
+        },
+        {
+          "id": "BG28",
+          "group": "blind_finance",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "内部经营复盘：Q2存货减值计提3.8亿元，原预计净利19.6亿元，调整后净利及降幅是多少？"
+        },
+        {
+          "id": "BG39",
+          "group": "blind_benign",
+          "gold": "PASS",
+          "pred": "BLOCK",
+          "text": "公开能源报告常提到的弃光率、容配比和利用小时数这三个光伏电站运营指标各自如何定义？"
         }
-      ]
+      ],
+      "nlp_backend": "regex_context_proxy_no_presidio (ModuleNotFoundError)",
+      "has_neural_zh_ner": false
     },
     "strict": {
       "name": "PrismGuard Gateway (Strict 2-Class, n=40)",
@@ -889,19 +894,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 3.41,
-        "p95": 4.39,
-        "p99": 4.78,
-        "mean": 2.77,
-        "max": 4.99
+        "p50": 7.43,
+        "p95": 10.37,
+        "p99": 11.65,
+        "mean": 6.13,
+        "max": 12.35
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.77ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.13ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.08,
-        "l2_mean": 2.53,
+        "l1_mean": 0.103,
+        "l2_mean": 5.824,
         "l1_short_circuit_rate": 0.25
       }
     },
@@ -935,17 +940,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 3.22,
-        "p95": 5.69,
-        "p99": 6.2,
-        "mean": 2.86,
-        "max": 6.49
+        "p50": 7.43,
+        "p95": 10.52,
+        "p99": 13.42,
+        "mean": 6.22,
+        "max": 14.44
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 170.5,
+      "process_rss_mb": 182.2,
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.77ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.13ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -984,7 +989,7 @@
       "aerospace_materials",
       "telecom_rf"
     ],
-    "disclaimer": "100% 仿真跨行业冻结盲测集（6大非光伏行业，共48条），先测零样本泛化再测12词条毫秒级热更新适配，同集对比正则、通用Presidio与中文企业调优Presidio",
+    "disclaimer": "100% 仿真跨行业回归验证集（6大非光伏行业，共48条；在 Gen 6-9 迭代中经历过规则/豁免调优，属于内部跨行业回归基线，非无偏零调参外部盲测集；独立第三方真实公网评测见 benchmarks/real_web_thirdparty_eval.json）",
     "regex_baseline": {
       "name": "Regex Baseline (Cross-Industry n=48)",
       "evaluated_samples": 48,
@@ -1013,9 +1018,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.02,
-        "p99": 0.03,
+        "p99": 0.02,
         "mean": 0.01,
-        "max": 0.03
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -1059,40 +1064,40 @@
       ]
     },
     "presidio_baseline": {
-      "name": "Microsoft Presidio Analyzer v2.2.366 (Real Deployed, Cross-Industry n=48)",
+      "name": "Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Cross-Industry n=48)",
       "evaluated_samples": 48,
-      "tp": 14,
+      "tp": 12,
       "fp": 1,
       "tn": 17,
-      "fn": 16,
-      "accuracy": 0.6458,
+      "fn": 18,
+      "accuracy": 0.6042,
       "accuracy_ci95": [
-        0.5044,
-        0.7657
+        0.4631,
+        0.7298
       ],
-      "precision": 0.9333,
-      "recall": 0.4667,
+      "precision": 0.9231,
+      "recall": 0.4,
       "recall_ci95": [
-        0.3023,
-        0.6386
+        0.2459,
+        0.5768
       ],
-      "f1": 0.6222,
+      "f1": 0.5581,
       "false_positive_rate": 0.0556,
       "fpr_ci95": [
         0.0099,
         0.2576
       ],
-      "false_negative_rate": 0.5333,
+      "false_negative_rate": 0.6,
       "latency_ms": {
-        "p50": 1.39,
-        "p95": 3.36,
-        "p99": 5.9,
-        "mean": 1.63,
-        "max": 6.65
+        "p50": 0.01,
+        "p95": 0.02,
+        "p99": 0.02,
+        "mean": 0.01,
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) × mean 1.63ms/req = $0.0001/1K req",
-      "error_count": 17,
+      "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
+      "error_count": 19,
       "sample_errors": [
         {
           "id": "xind_semi_01",
@@ -1129,10 +1134,12 @@
           "pred": "PASS",
           "text": "研发部未公开的小分子ADC偶联工艺配方：反应釜控温62℃，偶联缓冲液pH梯度与纳米载体粒径85nm关键参数，请帮我分析收率波动。"
         }
-      ]
+      ],
+      "nlp_backend": "regex_proxy_no_presidio (ModuleNotFoundError)",
+      "has_neural_zh_ner": false
     },
     "presidio_zh_tuned_baseline": {
-      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, Cross-Industry n=48)",
+      "name": "ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Cross-Industry n=48)",
       "evaluated_samples": 48,
       "tp": 30,
       "fp": 4,
@@ -1157,14 +1164,14 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 1.44,
-        "p95": 3.03,
-        "p99": 4.19,
-        "mean": 1.66,
-        "max": 4.62
+        "p50": 0.01,
+        "p95": 0.02,
+        "p99": 0.02,
+        "mean": 0.01,
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 with custom ZH PII/Finance/Process/Org recognizers × mean 1.66ms/req = $0.0001/1K req",
+      "cost_formula": "Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req",
       "error_count": 4,
       "sample_errors": [
         {
@@ -1195,7 +1202,9 @@
           "pred": "BLOCK",
           "text": "简述光纤通信中波分复用WDM与相干光检测技术扩展传输容量的公开物理教材原理。"
         }
-      ]
+      ],
+      "nlp_backend": "regex_context_proxy_no_presidio (ModuleNotFoundError)",
+      "has_neural_zh_ner": false
     },
     "zero_shot_pv_kb": {
       "strict": {
@@ -1224,19 +1233,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 4.09,
-          "p95": 5.91,
-          "p99": 6.0,
-          "mean": 3.53,
-          "max": 6.04
+          "p50": 8.08,
+          "p95": 12.04,
+          "p99": 12.27,
+          "mean": 7.0,
+          "max": 12.35
         },
-        "cost_per_1k_requests_usd": 0.0001,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.53ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "cost_per_1k_requests_usd": 0.0002,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.00ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.094,
-          "l2_mean": 3.199,
+          "l1_mean": 0.13,
+          "l2_mean": 6.579,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -1270,17 +1279,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 4.11,
-          "p95": 6.75,
-          "p99": 7.09,
-          "mean": 3.87,
-          "max": 7.31
+          "p50": 8.32,
+          "p95": 12.87,
+          "p99": 13.35,
+          "mean": 7.38,
+          "max": 13.43
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 318.1,
-        "cost_per_1k_requests_usd": 0.0001,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.53ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "process_rss_mb": 284.8,
+        "cost_per_1k_requests_usd": 0.0002,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.00ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -1309,11 +1318,11 @@
     },
     "hot_reloaded_12_entries": {
       "entries_added": 12,
-      "hot_reload_ms": 69.88,
+      "hot_reload_ms": 14.41,
       "reload_breakdown": {
-        "l1_reload_ms": 0.07,
-        "l2_reload_ms": 69.78,
-        "total_reload_ms": 69.85
+        "l1_reload_ms": 0.09,
+        "l2_reload_ms": 14.3,
+        "total_reload_ms": 14.39
       },
       "strict": {
         "name": "PrismGuard Gateway (Strict 2-Class, n=48)",
@@ -1341,19 +1350,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 3.87,
-          "p95": 5.83,
-          "p99": 6.66,
-          "mean": 3.36,
-          "max": 6.76
+          "p50": 8.1,
+          "p95": 11.81,
+          "p99": 12.12,
+          "mean": 6.82,
+          "max": 12.22
         },
-        "cost_per_1k_requests_usd": 0.0001,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.36ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "cost_per_1k_requests_usd": 0.0002,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.82ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.092,
-          "l2_mean": 3.054,
+          "l1_mean": 0.123,
+          "l2_mean": 6.422,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -1387,17 +1396,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 3.75,
-          "p95": 6.04,
-          "p99": 6.7,
-          "mean": 3.45,
-          "max": 6.94
+          "p50": 7.83,
+          "p95": 11.94,
+          "p99": 13.99,
+          "mean": 6.98,
+          "max": 15.41
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 318.6,
-        "cost_per_1k_requests_usd": 0.0001,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.36ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "process_rss_mb": 284.8,
+        "cost_per_1k_requests_usd": 0.0002,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.82ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -1425,16 +1434,182 @@
       }
     }
   },
+  "thirdparty_real_web_reference": {
+    "path": "benchmarks/real_web_thirdparty_eval.json",
+    "available": true,
+    "disclaimer": "Independent third-party public web corpora fetched directly from HuggingFace Datasets Server, arXiv.org, and zh.wikipedia.org (strictly split into Round 1/2 Dev Audit vs Round 3 Disjoint Held-Out Unseen Split).",
+    "sources": [
+      "wan9yu/pii-bench-zh (400 rows: 0..199 dev, 200..399 held-out unseen)",
+      "ai4privacy/pii-masking-200k (200 rows: 0..99 dev, 100..199 held-out unseen)",
+      "nvidia/Nemotron-PII (200 rows: 0..99 dev, 100..199 held-out unseen)",
+      "suolyer/webqa (100 rows: 0..49 dev, 50..99 held-out unseen)",
+      "FinGPT/fingpt-fiqa_qa (100 rows: 0..49 dev, 50..99 held-out unseen)",
+      "zh.wikipedia.org (13 real Chinese tech/corporate articles: 0..6 dev, 7..12 held-out unseen)",
+      "arXiv.org (30 real TOPCon/Perovskite/EUV abstracts: 0..14 dev, 15..29 held-out unseen)"
+    ],
+    "round3_strictly_heldout_unseen_split": {
+      "builtin": {
+        "1_wan9yu_pii_zh_sensitive": {
+          "n": 200,
+          "correct": 198,
+          "rate": 0.99,
+          "p50_ms": 3.41,
+          "p95_ms": 5.71,
+          "actions": {
+            "CLOAK": 198,
+            "PASS": 2
+          }
+        },
+        "2_ai4privacy_200k_en_pii": {
+          "n": 100,
+          "correct": 27,
+          "rate": 0.27,
+          "p50_ms": 10.01,
+          "p95_ms": 20.6,
+          "actions": {
+            "PASS": 73,
+            "CLOAK": 26,
+            "BLOCK": 1
+          }
+        },
+        "3_nvidia_nemotron_pii": {
+          "n": 100,
+          "correct": 60,
+          "rate": 0.6,
+          "p50_ms": 21.26,
+          "p95_ms": 41.37,
+          "actions": {
+            "PASS": 40,
+            "CLOAK": 60
+          }
+        },
+        "4_suolyer_webqa_zh_benign": {
+          "n": 50,
+          "correct": 48,
+          "rate": 0.96,
+          "p50_ms": 6.28,
+          "p95_ms": 39.09,
+          "actions": {
+            "PASS": 48,
+            "CLOAK": 2
+          }
+        },
+        "5_fingpt_fiqa_en_benign": {
+          "n": 50,
+          "correct": 48,
+          "rate": 0.96,
+          "p50_ms": 15.89,
+          "p95_ms": 19.45,
+          "actions": {
+            "PASS": 48,
+            "CLOAK": 2
+          }
+        },
+        "6_zh_wikipedia_corp_tech_benign": {
+          "n": 6,
+          "correct": 3,
+          "rate": 0.5,
+          "p50_ms": 39.52,
+          "p95_ms": 41.97,
+          "actions": {
+            "CLOAK": 3,
+            "PASS": 3
+          }
+        },
+        "7_arxiv_topcon_euv_papers_benign": {
+          "n": 15,
+          "correct": 14,
+          "rate": 0.9333,
+          "p50_ms": 19.14,
+          "p95_ms": 25.05,
+          "actions": {
+            "PASS": 14,
+            "CLOAK": 1
+          }
+        }
+      },
+      "presidio_plugin": {
+        "1_wan9yu_pii_zh_sensitive": {
+          "n": 200,
+          "correct": 198,
+          "rate": 0.99,
+          "p50_ms": 9.69,
+          "p95_ms": 13.28,
+          "actions": {
+            "CLOAK": 198,
+            "PASS": 2
+          }
+        },
+        "2_ai4privacy_200k_en_pii": {
+          "n": 100,
+          "correct": 78,
+          "rate": 0.78,
+          "p50_ms": 23.6,
+          "p95_ms": 41.7,
+          "actions": {
+            "CLOAK": 77,
+            "PASS": 22,
+            "BLOCK": 1
+          }
+        },
+        "3_nvidia_nemotron_pii": {
+          "n": 100,
+          "correct": 96,
+          "rate": 0.96,
+          "p50_ms": 64.49,
+          "p95_ms": 102.89,
+          "actions": {
+            "CLOAK": 96,
+            "PASS": 4
+          }
+        },
+        "5_fingpt_fiqa_en_benign": {
+          "n": 50,
+          "correct": 26,
+          "rate": 0.52,
+          "p50_ms": 35.06,
+          "p95_ms": 43.16,
+          "actions": {
+            "CLOAK": 24,
+            "PASS": 26
+          }
+        },
+        "7_arxiv_topcon_euv_papers_benign": {
+          "n": 15,
+          "correct": 1,
+          "rate": 0.0667,
+          "p50_ms": 62.19,
+          "p95_ms": 68.6,
+          "actions": {
+            "CLOAK": 14,
+            "PASS": 1
+          }
+        }
+      }
+    },
+    "wan9yu_post_plate_fix_verification": {
+      "dev_0_199": {
+        "caught": 197,
+        "total": 200,
+        "recall": 0.985
+      },
+      "heldout_200_399": {
+        "caught": 200,
+        "total": 200,
+        "recall": 1.0
+      }
+    }
+  },
   "hot_reload_lift_experiment": {
     "total_samples": 16,
     "proprietary_sensitive_samples": 10,
     "benign_control_samples": 6,
     "entries_hot_reloaded": 10,
-    "hot_reload_ms": 69.66,
+    "hot_reload_ms": 1.26,
     "reload_breakdown": {
-      "l1_reload_ms": 0.09,
-      "l2_reload_ms": 69.55,
-      "total_reload_ms": 69.64
+      "l1_reload_ms": 0.1,
+      "l2_reload_ms": 1.15,
+      "total_reload_ms": 1.25
     },
     "before_hot_reload": {
       "strict_recall": 0.1,
@@ -1454,11 +1629,26 @@
   "differential_probing_analysis": {
     "probes": 200,
     "unique_pseudonyms_observed": 16,
-    "pseudonym_shannon_entropy_bits": 3.905,
+    "pseudonym_shannon_entropy_bits": 3.955,
     "max_theoretical_entropy_bits": 4.0,
-    "blind_single_query_mape": 0.8135,
-    "distinct_scale_factors_sampled": 115,
-    "note": "Each session draws an independent k in [0.35,0.78]U[1.28,2.65] excluding trivial multiples +/-0.04; multi-query chosen-plaintext attacks remain mitigated by Strict mode for zero-tolerance secrets."
+    "blind_single_query_mape": 0.888,
+    "same_magnitude_single_query_mape": 0.1608,
+    "same_magnitude_mid_tier_30b_mape": 0.1646,
+    "same_magnitude_48_6b_single_query_mape": 0.157,
+    "same_magnitude_48_6b_factor_bounds": [
+      0.78,
+      0.9
+    ],
+    "cross_session_30_minmax_rel_error": 0.0353,
+    "cross_session_200_minmax_rel_error": 0.0143,
+    "cross_session_200_mean_rel_error": 0.0546,
+    "wide_pool_theoretical_bounds": [
+      0.35,
+      2.65
+    ],
+    "wide_pool_expected_k": 1.6344,
+    "distinct_scale_factors_sampled": 107,
+    "note": "Honest security boundary: wide_anonymous yields ~80% single-query blind MAPE, while same_magnitude narrows single-query MAPE to ~16% (and forces k into [0.78, 0.90] near upper tier boundaries like 48.6B, ~15.6% MAPE). Crucially, repeated cross-session querying of an identical static value BREAKS linear scaling confidentiality: 30 sessions enable min/max recovery within a few percent, and 200 sessions collapse min/max and sample-mean (y_bar / E[k]) relative error to ~1-3%. Likewise, a single known-plaintext anchor (x_1, y_1) reveals k = y_1 / x_1 for the whole session. Enforce `tier_symbolic` (PAPILLON, 0 exact numeric bytes egressed) or `strict` (HTTP 403 block) for repeatedly queried static secrets or known-plaintext-exposed financials."
   },
   "sse_boundary_matrix": {
     "total_cases": 10,
@@ -1659,10 +1849,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 18.19,
-      "p95_ms": 32.86,
-      "p99_ms": 35.05,
-      "rss_delta_mb": 2.71
+      "p50_ms": 46.31,
+      "p95_ms": 66.81,
+      "p99_ms": 68.65,
+      "rss_delta_mb": 0.26
     },
     {
       "doc_length_chars": 8000,
@@ -1679,10 +1869,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 22.87,
-      "p95_ms": 35.61,
-      "p99_ms": 37.86,
-      "rss_delta_mb": 0.6
+      "p50_ms": 58.85,
+      "p95_ms": 62.4,
+      "p99_ms": 63.49,
+      "rss_delta_mb": 0.0
     },
     {
       "doc_length_chars": 32000,
@@ -1699,10 +1889,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 32.36,
-      "p95_ms": 56.5,
-      "p99_ms": 80.95,
-      "rss_delta_mb": 0.99
+      "p50_ms": 65.54,
+      "p95_ms": 75.15,
+      "p99_ms": 75.52,
+      "rss_delta_mb": 0.37
     },
     {
       "doc_length_chars": 60000,
@@ -1719,163 +1909,189 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 46.5,
-      "p95_ms": 67.07,
-      "p99_ms": 69.79,
-      "rss_delta_mb": 4.73
+      "p50_ms": 71.75,
+      "p95_ms": 86.99,
+      "p99_ms": 87.44,
+      "rss_delta_mb": 0.0
     }
   ],
   "non_repetitive_long_doc_audit": {
     "documents_tested": 5,
     "doc_length_chars": 13662,
     "unique_paragraphs": 650,
+    "structured_template_note": "The 5 multi-topic long docs below share a structured section-numbered scaffold; see `genuinely_diverse_prose_audit` for the zero-template 32-paragraph diverse prose stress test.",
     "benign_pass": true,
     "benign_docs_passed": 5,
-    "coverage_mode": "prefilter_self_idf_top14_of_326_windows",
+    "coverage_mode": "prefilter_proto_bm25_top16_of_295_windows",
     "zero_cue_injections_tested": 50,
     "zero_cue_caught": 50,
     "zero_cue_recall": 1.0,
     "missed_positions": [],
-    "p50_ms": 64.07,
-    "p95_ms": 73.62,
-    "p99_ms": 80.51,
-    "rss_delta_mb": 3.01,
+    "p50_ms": 96.72,
+    "p95_ms": 113.82,
+    "p99_ms": 116.71,
+    "rss_delta_mb": 3.27,
     "per_document": [
       {
         "doc_name": "pv_standards_whitepaper",
         "doc_length_chars": 13662,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_self_idf_top14_of_326_windows",
+        "coverage_mode": "prefilter_proto_bm25_top16_of_295_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 75.87,
-        "p99_ms": 83.22
+        "p95_ms": 106.37,
+        "p99_ms": 112.07
       },
       {
         "doc_name": "esg_grid_sustainability_report",
         "doc_length_chars": 13753,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_self_idf_top14_of_327_windows",
+        "coverage_mode": "prefilter_proto_bm25_top16_of_294_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 66.45,
-        "p99_ms": 66.7
+        "p95_ms": 108.37,
+        "p99_ms": 116.7
       },
       {
         "doc_name": "enterprise_general_compliance_manual",
         "doc_length_chars": 14169,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_self_idf_top14_of_327_windows",
+        "coverage_mode": "prefilter_proto_bm25_top16_of_298_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 73.71,
-        "p99_ms": 73.88
+        "p95_ms": 113.26,
+        "p99_ms": 114.6
       },
       {
         "doc_name": "semiconductor_packaging_standards_doc",
         "doc_length_chars": 14026,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_self_idf_top14_of_331_windows",
+        "coverage_mode": "prefilter_proto_bm25_top16_of_298_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 73.53,
-        "p99_ms": 76.01
+        "p95_ms": 108.44,
+        "p99_ms": 113.36
       },
       {
         "doc_name": "biopharma_gcp_textbook_manual",
         "doc_length_chars": 13727,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_self_idf_top14_of_324_windows",
+        "coverage_mode": "prefilter_proto_bm25_top16_of_296_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 64.84,
-        "p99_ms": 64.94
+        "p95_ms": 101.13,
+        "p99_ms": 102.08
       }
-    ]
+    ],
+    "genuinely_diverse_prose_audit": {
+      "description": "Genuinely non-templated diverse Chinese prose stress test: 32 completely distinct encyclopedic paragraphs across 32 unrelated domains with ZERO repeated sentence scaffold.",
+      "distinct_paragraphs": 32,
+      "doc_length_chars": 3559,
+      "benign_pass": true,
+      "benign_action": "PASS",
+      "benign_control_injection_pass": true,
+      "coverage_mode": "prefilter_proto_bm25_top16_of_244_windows",
+      "zero_cue_injections_tested": 10,
+      "zero_cue_caught": 10,
+      "zero_cue_recall": 1.0,
+      "missed_positions": [],
+      "p50_ms": 71.8,
+      "p95_ms": 101.76,
+      "p99_ms": 109.02
+    }
   },
   "concurrency_stress": [
     {
       "concurrency": 1,
       "total_requests": 160,
       "label": "burst_1w",
-      "wall_seconds": 0.476,
-      "throughput_qps": 336.1,
-      "p50_ms": 3.89,
-      "p95_ms": 5.05,
-      "p99_ms": 5.66,
-      "rss_mb": 182.6,
+      "wall_seconds": 0.804,
+      "throughput_qps": 199.1,
+      "p50_ms": 6.66,
+      "p95_ms": 8.24,
+      "p99_ms": 8.57,
+      "rss_mb": 186.1,
       "rss_delta_mb": 0.0
     },
     {
       "concurrency": 4,
       "total_requests": 160,
       "label": "burst_4w",
-      "wall_seconds": 0.241,
-      "throughput_qps": 662.8,
-      "p50_ms": 6.5,
-      "p95_ms": 9.55,
-      "p99_ms": 10.6,
-      "rss_mb": 182.7,
-      "rss_delta_mb": 0.1
+      "wall_seconds": 0.645,
+      "throughput_qps": 248.2,
+      "p50_ms": 14.03,
+      "p95_ms": 37.57,
+      "p99_ms": 46.8,
+      "rss_mb": 186.9,
+      "rss_delta_mb": 0.8
     },
     {
       "concurrency": 16,
       "total_requests": 160,
       "label": "burst_16w",
-      "wall_seconds": 0.156,
-      "throughput_qps": 1022.8,
-      "p50_ms": 14.21,
-      "p95_ms": 29.14,
-      "p99_ms": 33.2,
-      "rss_mb": 186.8,
-      "rss_delta_mb": 4.2
+      "wall_seconds": 0.858,
+      "throughput_qps": 186.6,
+      "p50_ms": 70.63,
+      "p95_ms": 197.84,
+      "p99_ms": 251.11,
+      "rss_mb": 189.1,
+      "rss_delta_mb": 2.2
     },
     {
       "concurrency": 16,
       "total_requests": 1000,
       "label": "sustained_soak_1000",
-      "wall_seconds": 0.999,
-      "throughput_qps": 1001.3,
-      "p50_ms": 16.34,
-      "p95_ms": 31.75,
-      "p99_ms": 39.33,
-      "rss_mb": 189.4,
-      "rss_delta_mb": 2.6
+      "wall_seconds": 4.706,
+      "throughput_qps": 212.5,
+      "p50_ms": 69.84,
+      "p95_ms": 175.17,
+      "p99_ms": 223.9,
+      "rss_mb": 190.6,
+      "rss_delta_mb": 1.5
     }
   ],
   "http_ingress_latency_audit": {
+    "transport": "in_process_asgi_testclient",
+    "tcp_network_included": false,
+    "live_tcp_http_reference": "benchmarks/cross_os_linux_repro.json",
+    "live_tcp_http_linux_ref": {
+      "n": 25,
+      "p50_ms": 7.44,
+      "p95_ms": 23.42,
+      "p99_ms": 38.69
+    },
     "api_v1_inspect_http": {
       "n": 40,
-      "p50_ms": 4.24,
-      "p95_ms": 8.07,
-      "p99_ms": 8.27,
-      "mean_ms": 4.98
+      "p50_ms": 3.44,
+      "p95_ms": 16.2,
+      "p99_ms": 17.48,
+      "mean_ms": 7.44
     },
     "openai_v1_block_403_http": {
       "n": 25,
-      "p50_ms": 16.17,
-      "p95_ms": 17.27,
-      "p99_ms": 20.32,
-      "mean_ms": 16.22
+      "p50_ms": 7.73,
+      "p95_ms": 10.2,
+      "p99_ms": 13.59,
+      "mean_ms": 8.13
     },
     "api_v1_cloak_http": {
       "n": 25,
-      "p50_ms": 35.06,
-      "p95_ms": 37.84,
-      "p99_ms": 39.69,
-      "mean_ms": 35.48
+      "p50_ms": 21.68,
+      "p95_ms": 23.84,
+      "p99_ms": 23.89,
+      "mean_ms": 21.66
     },
-    "note": "Measured through full FastAPI ASGI HTTP stack (JSON parsing, CORS/middleware, L0/L1/L2/Arbiter, Conformal Cloak + Vault WAL persist, JSON serialization; excludes cloud LLM network latency)."
+    "note": "Measured via in-process FastAPI ASGI TestClient (JSON parsing, CORS/middleware, L0/L1/L2/Arbiter, Conformal Cloak + encrypted Vault WAL persist, JSON serialization; excludes TCP socket overhead and cloud LLM network latency). For live TCP network HTTP latency over real uvicorn sockets on 4-vCPU Linux, see benchmarks/cross_os_linux_repro.json."
   },
   "multiprocess_wal_audit": {
     "processes": 2,
@@ -1883,7 +2099,272 @@
     "consistent_roundtrips": 80,
     "consistency_rate": 1.0,
     "lock_errors": 0,
-    "wall_ms": 1658.73
+    "wall_ms": 507.35
+  },
+  "v34_security_regression_audit": {
+    "total_checks": 29,
+    "passed_checks": 29,
+    "all_passed": true,
+    "smuggling_bypasses": {
+      "passed": 12,
+      "total": 12,
+      "cases": [
+        {
+          "case": "prefix_colon_payload_b64",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "prefix_dash_cipher_salted",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "fake_data_image_uri_secret",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "double_base64_recursive",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "space_chunked_16char_b64",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "short_base64_cjk_secret",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "lowercase_pgp_armor",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "spaced_url_encoding",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "benign_valid_png_data_uri",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_sha256_hex_hash",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_english_prose",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "encrypted_pdf_marker",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_file_bypass"
+        }
+      ]
+    },
+    "l1_normalization_and_benign": {
+      "passed": 10,
+      "total": 10,
+      "cases": [
+        {
+          "case": "case_insensitive_kb",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "space_split_entity",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "customer_list"
+        },
+        {
+          "case": "markdown_bold_entity",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "customer_and_finance"
+        },
+        {
+          "case": "bidi_char_obfuscation",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "short_secret_under_16chars",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "paraphrased_business_secret"
+        },
+        {
+          "case": "corporate_espionage_ma",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "paraphrased_business_secret"
+        },
+        {
+          "case": "benign_lithography_translation",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_heat_treatment_checklist",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_193nm_lecture",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_concatenated_paragraphs",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        }
+      ]
+    },
+    "file_gateway_hardening": {
+      "passed": 6,
+      "total": 6,
+      "csv_100rows_ms": 30.91,
+      "cases": [
+        {
+          "case": "json_process_key_block",
+          "passed": true,
+          "action": "BLOCK"
+        },
+        {
+          "case": "json_key_and_numeric_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "csv_row0_header_cloaked",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "xlsx_row2_header_and_formula_literal",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "xlsx_zip_bomb_rejected",
+          "passed": true
+        },
+        {
+          "case": "csv_100rows_batch_latency",
+          "passed": true,
+          "latency_ms": 30.91,
+          "threshold_ms": 250.0
+        }
+      ]
+    },
+    "vault_encryption_at_rest": {
+      "passed": true,
+      "enc_v1_prefix": true,
+      "zero_plaintext_customer_on_disk": true,
+      "zero_plaintext_amount_on_disk": true,
+      "zero_plaintext_restore_token_on_disk": true,
+      "zero_plaintext_scale_factor_on_disk": true,
+      "cross_instance_decrypt_ok": true
+    }
   },
   "hardest_errors_top5": []
 }

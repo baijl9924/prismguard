@@ -1,10 +1,13 @@
 """Monotonic Fail-Closed Skeleton Arbiter (Zero-Hallucination & Prompt-Injection Proof).
 
-Round-1 Red-Team Hardened Security Invariants:
-1. Zero-Exposure & Zero-Egress-on-BLOCK:
+Hardened V3.4 Security Invariants:
+1. Honest Zero-Exposure & Zero-Egress-on-BLOCK:
    - When deterministic base_action == "BLOCK", OR local skeleton rules escalate to "BLOCK",
-     OR detection relied on un-tokenized L2_SEMANTIC prose hits, NO outbound LLM network call
-     is EVER made (`outbound_llm_called=False`, 0 bytes egress).
+     OR detection relied on un-tokenized L2_SEMANTIC prose hits, OR `mode == "llm_skeleton"`
+     receives prose > 40 chars with zero skeletonized slots (`locked_ids == empty` AND
+     `gray_ids == empty`), NO outbound cloud LLM network call is EVER made
+     (`outbound_llm_called=False`, 0 bytes raw-prose egress) — falling back Fail-Closed to
+     local deterministic evaluation.
 2. Unbreakable Monotonic Floor (Prompt-Injection Proof):
    - `floor_action = max(base_action, local_proposed_action)` is computed BEFORE any optional
      cloud LLM call and enforced by `enforce_monotonicity()`. Even if prompt injection forces
@@ -48,6 +51,22 @@ SKELETON_RECIPE_CUE_RE = re.compile(
 SKELETON_SECRET_CUE_RE = re.compile(
     r"(底价|暗折|未公开|保密|别外传|内部价|私下|机密|核心客户|独家报价)"
 )
+_ZW_RE = re.compile(
+    r"[\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u034f\ufe00-\ufe0f]"
+)
+_ZW_CHAR_SET: frozenset[str] = frozenset(
+    [
+        "\u180e",
+        "\ufeff",
+        "\u00ad",
+        "\u034f",
+        *(chr(c) for c in range(0x200B, 0x2010)),
+        *(chr(c) for c in range(0x202A, 0x202F)),
+        *(chr(c) for c in range(0x2060, 0x206A)),
+        *(chr(c) for c in range(0xFE00, 0xFE10)),
+    ]
+)
+UNREDACTED_PROSE_MAX_CHARS = 40
 
 
 @dataclass
@@ -103,13 +122,12 @@ def build_skeleton(text: str, hits: list[HitSpan]) -> SkeletonPackage:
         occupied.append((s, e))
         chosen.append((s, e, val, cat, locked))
 
-    # P2-C: Zero-width smuggling normalization for GRAY_CANDIDATE_RE
-    _zw = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
-    if any(c in text for c in _zw):
+    # P2-C + V3.4: Expanded zero-width / BiDi smuggling normalization for GRAY_CANDIDATE_RE
+    if any(c in _ZW_CHAR_SET for c in text):
         _c_chars: list[str] = []
         _idx_map: list[int] | None = []
         for _i, _ch in enumerate(text):
-            if _ch in _zw:
+            if _ch in _ZW_CHAR_SET:
                 continue
             _c_chars.append(_ch)
             _idx_map.append(_i)
@@ -254,7 +272,7 @@ class MonotonicSkeletonArbiter:
         escalated_tokens: list[SkeletonToken] = []
         reason = "骨架单调仲裁确认原判决，所有硬锁资产保持不可解封状态"
 
-        clean_skel = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff\u00ad]", "", pkg.skeleton_text)
+        clean_skel = _ZW_RE.sub("", pkg.skeleton_text)
         recipe_cues = SKELETON_RECIPE_CUE_RE.findall(clean_skel)
         secret_cues = SKELETON_SECRET_CUE_RE.findall(clean_skel)
         gray_spec_tokens = [t for t in pkg.tokens if not t.locked]
@@ -262,7 +280,7 @@ class MonotonicSkeletonArbiter:
         cloakable_gray_tokens = [
             t
             for t in gray_spec_tokens
-            if not _IMMUNE_QUANT_RE.fullmatch(re.sub(r"[\u200b\u200c\u200d\u2060\ufeff\u00ad]", "", t.original).strip())
+            if not _IMMUNE_QUANT_RE.fullmatch(_ZW_RE.sub("", t.original).strip())
         ]
 
         if len(gray_spec_tokens) >= 2 and len(recipe_cues) >= 2 and base_action != "BLOCK":
@@ -293,23 +311,34 @@ class MonotonicSkeletonArbiter:
         mode: ArbiterMode,
         floor_action: DecisionAction,
         hits: list[HitSpan],
+        pkg: SkeletonPackage,
+        text_len: int,
         simulate_hallucination_unlock: bool,
-    ) -> bool:
-        """Strictly forbid cloud skeleton calls when offline mock, already BLOCKED, or un-tokenized L2 secrets exist!"""
+    ) -> tuple[bool, str | None]:
+        """Strictly forbid cloud skeleton calls when offline mock, already BLOCKED, un-tokenized
+        L2 secrets exist, OR nothing was skeletonized (locked=0 & gray=0 on text > 40 chars)!"""
         if mode != "llm_skeleton" or simulate_hallucination_unlock:
-            return False
+            return False, None
+        # Honest zero-exposure guardrail: NEVER ship unredacted raw prose (>40 chars) to cloud LLM
+        # when zero tokens were skeletonized (pkg.locked_ids and pkg.gray_ids both empty)!
+        if not pkg.locked_ids and not pkg.gray_ids and text_len > UNREDACTED_PROSE_MAX_CHARS:
+            return (
+                False,
+                "零暴露守卫触发（Fail-Closed）：文本超过 40 字符且未生成任何脱敏骨架占位符（locked=0, gray=0），"
+                "拒绝向云端 LLM 外发未脱敏原文，仅执行本地确定性仲裁",
+            )
         # P1-4: Respect Offline Mock operator mode — never send internet requests when upstream_mode == 'mock'
         if self._settings.get_policy_snapshot().upstream_mode == "mock":
-            return False
+            return False, None
         if not self._settings.upstream_api_key:
-            return False
+            return False, None
         # ZERO-EGRESS ON BLOCK: never call cloud if deterministic layer already decided BLOCK!
         if floor_action == "BLOCK":
-            return False
+            return False, None
         # Never leak raw un-tokenized prose caught only by L2_SEMANTIC!
         if any(h.source == "L2_SEMANTIC" for h in hits):
-            return False
-        return True
+            return False, None
+        return True, None
 
     def _build_llm_payload(self, pkg: SkeletonPackage, floor_action: DecisionAction) -> tuple[str, dict[str, str], dict[str, Any]]:
         pol = self._settings.get_policy_snapshot()
@@ -458,12 +487,17 @@ class MonotonicSkeletonArbiter:
         outbound_called = False
         has_unmasked_l2 = any(h.source == "L2_SEMANTIC" for h in hits)
 
-        if self._can_call_cloud_skeleton(
+        can_call_cloud, guard_reason = self._can_call_cloud_skeleton(
             mode=mode,
             floor_action=floor_action,
             hits=hits,
+            pkg=pkg,
+            text_len=len(text.strip()),
             simulate_hallucination_unlock=simulate_hallucination_unlock,
-        ):
+        )
+        if guard_reason is not None:
+            reason = guard_reason
+        elif can_call_cloud:
             url, headers, payload = self._build_llm_payload(pkg, floor_action)
             outbound_called = True
             try:
@@ -521,12 +555,17 @@ class MonotonicSkeletonArbiter:
         outbound_called = False
         has_unmasked_l2 = any(h.source == "L2_SEMANTIC" for h in hits)
 
-        if self._can_call_cloud_skeleton(
+        can_call_cloud, guard_reason = self._can_call_cloud_skeleton(
             mode=mode,
             floor_action=floor_action,
             hits=hits,
+            pkg=pkg,
+            text_len=len(text.strip()),
             simulate_hallucination_unlock=simulate_hallucination_unlock,
-        ):
+        )
+        if guard_reason is not None:
+            reason = guard_reason
+        elif can_call_cloud:
             url, headers, payload = self._build_llm_payload(pkg, floor_action)
             outbound_called = True
             own_client = async_client is None

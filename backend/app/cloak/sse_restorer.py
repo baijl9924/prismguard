@@ -56,10 +56,17 @@ EXTERNAL_BENCHMARK_CUE_RE = re.compile(
     r"(行业平均|行业均价|市场均价|行业参考|公开市场|行业标准|大盘均价|普遍在|通常在|行业水平|公开报价|市场报价|"
     r"行业中位数|业内平均|市场参考|参考区间|同行|友商|竞品|竞争对手|其他企业|某企业|某公司|某厂商|头部企业|龙头企业|"
     r"去年披露|公开财报|公开年报|历史同期|公开报道|行业报告|权威机构|研报显示|据公开|外部披露|"
-    r"监管规定|行业门槛|准入门槛|政策补贴|国家标准|注册资本|起征点|单厂平均|全国平均)"
+    r"监管规定|行业门槛|准入门槛|政策补贴|国家标准|注册资本|起征点|单厂平均|全国平均|"
+    r"行业整体|全行业|全国市场|全球市场|市场规模|行业规模|市场总量|行业产值|世界500强|国家电网|宏观|全市场|行业总规模)"
 )
-EXTERNAL_AFTER_CUE_RE = re.compile(r"^\s*[（(][^）)\n]{0,18}(?:行业|同行|公开|市场|均值|参考|竞品|友商)")
+EXTERNAL_AFTER_CUE_RE = re.compile(r"^\s*[（(][^）)\n]{0,18}(?:行业|同行|公开|市场|均值|参考|竞品|友商|宏观|全球|全国)")
 CLAUSE_BOUNDARY_RE = re.compile(r"[。！？；\n]")
+SUBCLAUSE_COMMA_RE = re.compile(r"[，]|,(?!\d{3})")
+# Strong internal subject cues that override an earlier comma-separated external framing clause
+# (e.g. "参考行业平均水平，贵司本季度预计毛利为 40.00 亿元") without matching "某公司/同行公司/友商公司"
+INTERNAL_SUBJECT_RE = re.compile(
+    r"(贵司|本公司|我司|(?<![某他友外邻行商竞品])公司|当期|本季度|本季|本项目|该客户|自身|本单|贵方|我方)"
+)
 # Immediate difference/spread cues right before a derived comparison delta (e.g. "较行业平均 0.826元/W 低 0.0236元/W")
 SPREAD_DELTA_CUE_RE = re.compile(r"(?:低|高|差|差额|价差|高于|低于|多出?|少|便宜|贵|折让|溢价|让利|净差|便宜约|低约|高约)\s*[*_`~]*\s*$")
 # Internal financial derivation cues (indicates number is computed/discussed from user's own anchors)
@@ -68,6 +75,20 @@ INTERNAL_DERIVATION_CUE_RE = re.compile(
     r"报价|底价|返利|返点|折让|回款|现金流|盈余|亏损|单瓦|降本|提效|对应|约为|达到|可达|共计|剩余|余额|"
     r"分摊|订单|合同|金额|规模|本季|本年|当期|下季|下年|盈利|支出|投入|销售|采购|单价)"
 )
+
+# Programming languages whose fenced code blocks preserve code string literals (while STILL restoring aliases & symbolic slots)
+PROG_FENCE_LANGS = {
+    "python", "py", "javascript", "js", "typescript", "ts", "jsx", "tsx",
+    "java", "go", "golang", "rust", "rs", "c", "cpp", "c++", "csharp", "cs",
+    "php", "ruby", "rb", "swift", "kotlin", "kt", "scala", "bash", "sh",
+    "zsh", "shell", "powershell", "ps1", "sql", "r", "perl", "lua",
+    "dockerfile", "makefile",
+}
+# Inline programming variable assignment literal (e.g. `price = '163亿元'`): keep numeric literal exempt, restore aliases/slots
+_INLINE_PROG_ASSIGN_RE = re.compile(
+    r"^\s*(?:(?:const|let|var|final|val)\s+)?[A-Za-z_][A-Za-z0-9_.]*\s*=\s*['\"][^'\"]*['\"]\s*;?\s*$"
+)
+_MAX_INLINE_CODE_HOLD = 512
 
 UNIT_PREFIXES: set[str] = set()
 for _u in SORTED_UNITS:
@@ -110,12 +131,14 @@ class StreamRestorer:
         self.vault = vault
         self._buf = ""
         self._in_fenced_code = False
+        self._fence_lang_pending = False
+        self._fence_is_prog_lang = False
         self._in_inline_code = False
         self._in_url = False
 
         # Live discovered derived surface anchors: list of (scaled_val, real_val, decimals)
         self._derived_surface_anchors: list[tuple[float, float, int]] = []
-        # Rolling emitted-text tail (24 chars) so cross-chunk external-benchmark cues stay visible
+        # Rolling emitted-text tail (64 chars) so cross-chunk external-benchmark cues stay visible
         self._recent_context: str = ""
 
         self._aliases: list[str] = sorted(
@@ -234,6 +257,189 @@ class StreamRestorer:
             hold = max(hold, 1)
 
         return hold
+
+    def _code_holdback_length(self, text: str, *, allow_numeric: bool) -> int:
+        """Holdback tail inside fenced/long code blocks so split aliases, symbolic slots,
+        unit-bearing scaled numbers, or closing fences never tear across chunks."""
+        if not text:
+            return 0
+        hold = 0
+        if self._max_alias_len > 1:
+            complete_end = max((len(a) for a in self._aliases if text.endswith(a)), default=0)
+            max_check = min(len(text), self._max_alias_len - 1)
+            for L in range(max_check, 0, -1):
+                if text[-L:] in self._alias_prefixes:
+                    if complete_end > L:
+                        if text[-complete_end:] in self._alias_prefixes:
+                            hold = max(hold, complete_end)
+                        break
+                    hold = max(hold, L)
+                    break
+        if self._max_sym_len > 1:
+            max_check = min(len(text), self._max_sym_len - 1)
+            for L in range(max_check, 0, -1):
+                if text[-L:] in self._sym_prefixes:
+                    hold = max(hold, L)
+                    break
+        if allow_numeric and self.vault.active_families:
+            m = NUM_TAIL_RE.search(text)
+            if m:
+                tail = m.group("tail")
+                suffix = m.group("suffix")
+                if suffix == "" or suffix in UNIT_PREFIXES:
+                    hold = max(hold, len(tail))
+        if text.endswith("``"):
+            hold = max(hold, 2)
+        elif text.endswith("`"):
+            hold = max(hold, 1)
+        return hold
+
+    def _restore_code_segment(
+        self, segment: str, *, allow_numeric: bool = True
+    ) -> tuple[str, list[RestoreTrace]]:
+        """Restore exact entity pseudonyms, PAPILLON symbolic slots, and (when allow_numeric)
+        exact anchor / arithmetic-provenance unit-bearing financial figures inside code blocks/spans.
+        NEVER touches bare unitless code numbers, ports, IDs, or non-provenanced constants."""
+        traces: list[RestoreTrace] = []
+        if not segment:
+            return "", traces
+
+        result = segment
+        # 1. Exact entity pseudonyms (always restored inside code)
+        if self._alias_re is not None:
+            def _rep_alias(match: re.Match[str]) -> str:
+                alias = match.group(0)
+                real = self.vault.alias_to_entity[alias]
+                traces.append(
+                    RestoreTrace(
+                        kind="entity",
+                        cloaked_text=alias,
+                        restored_text=real,
+                        factor=None,
+                        formula=f"会话双射假名(代码内回填) {alias} → {real}",
+                    )
+                )
+                return real
+
+            result = self._alias_re.sub(_rep_alias, result)
+
+        # 2. Exact anchor or derived-provenance unit-bearing scaled numbers (strictly unit-bearing ONLY)
+        if allow_numeric and self.vault.active_families:
+            k = self.vault.scale_factor
+
+            def _rep_code_num(match: re.Match[str]) -> str:
+                sign = match.group("sign") or ""
+                raw_num = match.group("num")
+                sep = match.group("sep") or ""
+                unit = match.group("unit")
+                spec = UNIT_SPECS.get(unit)
+                if not spec:
+                    return match.group(0)
+                family, mult = spec
+                if family not in self.vault.active_families:
+                    return match.group(0)
+
+                use_commas = "," in raw_num
+                clean_num = raw_num.replace(",", "")
+                decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+                llm_val = float(f"{sign}{clean_num}")
+                real_val = llm_val / k
+                real_base = real_val * mult
+
+                # Exact input anchor snap
+                anchor = self.vault.snap_to_anchor(family, real_base, tolerance=0.005)
+                if anchor is not None:
+                    snapped_in_unit = anchor.orig_base / mult
+                    out_dec = (
+                        anchor.orig_decimals
+                        if abs(snapped_in_unit * mult - anchor.orig_base) < 1e-6
+                        else decimals
+                    )
+                    out_commas = use_commas or (anchor.orig_use_commas and abs(snapped_in_unit) >= 1000.0)
+                    formatted_num = _format_clean(snapped_in_unit, out_dec, out_commas)
+                    restored = f"{formatted_num}{sep}{unit}"
+                    self._record_derived_surface(llm_val, snapped_in_unit, out_dec)
+                    traces.append(
+                        RestoreTrace(
+                            kind="exact_anchor",
+                            cloaked_text=match.group(0),
+                            restored_text=restored,
+                            factor=k,
+                            formula=f"代码内云端值 {match.group(0)} ÷ {k:.2f} → 锚点吸附 {restored}",
+                        )
+                    )
+                    return restored
+
+                # Exact derived arithmetic provenance snap
+                snapped_base, snap_label, prop_err = self.vault.snap_derived_provenance(
+                    family, llm_val, k, decimals, mult
+                )
+                if snapped_base is not None:
+                    final_val = snapped_base / mult
+                    out_dec = (
+                        decimals
+                        if decimals > 0
+                        else (2 if abs(final_val) < 100 and abs(final_val - round(final_val)) >= 1e-4 else 0)
+                    )
+                    formatted_num = _format_clean(final_val, out_dec, use_commas)
+                    restored = f"{formatted_num}{sep}{unit}"
+                    self._record_derived_surface(llm_val, round(final_val, out_dec), out_dec)
+                    traces.append(
+                        RestoreTrace(
+                            kind="derived_numeric",
+                            cloaked_text=match.group(0),
+                            restored_text=restored,
+                            factor=k,
+                            formula=(
+                                f"代码内派生值 {match.group(0)} ÷ {k:.2f} → 精度传播吸附[{snap_label}, "
+                                f"舍入半宽±{prop_err:.4f}] → {restored}"
+                            ),
+                        )
+                    )
+                    return restored
+
+                prov_ok, prov_label = self.vault.verify_arithmetic_provenance(family, real_base)
+                if prov_ok:
+                    out_dec = decimals if decimals > 0 else (2 if abs(real_val) < 100 else 1)
+                    if abs(real_val - round(real_val)) < 1e-4 and decimals == 0:
+                        out_dec = 0
+                    formatted_num = _format_restored(real_val, out_dec, use_commas)
+                    restored = f"{formatted_num}{sep}{unit}"
+                    self._record_derived_surface(llm_val, round(real_val, out_dec), out_dec)
+                    traces.append(
+                        RestoreTrace(
+                            kind="derived_numeric",
+                            cloaked_text=match.group(0),
+                            restored_text=restored,
+                            factor=k,
+                            formula=f"代码内派生值 {match.group(0)} ÷ {k:.2f} → {restored} [算术溯源:{prov_label}]",
+                        )
+                    )
+                    return restored
+
+                return match.group(0)
+
+            result = RESTORE_NUM_RE.sub(_rep_code_num, result)
+
+        # 3. PAPILLON symbolic slots (always restored inside code)
+        if self._sym_re is not None:
+            def _rep_sym(match: re.Match[str]) -> str:
+                slot = match.group(0)
+                real_val = self.vault.symbolic_slots[slot]
+                traces.append(
+                    RestoreTrace(
+                        kind="symbolic_slot",
+                        cloaked_text=slot,
+                        restored_text=real_val,
+                        factor=None,
+                        formula=f"PAPILLON 本地预计算回填(代码内) {slot} → {real_val}",
+                    )
+                )
+                return real_val
+
+            result = self._sym_re.sub(_rep_sym, result)
+
+        return result, traces
 
     def _restore_formula_unitless(self, text: str, traces: list[RestoreTrace]) -> str:
         """Pass 3: Restore unit-less scaled operands inside arithmetic expressions
@@ -420,7 +626,7 @@ class StreamRestorer:
                     return restored
 
                 # Clause-local context before & immediately after match (reset at sentence/semicolon boundaries!)
-                before_raw = (self._recent_context + result[: match.start()])[-48:]
+                before_raw = (self._recent_context + result[: match.start()])[-64:]
                 before_clause = CLAUSE_BOUNDARY_RE.split(before_raw)[-1]
                 after_clause = CLAUSE_BOUNDARY_RE.split(result[match.end() : match.end() + 24])[0]
 
@@ -436,9 +642,20 @@ class StreamRestorer:
                     and bool(SPREAD_DELTA_CUE_RE.search(before_clause[-16:]))
                 )
 
-                # Step 2: Explicit external / peer / industry / regulatory attribution guard
+                # Step 2: Explicit external / peer / industry / macro attribution guard
+                # Split comma sub-clause when an explicit internal subject (贵司/本公司/我司/当期/本季度...)
+                # appears AFTER an earlier external framing clause (e.g. "参考行业平均水平，贵司本季度预计毛利为 40.00 亿元")!
+                sub_before = SUBCLAUSE_COMMA_RE.split(before_clause)[-1]
+                ext_in_before_clause = bool(EXTERNAL_BENCHMARK_CUE_RE.search(before_clause))
+                ext_in_sub_before = bool(EXTERNAL_BENCHMARK_CUE_RE.search(sub_before))
+                internal_subj_in_sub = bool(INTERNAL_SUBJECT_RE.search(sub_before))
+                if ext_in_before_clause and (not ext_in_sub_before) and internal_subj_in_sub:
+                    is_external_before = False
+                else:
+                    is_external_before = ext_in_before_clause
+
                 if (not is_spread_delta_derived) and (
-                    EXTERNAL_BENCHMARK_CUE_RE.search(before_clause)
+                    is_external_before
                     or EXTERNAL_AFTER_CUE_RE.search(after_clause)
                 ):
                     traces.append(
@@ -447,12 +664,12 @@ class StreamRestorer:
                             cloaked_text=match.group(0),
                             restored_text=match.group(0),
                             factor=None,
-                            formula=f"外部行业/同行公开基准 {match.group(0)}，保留原值不逆除 k={k:.2f}",
+                            formula=f"外部行业/同行/宏观公开基准 {match.group(0)}，保留原值不逆除 k={k:.2f}",
                         )
                     )
                     return match.group(0)
 
-                # Step 3: Precision-propagated forward-rounding snapping & arithmetic provenance guard
+                # Step 3: Precision-propagated forward-rounding snapping, arithmetic provenance & magnitude guard
                 prov_ok = snapped_base is not None
                 prov_label = snap_label
                 if not prov_ok:
@@ -460,6 +677,30 @@ class StreamRestorer:
 
                 clause_has_math = bool(MATH_OP_RE.search(before_clause[-24:]) or MATH_OP_RE.search(after_clause[:12]))
                 clause_has_internal = bool(INTERNAL_DERIVATION_CUE_RE.search(before_clause) or SPREAD_DELTA_CUE_RE.search(before_clause[-16:]))
+
+                # Sanity magnitude guard: if a number has NO arithmetic provenance AND NO math formula adjacency
+                # AND abs(real_base) > 10x the largest input anchor in this family (e.g. 5000亿 vs user's 100亿),
+                # preserve conservatively rather than corrupting an external macro figure by dividing by k!
+                family_max_anchor = max(
+                    (abs(anc.orig_base) for anc in self.vault.numeric_anchors if anc.family == family),
+                    default=0.0,
+                )
+                if (
+                    (not prov_ok)
+                    and (not clause_has_math)
+                    and family_max_anchor > 0.0
+                    and abs(real_base) > family_max_anchor * 10.0
+                ):
+                    traces.append(
+                        RestoreTrace(
+                            kind="external_unscaled_warning",
+                            cloaked_text=match.group(0),
+                            restored_text=match.group(0),
+                            factor=None,
+                            formula=f"宏观量级保护(>10x输入锚点且无算术溯源)，保守保留原值 {match.group(0)} 不逆除 k={k:.2f}",
+                        )
+                    )
+                    return match.group(0)
 
                 if not prov_ok and not clause_has_math and not clause_has_internal:
                     traces.append(
@@ -547,7 +788,7 @@ class StreamRestorer:
 
             result = self._sym_re.sub(_rep_sym, result)
 
-        self._recent_context = (self._recent_context + result)[-48:]
+        self._recent_context = (self._recent_context + result)[-64:]
         return result, traces
 
     def _process_stateful(self, final: bool = False) -> tuple[str, list[RestoreTrace]]:
@@ -569,30 +810,109 @@ class StreamRestorer:
 
         while i < n:
             if self._in_fenced_code:
+                if self._fence_lang_pending:
+                    nl = s.find("\n", i)
+                    close_f = s.find("```", i)
+                    if close_f != -1 and (nl == -1 or close_f < nl):
+                        lang_body = s[i:close_f]
+                        restored, tr = self._restore_code_segment(lang_body, allow_numeric=True)
+                        out.append(restored)
+                        out.append("```")
+                        traces.extend(tr)
+                        self._in_fenced_code = False
+                        self._fence_lang_pending = False
+                        self._fence_is_prog_lang = False
+                        i = close_f + 3
+                        plain_start = i
+                        continue
+                    if nl == -1:
+                        if not final and (n - i) < 32:
+                            self._buf = s[i:]
+                            return "".join(out), traces
+                        self._fence_lang_pending = False
+                        self._fence_is_prog_lang = False
+                    else:
+                        lang_line = s[i:nl].strip().lower()
+                        lang_tok = lang_line.split()[0] if lang_line else ""
+                        self._fence_is_prog_lang = lang_tok in PROG_FENCE_LANGS
+                        out.append(s[i : nl + 1])
+                        self._fence_lang_pending = False
+                        i = nl + 1
+                        plain_start = i
+                        continue
+
+                allow_num = not self._fence_is_prog_lang
                 idx = s.find("```", i)
                 if idx == -1:
-                    hold = 0 if final else (2 if s.endswith("``") else (1 if s.endswith("`") else 0))
+                    if final:
+                        restored, tr = self._restore_code_segment(s[i:], allow_numeric=allow_num)
+                        out.append(restored)
+                        traces.extend(tr)
+                        self._buf = ""
+                        return "".join(out), traces
+                    hold = self._code_holdback_length(s[i:], allow_numeric=allow_num)
                     cut = n - hold
-                    out.append(s[i:cut])
+                    if cut > i:
+                        restored, tr = self._restore_code_segment(s[i:cut], allow_numeric=allow_num)
+                        out.append(restored)
+                        traces.extend(tr)
                     self._buf = s[cut:]
                     return "".join(out), traces
-                out.append(s[i : idx + 3])
+                restored, tr = self._restore_code_segment(s[i:idx], allow_numeric=allow_num)
+                out.append(restored)
+                out.append("```")
+                traces.extend(tr)
+                self._recent_context = (self._recent_context + restored + "```")[-64:]
                 self._in_fenced_code = False
+                self._fence_is_prog_lang = False
                 i = idx + 3
                 plain_start = i
                 continue
 
             if self._in_inline_code:
-                idx = s.find("`", i)
-                if idx == -1:
-                    out.append(s[i:])
+                bt_idx = s.find("`", i)
+                nl_idx = s.find("\n", i)
+                # Bug 4: Terminate inline code span on newline so an unpaired backtick NEVER poisons subsequent lines!
+                if nl_idx != -1 and (bt_idx == -1 or nl_idx < bt_idx):
+                    restored, tr = self._restore_plain_segment(s[i : nl_idx + 1])
+                    out.append(restored)
+                    traces.extend(tr)
+                    self._in_inline_code = False
+                    i = nl_idx + 1
+                    plain_start = i
+                    continue
+                if bt_idx != -1:
+                    inner = s[i:bt_idx]
+                    allow_num = not bool(_INLINE_PROG_ASSIGN_RE.match(inner))
+                    restored, tr = self._restore_code_segment(inner, allow_numeric=allow_num)
+                    out.append(restored)
+                    out.append("`")
+                    traces.extend(tr)
+                    self._recent_context = (self._recent_context + restored + "`")[-64:]
+                    self._in_inline_code = False
+                    i = bt_idx + 1
+                    plain_start = i
+                    continue
+                if final:
+                    # Unpaired backtick reaching end of stream: treat tail as plain text so nothing is lost
+                    restored, tr = self._restore_plain_segment(s[i:])
+                    out.append(restored)
+                    traces.extend(tr)
+                    self._in_inline_code = False
                     self._buf = ""
                     return "".join(out), traces
-                out.append(s[i : idx + 1])
-                self._in_inline_code = False
-                i = idx + 1
-                plain_start = i
-                continue
+                if (n - i) > _MAX_INLINE_CODE_HOLD:
+                    # Safety cap: flush safe prefix rather than buffering unbounded single-line text
+                    hold = self._code_holdback_length(s[i:], allow_numeric=True)
+                    cut = n - hold
+                    if cut > i:
+                        restored, tr = self._restore_code_segment(s[i:cut], allow_numeric=True)
+                        out.append(restored)
+                        traces.extend(tr)
+                    self._buf = s[cut:]
+                    return "".join(out), traces
+                self._buf = s[i:]
+                return "".join(out), traces
 
             if self._in_url:
                 j = i
@@ -611,6 +931,8 @@ class StreamRestorer:
                 _flush_plain(i)
                 out.append("```")
                 self._in_fenced_code = True
+                self._fence_lang_pending = True
+                self._fence_is_prog_lang = False
                 i += 3
                 plain_start = i
                 continue

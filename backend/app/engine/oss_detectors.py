@@ -161,6 +161,18 @@ class StructuredScanOutput:
 
 
 _HAS_DIGIT_RE = re.compile(r"\d")
+_INVISIBLE_CHAR_SET: frozenset[str] = frozenset(
+    [
+        "\u180e",
+        "\ufeff",
+        "\u00ad",
+        "\u034f",
+        *(chr(c) for c in range(0x200B, 0x2010)),
+        *(chr(c) for c in range(0x202A, 0x202F)),
+        *(chr(c) for c in range(0x2060, 0x206A)),
+        *(chr(c) for c in range(0xFE00, 0xFE10)),
+    ]
+)
 
 
 def scan_structured_secrets(text: str, *, entropy_enabled: bool = True) -> StructuredScanOutput:
@@ -437,7 +449,7 @@ CN_ORG_RE = re.compile(
 # Leading clause/verb/modifier prefixes trimmed from a matched Chinese org candidate
 CN_LEADING_TRIM_RE = re.compile(
     r"^(?:请分析|请评估|请计算|请测算|请核对|请对比|请解释|请科普|请说明|请介绍|介绍一下|介绍下|据报道|报道称|获悉|披露|解释|科普|说明|介绍|一下|定义|阐述|综述|针对|围绕|关于|对于|根据|按照|对比|比较|相比|涉及|通过|利用|借助|采用|使用|基于|依托|投资|发展|推动|加快|布局|实现|发布|发给|汇报|报告|预计|拟定|帮我|请问|未公开|海外客户|国内客户|重要客户|重点客户|大客户|客户|国内|国产|今年|去年|明年|本年|当前|跨国|全资子|控股子|全资|合资|独资|母子|子|母|海外|国外|欧洲|中东|北美|某家|这家|那家|该家|本次|目前|主要|核心|大型|知名|头部|龙头|相关|下游|上游|公开|基本|加权|平均|问如何|如何|怎么|怎样|"
-    r"最初是一家|是一家|是由|且拥有|拥有多个|拥有|转售给|出售给|供应给|交付给|坦克安装|安装|曾超越|超越|旗下|主营|汽车业务为|业务为|多个|一家|美国|英国|德国|日本|韩国|法国|中国|问|向|给|与|和|将|把|由|在|为|某|该|本|是|且|并|曾|已)+"
+    r"最初是一家|是一家|是由|且拥有|拥有多个|拥有|转售给|出售给|供应给|交付给|安装|曾超越|超越|旗下|主营|业务为|多个|一家|美国|英国|德国|日本|韩国|法国|中国|问|向|给|与|和|将|把|由|在|为|某|该|本|是|且|并|曾|已)+"
 )
 # Pure verb/abstract/science stems that do NOT denote a real enterprise entity
 CN_ABSTRACT_STEM_RE = re.compile(
@@ -601,9 +613,9 @@ class OpenSourceNEREngine:
         if backend == "off" or not text:
             return [], round((time.perf_counter() - t0) * 1000.0, 3)
 
-        # P1-2: Zero-width Unicode smuggling normalization with exact original-span index mapping
-        zw_chars = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
-        if any(c in text for c in zw_chars):
+        # P1-2 + V3.4: Expanded zero-width / BiDi / invisible Unicode smuggling normalization
+        zw_chars = _INVISIBLE_CHAR_SET
+        if any(c in zw_chars for c in text):
             c_chars: list[str] = []
             idx_map: list[int] | None = []
             for i, ch in enumerate(text):

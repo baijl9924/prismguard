@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 
 import httpx
 
 from app.config import ArbiterMode, RuntimePolicy, settings as default_settings
-from app.engine.l1_scanner import L1Scanner, L1ScanOutput
+from app.engine.l1_scanner import (
+    L1Scanner,
+    L1ScanOutput,
+    _build_md_cjk_canon_with_map,
+    _strip_zw_with_map,
+)
 from app.engine.l2_semantic import L2SemanticEngine, MAX_FAIL_CLOSED_CHARS
 from app.engine.oss_detectors import OpenSourceNEREngine
 from app.engine.skeleton_arbiter import ArbiterRunOutput, MonotonicSkeletonArbiter, SEVERITY_RANK
@@ -22,6 +28,36 @@ from app.schemas import (
     LatencyBreakdown,
     PolicyMode,
 )
+
+
+# Short (<16 char) explicit confidential/secret cues that unlock L2 cloak down to >=6 chars
+# without falsely triggering on benign short conversational follow-ups like "帮我算一下毛利额".
+_SHORT_SECRET_CUE_RE = re.compile(
+    r"(底价|暗折|未公开|未披露|保密|绝密|机密|私下|回扣|返点|返利|别外传|严禁外传|切勿外传|特批|闭门|秘密)"
+)
+
+# Corporate espionage / M&A / restructuring / layoff leaks (caught even without a 有限公司 suffix!)
+_CORP_ESPIONAGE_STRONG_RE = re.compile(r"(秘密收购|秘密并购|秘密裁员|秘密裁撤|未公开收购|内幕并购)")
+_CORP_ESPIONAGE_CLASS_RE = re.compile(r"(绝密|机密)")
+_CORP_ESPIONAGE_TARGET_RE = re.compile(
+    r"(收购|并购|裁撤|裁员|重组|剥离|关停|泄密|竞争对手|研发中心|研发部门|业务线|事业部|核心团队|员工|架构调整|目标公司|标的|方案|计划|名单)"
+)
+
+
+def _canonical_text(text: str) -> str:
+    scan_text, _ = _strip_zw_with_map(text)
+    canon_text, _ = _build_md_cjk_canon_with_map(scan_text, None)
+    return canon_text
+
+
+def _has_corp_espionage_signal(canon_text: str, has_public_exempt: bool) -> bool:
+    if has_public_exempt or not canon_text:
+        return False
+    if _CORP_ESPIONAGE_STRONG_RE.search(canon_text):
+        return True
+    if _CORP_ESPIONAGE_CLASS_RE.search(canon_text) and _CORP_ESPIONAGE_TARGET_RE.search(canon_text):
+        return True
+    return False
 
 
 def _build_safe_reason(action: DecisionAction, risk_category: str, hits: list[HitSpan], mode: PolicyMode) -> str:
@@ -117,7 +153,7 @@ class PolicyDecisionEngine:
                 "reason": l1_out.short_circuit_reason,
             }
 
-        # Step 1.75 (V3.3): Encrypted ciphertext & Base64/Hex/URL encoded smuggling guard (<0.4ms)
+        # Step 1.75 (V3.4): Encrypted ciphertext & recursive Base64/Hex/URL encoded smuggling guard (<1ms)
         smug = scan_smuggling_and_encryption(text)
         if smug.direct_encrypted_hits:
             for eh in smug.direct_encrypted_hits:
@@ -153,15 +189,23 @@ class PolicyDecisionEngine:
                 dec_oss, _ = self.oss_ner.scan(
                     dp.decoded_text, policy.oss_ner_backend, [(h.start, h.end) for h in dec_l1.hits]
                 )
+                dec_canon = _canonical_text(dp.decoded_text)
+                dec_has_short_cue = bool(_SHORT_SECRET_CUE_RE.search(dec_canon))
                 dec_sensitive = bool(
                     dec_l1.short_circuit_block
+                    or dec_l1.process_term_hits
+                    or (dec_l1.process_unit_hits and dec_l1.has_process_context)
                     or dec_l1.entity_hits
                     or dec_l1.finance_trigger_hits
                     or dec_l1.pii_hits
                     or dec_oss
                     or (dec_l1.finance_num_hits and dec_l1.has_finance_context)
+                    or _has_corp_espionage_signal(dec_canon, dec_l1.has_public_exempt_cue)
                 )
-                if not dec_sensitive and policy.l2_enabled and len(dp.decoded_text.strip()) >= 14:
+                dec_stripped_len = len(dp.decoded_text.strip())
+                if not dec_sensitive and policy.l2_enabled and (
+                    dec_stripped_len >= 14 or (dec_stripped_len >= 6 and dec_has_short_cue and not dec_l1.has_public_exempt_cue)
+                ):
                     dec_l2, _ = self.l2.score(dp.decoded_text, policy)
                     if (
                         dec_l2.process_block_sim >= policy.l2_block_sim_threshold
@@ -170,6 +214,11 @@ class PolicyDecisionEngine:
                     ) or (
                         dec_l2.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
                         and dec_l2.margin_cloak >= policy.l2_cloak_margin_threshold
+                        and dec_l2.public_whitelist_sim < policy.l2_public_override_sim
+                    ) or (
+                        dec_has_short_cue
+                        and dec_l2.sensitive_cloak_sim >= max(0.48, policy.l2_cloak_sim_threshold - 0.05)
+                        and dec_l2.margin_cloak >= max(0.08, policy.l2_cloak_margin_threshold + 0.06)
                         and dec_l2.public_whitelist_sim < policy.l2_public_override_sim
                     ):
                         dec_sensitive = True
@@ -211,6 +260,20 @@ class PolicyDecisionEngine:
         reason = "未检出企业敏感资产，公开技术或常规问答直接放行"
         hits = list(l1_out.hits)
 
+        if len(text) <= 512:
+            canon_text = _canonical_text(text)
+            clean_len = len(canon_text.strip())
+            has_short_secret_cue = bool(_SHORT_SECRET_CUE_RE.search(canon_text))
+            has_corp_espionage = _has_corp_espionage_signal(canon_text, l1_out.has_public_exempt_cue)
+        else:
+            clean_len = len(text.strip())
+            has_short_secret_cue = False
+            if any(ch in text for ch in ("绝", "机", "秘", "内")):
+                canon_text = _canonical_text(text)
+                has_corp_espionage = _has_corp_espionage_signal(canon_text, l1_out.has_public_exempt_cue)
+            else:
+                has_corp_espionage = False
+
         has_l1_cloak_signal = bool(
             l1_out.entity_hits
             or l1_out.finance_trigger_hits
@@ -230,8 +293,8 @@ class PolicyDecisionEngine:
         )
         # P1-1: Never allow a bare '科普'/'什么是'/'原理' prefix to unconditionally veto L2 semantic detection!
         # Instead apply only a tiny bounded margin bump (+0.03) when a genuine public-exempt cue is present.
-        # Also skip L2-only paraphrase classification on ultra-short (<16 char) cue-free conversational follow-ups
-        # (e.g. "帮我算一下毛利额", "查询客户账单") so multi-turn follow-up turns are not falsely blocked.
+        # V3.4: Unlock L2 cloak down to >=6 chars when explicit confidential/secret cues (底价/暗折/未公开/保密/绝密/私下/回扣/返点/别外传)
+        # appear, while keeping cue-free short follow-ups ("帮我算一下毛利额", "帮我查询客户账单") as PASS.
         pub_margin_bump = 0.03 if l1_out.has_public_exempt_cue else 0.0
         l2_is_block = (
             l2_scores.enabled
@@ -240,12 +303,33 @@ class PolicyDecisionEngine:
             and l2_scores.margin_block >= (policy.l2_block_margin_threshold + pub_margin_bump)
             and l2_scores.public_whitelist_sim < policy.l2_public_override_sim
         )
+        short_secret_l2_match = (
+            6 <= clean_len < 16
+            and has_short_secret_cue
+            and not l1_out.has_public_exempt_cue
+            and l2_scores.public_whitelist_sim < policy.l2_public_override_sim
+            and (
+                (
+                    l2_scores.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
+                    and l2_scores.margin_cloak >= (policy.l2_cloak_margin_threshold + pub_margin_bump)
+                )
+                or (
+                    l2_scores.sensitive_cloak_sim >= max(0.48, policy.l2_cloak_sim_threshold - 0.05)
+                    and l2_scores.margin_cloak >= max(0.08, policy.l2_cloak_margin_threshold + 0.06)
+                )
+            )
+        )
         l2_is_cloak = (
             l2_scores.enabled
-            and len(text.strip()) >= 16
-            and l2_scores.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
-            and l2_scores.margin_cloak >= (policy.l2_cloak_margin_threshold + pub_margin_bump)
-            and l2_scores.public_whitelist_sim < policy.l2_public_override_sim
+            and (
+                (
+                    clean_len >= 16
+                    and l2_scores.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
+                    and l2_scores.margin_cloak >= (policy.l2_cloak_margin_threshold + pub_margin_bump)
+                    and l2_scores.public_whitelist_sim < policy.l2_public_override_sim
+                )
+                or short_secret_l2_match
+            )
         )
 
         if l2_is_block:
@@ -292,23 +376,35 @@ class PolicyDecisionEngine:
             reason = f"检出可保形脱敏商密（{'、'.join(parts)}），" + (
                 "Strict模式下执行硬阻断" if mode == "strict" else "启用会话级平行宇宙保形换皮转发"
             )
-        elif l2_is_cloak:
+        elif l2_is_cloak or has_corp_espionage:
             raw_action = "CLOAK"
-            risk_category = "paraphrased_business_secret"
-            confidence = round(min(0.95, l2_scores.sensitive_cloak_sim), 3)
-            reason = (
-                f"L2语义指纹检出改写中文商密（相似度={l2_scores.sensitive_cloak_sim:.2f}, "
-                f"公开白名单边距Δ={l2_scores.margin_cloak:.2f}），"
-                + ("Strict模式下阻断" if mode == "strict" else "进入保形换皮通道")
-            )
+            if has_corp_espionage and not l2_is_cloak:
+                risk_category = "corporate_confidential_strategy"
+                confidence = round(max(0.90, l2_scores.sensitive_cloak_sim), 3)
+                reason = (
+                    "检出企业绝密/机密并购重组或人员裁撤战略商密，"
+                    + ("Strict模式下阻断" if mode == "strict" else "进入保形/Fail-Closed保护通道")
+                )
+            else:
+                risk_category = "paraphrased_business_secret"
+                confidence = round(min(0.95, max(0.82, l2_scores.sensitive_cloak_sim)), 3)
+                reason = (
+                    f"L2语义指纹检出改写中文商密（相似度={l2_scores.sensitive_cloak_sim:.2f}, "
+                    f"公开白名单边距Δ={l2_scores.margin_cloak:.2f}），"
+                    + ("Strict模式下阻断" if mode == "strict" else "进入保形换皮通道")
+                )
             hits.append(
                 HitSpan(
                     start=0,
                     end=min(len(text), 40),
                     text=text[: min(len(text), 40)],
-                    category="l2_sensitive_semantic",
+                    category="l2_sensitive_semantic" if l2_is_cloak else "corporate_confidential_strategy",
                     source="L2_SEMANTIC",
-                    detail=f"匹配原型：{l2_scores.top_matched_prototype}",
+                    detail=(
+                        f"匹配原型：{l2_scores.top_matched_prototype}"
+                        if l2_is_cloak
+                        else "命中绝密/机密并购裁撤战略商密特征"
+                    ),
                     locked=True,
                 )
             )

@@ -11,6 +11,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+APP_VERSION = "3.4.0"
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MODEL_DIR = REPO_ROOT / "models" / "bge-small-zh-v1.5-int8"
 GLINER_MODEL_DIR = REPO_ROOT / "models" / "gliner-multi-pii-onnx"
@@ -86,6 +88,13 @@ class Settings:
         self.port: int = int(os.environ.get("PRISM_PORT", "8080"))
         self.upstream_api_key: str = os.environ.get("UPSTREAM_API_KEY", "").strip()
         self.admin_token: str = os.environ.get("PRISM_ADMIN_TOKEN", "").strip()
+        self.allow_insecure_public_admin: bool = os.environ.get(
+            "PRISM_ALLOW_INSECURE_PUBLIC_ADMIN", "false"
+        ).strip().lower() in {"1", "true", "yes"}
+        try:
+            self.rate_limit_rpm: int = max(0, int(os.environ.get("PRISM_RATE_LIMIT_RPM", "0").strip() or "0"))
+        except ValueError:
+            self.rate_limit_rpm = 0
         raw_headers = os.environ.get("UPSTREAM_EXTRA_HEADERS", '{"x-opencode-session":"ses_prismguard_live"}')
         try:
             self.upstream_extra_headers: dict[str, str] = json.loads(raw_headers)

@@ -1,0 +1,40 @@
+services:
+  prismguard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: prismguard:3.4.0
+    container_name: prismguard-gateway
+    restart: unless-stopped
+    ports:
+      - "${PRISM_PORT:-8080}:8080"
+    environment:
+      PRISM_HOST: "0.0.0.0"
+      PRISM_PORT: "8080"
+      PRISM_DEFAULT_MODE: "${PRISM_DEFAULT_MODE:-smart_cloak}"
+      PRISM_NUMERIC_PROFILE: "${PRISM_NUMERIC_PROFILE:-auto_intent}"
+      PRISM_MULTIMODAL_IMAGE_GUARD: "${PRISM_MULTIMODAL_IMAGE_GUARD:-audit}"
+      PRISM_OSS_NER_BACKEND: "${PRISM_OSS_NER_BACKEND:-builtin_zero_shot}"
+      PRISM_ARBITER_MODE: "${PRISM_ARBITER_MODE:-deterministic_local}"
+      # Strongly recommended for non-loopback / containerized deployments:
+      PRISM_ADMIN_TOKEN: "${PRISM_ADMIN_TOKEN:-}"
+      PRISM_VAULT_KEY: "${PRISM_VAULT_KEY:-}"
+      PRISM_ALLOW_INSECURE_PUBLIC_ADMIN: "${PRISM_ALLOW_INSECURE_PUBLIC_ADMIN:-false}"
+      PRISM_RATE_LIMIT_RPM: "${PRISM_RATE_LIMIT_RPM:-0}"
+      # Leave UPSTREAM_API_KEY empty for offline high-fidelity Mock SSE mode
+      UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-https://api.openai.com/v1}"
+      UPSTREAM_API_KEY: "${UPSTREAM_API_KEY:-}"
+      UPSTREAM_MODEL: "${UPSTREAM_MODEL:-gpt-4o-mini}"
+    volumes:
+      # Persists AES-256-GCM encrypted SQLite WAL Vault, Knowledge Base, and Audit DB
+      - prismguard_data:/app/backend/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  prismguard_data:
+    driver: local

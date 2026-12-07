@@ -119,6 +119,14 @@ export interface PolicyConfig {
   multimodal_image_guard?: MultimodalImageGuard
 }
 
+export interface HealthResponse {
+  status: string
+  kb_entries?: number
+  demo_video_available?: boolean
+  version?: string
+  [key: string]: unknown
+}
+
 export interface AuditRecord {
   id: string
   timestamp: string
@@ -154,6 +162,12 @@ export interface KBEntry {
   category: string
   text: string
   note: string
+}
+
+export interface KBReloadStats {
+  l1_reload_ms: number
+  l2_reload_ms: number
+  total_reload_ms: number
 }
 
 export interface OssNerBackendInfo {
@@ -202,4 +216,43 @@ export interface EnginesStatusResponse {
     resources?: string[]
     allowed_roots?: string[]
   }
+}
+
+export interface ToolSnippet {
+  id: string
+  name: string
+  protocol: string
+  config_file: string
+  snippet: string
+  note: string
+}
+
+export interface SnippetsResponse {
+  base_url: string
+  mcp_http_url: string
+  openai_base_url: string
+  anthropic_base_url: string
+  tools: ToolSnippet[]
+}
+
+export interface DocCloakResponse {
+  action: DecisionAction
+  filename: string
+  cloaked_filename?: string
+  file_format?: string
+  segments_scanned?: number
+  session_id?: string
+  restore_token?: string
+  scale_factor?: number | null
+  effective_profile?: string
+  magnitude_tier?: string
+  mapping_count?: number
+  preview_original?: string
+  preview_cloaked?: string
+  content_type?: string
+  cloaked_base64?: string
+  cloak_ms?: number
+  reason?: string
+  latency?: { total_detect_ms?: number }
+  http_status?: number
 }

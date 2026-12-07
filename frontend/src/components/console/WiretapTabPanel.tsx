@@ -1,0 +1,166 @@
+import React from 'react'
+import { CloakedRequestPayload, InspectResult } from '../../types'
+import { RichTraceMarkdown } from '../RichTraceMarkdown'
+import { BlockWiretapTimeline } from './BlockEvidenceCard'
+import { MappingTable } from './MappingTable'
+import { CloakedPayloadText } from './PromptHighlights'
+import { renderNumericUnitsInline } from './presets'
+
+export const WiretapTabPanel = React.memo(function WiretapTabPanel({
+  inspect,
+  cloaked,
+  blockedReason,
+  upstreamReply,
+  running,
+  activeMappingKey,
+  activeCloaked,
+  activeIndex,
+  onHoverMapping,
+  onToggleMapping,
+  onSelectMappingKey,
+  onHoverCloaked,
+  onToggleCloaked,
+}: {
+  inspect: InspectResult | null
+  cloaked: CloakedRequestPayload | null
+  blockedReason: string | null
+  upstreamReply: string
+  running: boolean
+  activeMappingKey: string | null
+  activeCloaked: string | null
+  activeIndex: number | null
+  onHoverMapping: (key: string | null) => void
+  onToggleMapping: (key: string) => void
+  onSelectMappingKey: (key: string | null) => void
+  onHoverCloaked: (cloaked: string | null) => void
+  onToggleCloaked: (cloaked: string) => void
+}) {
+  if (!inspect && !running) {
+    return (
+      <div className="py-10 text-left">
+        <p className="text-[14px] font-medium text-[#111827]">公网抓包探针待命</p>
+        <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
+          发送任意提问后，此处实时展示发往公网模型的实际报文、会话保形映射表与云端原始返回流，便于直接核验内网真值是否离境。
+        </p>
+      </div>
+    )
+  }
+
+  if (running && !inspect) {
+    return (
+      <div className="py-8 text-[13px] text-[#475467] flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8]" />
+        <span>正在捕获网关出域报文...</span>
+      </div>
+    )
+  }
+
+  if (blockedReason || inspect?.action === 'BLOCK') {
+    return <BlockWiretapTimeline inspect={inspect} />
+  }
+
+  if (inspect?.action === 'PASS') {
+    return (
+      <div className="divide-y divide-[#E4E7EC]">
+        <div className="pb-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
+              <h2 className="text-[14px] font-semibold text-[#111827]">公开知识透明放行</h2>
+            </div>
+            {cloaked?.upstream_mode && (
+              <span className="font-mono text-[12px] text-[#475467] bg-white border border-[#E4E7EC] px-2 py-0.5 rounded">
+                upstream: {cloaked.upstream_mode}
+              </span>
+            )}
+          </div>
+          <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
+            请求符合公开知识范围，未命中企业敏感资产或核心工艺配方，已原样透传至上游模型。
+          </p>
+        </div>
+
+        {cloaked && (
+          <div className="py-4">
+            <div className="text-[12px] font-medium text-[#475467] mb-2">透传发出报文</div>
+            <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
+              <p className="font-sans text-[13.5px] leading-[1.7] text-[#344054] whitespace-pre-wrap prose-cjk">
+                {renderNumericUnitsInline(cloaked.cloaked_text, 'pass-out')}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {upstreamReply && (
+          <div className="pt-4">
+            <div className="text-[12px] font-medium text-[#475467] mb-2">云端模型原始返回</div>
+            <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
+              <RichTraceMarkdown text={upstreamReply} variant="cloud" />
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="divide-y divide-[#E4E7EC]">
+      {/* 1. Outbound Cloaked Packet */}
+      <div className="pb-5">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h2 className="text-[13px] font-semibold text-[#111827]">公网实际发出报文</h2>
+          {cloaked?.upstream_mode && (
+            <span className="font-mono text-[12px] text-[#475467] bg-white border border-[#E4E7EC] px-2 py-0.5 rounded">
+              upstream: {cloaked.upstream_mode}
+            </span>
+          )}
+        </div>
+        <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
+          {cloaked ? (
+            <CloakedPayloadText
+              text={cloaked.cloaked_text}
+              mappings={cloaked.mappings}
+              activeCloaked={activeCloaked}
+              activeIndex={activeIndex}
+              onHoverCloaked={onHoverCloaked}
+              onToggleCloaked={onToggleCloaked}
+            />
+          ) : (
+            <p className="text-[13px] text-[#475467]">等待生成保形密文报文...</p>
+          )}
+        </div>
+      </div>
+
+      {/* 2. Session Conformal Mapping Table */}
+      {cloaked && (
+        <MappingTable
+          cloaked={cloaked}
+          activeMappingKey={activeMappingKey}
+          activeIndex={activeIndex}
+          onHoverMapping={onHoverMapping}
+          onToggleMapping={onToggleMapping}
+          onSelectMappingKey={onSelectMappingKey}
+        />
+      )}
+
+      {/* 3. Raw Cloud Model Output */}
+      <div className="pt-5">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h2 className="text-[13px] font-semibold text-[#111827]">云端模型原始返回</h2>
+          <span className="text-[12px] text-[#667085]">仅见假数与假名</span>
+        </div>
+        <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
+          {upstreamReply ? (
+            <RichTraceMarkdown
+              text={upstreamReply}
+              variant="cloud"
+              activeCloaked={activeCloaked}
+              activeIndex={activeIndex}
+            />
+          ) : (
+            <p className="text-[13px] text-[#475467]">等待云端流式响应...</p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+})

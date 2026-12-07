@@ -1,0 +1,268 @@
+import React from 'react'
+import { Lock, ShieldAlert } from 'lucide-react'
+import { InspectResult } from '../../types'
+import { SAFE_REWRITE_TEMPLATE } from './presets'
+
+function getBlockPolicyExplanation(riskCategory: string): string {
+  if (riskCategory === 'paraphrased_business_secret') {
+    return '语义模型检出改写商密，但正文缺乏可安全保形替换的实体或量纲锚点，按 Fail-Closed 策略升级为 0 字节入口阻断。'
+  }
+  if (riskCategory.includes('oversized')) {
+    return '单次请求体积超出安全检测窗口上限，为防止超长载荷夹带未扫描机密，网关按 Fail-Closed 策略直接入口拦截。'
+  }
+  if (riskCategory.includes('credential') || riskCategory.includes('secret')) {
+    return '密钥、私钥、数据库连接串或高熵凭据属于不可逆最高危安全凭证，禁止进入公网大模型，网关已按 L0 确定性硬锁策略执行 0 字节入口熔断。'
+  }
+  if (riskCategory.includes('skeleton_arbiter')) {
+    return '脱敏骨架中检测到多项高危敏感规格与内部工艺/机密语境共现，单调安全骨架仲裁已按 Fail-Closed 策略升级为入口熔断。'
+  }
+  return '温度、氧化层厚度与气体流量等核心工艺配方属于非线性物理量及最高密级研发资产，不适用等比缩放保形，网关按安全策略执行入口熔断。'
+}
+
+export const BlockIncidentCard = React.memo(function BlockIncidentCard({
+  inspect,
+  blockedReason,
+  onSafeRewrite,
+}: {
+  inspect: InspectResult | null
+  blockedReason: string
+  onSafeRewrite: (prompt: string) => void
+}) {
+  return (
+    <div className="space-y-4">
+      <div
+        data-testid="block-incident-card"
+        className="border border-[#FECACA] rounded-md overflow-hidden bg-white"
+      >
+        <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldAlert className="w-4 h-4 text-[#C81E1E] shrink-0" />
+            <span className="text-[14px] font-semibold text-[#991B1B] truncate">
+              请求已在入口阻断（0 字节外发）
+            </span>
+          </div>
+          <span className="font-mono text-[12px] font-medium text-[#C81E1E] bg-white border border-[#FECACA] px-2 py-0.5 rounded shrink-0">
+            HTTP 403
+          </span>
+        </div>
+
+        <div className="px-4 py-4 space-y-3.5">
+          <p className="text-[14px] text-[#111827] leading-[1.65]">{blockedReason}</p>
+
+          {inspect && inspect.hits.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {inspect.hits.map((h, i) => (
+                <span
+                  key={`${h.text}-${i}`}
+                  className="font-mono text-[12px] text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 rounded"
+                >
+                  {h.text}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <p className="text-[13px] text-[#475467] leading-[1.65] pt-3 border-t border-[#E4E7EC]">
+            {getBlockPolicyExplanation(inspect?.risk_category ?? '')}
+          </p>
+
+          <div className="pt-1">
+            <button
+              type="button"
+              data-testid="btn-safe-rewrite"
+              onClick={() => onSafeRewrite(SAFE_REWRITE_TEMPLATE)}
+              className="h-9 px-4 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium transition-colors"
+            >
+              移除敏感参数并合规重试
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Gateway Interception Summary (HTTP 403 Headers) */}
+      <div className="border border-[#E4E7EC] rounded-md overflow-hidden bg-white">
+        <div className="bg-[#F9FAFB] border-b border-[#E4E7EC] px-4 py-2.5 flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium text-[#111827]">
+            网关拦截报文摘要（HTTP 403 响应头）
+          </span>
+          <span className="font-mono text-[12px] text-[#C81E1E] font-medium">egress_bytes: 0</span>
+        </div>
+        <pre className="px-4 py-3 font-mono text-[12.5px] leading-[1.68] text-[#111827] overflow-x-auto tabular-nums">
+{`HTTP/1.1 403 Forbidden
+x-prismguard-decision: BLOCK
+x-prismguard-mode: ${inspect?.mode ?? 'smart_cloak'}
+egress_bytes: 0
+x-prismguard-detect-ms: ${(inspect?.latency.total_detect_ms ?? 0).toFixed(3)}
+x-prismguard-request-id: ${inspect?.request_id ?? '-'}`}
+        </pre>
+      </div>
+    </div>
+  )
+})
+
+export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
+  inspect,
+}: {
+  inspect: InspectResult | null
+}) {
+  const blockStep2Title = (() => {
+    const rc = inspect?.risk_category ?? ''
+    if (rc === 'credential' || rc.includes('credential') || rc.includes('secret')) {
+      return '命中高危凭据与密钥硬锁'
+    }
+    if (rc.includes('skeleton_arbiter')) {
+      return '命中单调骨架仲裁升级阻断'
+    }
+    if (rc === 'paraphrased_business_secret') {
+      return '无替换锚点改写商密 Fail-Closed 阻断'
+    }
+    return '命中高危不可逆工艺规则'
+  })()
+
+  const steps = [
+    {
+      num: '1',
+      title: '网关入口拦截',
+      desc: '在路由转发前截获明文请求，未建立任何上游 TCP/TLS 连接',
+      meta: '0.01 ms',
+    },
+    {
+      num: '2',
+      title: blockStep2Title,
+      desc: `检出 ${inspect?.hits.length ?? 0} 处高危特征（${
+        inspect?.l1_short_circuit
+          ? 'L0/L1 规则短路'
+          : inspect?.arbiter?.escalated
+            ? '单调骨架仲裁升级'
+            : 'L2 语义滑窗'
+      }，置信度 ${((inspect?.confidence ?? 0) * 100).toFixed(1)}%）`,
+      meta: `${(inspect?.latency.total_detect_ms ?? 0).toFixed(2)} ms`,
+    },
+    {
+      num: '3',
+      title: '熔断公网出口，跳过云端模型',
+      desc: '直接返回 HTTP 403 拒绝响应，公网实际外发严格为 0 字节',
+      meta: '0 字节外发',
+      critical: true,
+    },
+    {
+      num: '4',
+      title: '写入本地审计日志',
+      desc: `请求 ${inspect?.request_id ?? '-'} 已写入本地 SQLite WAL，高危凭据不明文落盘`,
+      meta: '已留痕',
+    },
+  ]
+
+  return (
+    <div className="divide-y divide-[#E4E7EC]">
+      {/* Lock Seal Header */}
+      <div className="pb-4">
+        <div className="flex items-center gap-2">
+          <Lock className="w-4 h-4 text-[#C81E1E] shrink-0" />
+          <h2 className="text-[14px] font-semibold text-[#111827]">
+            公网零字节外发（0 字节外发，HTTP 403）
+          </h2>
+        </div>
+        <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
+          出域连接已物理切断，本次请求未触发任何公网大模型调用。
+        </p>
+      </div>
+
+      {/* 4-Step Vertical Interception Timeline */}
+      <div className="py-4">
+        <div className="text-[12px] font-medium text-[#475467] mb-3">入口熔断链路追踪</div>
+        <ol className="space-y-3">
+          {steps.map((st) => (
+            <li key={st.num} className="flex items-start gap-2.5">
+              <span
+                className={`mt-0.5 w-5 h-5 rounded-full text-[12px] font-mono font-medium flex items-center justify-center shrink-0 tabular-nums border ${
+                  st.critical
+                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                    : 'bg-white border-[#D0D5DD] text-[#475467]'
+                }`}
+              >
+                {st.num}
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-[#111827]">{st.title}</span>
+                  <span
+                    className={`font-mono text-[12px] tabular-nums shrink-0 ${
+                      st.critical ? 'text-[#C81E1E] font-medium' : 'text-[#475467]'
+                    }`}
+                  >
+                    {st.meta}
+                  </span>
+                </div>
+                <p className="text-[12px] text-[#475467] leading-[1.55] mt-0.5">{st.desc}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {/* 3-Metric Zero-Egress Technical Forensics Strip */}
+      <div className="py-4">
+        <div className="text-[12px] font-medium text-[#475467] mb-2.5">零外发技术存证摘要</div>
+        <div className="grid grid-cols-3 bg-white border border-[#E4E7EC] rounded-md divide-x divide-[#E4E7EC]">
+          <div className="px-3 py-2.5">
+            <div className="text-[12px] text-[#667085]">公网出站流量</div>
+            <div className="font-mono text-[13px] font-semibold text-[#C81E1E] tabular-nums mt-1">
+              0 B
+            </div>
+          </div>
+          <div className="px-3 py-2.5">
+            <div className="text-[12px] text-[#667085]">上游 TCP/TLS</div>
+            <div className="text-[13px] font-medium text-[#111827] mt-1">未建立</div>
+          </div>
+          <div className="px-3 py-2.5">
+            <div className="text-[12px] text-[#667085]">本地审计留痕</div>
+            <div className="text-[13px] font-medium text-[#111827] mt-1">SQLite WAL</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Triggered Rule Hits Table */}
+      <div className="pt-4">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <div className="text-[12px] font-medium text-[#475467]">触发规则明细表</div>
+          <span className="font-mono text-[12px] text-[#667085] tabular-nums">
+            {inspect?.hits.length ?? 0} 项命中
+          </span>
+        </div>
+        {inspect && inspect.hits.length > 0 ? (
+          <div className="bg-white border border-[#E4E7EC] rounded-md overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[12px]">
+              <thead>
+                <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-[#475467]">
+                  <th className="py-2 px-3 font-medium">命中参数 / 特征</th>
+                  <th className="py-2 px-2.5 font-medium">分类</th>
+                  <th className="py-2 px-2.5 font-medium">规则来源</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E7EC]">
+                {inspect.hits.map((h, i) => (
+                  <tr key={`${h.text}-${h.start}-${i}`}>
+                    <td className="py-2 px-3 font-mono font-medium text-[#991B1B] whitespace-nowrap">
+                      {h.text}
+                    </td>
+                    <td className="py-2 px-2.5 font-mono text-[#475467] whitespace-nowrap">
+                      {h.category}
+                    </td>
+                    <td className="py-2 px-2.5 font-mono text-[#111827] whitespace-nowrap">
+                      {h.source}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="bg-white border border-[#E4E7EC] rounded-md px-3 py-3 text-[12px] text-[#475467]">
+            由语义阈值策略触发入口熔断
+          </div>
+        )}
+      </div>
+    </div>
+  )
+})

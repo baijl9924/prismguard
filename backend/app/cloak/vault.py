@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -13,35 +16,39 @@ from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-# Natural commercial pseudonyms (carefully chosen so none is a prefix/substring of another)
+
+VAULT_ENC_PREFIX = "enc:v1:"
+
+# Industry-neutral natural commercial pseudonyms (carefully chosen so none is a prefix/substring of another)
 CUSTOMER_PSEUDONYM_POOL: list[str] = [
-    "海岳新能源",
-    "辰光电力",
-    "澄明工业",
-    "景行光伏",
-    "云杉能源集团",
-    "青岚电力科技",
-    "致远光储股份",
-    "鸿鹄清洁能源",
-    "沐阳国际控股",
-    "瀚海绿色电力",
-    "星河综合能源",
-    "东篱光能科技",
-    "明朗电站投资",
-    "柏林风华电力",
-    "南湾绿能资本",
-    "长风智慧能源",
+    "海岳实业集团",
+    "辰光信息科技",
+    "澄明精密制造",
+    "景行商业控股",
+    "云杉产业集团",
+    "青岚数字科技",
+    "致远供应链股份",
+    "鸿鹄国际贸易",
+    "沐阳企业管理",
+    "瀚海投资控股",
+    "星河综合实业",
+    "东篱智造科技",
+    "明朗资本管理",
+    "柏林风华商贸",
+    "南湾创投集团",
+    "长风现代服务",
 ]
 
 PROJECT_PSEUDONYM_POOL: list[str] = [
-    "北辰扩展计划",
+    "北辰拓展计划",
     "天枢示范项目",
     "启明二期工程",
-    "揽月产线升级",
-    "扶摇储能方案",
-    "沧溟竞标专案",
-    "玉衡智造项目",
+    "揽月升级方案",
+    "扶摇协同专案",
+    "沧溟合作项目",
+    "玉衡创新工程",
     "瑶光研发专班",
 ]
 
@@ -203,6 +210,7 @@ class SessionVault:
     factor_locked: bool = False
     magnitude_tier: str = ""
     symbolic_slots: dict[str, str] = field(default_factory=dict)
+    user_pct_hints: list[float] = field(default_factory=list)
     restore_token: str = field(default_factory=lambda: secrets.token_urlsafe(16))
     channel: str = "proxy"
     _cust_pool: list[str] = field(
@@ -302,7 +310,7 @@ class SessionVault:
                 if self._cust_idx < len(self._cust_pool):
                     alias = self._cust_pool[self._cust_idx]
                 else:
-                    alias = f"星辰能源伙伴{self._cust_idx + 1}号"
+                    alias = f"星辰商业伙伴{self._cust_idx + 1}号"
                 self._cust_idx += 1
 
             # Avoid accidental collision with existing aliases
@@ -382,19 +390,45 @@ class SessionVault:
                     best = anc
             return best
 
+    def record_pct_hint(self, pct_fraction: float) -> None:
+        """Record a user-mentioned percentage fraction (e.g. 0.07 for 7%, 0.135 for 13.5%)."""
+        if not (0.0 < pct_fraction <= 10.0):
+            return
+        with self._lock:
+            self.touch()
+            if any(abs(existing - pct_fraction) < 1e-6 for existing in self.user_pct_hints):
+                return
+            if len(self.user_pct_hints) < 32:
+                self.user_pct_hints.append(round(pct_fraction, 6))
+
     def _enumerate_derived_candidates(self, family: str) -> list[tuple[float, str]]:
         """Enumerate deterministic linear derivations of input anchors in `family`."""
         with self._lock:
             vals = [anc.orig_base for anc in self.numeric_anchors if anc.family == family and abs(anc.orig_base) > 1e-12]
+            extra_pcts = list(self.user_pct_hints)
         if not vals:
             return []
 
         cands: list[tuple[float, str]] = []
-        pct_steps = (0.05, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50)
+        pct_steps: list[float] = [0.05, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
+        for p in extra_pcts:
+            if 0.0 < p <= 10.0 and all(abs(p - existing) >= 1e-6 for existing in pct_steps):
+                pct_steps.append(p)
 
-        # 1. Total sum of anchors
+        def _pct_lbl(p: float) -> str:
+            v = round(p * 100.0, 4)
+            return str(int(round(v))) if abs(v - round(v)) < 1e-6 else f"{v:g}"
+
+        # 1. Total sum of anchors (+ user/common percentage derivations on total sum)
         if len(vals) >= 2:
-            cands.append((sum(vals), "anchor_sum"))
+            total_sum = sum(vals)
+            cands.append((total_sum, "anchor_sum"))
+            if len(vals) >= 3 and abs(total_sum) > 1e-12:
+                for p in pct_steps:
+                    pl = _pct_lbl(p)
+                    cands.append((total_sum * p, f"sum_pct_{pl}"))
+                    cands.append((total_sum * (1.0 + p), f"sum_inc_{pl}"))
+                    cands.append((total_sum * (1.0 - p), f"sum_dec_{pl}"))
 
         # 2. Pairwise sum, difference, average + percentage/temporal steps on pairwise diff
         for i in range(len(vals)):
@@ -408,11 +442,12 @@ class SessionVault:
                     cands.append((diff * 0.25, "diff_quarter"))
                     cands.append((diff / 12.0, "diff_monthly"))
                     for p in pct_steps:
-                        cands.append((diff * p, f"diff_pct_{int(p * 100)}"))
-                        cands.append((diff * (1.0 + p), f"diff_inc_{int(p * 100)}"))
-                        cands.append((diff * (1.0 - p), f"diff_dec_{int(p * 100)}"))
+                        pl = _pct_lbl(p)
+                        cands.append((diff * p, f"diff_pct_{pl}"))
+                        cands.append((diff * (1.0 + p), f"diff_inc_{pl}"))
+                        cands.append((diff * (1.0 - p), f"diff_dec_{pl}"))
 
-        # 3. Single-anchor temporal splits / multiples & common percentage projections
+        # 3. Single-anchor temporal splits / multiples & common + dynamic percentage projections
         multipliers = (
             (0.25, "quarter_split"),
             (1.0 / 12.0, "monthly_split"),
@@ -427,9 +462,10 @@ class SessionVault:
             for m, label in multipliers:
                 cands.append((v * m, label))
             for p in pct_steps:
-                cands.append((v * p, f"pct_{int(p * 100)}"))
-                cands.append((v * (1.0 + p), f"inc_{int(p * 100)}"))
-                cands.append((v * (1.0 - p), f"dec_{int(p * 100)}"))
+                pl = _pct_lbl(p)
+                cands.append((v * p, f"pct_{pl}"))
+                cands.append((v * (1.0 + p), f"inc_{pl}"))
+                cands.append((v * (1.0 - p), f"dec_{pl}"))
 
         return cands
 
@@ -465,9 +501,11 @@ class SessionVault:
             err = abs(cand_disp - abs_real)
             if err > prop_err * 1.15 + 1e-9:
                 continue
-            # Forward-rounding consistency: scaling cand_disp * k and rounding to llm_decimals MUST equal observed llm_val!
-            fwd = round(cand_disp * abs_k, llm_decimals)
-            if abs(fwd - abs_llm) <= ulp_tol:
+            # Forward-rounding consistency: scaling cand_disp * k and rounding to llm_decimals
+            # (accepting both IEEE round-half-to-even and standard LLM decimal round-half-up at exact midpoints!)
+            scaled_exact = cand_disp * abs_k
+            fwd_even = round(scaled_exact, llm_decimals)
+            if abs(fwd_even - abs_llm) <= ulp_tol or abs(scaled_exact - abs_llm) <= half_ulp + 1e-9:
                 matches.append((err, cand_base * sign_mult, label))
 
         if not matches:
@@ -495,9 +533,79 @@ class SessionVault:
         return False, ""
 
 
+def _derive_vault_key_bytes(raw: str) -> bytes:
+    """Derive a 32-byte AES-256 key from hex, base64, or arbitrary passphrase via SHA-256."""
+    s = raw.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{64}", s):
+        return bytes.fromhex(s)
+    try:
+        decoded = base64.b64decode(s.encode("ascii"), validate=True)
+        if len(decoded) == 32:
+            return decoded
+    except Exception:
+        pass
+    if re.fullmatch(r"[A-Za-z0-9_-]{43,44}=*", s):
+        try:
+            padded = s + ("=" * ((4 - len(s) % 4) % 4))
+            decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
+            if len(decoded) == 32:
+                return decoded
+        except Exception:
+            pass
+    return hashlib.sha256(s.encode("utf-8")).digest()
+
+
+def _load_or_create_vault_key(db_path: Path) -> bytes:
+    """Resolve 32-byte AES-256-GCM key from PRISM_VAULT_KEY or race-safe 0o600 sibling .key file."""
+    env_key = os.getenv("PRISM_VAULT_KEY", "").strip()
+    if env_key:
+        return _derive_vault_key_bytes(env_key)
+
+    key_path = db_path.with_suffix(".key")
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    new_key = os.urandom(32)
+    try:
+        fd = os.open(str(key_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            written = 0
+            while written < len(new_key):
+                written += os.write(fd, new_key[written:])
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+        return new_key
+    except FileExistsError:
+        for _ in range(50):
+            try:
+                raw = key_path.read_bytes()
+            except OSError:
+                time.sleep(0.01)
+                continue
+            if len(raw) == 32:
+                try:
+                    os.chmod(key_path, 0o600)
+                except OSError:
+                    pass
+                return raw
+            if len(raw) > 32:
+                txt = raw.decode("utf-8", errors="ignore").strip()
+                return _derive_vault_key_bytes(txt) if txt else raw[:32]
+            time.sleep(0.01)
+        raise RuntimeError(f"Vault key file {key_path} exists but could not be read cleanly")
+
+
+def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
 class VaultManager:
     """Session-isolated Vault manager supporting both in-memory TTL/LRU mode and
-    optional SQLite WAL shared-state mode for multi-replica enterprise deployments.
+    optional AES-256-GCM encrypted SQLite WAL shared-state mode for multi-replica deployments.
     """
 
     def __init__(
@@ -511,26 +619,75 @@ class VaultManager:
         self._lock = threading.RLock()
         self._vaults: OrderedDict[str, SessionVault] = OrderedDict()
         self._shared_db = shared_db_path
+        self._aesgcm: AESGCM | None = None
         if self._shared_db is not None:
             self._shared_db.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(str(self._shared_db), timeout=10.0)) as conn:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS shared_vaults (
-                        session_id TEXT PRIMARY KEY,
-                        payload_json TEXT NOT NULL,
-                        expires_at REAL NOT NULL,
-                        version INTEGER NOT NULL DEFAULT 1
+            self._aesgcm = AESGCM(_load_or_create_vault_key(self._shared_db))
+            self._init_shared_db()
+
+    def _init_shared_db(self) -> None:
+        assert self._shared_db is not None
+        max_attempts = 8
+        for attempt in range(max_attempts):
+            try:
+                with closing(sqlite3.connect(str(self._shared_db), timeout=10.0)) as conn:
+                    conn.execute("PRAGMA busy_timeout=10000;")
+                    cur_jm = conn.execute("PRAGMA journal_mode;").fetchone()
+                    if not cur_jm or str(cur_jm[0]).lower() != "wal":
+                        conn.execute("PRAGMA journal_mode=WAL;")
+                    conn.execute("PRAGMA synchronous=NORMAL;")
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS shared_vaults (
+                            session_id TEXT PRIMARY KEY,
+                            payload_json TEXT NOT NULL,
+                            expires_at REAL NOT NULL,
+                            version INTEGER NOT NULL DEFAULT 1
+                        )
+                        """
                     )
-                    """
-                )
-                # Backward-compatible schema migration for existing DBs without version column
-                cols = {row[1] for row in conn.execute("PRAGMA table_info(shared_vaults)").fetchall()}
-                if "version" not in cols:
-                    conn.execute("ALTER TABLE shared_vaults ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
-                conn.commit()
+                    # Backward-compatible schema migration for existing DBs without version column
+                    cols = {row[1] for row in conn.execute("PRAGMA table_info(shared_vaults)").fetchall()}
+                    if "version" not in cols:
+                        try:
+                            conn.execute("ALTER TABLE shared_vaults ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+                        except sqlite3.OperationalError as alter_exc:
+                            if "duplicate column" not in str(alter_exc).lower():
+                                raise
+                    conn.commit()
+                break
+            except sqlite3.OperationalError as exc:
+                if _is_sqlite_lock_error(exc) and attempt < max_attempts - 1:
+                    backoff = min(0.5, 0.03 * (1.6 ** attempt)) + (secrets.randbelow(20) / 1000.0)
+                    time.sleep(backoff)
+                    continue
+                raise
+        for suffix in ("", "-wal", "-shm"):
+            p = Path(str(self._shared_db) + suffix)
+            if p.exists():
+                try:
+                    os.chmod(p, 0o600)
+                except OSError:
+                    pass
+
+    def _encrypt_payload(self, plaintext_json: str) -> str:
+        if self._aesgcm is None:
+            return plaintext_json
+        nonce = os.urandom(12)
+        ciphertext = self._aesgcm.encrypt(nonce, plaintext_json.encode("utf-8"), None)
+        return VAULT_ENC_PREFIX + base64.b64encode(nonce + ciphertext).decode("ascii")
+
+    def _decrypt_payload(self, stored: str) -> str:
+        if stored.startswith(VAULT_ENC_PREFIX):
+            if self._aesgcm is None:
+                raise ValueError("Encrypted vault payload encountered without an active AES-256-GCM key")
+            blob = base64.b64decode(stored[len(VAULT_ENC_PREFIX) :].encode("ascii"))
+            if len(blob) < 28:
+                raise ValueError("Corrupted encrypted vault payload")
+            nonce, ciphertext = blob[:12], blob[12:]
+            return self._aesgcm.decrypt(nonce, ciphertext, None).decode("utf-8")
+        # Legacy unencrypted JSON row fallback
+        return stored
 
     def _serialize_vault(self, v: SessionVault) -> str:
         with v._lock:
@@ -548,6 +705,7 @@ class VaultManager:
                     "factor_locked": v.factor_locked,
                     "magnitude_tier": v.magnitude_tier,
                     "symbolic_slots": v.symbolic_slots,
+                    "user_pct_hints": list(v.user_pct_hints),
                     "restore_token": v.restore_token,
                     "channel": v.channel,
                     "_cust_pool": v._cust_pool,
@@ -561,7 +719,7 @@ class VaultManager:
             )
 
     def _deserialize_vault(self, raw: str, db_version: int = 0) -> SessionVault:
-        d = json.loads(raw)
+        d = json.loads(self._decrypt_payload(raw))
         return SessionVault(
             session_id=d["session_id"],
             scale_factor=d["scale_factor"],
@@ -578,6 +736,7 @@ class VaultManager:
             factor_locked=bool(d.get("factor_locked", False)),
             magnitude_tier=str(d.get("magnitude_tier", "")),
             symbolic_slots=dict(d.get("symbolic_slots") or {}),
+            user_pct_hints=[float(p) for p in (d.get("user_pct_hints") or [])],
             restore_token=d.get("restore_token") or secrets.token_urlsafe(16),
             channel=d.get("channel") or ("mcp" if str(d["session_id"]).startswith("mcp_") else "proxy"),
             _cust_pool=d["_cust_pool"],
@@ -601,6 +760,8 @@ class VaultManager:
             base.active_families.update(incoming.active_families)
             for slot, real_val in incoming.symbolic_slots.items():
                 base.symbolic_slots.setdefault(slot, real_val)
+            for p in incoming.user_pct_hints:
+                base.record_pct_hint(p)
             if incoming.factor_locked and not base.factor_locked:
                 base.factor_locked = True
                 base.numeric_profile = incoming.numeric_profile
@@ -625,45 +786,73 @@ class VaultManager:
     def persist(self, vault: SessionVault) -> None:
         if self._shared_db is None:
             return
-        now = time.time()
-        with self._lock, closing(sqlite3.connect(str(self._shared_db), timeout=10.0, isolation_level=None)) as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                row = conn.execute(
-                    "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
-                    (vault.session_id, now),
-                ).fetchone()
-                next_ver = 1
-                if row is not None:
-                    db_ver = int(row[1])
-                    if db_ver > vault._db_version:
-                        remote = self._deserialize_vault(row[0], db_version=db_ver)
-                        self._merge_vault_state(vault, remote)
-                    next_ver = max(db_ver, vault._db_version) + 1
-                else:
-                    next_ver = vault._db_version + 1
+        max_attempts = 6
+        with self._lock:
+            for attempt in range(max_attempts):
+                now = time.time()
+                try:
+                    with closing(
+                        sqlite3.connect(str(self._shared_db), timeout=10.0, isolation_level=None)
+                    ) as conn:
+                        conn.execute("PRAGMA busy_timeout=10000;")
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            row = conn.execute(
+                                "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
+                                (vault.session_id, now),
+                            ).fetchone()
+                            next_ver = 1
+                            if row is not None:
+                                db_ver = int(row[1])
+                                if db_ver > vault._db_version:
+                                    remote = self._deserialize_vault(row[0], db_version=db_ver)
+                                    self._merge_vault_state(vault, remote)
+                                next_ver = max(db_ver, vault._db_version) + 1
+                            else:
+                                next_ver = vault._db_version + 1
 
-                conn.execute(
-                    "INSERT OR REPLACE INTO shared_vaults (session_id, payload_json, expires_at, version) VALUES (?, ?, ?, ?)",
-                    (vault.session_id, self._serialize_vault(vault), now + self._ttl, next_ver),
-                )
-                # Lazy expiry pruning on write path only (never on read path)
-                conn.execute("DELETE FROM shared_vaults WHERE expires_at < ?", (now,))
-                conn.execute("COMMIT")
-                vault._db_version = next_ver
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
+                            encrypted_payload = self._encrypt_payload(self._serialize_vault(vault))
+                            conn.execute(
+                                "INSERT OR REPLACE INTO shared_vaults (session_id, payload_json, expires_at, version) VALUES (?, ?, ?, ?)",
+                                (vault.session_id, encrypted_payload, now + self._ttl, next_ver),
+                            )
+                            # Lazy expiry pruning on write path only (never on read path)
+                            conn.execute("DELETE FROM shared_vaults WHERE expires_at < ?", (now,))
+                            conn.execute("COMMIT")
+                            vault._db_version = next_ver
+                            return
+                        except Exception:
+                            if conn.in_transaction:
+                                conn.execute("ROLLBACK")
+                            raise
+                except sqlite3.OperationalError as exc:
+                    if _is_sqlite_lock_error(exc) and attempt < max_attempts - 1:
+                        backoff = min(0.4, 0.03 * (1.6 ** attempt)) + (secrets.randbelow(20) / 1000.0)
+                        time.sleep(backoff)
+                        continue
+                    raise
 
     def _load_shared(self, session_id: str, min_version: int = -1) -> SessionVault | None:
         if self._shared_db is None:
             return None
-        now = time.time()
-        with closing(sqlite3.connect(str(self._shared_db), timeout=10.0)) as conn:
-            row = conn.execute(
-                "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
-                (session_id, now),
-            ).fetchone()
+        max_attempts = 6
+        row = None
+        for attempt in range(max_attempts):
+            now = time.time()
+            try:
+                with closing(sqlite3.connect(str(self._shared_db), timeout=10.0)) as conn:
+                    conn.execute("PRAGMA busy_timeout=10000;")
+                    row = conn.execute(
+                        "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
+                        (session_id, now),
+                    ).fetchone()
+                break
+            except sqlite3.OperationalError as exc:
+                if _is_sqlite_lock_error(exc) and attempt < max_attempts - 1:
+                    backoff = min(0.4, 0.03 * (1.6 ** attempt)) + (secrets.randbelow(20) / 1000.0)
+                    time.sleep(backoff)
+                    continue
+                raise
         if not row:
             return None
         db_ver = int(row[1])

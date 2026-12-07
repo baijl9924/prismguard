@@ -1,0 +1,271 @@
+import React from 'react'
+import { CloakedRequestPayload, InspectResult } from '../../types'
+import { FACTOR_TOOLTIP, SAME_MAG_TOOLTIP, SYMBOLIC_TOOLTIP } from './presets'
+
+export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
+  inspect,
+  cloaked,
+  running,
+  beamSeq,
+}: {
+  inspect: InspectResult | null
+  cloaked: CloakedRequestPayload | null
+  running: boolean
+  beamSeq: number
+}) {
+  const action = inspect?.action ?? null
+  const totalMs = inspect?.latency.total_detect_ms ?? 0
+
+  const seamLineCls =
+    action === 'CLOAK'
+      ? 'bg-[#1B4FD8]'
+      : action === 'BLOCK'
+        ? 'bg-[#C81E1E]'
+        : 'bg-[#E4E7EC]'
+
+  const badgeBorderCls =
+    action === 'CLOAK'
+      ? 'border-[#BFDBFE]'
+      : action === 'BLOCK'
+        ? 'border-[#FECACA]'
+        : 'border-[#D0D5DD]'
+
+  const dotCls =
+    action === 'CLOAK'
+      ? 'bg-[#1B4FD8]'
+      : action === 'BLOCK'
+        ? 'bg-[#C81E1E]'
+        : action === 'PASS'
+          ? 'bg-[#0F766E]'
+          : 'bg-[#667085]'
+
+  const actionTextCls =
+    action === 'CLOAK'
+      ? 'text-[#1B4FD8]'
+      : action === 'BLOCK'
+        ? 'text-[#C81E1E]'
+        : 'text-[#111827]'
+
+  const stemStroke =
+    action === 'CLOAK' ? '#1B4FD8' : action === 'BLOCK' ? '#C81E1E' : '#98A2B3'
+
+  const beamGradient =
+    action === 'BLOCK'
+      ? 'linear-gradient(180deg, rgba(200,30,30,0) 0%, rgba(200,30,30,0.95) 50%, rgba(200,30,30,0) 100%)'
+      : 'linear-gradient(180deg, rgba(27,79,216,0) 0%, rgba(27,79,216,0.95) 50%, rgba(27,79,216,0) 100%)'
+
+  return (
+    <div
+      className={`relative w-px shrink-0 z-20 transition-colors duration-200 ${seamLineCls}`}
+      aria-label="棱镜折射边界"
+    >
+      {/* 240ms GPU-composited vertical optical scan pulse */}
+      {beamSeq > 0 && (
+        <div className="pointer-events-none absolute inset-y-0 -left-[1px] w-[3px] overflow-hidden">
+          <div
+            key={beamSeq}
+            className="w-full h-36 animate-prism-beam"
+            style={{ background: beamGradient }}
+          />
+        </div>
+      )}
+
+      {/* Architectural Verdict Bridge straddling the hairline with directional connectors */}
+      <div className="absolute left-1/2 -translate-x-1/2 top-[116px] flex items-center select-none">
+        {/* Left Incoming Connector Stem */}
+        <svg
+          width="16"
+          height="28"
+          viewBox="0 0 16 28"
+          fill="none"
+          aria-hidden="true"
+          className="w-[10px] xl:w-[16px] h-[28px] shrink-0"
+        >
+          <line x1="0" y1="9" x2="14" y2="9" stroke={stemStroke} strokeWidth="1.2" />
+          <polyline
+            points="10.5,5.5 14.5,9 10.5,12.5"
+            stroke={stemStroke}
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          {action === 'CLOAK' && (
+            <>
+              <line
+                x1="2"
+                y1="20"
+                x2="16"
+                y2="20"
+                stroke="#1B4FD8"
+                strokeOpacity="0.6"
+                strokeWidth="1"
+                strokeDasharray="2.5 2"
+              />
+              <polyline
+                points="5,17 1.5,20 5,23"
+                stroke="#1B4FD8"
+                strokeOpacity="0.7"
+                strokeWidth="1.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </>
+          )}
+        </svg>
+
+        {/* Central Architectural Prism Badge */}
+        <div
+          className={`w-[116px] bg-white border rounded-md px-2.5 py-2.5 shadow-sm text-center transition-colors duration-200 ${badgeBorderCls}`}
+        >
+          {inspect ? (
+            <>
+              <div className="flex items-center justify-center gap-1.5">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />
+                <span
+                  data-testid="decision-action-label"
+                  className={`text-[12px] font-semibold tracking-[0.04em] leading-none ${actionTextCls}`}
+                >
+                  {inspect.action}
+                </span>
+              </div>
+              <div className="mt-1.5 pt-1.5 border-t border-[#E4E7EC] font-mono text-[12px] text-[#475467] tabular-nums leading-none">
+                {totalMs.toFixed(2)} ms
+              </div>
+              {inspect.action === 'CLOAK' && cloaked?.effective_profile === 'tier_symbolic' && (
+                <div className="mt-1.5">
+                  <span
+                    title={SYMBOLIC_TOOLTIP}
+                    className="group/factor relative inline-block cursor-help font-sans text-[12px] font-medium text-[#0F766E] leading-none border-b border-dotted border-[#0F766E]/60 pb-0.5"
+                  >
+                    符号委派
+                    <span
+                      role="tooltip"
+                      className="pointer-events-none invisible opacity-0 group-hover/factor:visible group-hover/factor:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-[248px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
+                    >
+                      {SYMBOLIC_TOOLTIP}
+                    </span>
+                  </span>
+                </div>
+              )}
+              {inspect.action === 'CLOAK' &&
+                cloaked?.effective_profile !== 'tier_symbolic' &&
+                cloaked?.scale_factor != null && (
+                  <div className="mt-1.5">
+                    <span
+                      title={
+                        cloaked.effective_profile === 'same_magnitude'
+                          ? SAME_MAG_TOOLTIP
+                          : FACTOR_TOOLTIP
+                      }
+                      className="group/factor relative inline-block cursor-help font-sans text-[12px] font-medium text-[#1B4FD8] tabular-nums leading-none border-b border-dotted border-[#1B4FD8]/60 pb-0.5"
+                    >
+                      {cloaked.effective_profile === 'same_magnitude' ? '同量级' : '保形因子'}{' '}
+                      {cloaked.scale_factor.toFixed(2)}
+                      <span
+                        role="tooltip"
+                        className="pointer-events-none invisible opacity-0 group-hover/factor:visible group-hover/factor:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-[248px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
+                      >
+                        {cloaked.effective_profile === 'same_magnitude'
+                          ? SAME_MAG_TOOLTIP
+                          : FACTOR_TOOLTIP}
+                      </span>
+                    </span>
+                  </div>
+                )}
+              {inspect.action === 'BLOCK' && (
+                <div className="mt-1.5 font-mono text-[12px] font-medium text-[#C81E1E] tabular-nums leading-none">
+                  0 B 外发
+                </div>
+              )}
+              {inspect.action === 'PASS' && (
+                <div className="mt-1.5 text-[12px] font-medium text-[#0F766E] leading-none">
+                  透明放行
+                </div>
+              )}
+            </>
+          ) : running ? (
+            <div className="flex flex-col items-center gap-1.5 py-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8]" />
+              <span className="text-[12px] font-medium text-[#1B4FD8] leading-none">检测中</span>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5 py-0.5">
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <polygon
+                  points="10,2.5 17.5,16 2.5,16"
+                  stroke="#475467"
+                  strokeWidth="1.5"
+                  fill="#F6F8FA"
+                />
+                <line x1="10" y1="3" x2="10" y2="16" stroke="#1B4FD8" strokeWidth="1.2" />
+              </svg>
+              <span className="text-[12px] font-medium text-[#475467] leading-none">棱镜就绪</span>
+            </div>
+          )}
+        </div>
+
+        {/* Right Outbound Connector Stem */}
+        <svg
+          width="16"
+          height="28"
+          viewBox="0 0 16 28"
+          fill="none"
+          aria-hidden="true"
+          className="w-[10px] xl:w-[16px] h-[28px] shrink-0"
+        >
+          {action === 'BLOCK' ? (
+            <>
+              <line x1="0" y1="9" x2="10" y2="9" stroke="#C81E1E" strokeWidth="1.2" />
+              <line
+                x1="10.5"
+                y1="4"
+                x2="10.5"
+                y2="14"
+                stroke="#C81E1E"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </>
+          ) : (
+            <>
+              <line x1="0" y1="9" x2="14" y2="9" stroke={stemStroke} strokeWidth="1.2" />
+              <polyline
+                points="10.5,5.5 14.5,9 10.5,12.5"
+                stroke={stemStroke}
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+              {action === 'CLOAK' && (
+                <>
+                  <line
+                    x1="2"
+                    y1="20"
+                    x2="16"
+                    y2="20"
+                    stroke="#1B4FD8"
+                    strokeOpacity="0.6"
+                    strokeWidth="1"
+                    strokeDasharray="2.5 2"
+                  />
+                  <polyline
+                    points="5,17 1.5,20 5,23"
+                    stroke="#1B4FD8"
+                    strokeOpacity="0.7"
+                    strokeWidth="1.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+                </>
+              )}
+            </>
+          )}
+        </svg>
+      </div>
+    </div>
+  )
+})

@@ -1,0 +1,222 @@
+import { useCallback, useState } from 'react'
+import { Check, Copy, RefreshCw } from 'lucide-react'
+import { EnginesStatusResponse, SnippetsResponse } from '../../types'
+
+interface Props {
+  snippets: SnippetsResponse | null
+  snippetsError: boolean
+  engines: EnginesStatusResponse | null
+  onRetry: () => void
+}
+
+export function ProtocolSnippetsCard({ snippets, snippetsError, engines, onRetry }: Props) {
+  const [selectedToolId, setSelectedToolId] = useState<string>('cursor')
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+
+  const copyText = useCallback(async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedKey(key)
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800)
+    } catch {
+      // ignore clipboard errors in headless contexts
+    }
+  }, [])
+
+  const activeTool =
+    snippets?.tools.find((t) => t.id === selectedToolId) ?? snippets?.tools[0] ?? null
+
+  return (
+    <section className="lg:col-span-5 flex flex-col min-h-0 border border-[#E4E7EC] rounded-[6px] bg-[#F6F8FA] overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#E4E7EC] pb-5">
+        {/* 1. One-Click Client Config Generator */}
+        <div className="p-4 bg-white">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[13.5px] font-semibold text-[#111827]">主流 AI 工具一键配置</h2>
+            <span className="text-[12px] font-mono text-[#667085]">自动适配当前主机</span>
+          </div>
+
+          {snippetsError ? (
+            <div className="mt-3 p-3 rounded-[5px] bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-between text-[12px] text-[#C81E1E]">
+              <span>配置片段加载失败</span>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center gap-1 font-medium underline"
+              >
+                <RefreshCw className="w-3 h-3" />
+                重试
+              </button>
+            </div>
+          ) : !snippets ? (
+            <div className="mt-3 space-y-2 animate-pulse" aria-label="加载接入配置中">
+              <div className="flex gap-1.5">
+                <div className="h-7 w-24 rounded bg-[#F2F4F7]" />
+                <div className="h-7 w-28 rounded bg-[#F2F4F7]" />
+                <div className="h-7 w-24 rounded bg-[#F2F4F7]" />
+              </div>
+              <div className="h-28 rounded-[5px] bg-[#F2F4F7]" />
+            </div>
+          ) : (
+            <>
+              <div className="mt-2.5 flex flex-wrap gap-1.5" role="tablist" aria-label="客户端类型">
+                {snippets.tools.map((tool) => {
+                  const isActive = tool.id === activeTool?.id
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      data-testid={`tool-tab-${tool.id}`}
+                      onClick={() => setSelectedToolId(tool.id)}
+                      className={`h-7 px-2.5 rounded-[4px] text-[12px] font-medium border transition-colors ${
+                        isActive
+                          ? 'bg-[#EFF4FF] border-[#1B4FD8] text-[#1B4FD8]'
+                          : 'bg-white border-[#D0D5DD] text-[#344054] hover:border-[#98A2B3]'
+                      }`}
+                    >
+                      {tool.name}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {activeTool && (
+                <div className="mt-2">
+                  <div className="rounded-[5px] border border-[#E4E7EC] overflow-hidden bg-[#111827] text-[#F9FAFB]">
+                    <div className="px-3 py-1 bg-[#1F2937] border-b border-white/10 flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="font-mono text-[#D1D5DB] truncate">
+                        {activeTool.config_file}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="btn-copy-snippet"
+                        onClick={() => void copyText(activeTool.id, activeTool.snippet)}
+                        className="shrink-0 h-6 px-2 rounded-[4px] bg-white/10 hover:bg-white/20 text-white text-[11.5px] flex items-center gap-1 transition-colors"
+                      >
+                        {copiedKey === activeTool.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-[#34D399]" />
+                            <span>已复制</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>复制配置</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <pre className="px-3 py-2 text-[11.5px] font-mono leading-snug overflow-x-auto whitespace-pre">
+                      {activeTool.snippet}
+                    </pre>
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] text-[#475467] leading-snug">
+                    <span className="text-[#1B4FD8] font-medium mr-1">[{activeTool.protocol}]</span>
+                    {activeTool.note}
+                  </p>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* 2. Protocol Endpoints Summary */}
+        <div className="px-4 py-2.5">
+          <h2 className="text-[12.5px] font-semibold text-[#111827] mb-1.5">多协议接入端点</h2>
+          <div className="space-y-1 text-[11.5px] font-mono">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+              <span className="text-[#1B4FD8] font-semibold shrink-0">POST /mcp</span>
+              <span className="text-[#475467] font-sans truncate">
+                MCP {engines?.mcp.protocol_version ?? '2025-03-26'} Streamable HTTP（
+                {engines?.mcp.tools.length ?? 4} 工具）
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+              <span className="text-[#1B4FD8] font-semibold shrink-0">POST /v1/messages</span>
+              <span className="text-[#475467] font-sans truncate">
+                Anthropic 代理 + count_tokens（含 tools / tool_use / tool_result）
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+              <span className="text-[#1B4FD8] font-semibold shrink-0">
+                POST /v1/chat/completions
+              </span>
+              <span className="text-[#475467] font-sans truncate">
+                OpenAI 代理（自动会话绑定 + tools / tool_calls）
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Open-Source Detection Stack Live Status */}
+        <div className="px-4 py-2.5">
+          <h2 className="text-[12.5px] font-semibold text-[#111827] mb-1.5">
+            开源算法与分层防线状态
+          </h2>
+          <div className="space-y-1 text-[11.5px]">
+            <div className="flex items-center justify-between px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+              <span className="font-medium text-[#111827] truncate">
+                L0 确定性硬锁（PEM / DSN / 熵 / 校验和）
+              </span>
+              <span
+                className={`font-mono shrink-0 ${
+                  engines?.l0_deterministic.entropy_secret_guard === false
+                    ? 'text-[#B45309]'
+                    : 'text-[#0F766E]'
+                }`}
+              >
+                {engines?.l0_deterministic.entropy_secret_guard === false
+                  ? '高熵守卫已关'
+                  : '已启用 · 不可降级'}
+              </span>
+            </div>
+            {engines ? (
+              Object.entries(engines.oss_ner.backends).map(([key, info]) => {
+                const isActive = engines.oss_ner.active_backend === key
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-medium text-[#111827] shrink-0">{key}</span>
+                        {info.version && (
+                          <span className="font-mono text-[11px] text-[#667085] shrink-0">
+                            v{info.version}
+                          </span>
+                        )}
+                        {isActive && (
+                          <span className="px-1.5 py-0.5 text-[10.5px] rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium leading-none shrink-0">
+                            当前激活
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="text-[11px] text-[#667085] truncate mt-0.5"
+                        title={info.description}
+                      >
+                        {info.description}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 font-mono text-[11px] ${
+                        info.available ? 'text-[#0F766E]' : 'text-[#667085]'
+                      }`}
+                    >
+                      {info.available ? info.latency_budget_ms : '待下载权重'}
+                    </span>
+                  </div>
+                )
+              })
+            ) : (
+              <div className="h-20 rounded-[4px] bg-white border border-[#E4E7EC] animate-pulse" />
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}

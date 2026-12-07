@@ -1,27 +1,38 @@
-# Local secrets - NEVER pack into submission ZIP
+# Local secrets & Vault encryption keys - NEVER commit
 .env
 .env.*
 !.env.example
+.vault.key
+*.key
+*.pem
 
-# Python / Node artifacts
-.venv/
-__pycache__/
-*.pyc
-*.egg-info/
-.pytest_cache/
-node_modules/
-frontend/node_modules/
-
-# Evolution artifacts & temporary judge runs
-.judge_runs/
-*.zip
+# Runtime SQLite databases & persistent data directory
+backend/data/
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
-*.log
-*.pyo
+
+# Python & Node build / test caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+node_modules/
+frontend/node_modules/
+frontend/.vite/
 dist_tmp/
+
+# Logs, archives, and OS metadata
+.judge_runs/
+*.zip
+*.log
 .DS_Store
 Thumbs.db

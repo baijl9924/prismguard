@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
+import { Check, Copy } from 'lucide-react'
 import { RestoreTrace } from '../types'
 
 interface Props {
@@ -10,16 +11,50 @@ interface Props {
   activeIndex?: number | null
 }
 
-const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`)/g
 const NUMERIC_UNIT_RE =
   /(\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm))/g
 const IS_NUMERIC_UNIT_RE =
   /^\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm)$/
-const HEADING_RE = /^#{1,4}\s+(.*)$/
+const HEADING_RE = /^(#{1,4})\s+(.*)$/
 const UL_RE = /^\s*[-•*]\s+(.*)$/
 const OL_RE = /^\s*(\d+\.)\s+(.*)$/
 const HR_RE = /^\s*([-*_])\1{2,}\s*$/
+const BLOCKQUOTE_RE = /^\s*>\s?(.*)$/
+const FENCE_OPEN_RE = /^\s*(`{3,}|~{3,})\s*([a-zA-Z0-9_+#.-]*)\s*$/
+const TABLE_SEP_CELL_RE = /^:?-{2,}:?$/
 const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g
+
+// Ordered inline tokenizer:
+// 1. inline code (`...`)
+// 2. link ([text](url))
+// 3. bold+italic (***...***)
+// 4. bold (**...**)
+// 5. strikethrough (~~...~~)
+// 6. italic (*...*) — requires non-space edges to avoid matching bare multiplication
+const INLINE_MASTER_RE =
+  /(`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*)/g
+
+type TableAlign = 'left' | 'center' | 'right'
+
+type MarkdownBlock =
+  | { type: 'blank'; key: number }
+  | { type: 'hr'; key: number }
+  | { type: 'heading'; key: number; level: number; content: string }
+  | { type: 'ul'; key: number; content: string }
+  | { type: 'ol'; key: number; marker: string; content: string }
+  | { type: 'blockquote'; key: number; lines: string[] }
+  | { type: 'code'; key: number; lang: string; code: string }
+  | { type: 'table'; key: number; headers: string[]; aligns: TableAlign[]; rows: string[][] }
+  | { type: 'paragraph'; key: number; content: string }
+
+interface TraceRenderCtx {
+  traceMap: Map<string, RestoreTrace>
+  traceRegex: RegExp | null
+  variant: 'restored' | 'cloud'
+  activeOriginal: string | null
+  activeCloaked: string | null
+  activeIndex: number | null
+}
 
 function getTraceKindLabel(kind: RestoreTrace['kind']): string {
   switch (kind) {
@@ -37,7 +72,193 @@ function getTraceKindLabel(kind: RestoreTrace['kind']): string {
   }
 }
 
-function renderNumericUnitsNoBreak(text: string, keyPrefix: string): React.ReactNode[] {
+/** Strictly allow ONLY http:// and https:// URLs; reject javascript:, data:, vbscript:, etc. */
+export function getSafeHttpUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim()
+  if (!/^https?:\/\//i.test(trimmed)) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function splitTableRow(line: string): string[] {
+  let trimmed = line.trim()
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1)
+  const cells: string[] = []
+  let current = ''
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
+      current += '|'
+      i += 1
+    } else if (trimmed[i] === '|') {
+      cells.push(current.trim())
+      current = ''
+    } else {
+      current += trimmed[i]
+    }
+  }
+  cells.push(current.trim())
+  return cells
+}
+
+function parseTableAlignments(sepLine: string): TableAlign[] | null {
+  if (!sepLine.includes('|')) return null
+  const cells = splitTableRow(sepLine)
+  if (cells.length === 0) return null
+  const aligns: TableAlign[] = []
+  for (const raw of cells) {
+    const c = raw.trim()
+    if (!TABLE_SEP_CELL_RE.test(c)) return null
+    const left = c.startsWith(':')
+    const right = c.endsWith(':')
+    if (left && right) aligns.push('center')
+    else if (right) aligns.push('right')
+    else aligns.push('left')
+  }
+  return aligns
+}
+
+function parseMarkdownBlocks(text: string): MarkdownBlock[] {
+  const lines = text.split('\n')
+  const blocks: MarkdownBlock[] = []
+  let i = 0
+
+  while (i < lines.length) {
+    const rawLine = lines[i]
+    const line = rawLine.trimEnd()
+    const trimmed = line.trim()
+
+    if (!trimmed) {
+      blocks.push({ type: 'blank', key: i })
+      i += 1
+      continue
+    }
+
+    // 1. Fenced code block (handles unclosed fences during SSE streaming)
+    const fenceMatch = line.match(FENCE_OPEN_RE)
+    if (fenceMatch) {
+      const fenceMarker = fenceMatch[1]
+      const fenceChar = fenceMarker[0]
+      const fenceLen = fenceMarker.length
+      const lang = fenceMatch[2] || ''
+      const startKey = i
+      const codeLines: string[] = []
+      i += 1
+      while (i < lines.length) {
+        const cand = lines[i].trim()
+        if (
+          cand.length >= fenceLen &&
+          cand[0] === fenceChar &&
+          new RegExp(`^\\${fenceChar}{${fenceLen},}$`).test(cand)
+        ) {
+          i += 1
+          break
+        }
+        codeLines.push(lines[i])
+        i += 1
+      }
+      blocks.push({ type: 'code', key: startKey, lang, code: codeLines.join('\n') })
+      continue
+    }
+
+    // 2. Markdown table (header row + separator row + 0..N body rows)
+    if (line.includes('|') && i + 1 < lines.length) {
+      const aligns = parseTableAlignments(lines[i + 1].trimEnd())
+      if (aligns) {
+        const headers = splitTableRow(line)
+        const startKey = i
+        const rows: string[][] = []
+        i += 2
+        while (i < lines.length) {
+          const rowLine = lines[i].trimEnd()
+          if (!rowLine.trim() || !rowLine.includes('|')) break
+          if (FENCE_OPEN_RE.test(rowLine) || HEADING_RE.test(rowLine)) break
+          rows.push(splitTableRow(rowLine))
+          i += 1
+        }
+        const colCount = Math.max(headers.length, aligns.length)
+        const normHeaders = Array.from({ length: colCount }, (_, idx) => headers[idx] ?? '')
+        const normAligns = Array.from({ length: colCount }, (_, idx) => aligns[idx] ?? 'left')
+        const normRows = rows.map((r) => Array.from({ length: colCount }, (_, idx) => r[idx] ?? ''))
+        blocks.push({
+          type: 'table',
+          key: startKey,
+          headers: normHeaders,
+          aligns: normAligns,
+          rows: normRows,
+        })
+        continue
+      }
+    }
+
+    // 3. Blockquote (group consecutive > lines)
+    if (BLOCKQUOTE_RE.test(line)) {
+      const startKey = i
+      const qLines: string[] = []
+      while (i < lines.length) {
+        const qm = lines[i].trimEnd().match(BLOCKQUOTE_RE)
+        if (!qm) break
+        qLines.push(qm[1])
+        i += 1
+      }
+      blocks.push({ type: 'blockquote', key: startKey, lines: qLines })
+      continue
+    }
+
+    // 4. Horizontal rule
+    if (HR_RE.test(line)) {
+      blocks.push({ type: 'hr', key: i })
+      i += 1
+      continue
+    }
+
+    // 5. Heading
+    const hMatch = line.match(HEADING_RE)
+    if (hMatch) {
+      blocks.push({ type: 'heading', key: i, level: hMatch[1].length, content: hMatch[2] })
+      i += 1
+      continue
+    }
+
+    // 6. Unordered list item
+    const ulMatch = line.match(UL_RE)
+    if (ulMatch) {
+      blocks.push({ type: 'ul', key: i, content: ulMatch[1] })
+      i += 1
+      continue
+    }
+
+    // 7. Ordered list item
+    const olMatch = line.match(OL_RE)
+    if (olMatch) {
+      blocks.push({ type: 'ol', key: i, marker: olMatch[1], content: olMatch[2] })
+      i += 1
+      continue
+    }
+
+    // 8. Standard paragraph line
+    blocks.push({ type: 'paragraph', key: i, content: line })
+    i += 1
+  }
+
+  return blocks
+}
+
+function renderNumericUnitsNoBreak(
+  text: string,
+  keyPrefix: string,
+  inCode = false,
+): React.ReactNode[] {
+  if (inCode) {
+    return [<React.Fragment key={`${keyPrefix}-code`}>{text}</React.Fragment>]
+  }
   const parts = text.split(NUMERIC_UNIT_RE)
   return parts.map((part, idx) => {
     if (!part) return null
@@ -57,24 +278,22 @@ function renderNumericUnitsNoBreak(text: string, keyPrefix: string): React.React
 
 function renderInlineWithTraces(
   segment: string,
-  traceMap: Map<string, RestoreTrace>,
-  traceRegex: RegExp | null,
+  ctx: TraceRenderCtx,
   keyPrefix: string,
-  variant: 'restored' | 'cloud',
-  activeOriginal: string | null,
-  activeCloaked: string | null,
-  activeIndex: number | null,
+  options?: { stripStrayBold?: boolean; inCode?: boolean },
 ): React.ReactNode[] {
-  const cleanSegment = segment.replace(/\*\*/g, '')
+  const stripStrayBold = options?.stripStrayBold ?? true
+  const inCode = options?.inCode ?? false
+  const cleanSegment = stripStrayBold ? segment.replace(/\*\*/g, '') : segment
 
-  if (variant === 'cloud') {
-    if (!activeCloaked) {
-      return renderNumericUnitsNoBreak(cleanSegment, `${keyPrefix}-c`)
+  if (ctx.variant === 'cloud') {
+    if (!ctx.activeCloaked) {
+      return renderNumericUnitsNoBreak(cleanSegment, `${keyPrefix}-c`, inCode)
     }
-    const escaped = activeCloaked.replace(ESCAPE_RE, '\\$&')
+    const escaped = ctx.activeCloaked.replace(ESCAPE_RE, '\\$&')
     const parts = cleanSegment.split(new RegExp(`(${escaped})`, 'g'))
     return parts.map((part, idx) => {
-      if (part === activeCloaked) {
+      if (part === ctx.activeCloaked) {
         return (
           <span
             key={`${keyPrefix}-cm-${idx}`}
@@ -83,12 +302,12 @@ function renderInlineWithTraces(
             <span className={IS_NUMERIC_UNIT_RE.test(part) ? 'font-mono tabular-nums' : ''}>
               {part}
             </span>
-            {activeIndex != null && (
+            {ctx.activeIndex != null && (
               <span
                 aria-hidden="true"
                 className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-[3px] bg-[#1B4FD8] text-white font-mono text-[11px] font-semibold leading-none self-center tabular-nums select-none"
               >
-                {activeIndex}
+                {ctx.activeIndex}
               </span>
             )}
           </span>
@@ -96,28 +315,28 @@ function renderInlineWithTraces(
       }
       return (
         <React.Fragment key={`${keyPrefix}-co-${idx}`}>
-          {renderNumericUnitsNoBreak(part, `${keyPrefix}-co-${idx}`)}
+          {renderNumericUnitsNoBreak(part, `${keyPrefix}-co-${idx}`, inCode)}
         </React.Fragment>
       )
     })
   }
 
-  if (!traceRegex) {
-    return renderNumericUnitsNoBreak(cleanSegment, `${keyPrefix}-r`)
+  if (!ctx.traceRegex) {
+    return renderNumericUnitsNoBreak(cleanSegment, `${keyPrefix}-r`, inCode)
   }
 
-  const parts = cleanSegment.split(traceRegex)
+  const parts = cleanSegment.split(ctx.traceRegex)
   return parts.map((part, idx) => {
-    const tr = traceMap.get(part)
+    const tr = ctx.traceMap.get(part)
     if (!tr) {
       return (
         <React.Fragment key={`${keyPrefix}-${idx}`}>
-          {renderNumericUnitsNoBreak(part, `${keyPrefix}-rn-${idx}`)}
+          {renderNumericUnitsNoBreak(part, `${keyPrefix}-rn-${idx}`, inCode)}
         </React.Fragment>
       )
     }
 
-    const isLinked = Boolean(activeOriginal && part === activeOriginal)
+    const isLinked = Boolean(ctx.activeOriginal && part === ctx.activeOriginal)
     const isWarning = tr.kind === 'external_unscaled_warning'
     const isEntity = tr.kind === 'entity'
     const isSymbolic = tr.kind === 'symbolic_slot'
@@ -137,12 +356,12 @@ function renderInlineWithTraces(
         className={`group relative inline-flex items-baseline cursor-help tabular-nums whitespace-nowrap transition-colors animate-restore-flash ${tokenCls}`}
       >
         <span>{part}</span>
-        {isLinked && activeIndex != null && (
+        {isLinked && ctx.activeIndex != null && (
           <span
             aria-hidden="true"
             className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-[3px] bg-[#1B4FD8] text-white font-mono text-[11px] font-semibold leading-none self-center tabular-nums select-none"
           >
-            {activeIndex}
+            {ctx.activeIndex}
           </span>
         )}
         <span
@@ -163,62 +382,181 @@ function renderInlineWithTraces(
 
 function renderFormattedInline(
   line: string,
-  traceMap: Map<string, RestoreTrace>,
-  traceRegex: RegExp | null,
-  lineIdx: number,
-  variant: 'restored' | 'cloud',
-  activeOriginal: string | null,
-  activeCloaked: string | null,
-  activeIndex: number | null,
+  ctx: TraceRenderCtx,
+  keyPrefix: string,
 ): React.ReactNode[] {
-  const chunks = line.split(INLINE_TOKEN_RE)
+  const chunks = line.split(INLINE_MASTER_RE)
   return chunks.map((chunk, idx) => {
-    if (chunk.startsWith('**') && chunk.endsWith('**') && chunk.length > 4) {
-      const inner = chunk.slice(2, -2)
-      return (
-        <strong key={`b-${lineIdx}-${idx}`} className="font-semibold text-[#111827]">
-          {renderInlineWithTraces(
-            inner,
-            traceMap,
-            traceRegex,
-            `bi-${lineIdx}-${idx}`,
-            variant,
-            activeOriginal,
-            activeCloaked,
-            activeIndex,
-          )}
-        </strong>
-      )
-    }
+    if (!chunk) return null
+
+    // 1. Inline code (`...`) — preserve trace highlighting inside code spans
     if (chunk.startsWith('`') && chunk.endsWith('`') && chunk.length > 2) {
+      const inner = chunk.slice(1, -1)
       return (
         <code
-          key={`c-${lineIdx}-${idx}`}
+          key={`${keyPrefix}-code-${idx}`}
           className={
-            variant === 'cloud'
+            ctx.variant === 'cloud'
               ? 'px-1 py-0.5 mx-0.5 rounded bg-[#F3F4F6] border border-[#E4E7EC] font-mono text-[12px] text-[#111827]'
               : 'px-1.5 py-0.5 mx-0.5 rounded bg-[#F6F8FA] border border-[#E4E7EC] font-mono text-[12.5px] text-[#111827]'
           }
         >
-          {chunk.slice(1, -1)}
+          {renderInlineWithTraces(inner, ctx, `${keyPrefix}-ci-${idx}`, {
+            stripStrayBold: false,
+            inCode: true,
+          })}
         </code>
       )
     }
+
+    // 2. Markdown link [label](url) — strictly allow http:// and https:// only
+    if (chunk.startsWith('[') && chunk.includes('](') && chunk.endsWith(')')) {
+      const match = chunk.match(/^\[([^\]\n]+)\]\(([^)\s]+)\)$/)
+      if (match) {
+        const [, label, rawUrl] = match
+        const safeUrl = getSafeHttpUrl(rawUrl)
+        if (safeUrl) {
+          return (
+            <a
+              key={`${keyPrefix}-a-${idx}`}
+              href={safeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#1B4FD8] underline decoration-[#1B4FD8]/40 hover:decoration-[#1B4FD8] underline-offset-2 break-words"
+            >
+              {renderInlineWithTraces(label, ctx, `${keyPrefix}-ai-${idx}`)}
+            </a>
+          )
+        }
+        // Reject unsafe schemes (javascript:, data:, vbscript:, etc.) -> render inert text only
+        return (
+          <React.Fragment key={`${keyPrefix}-unsafe-${idx}`}>
+            {renderInlineWithTraces(label, ctx, `${keyPrefix}-ui-${idx}`)}
+          </React.Fragment>
+        )
+      }
+    }
+
+    // 3. Bold + Italic (***...***)
+    if (chunk.startsWith('***') && chunk.endsWith('***') && chunk.length > 6) {
+      const inner = chunk.slice(3, -3)
+      return (
+        <strong key={`${keyPrefix}-bi-${idx}`} className="font-semibold text-[#111827]">
+          <em className="italic">
+            {renderInlineWithTraces(inner, ctx, `${keyPrefix}-bii-${idx}`)}
+          </em>
+        </strong>
+      )
+    }
+
+    // 4. Bold (**...**)
+    if (chunk.startsWith('**') && chunk.endsWith('**') && chunk.length > 4) {
+      const inner = chunk.slice(2, -2)
+      return (
+        <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold text-[#111827]">
+          {renderInlineWithTraces(inner, ctx, `${keyPrefix}-binner-${idx}`)}
+        </strong>
+      )
+    }
+
+    // 5. Strikethrough (~~...~~)
+    if (chunk.startsWith('~~') && chunk.endsWith('~~') && chunk.length > 4) {
+      const inner = chunk.slice(2, -2)
+      return (
+        <del key={`${keyPrefix}-del-${idx}`} className="line-through text-[#667085]">
+          {renderInlineWithTraces(inner, ctx, `${keyPrefix}-deli-${idx}`)}
+        </del>
+      )
+    }
+
+    // 6. Italic (*...*)
+    if (chunk.startsWith('*') && chunk.endsWith('*') && chunk.length > 2) {
+      const inner = chunk.slice(1, -1)
+      return (
+        <em key={`${keyPrefix}-em-${idx}`} className="italic text-[#1F2937]">
+          {renderInlineWithTraces(inner, ctx, `${keyPrefix}-emi-${idx}`)}
+        </em>
+      )
+    }
+
     return (
-      <React.Fragment key={`t-${lineIdx}-${idx}`}>
-        {renderInlineWithTraces(
-          chunk,
-          traceMap,
-          traceRegex,
-          `ti-${lineIdx}-${idx}`,
-          variant,
-          activeOriginal,
-          activeCloaked,
-          activeIndex,
-        )}
+      <React.Fragment key={`${keyPrefix}-t-${idx}`}>
+        {renderInlineWithTraces(chunk, ctx, `${keyPrefix}-ti-${idx}`)}
       </React.Fragment>
     )
   })
+}
+
+const FencedCodeBlock = React.memo(function FencedCodeBlock({
+  lang,
+  code,
+  ctx,
+  blockKey,
+}: {
+  lang: string
+  code: string
+  ctx: TraceRenderCtx
+  blockKey: number
+}) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      // ignore clipboard errors in headless environments
+    }
+  }, [code])
+
+  const codeLines = code.split('\n')
+
+  return (
+    <div className="my-2 rounded-[5px] border border-[#E4E7EC] overflow-hidden bg-[#F8FAFC]">
+      <div className="h-7 px-3 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between gap-2 text-[11.5px]">
+        <span className="font-mono font-medium text-[#475467] uppercase tracking-[0.03em]">
+          {lang || 'code'}
+        </span>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="h-5 px-2 rounded-[3px] bg-white hover:bg-[#EFF4FF] border border-[#D0D5DD] hover:border-[#BFDBFE] text-[#344054] hover:text-[#1B4FD8] text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3 h-3 text-[#0F766E]" />
+              <span>已复制</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3 h-3" />
+              <span>复制</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-3 overflow-x-auto font-mono text-[12px] leading-[1.65] text-[#111827] bg-white">
+        <code>
+          {codeLines.map((ln, idx) => (
+            <React.Fragment key={`cb-${blockKey}-${idx}`}>
+              {renderInlineWithTraces(ln, ctx, `cb-${blockKey}-${idx}`, {
+                stripStrayBold: false,
+                inCode: true,
+              })}
+              {idx < codeLines.length - 1 ? '\n' : null}
+            </React.Fragment>
+          ))}
+        </code>
+      </pre>
+    </div>
+  )
+})
+
+function alignClass(align: TableAlign): string {
+  if (align === 'right') return 'text-right'
+  if (align === 'center') return 'text-center'
+  return 'text-left'
 }
 
 export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
@@ -247,9 +585,19 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
     return { traceMap: map, traceRegex: new RegExp(`(${escaped.join('|')})`, 'g') }
   }, [traces, variant])
 
+  const blocks = useMemo(() => (text ? parseMarkdownBlocks(text) : []), [text])
+
   if (!text) return null
 
-  const lines = text.split('\n')
+  const ctx: TraceRenderCtx = {
+    traceMap,
+    traceRegex,
+    variant,
+    activeOriginal,
+    activeCloaked,
+    activeIndex,
+  }
+
   const baseTextCls =
     variant === 'cloud'
       ? 'font-sans text-[13.5px] leading-[1.7] text-[#344054] prose-cjk'
@@ -257,97 +605,124 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
 
   return (
     <div className={`space-y-2 ${baseTextCls}`}>
-      {lines.map((rawLine, idx) => {
-        const line = rawLine.trimEnd()
-        if (!line.trim()) return <div key={idx} className="h-1" />
+      {blocks.map((block) => {
+        switch (block.type) {
+          case 'blank':
+            return <div key={block.key} className="h-1" />
 
-        if (HR_RE.test(line)) {
-          return <hr key={idx} className="border-t border-[#E4E7EC] my-2" />
-        }
+          case 'hr':
+            return <hr key={block.key} className="border-t border-[#E4E7EC] my-2" />
 
-        const hMatch = line.match(HEADING_RE)
-        if (hMatch) {
-          return (
-            <div
-              key={idx}
-              className={
-                variant === 'cloud'
-                  ? 'text-[14px] font-semibold text-[#111827] pt-1.5'
-                  : 'text-[15px] font-semibold text-[#111827] tracking-[-0.01em] pt-2'
-              }
-            >
-              {renderFormattedInline(
-                hMatch[1],
-                traceMap,
-                traceRegex,
-                idx,
-                variant,
-                activeOriginal,
-                activeCloaked,
-                activeIndex,
-              )}
-            </div>
-          )
-        }
+          case 'code':
+            return (
+              <FencedCodeBlock
+                key={block.key}
+                lang={block.lang}
+                code={block.code}
+                ctx={ctx}
+                blockKey={block.key}
+              />
+            )
 
-        const ulMatch = line.match(UL_RE)
-        if (ulMatch) {
-          return (
-            <div key={idx} className="flex items-start gap-2.5 pl-1">
-              <span className="mt-[10px] w-1.5 h-1.5 rounded-full bg-[#667085] shrink-0" />
-              <div className="flex-1 min-w-0">
-                {renderFormattedInline(
-                  ulMatch[1],
-                  traceMap,
-                  traceRegex,
-                  idx,
-                  variant,
-                  activeOriginal,
-                  activeCloaked,
-                  activeIndex,
-                )}
+          case 'table':
+            return (
+              <div
+                key={block.key}
+                className="my-2 overflow-x-auto border border-[#E4E7EC] rounded-[5px] bg-white"
+              >
+                <table className="w-full border-collapse text-[12.5px] leading-[1.55]">
+                  <thead>
+                    <tr className="bg-[#F6F8FA] border-b border-[#E4E7EC] text-[#475467]">
+                      {block.headers.map((header, cIdx) => (
+                        <th
+                          key={`th-${block.key}-${cIdx}`}
+                          className={`py-2 px-3 font-medium whitespace-nowrap ${alignClass(block.aligns[cIdx])}`}
+                        >
+                          {renderFormattedInline(header, ctx, `th-${block.key}-${cIdx}`)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F0F2F5]">
+                    {block.rows.map((row, rIdx) => (
+                      <tr key={`tr-${block.key}-${rIdx}`} className="hover:bg-[#FAFBFD]">
+                        {row.map((cell, cIdx) => (
+                          <td
+                            key={`td-${block.key}-${rIdx}-${cIdx}`}
+                            className={`py-2 px-3 text-[#111827] align-top ${alignClass(block.aligns[cIdx])}`}
+                          >
+                            {renderFormattedInline(cell, ctx, `td-${block.key}-${rIdx}-${cIdx}`)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </div>
-          )
-        }
+            )
 
-        const olMatch = line.match(OL_RE)
-        if (olMatch) {
-          return (
-            <div key={idx} className="flex items-start gap-2">
-              <span className="w-5 text-right font-mono text-[13px] text-[#475467] shrink-0 tabular-nums leading-[1.7]">
-                {olMatch[1]}
-              </span>
-              <div className="flex-1 min-w-0">
-                {renderFormattedInline(
-                  olMatch[2],
-                  traceMap,
-                  traceRegex,
-                  idx,
-                  variant,
-                  activeOriginal,
-                  activeCloaked,
-                  activeIndex,
+          case 'blockquote':
+            return (
+              <blockquote
+                key={block.key}
+                className="border-l-2 border-[#1B4FD8]/45 bg-[#F8FAFC] pl-3.5 pr-3 py-2 my-2 rounded-r-[4px] text-[#344054] space-y-1"
+              >
+                {block.lines.map((qLine, qIdx) =>
+                  qLine.trim() ? (
+                    <p key={`bq-${block.key}-${qIdx}`}>
+                      {renderFormattedInline(qLine, ctx, `bq-${block.key}-${qIdx}`)}
+                    </p>
+                  ) : (
+                    <div key={`bq-${block.key}-${qIdx}`} className="h-1" />
+                  ),
                 )}
-              </div>
-            </div>
-          )
-        }
+              </blockquote>
+            )
 
-        return (
-          <p key={idx}>
-            {renderFormattedInline(
-              line,
-              traceMap,
-              traceRegex,
-              idx,
-              variant,
-              activeOriginal,
-              activeCloaked,
-              activeIndex,
-            )}
-          </p>
-        )
+          case 'heading': {
+            const hCls =
+              variant === 'cloud'
+                ? 'text-[14px] font-semibold text-[#111827] pt-1.5'
+                : block.level <= 2
+                  ? 'text-[15.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-2'
+                  : 'text-[14.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-1.5'
+            return (
+              <div key={block.key} className={hCls}>
+                {renderFormattedInline(block.content, ctx, `h-${block.key}`)}
+              </div>
+            )
+          }
+
+          case 'ul':
+            return (
+              <div key={block.key} className="flex items-start gap-2.5 pl-1">
+                <span className="mt-[10px] w-1.5 h-1.5 rounded-full bg-[#667085] shrink-0" />
+                <div className="flex-1 min-w-0">
+                  {renderFormattedInline(block.content, ctx, `ul-${block.key}`)}
+                </div>
+              </div>
+            )
+
+          case 'ol':
+            return (
+              <div key={block.key} className="flex items-start gap-2">
+                <span className="w-5 text-right font-mono text-[13px] text-[#475467] shrink-0 tabular-nums leading-[1.7]">
+                  {block.marker}
+                </span>
+                <div className="flex-1 min-w-0">
+                  {renderFormattedInline(block.content, ctx, `ol-${block.key}`)}
+                </div>
+              </div>
+            )
+
+          case 'paragraph':
+          default:
+            return (
+              <p key={block.key}>
+                {renderFormattedInline(block.content, ctx, `p-${block.key}`)}
+              </p>
+            )
+        }
       })}
     </div>
   )

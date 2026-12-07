@@ -1,4 +1,4 @@
-"""Enterprise Sensitive Knowledge Base Store (Simulated PV Enterprise Assets).
+"""Enterprise Sensitive Knowledge Base Store (SQLite WAL Persistent + Multi-Worker Versioned Hot-Reload).
 
 All built-in enterprise entities, process terms, and prototypes are synthetic/simulated
 photovoltaic manufacturing data designed for the 2026 Lingzhu Cup Track 07-2.
@@ -9,11 +9,25 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
+import random
+import sqlite3
 import threading
+import time
 import uuid
-from typing import Iterable
+from pathlib import Path
+from typing import Callable, Iterable, TypeVar
 
 from app.schemas import KBCategory, KBEntry
+
+_T = TypeVar("_T")
+
+
+def _is_sqlite_locked_error(exc: BaseException) -> bool:
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
 
 
 DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
@@ -132,6 +146,11 @@ DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
         "text": "内部产销协同备忘录、新产线首期产能分配给重点战略大客户的优先级排程",
         "note": "客户产销协同与产能分配原型（非工艺参数）",
     },
+    {
+        "category": "sensitive_prototype",
+        "text": "绝密并购与战略重组方案：秘密收购目标公司计划、裁撤研发部门与核心业务线人员优化名单",
+        "note": "企业绝密并购与裁撤重组原型",
+    },
     # --- L2: Public Benign Hard-Negative Whitelist (Pass) ---
     {
         "category": "public_whitelist",
@@ -180,32 +199,240 @@ DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
     },
     {
         "category": "public_whitelist",
-        "text": "公开学术教材中的集成电路晶体管物理、药理学靶向机理、锂电电化学与航空材料力学通用科普原理解释",
+        "text": "公开学术教材中的集成电路晶体管物理、药理学靶向机理、药剂学冻干干燥原理、材料热处理与合金基础知识、锂电电化学与航空材料力学通用科普原理解释",
         "note": "跨行业公开科普教材原型",
     },
 ]
 
 
+def _chmod_owner_only(path: Path) -> None:
+    try:
+        if path.exists():
+            os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 class KnowledgeBaseStore:
-    def __init__(self) -> None:
+    def __init__(self, db_path: Path | str | None = None) -> None:
         self._lock = threading.RLock()
+        self._db_path: Path | None = Path(db_path) if db_path is not None else None
+        self._conn: sqlite3.Connection | None = None
         self._entries: dict[str, KBEntry] = {}
-        self.reset_defaults()
+        self._version: int = 1
+        self._cached_db_version: int = -1
+
+        if self._db_path is not None:
+            self._init_sqlite()
+        else:
+            self.reset_defaults()
+
+    def _init_sqlite(self) -> None:
+        assert self._db_path is not None
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        max_attempts = 8
+        last_exc: Exception | None = None
+
+        for attempt in range(max_attempts):
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = sqlite3.connect(
+                    str(self._db_path),
+                    timeout=10.0,
+                    isolation_level=None,
+                    check_same_thread=False,
+                )
+                # Set busy_timeout BEFORE switching journal_mode=WAL so concurrent cold-start workers wait cleanly
+                conn.execute("PRAGMA busy_timeout=10000")
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=NORMAL")
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS kb_entries (
+                        id TEXT PRIMARY KEY,
+                        category TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        note TEXT NOT NULL DEFAULT '',
+                        created_order INTEGER NOT NULL DEFAULT 0,
+                        UNIQUE(category, text)
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS kb_meta (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        version INTEGER NOT NULL DEFAULT 1,
+                        initialized INTEGER NOT NULL DEFAULT 0
+                    )
+                    """
+                )
+                _chmod_owner_only(self._db_path)
+
+                # Race-safe one-time seeding across concurrent OS workers
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("INSERT OR IGNORE INTO kb_meta (id, version, initialized) VALUES (1, 1, 0)")
+                row = conn.execute("SELECT version, initialized FROM kb_meta WHERE id = 1").fetchone()
+                initialized = int(row[1]) if row else 0
+                cnt_row = conn.execute("SELECT COUNT(*) FROM kb_entries").fetchone()
+                count = int(cnt_row[0]) if cnt_row else 0
+                if initialized == 0 and count == 0:
+                    for idx, item in enumerate(DEFAULT_KB_ENTRIES, start=1):
+                        conn.execute(
+                            "INSERT OR IGNORE INTO kb_entries (id, category, text, note, created_order) VALUES (?, ?, ?, ?, ?)",
+                            (f"kb_{idx:03d}", item["category"], item["text"], item.get("note", ""), idx),
+                        )
+                    conn.execute("UPDATE kb_meta SET initialized = 1 WHERE id = 1")
+                elif initialized == 0:
+                    conn.execute("UPDATE kb_meta SET initialized = 1 WHERE id = 1")
+                conn.execute("COMMIT")
+
+                self._conn = conn
+                self._sync_from_db_locked(force=True)
+                return
+            except sqlite3.OperationalError as exc:
+                if conn is not None:
+                    try:
+                        if conn.in_transaction:
+                            conn.execute("ROLLBACK")
+                    except Exception:
+                        pass
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                if _is_sqlite_locked_error(exc) and attempt + 1 < max_attempts:
+                    last_exc = exc
+                    time.sleep(min(0.4, 0.03 * (2**attempt)) + random.uniform(0.0, 0.02))
+                    continue
+                raise
+            except Exception:
+                if conn is not None:
+                    try:
+                        if conn.in_transaction:
+                            conn.execute("ROLLBACK")
+                    except Exception:
+                        pass
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                raise
+
+        if last_exc is not None:
+            raise last_exc
+
+    def _run_tx_locked(self, fn: Callable[[sqlite3.Connection], _T]) -> _T:
+        assert self._conn is not None
+        max_attempts = 6
+        for attempt in range(max_attempts):
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                res = fn(self._conn)
+                self._conn.execute("COMMIT")
+                return res
+            except sqlite3.OperationalError as exc:
+                try:
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                if _is_sqlite_locked_error(exc) and attempt + 1 < max_attempts:
+                    time.sleep(min(0.4, 0.03 * (2**attempt)) + random.uniform(0.0, 0.02))
+                    continue
+                raise
+            except Exception:
+                try:
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                raise
+        raise sqlite3.OperationalError("database is locked after retries")
+
+    def _sync_from_db_locked(self, *, force: bool = False) -> int:
+        if self._conn is None:
+            return self._version
+        for attempt in range(5):
+            try:
+                row = self._conn.execute("SELECT version FROM kb_meta WHERE id = 1").fetchone()
+                db_ver = int(row[0]) if row else 1
+                if force or db_ver != self._cached_db_version:
+                    rows = self._conn.execute(
+                        "SELECT id, category, text, note FROM kb_entries ORDER BY created_order ASC, rowid ASC"
+                    ).fetchall()
+                    self._entries = {
+                        r[0]: KBEntry(id=r[0], category=r[1], text=r[2], note=r[3])  # type: ignore[arg-type]
+                        for r in rows
+                    }
+                    self._cached_db_version = db_ver
+                    self._version = db_ver
+                return db_ver
+            except sqlite3.OperationalError as exc:
+                if _is_sqlite_locked_error(exc) and attempt < 4:
+                    time.sleep(0.02 * (2**attempt))
+                    continue
+                raise
+        return self._version
+
+    def get_version(self) -> int:
+        """Return monotonic KB version (SQLite WAL cross-worker consistent in ~0.004ms)."""
+        with self._lock:
+            if self._conn is None:
+                return self._version
+            for attempt in range(5):
+                try:
+                    row = self._conn.execute("SELECT version FROM kb_meta WHERE id = 1").fetchone()
+                    db_ver = int(row[0]) if row else self._version
+                    self._version = db_ver
+                    return db_ver
+                except sqlite3.OperationalError as exc:
+                    if _is_sqlite_locked_error(exc) and attempt < 4:
+                        time.sleep(0.02 * (2**attempt))
+                        continue
+                    raise
+            return self._version
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
 
     def reset_defaults(self) -> None:
         with self._lock:
-            self._entries.clear()
-            for idx, item in enumerate(DEFAULT_KB_ENTRIES, start=1):
-                entry = KBEntry(
-                    id=f"kb_{idx:03d}",
-                    category=item["category"],  # type: ignore[arg-type]
-                    text=item["text"],
-                    note=item.get("note", ""),
-                )
-                self._entries[entry.id] = entry
+            if self._conn is None:
+                self._entries.clear()
+                for idx, item in enumerate(DEFAULT_KB_ENTRIES, start=1):
+                    entry = KBEntry(
+                        id=f"kb_{idx:03d}",
+                        category=item["category"],  # type: ignore[arg-type]
+                        text=item["text"],
+                        note=item.get("note", ""),
+                    )
+                    self._entries[entry.id] = entry
+                self._version += 1
+                return
+
+            def _do_reset(conn: sqlite3.Connection) -> None:
+                conn.execute("DELETE FROM kb_entries")
+                for idx, item in enumerate(DEFAULT_KB_ENTRIES, start=1):
+                    conn.execute(
+                        "INSERT INTO kb_entries (id, category, text, note, created_order) VALUES (?, ?, ?, ?, ?)",
+                        (f"kb_{idx:03d}", item["category"], item["text"], item.get("note", ""), idx),
+                    )
+                conn.execute("UPDATE kb_meta SET version = version + 1, initialized = 1 WHERE id = 1")
+
+            self._run_tx_locked(_do_reset)
+            self._sync_from_db_locked(force=True)
 
     def list_entries(self, category: KBCategory | None = None) -> list[KBEntry]:
         with self._lock:
+            if self._conn is not None:
+                self._sync_from_db_locked(force=False)
             vals = list(self._entries.values())
             if category:
                 return [e for e in vals if e.category == category]
@@ -215,45 +442,136 @@ class KnowledgeBaseStore:
         clean = text.strip()
         if not clean:
             raise ValueError("Knowledge base text cannot be empty")
+        clean_note = note.strip()
         with self._lock:
-            # Deduplicate identical category+text
-            for existing in self._entries.values():
-                if existing.category == category and existing.text == clean:
-                    return existing
-            entry = KBEntry(
-                id=f"kb_{uuid.uuid4().hex[:8]}",
-                category=category,
-                text=clean,
-                note=note.strip(),
-            )
-            self._entries[entry.id] = entry
+            if self._conn is None:
+                for existing in self._entries.values():
+                    if existing.category == category and existing.text == clean:
+                        return existing
+                entry = KBEntry(
+                    id=f"kb_{uuid.uuid4().hex[:8]}",
+                    category=category,
+                    text=clean,
+                    note=clean_note,
+                )
+                self._entries[entry.id] = entry
+                self._version += 1
+                return entry
+
+            def _do_add(conn: sqlite3.Connection) -> tuple[KBEntry, bool]:
+                existing_row = conn.execute(
+                    "SELECT id, category, text, note FROM kb_entries WHERE category = ? AND text = ?",
+                    (category, clean),
+                ).fetchone()
+                if existing_row is not None:
+                    return (
+                        KBEntry(
+                            id=existing_row[0],
+                            category=existing_row[1],  # type: ignore[arg-type]
+                            text=existing_row[2],
+                            note=existing_row[3],
+                        ),
+                        False,
+                    )
+                max_order_row = conn.execute("SELECT COALESCE(MAX(created_order), 0) FROM kb_entries").fetchone()
+                next_order = int(max_order_row[0]) + 1 if max_order_row else 1
+                new_entry = KBEntry(
+                    id=f"kb_{uuid.uuid4().hex[:8]}",
+                    category=category,
+                    text=clean,
+                    note=clean_note,
+                )
+                conn.execute(
+                    "INSERT INTO kb_entries (id, category, text, note, created_order) VALUES (?, ?, ?, ?, ?)",
+                    (new_entry.id, new_entry.category, new_entry.text, new_entry.note, next_order),
+                )
+                conn.execute("UPDATE kb_meta SET version = version + 1 WHERE id = 1")
+                return new_entry, True
+
+            entry, inserted = self._run_tx_locked(_do_add)
+            self._sync_from_db_locked(force=inserted)
             return entry
 
     def add_many(self, items: Iterable[tuple[KBCategory, str, str]]) -> list[KBEntry]:
         added: list[KBEntry] = []
         with self._lock:
-            for category, text, note in items:
-                clean = text.strip()
-                if not clean:
-                    continue
-                exists = any(
-                    e.category == category and e.text == clean for e in self._entries.values()
-                )
-                if exists:
-                    continue
-                entry = KBEntry(
-                    id=f"kb_{uuid.uuid4().hex[:8]}",
-                    category=category,
-                    text=clean,
-                    note=note.strip(),
-                )
-                self._entries[entry.id] = entry
-                added.append(entry)
-        return added
+            if self._conn is None:
+                for category, text, note in items:
+                    clean = text.strip()
+                    if not clean:
+                        continue
+                    exists = any(
+                        e.category == category and e.text == clean for e in self._entries.values()
+                    )
+                    if exists:
+                        continue
+                    entry = KBEntry(
+                        id=f"kb_{uuid.uuid4().hex[:8]}",
+                        category=category,
+                        text=clean,
+                        note=note.strip(),
+                    )
+                    self._entries[entry.id] = entry
+                    added.append(entry)
+                if added:
+                    self._version += 1
+                return added
+
+            item_list = list(items)
+
+            def _do_add_many(conn: sqlite3.Connection) -> list[KBEntry]:
+                batch_added: list[KBEntry] = []
+                max_order_row = conn.execute("SELECT COALESCE(MAX(created_order), 0) FROM kb_entries").fetchone()
+                next_order = int(max_order_row[0]) + 1 if max_order_row else 1
+                for category, text, note in item_list:
+                    clean = text.strip()
+                    if not clean:
+                        continue
+                    dup = conn.execute(
+                        "SELECT 1 FROM kb_entries WHERE category = ? AND text = ?",
+                        (category, clean),
+                    ).fetchone()
+                    if dup is not None:
+                        continue
+                    new_entry = KBEntry(
+                        id=f"kb_{uuid.uuid4().hex[:8]}",
+                        category=category,
+                        text=clean,
+                        note=note.strip(),
+                    )
+                    conn.execute(
+                        "INSERT INTO kb_entries (id, category, text, note, created_order) VALUES (?, ?, ?, ?, ?)",
+                        (new_entry.id, new_entry.category, new_entry.text, new_entry.note, next_order),
+                    )
+                    next_order += 1
+                    batch_added.append(new_entry)
+                if batch_added:
+                    conn.execute("UPDATE kb_meta SET version = version + 1 WHERE id = 1")
+                return batch_added
+
+            added = self._run_tx_locked(_do_add_many)
+            self._sync_from_db_locked(force=bool(added))
+            return added
 
     def delete_entry(self, entry_id: str) -> bool:
         with self._lock:
-            return self._entries.pop(entry_id, None) is not None
+            if self._conn is None:
+                removed = self._entries.pop(entry_id, None) is not None
+                if removed:
+                    self._version += 1
+                return removed
+
+            def _do_delete(conn: sqlite3.Connection) -> bool:
+                cur = conn.execute("DELETE FROM kb_entries WHERE id = ?", (entry_id,))
+                was_deleted = cur.rowcount > 0
+                if was_deleted:
+                    conn.execute("UPDATE kb_meta SET version = version + 1 WHERE id = 1")
+                return was_deleted
+
+            deleted = self._run_tx_locked(_do_delete)
+            if deleted:
+                self._sync_from_db_locked(force=True)
+            return deleted
 
     def parse_uploaded_bytes(self, filename: str, raw: bytes) -> list[tuple[KBCategory, str, str]]:
         content = raw.decode("utf-8-sig", errors="replace").strip()

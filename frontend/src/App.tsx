@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { fetchHealth, fetchPolicy, updatePolicy as apiUpdatePolicy } from './api/client'
 import { PolicyConfig } from './types'
 import { ConsolePage } from './pages/ConsolePage'
 
@@ -83,10 +84,10 @@ export default function App() {
 
   const refreshMeta = useCallback(async () => {
     try {
-      const [pRes, hRes] = await Promise.all([fetch('/api/policy'), fetch('/api/health')])
-      if (pRes.ok) setPolicy(await pRes.json())
-      if (hRes.ok) {
-        const h = await hRes.json()
+      const [pRes, hRes] = await Promise.allSettled([fetchPolicy(), fetchHealth()])
+      if (pRes.status === 'fulfilled') setPolicy(pRes.value)
+      if (hRes.status === 'fulfilled') {
+        const h = hRes.value
         setKbCount(h.kb_entries ?? 0)
         if (typeof h.demo_video_available === 'boolean') {
           setDemoAvailable(h.demo_video_available)
@@ -111,22 +112,8 @@ export default function App() {
   }, [showDemoModal])
 
   const updatePolicy = useCallback(async (patch: Partial<PolicyConfig>) => {
-    const res = await fetch('/api/policy', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    })
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`
-      try {
-        const errBody = await res.json()
-        if (errBody?.detail) detail = String(errBody.detail)
-      } catch {
-        // ignore JSON parse failure
-      }
-      throw new Error(detail)
-    }
-    setPolicy(await res.json())
+    const next = await apiUpdatePolicy(patch)
+    setPolicy(next)
   }, [])
 
   return (

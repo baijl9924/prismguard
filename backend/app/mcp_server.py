@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.cloak.sse_restorer import StreamRestorer
-from app.config import DATA_DIR, REPO_ROOT, settings
+from app.config import APP_VERSION, DATA_DIR, REPO_ROOT, settings
 from app.schemas import ArbiterMode, NumericCloakProfile, PolicyMode
 
 _VALID_NUMERIC_PROFILES = {"auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"}
@@ -350,7 +350,7 @@ class PrismMCPDispatcher:
                         "tools": {"listChanged": False},
                         "resources": {"subscribe": False, "listChanged": False},
                     },
-                    "serverInfo": {"name": "prismguard-mcp", "version": "3.1.0"},
+                    "serverInfo": {"name": "prismguard-mcp", "version": APP_VERSION},
                     "instructions": (
                         "PrismGuard local security gateway MCP server. Call prism_safe_read_file or "
                         "prism_cloak before sending sensitive enterprise text to cloud LLMs. "

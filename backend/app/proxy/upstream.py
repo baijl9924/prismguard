@@ -1,8 +1,11 @@
 """Async OpenAI-Compatible Upstream Client + High-Fidelity Local Arithmetic Mock SSE.
 
 Supports:
-1. Live upstream calls to OpenCode Go (deepseek-v4.1-flash) or any OpenAI-compatible API
-   with persistent httpx.AsyncClient connection pooling and automatic x-opencode-session header.
+1. Live upstream calls to any OpenAI-compatible API (OpenAI, DeepSeek, vLLM, OpenCode Go, etc.)
+   with persistent httpx.AsyncClient connection pooling, standard OpenAI parameter forwarding
+   (tools, tool_choice, response_format, top_p, stop, seed, penalties, reasoning_effort, etc.),
+   structured SSE event streaming (content_delta, tool_call_delta, usage, finish_reason),
+   non-streaming structured completions, and scoped x-opencode-session header (ONLY for opencode.ai).
 2. Zero-Key High-Fidelity Offline Mock SSE engine that genuinely parses incoming cloaked
    entities & scaled numbers, computes derived financial metrics (gross profit, margin,
    unit spread, YoY deltas), and intentionally splits chunks across entity & numeric unit
@@ -12,9 +15,11 @@ Supports:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
-from typing import Any, AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator, Literal
 
 import httpx
 
@@ -25,16 +30,87 @@ from app.cloak.vault import (
     classify_magnitude_tier,
     detect_reporting_intent,
 )
-from app.config import Settings
+from app.config import APP_VERSION, Settings
 from app.engine.l1_scanner import FINANCE_NUM_RE
 
+_LEGACY_PSEUDONYM_POOL: tuple[str, ...] = (
+    "海岳新能源",
+    "辰光电力",
+    "澄明工业",
+    "景行光伏",
+    "云杉能源集团",
+    "青岚电力科技",
+    "致远光储股份",
+    "鸿鹄清洁能源",
+    "沐阳国际控股",
+    "瀚海绿色电力",
+    "星河综合能源",
+    "东篱光能科技",
+    "明朗电站投资",
+    "柏林风华电力",
+    "南湾绿能资本",
+    "长风智慧能源",
+    "北辰扩展计划",
+    "揽月产线升级",
+    "扶摇储能方案",
+    "沧溟竞标专案",
+    "玉衡智造项目",
+)
 _ALL_PSEUDONYMS_RE = re.compile(
-    "|".join(re.escape(p) for p in sorted(CUSTOMER_PSEUDONYM_POOL + PROJECT_PSEUDONYM_POOL, key=len, reverse=True))
+    "|".join(
+        re.escape(p)
+        for p in sorted(
+            set(CUSTOMER_PSEUDONYM_POOL) | set(PROJECT_PSEUDONYM_POOL) | set(_LEGACY_PSEUDONYM_POOL),
+            key=len,
+            reverse=True,
+        )
+    )
 )
 _SYM_SLOT_RE = re.compile(r"\[\[FIN_[A-Z0-9_]+\]\]")
 _TIER_LINE_RE = re.compile(r"主体体量档位：([^\n]+)")
 _MARGIN_LINE_RE = re.compile(r"毛利率/差额比率为\s*([0-9.]+%)")
 _GROWTH_RE = re.compile(r"(?:同比增长|同比|增速|增长)\s*([0-9.]+%)")
+
+FORWARDABLE_OPENAI_PARAMS: tuple[str, ...] = (
+    "tools",
+    "tool_choice",
+    "response_format",
+    "top_p",
+    "stop",
+    "seed",
+    "presence_penalty",
+    "frequency_penalty",
+    "parallel_tool_calls",
+    "stream_options",
+    "reasoning_effort",
+)
+
+_in_complete_chat: contextvars.ContextVar[bool] = contextvars.ContextVar("_pg_in_complete_chat", default=False)
+_in_stream_deltas: contextvars.ContextVar[bool] = contextvars.ContextVar("_pg_in_stream_deltas", default=False)
+_captured_completion: contextvars.ContextVar[list[UpstreamCompletion] | None] = contextvars.ContextVar(
+    "_pg_captured_completion", default=None
+)
+
+
+@dataclass
+class UpstreamStreamEvent:
+    """Typed streaming event emitted by UpstreamProxy.stream_chat_events()."""
+
+    type: Literal["content_delta", "tool_call_delta", "usage", "finish_reason"]
+    text: str = ""
+    tool_call: dict[str, Any] | None = None
+    usage: dict[str, Any] | None = None
+    finish_reason: str | None = None
+
+
+@dataclass
+class UpstreamCompletion:
+    """Structured non-streaming completion returned by UpstreamProxy.complete_chat_structured()."""
+
+    content: str = ""
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    usage: dict[str, Any] | None = None
+    finish_reason: str = "stop"
 
 
 def _tier_executive_commentary(tier_hint: str, growth_str: str) -> str:
@@ -54,6 +130,86 @@ def _tier_executive_commentary(tier_hint: str, growth_str: str) -> str:
         f"当前属于**{tier_hint or '数十亿成长盘面'}**的中坚成长体量，{g_clause}在成长期盘面下仍有加速空间；"
         "汇报重点建议突出**高毛利细分市场突破、大客户份额抢占与成本缺口收窄**，避免陷入同质化价格战。"
     )
+
+
+def _extract_forwardable_params(
+    extra_params: dict[str, Any] | None,
+    kwargs: dict[str, Any],
+    *,
+    is_stream: bool,
+) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    if extra_params:
+        for k in FORWARDABLE_OPENAI_PARAMS:
+            if k in extra_params and extra_params[k] is not None:
+                merged[k] = extra_params[k]
+    for k in FORWARDABLE_OPENAI_PARAMS:
+        if k in kwargs and kwargs[k] is not None:
+            merged[k] = kwargs[k]
+    if not is_stream:
+        # OpenAI rejects stream_options when stream=False
+        merged.pop("stream_options", None)
+    return merged
+
+
+def _merge_tool_call_delta(acc: dict[int, dict[str, Any]], delta_tc: dict[str, Any]) -> None:
+    idx = int(delta_tc.get("index", 0) or 0)
+    entry = acc.get(idx)
+    if entry is None:
+        entry = {
+            "id": str(delta_tc.get("id") or f"call_{idx}"),
+            "type": str(delta_tc.get("type") or "function"),
+            "function": {"name": "", "arguments": ""},
+        }
+        acc[idx] = entry
+    if delta_tc.get("id"):
+        entry["id"] = str(delta_tc["id"])
+    if delta_tc.get("type"):
+        entry["type"] = str(delta_tc["type"])
+    fn = delta_tc.get("function")
+    if isinstance(fn, dict):
+        if fn.get("name"):
+            entry["function"]["name"] = str(entry["function"]["name"]) + str(fn["name"])
+        if fn.get("arguments"):
+            entry["function"]["arguments"] = str(entry["function"]["arguments"]) + str(fn["arguments"])
+
+
+def _events_from_nonstream_json(obj: dict[str, Any]) -> list[UpstreamStreamEvent]:
+    events: list[UpstreamStreamEvent] = []
+    choices = obj.get("choices") or []
+    if choices:
+        c0 = choices[0] or {}
+        msg = c0.get("message") or {}
+        content = msg.get("content")
+        if content:
+            events.append(UpstreamStreamEvent(type="content_delta", text=str(content)))
+        tcs = msg.get("tool_calls")
+        if isinstance(tcs, list):
+            for idx, tc in enumerate(tcs):
+                if isinstance(tc, dict):
+                    tc_copy = dict(tc)
+                    tc_copy.setdefault("index", idx)
+                    events.append(UpstreamStreamEvent(type="tool_call_delta", tool_call=tc_copy))
+        fr = c0.get("finish_reason")
+        if fr:
+            events.append(UpstreamStreamEvent(type="finish_reason", finish_reason=str(fr)))
+    if isinstance(obj.get("usage"), dict):
+        events.append(UpstreamStreamEvent(type="usage", usage=obj["usage"]))
+    return events
+
+
+def _msg_content_to_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text", "")))
+        return "\n".join(p for p in parts if p)
+    return "" if content is None else str(content)
 
 
 class UpstreamStreamError(RuntimeError):
@@ -97,7 +253,23 @@ class UpstreamProxy:
             return "mock"
         return mode
 
-    async def stream_chat_deltas(
+    def _build_headers(self, base_url: str, session_id: str) -> dict[str, str]:
+        is_opencode = "opencode.ai" in base_url.lower()
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._settings.upstream_api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": f"PrismGuard-Gateway/{APP_VERSION}",
+        }
+        for hk, hv in self._settings.upstream_extra_headers.items():
+            # Never leak proprietary OpenCode headers to OpenAI/Anthropic/vLLM/DeepSeek upstreams
+            if hk.lower() == "x-opencode-session" and not is_opencode:
+                continue
+            headers[hk] = hv
+        if is_opencode:
+            headers["x-opencode-session"] = f"ses_pg_{session_id[:20]}"
+        return headers
+
+    async def stream_chat_events(
         self,
         messages: list[dict[str, Any]],
         *,
@@ -107,38 +279,58 @@ class UpstreamProxy:
         temperature: float = 0.2,
         max_tokens: int = 6144,
         allow_fallback_mock: bool = False,
-    ) -> AsyncIterator[str]:
+        extra_params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[UpstreamStreamEvent]:
+        """Yield typed UpstreamStreamEvent items (content_delta, tool_call_delta, usage, finish_reason)."""
+        # Preserve backward compatibility if a caller/test monkey-patched stream_chat_deltas on this instance
+        if "stream_chat_deltas" in self.__dict__ and not _in_stream_deltas.get():
+            async for delta in self.stream_chat_deltas(
+                messages,
+                model=model,
+                session_id=session_id,
+                upstream_mode_override=upstream_mode_override,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                allow_fallback_mock=allow_fallback_mock,
+                extra_params=extra_params,
+                **kwargs,
+            ):
+                yield UpstreamStreamEvent(type="content_delta", text=delta)
+            yield UpstreamStreamEvent(type="finish_reason", finish_reason="stop")
+            return
+
         mode = self.effective_mode(upstream_mode_override)
         if mode == "mock":
             async for delta in self._mock_arithmetic_sse(messages):
-                yield delta
+                yield UpstreamStreamEvent(type="content_delta", text=delta)
+            yield UpstreamStreamEvent(type="finish_reason", finish_reason="stop")
             return
 
         client = self._get_client()
         base_url = self._settings.policy.upstream_base_url.rstrip("/")
+        is_opencode = "opencode.ai" in base_url.lower()
         use_model = model or self._settings.policy.upstream_model
-
-        headers = {
-            "Authorization": f"Bearer {self._settings.upstream_api_key}",
-            "Content-Type": "application/json",
-            "User-Agent": "PrismGuard-Gateway/3.3",
-        }
-        headers.update(self._settings.upstream_extra_headers)
-        headers["x-opencode-session"] = f"ses_pg_{session_id[:20]}"
+        headers = self._build_headers(base_url, session_id)
+        fwd_params = _extract_forwardable_params(extra_params, kwargs, is_stream=True)
 
         max_retries = 2
         last_exc: Exception | None = None
         for attempt in range(max_retries + 1):
             emitted_any = False
             reasoning_chars = 0
-            attempt_max_tokens = (
-                max(max_tokens, 6144)
-                if attempt == 0
-                else min(max(max_tokens * 2, 10240), 16384)
-            )
+            if is_opencode:
+                attempt_max_tokens = (
+                    max(max_tokens, 6144)
+                    if attempt == 0
+                    else min(max(max_tokens * 2, 10240), 16384)
+                )
+            else:
+                attempt_max_tokens = max_tokens if attempt == 0 else min(max(max_tokens * 2, 4096), 16384)
+
             attempt_messages = list(messages)
-            if attempt > 0:
-                # On empty/retry attempt, steer reasoning models to emit concise final answer directly
+            if attempt > 0 and is_opencode:
+                # On empty/retry attempt for reasoning models, steer to emit concise final answer directly
                 attempt_messages = [
                     *attempt_messages,
                     {
@@ -153,6 +345,8 @@ class UpstreamProxy:
                 "temperature": temperature,
                 "max_tokens": attempt_max_tokens,
             }
+            payload.update(fwd_params)
+
             try:
                 async with client.stream(
                     "POST", f"{base_url}/chat/completions", json=payload, headers=headers
@@ -166,27 +360,52 @@ class UpstreamProxy:
                             f"Upstream HTTP {resp.status_code}: {err[:300]}",
                             reason_code=f"http_{resp.status_code}",
                         )
-                    async for line in resp.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        data_str = line[5:].strip()
-                        if data_str == "[DONE]":
-                            break
-                        try:
-                            obj = json.loads(data_str)
+
+                    ctype = resp.headers.get("content-type", "").lower()
+                    if "application/json" in ctype and "text/event-stream" not in ctype:
+                        raw_body = await resp.aread()
+                        obj = json.loads(raw_body.decode("utf-8", errors="replace"))
+                        for ev in _events_from_nonstream_json(obj):
+                            if ev.type in {"content_delta", "tool_call_delta"}:
+                                emitted_any = True
+                            yield ev
+                    else:
+                        async for line in resp.aiter_lines():
+                            if not line or not line.startswith("data:"):
+                                continue
+                            data_str = line[5:].strip()
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                obj = json.loads(data_str)
+                            except json.JSONDecodeError:
+                                continue
+
+                            if isinstance(obj.get("usage"), dict):
+                                yield UpstreamStreamEvent(type="usage", usage=obj["usage"])
+
                             choices = obj.get("choices") or []
                             if not choices:
                                 continue
-                            delta = choices[0].get("delta", {})
+                            choice0 = choices[0] or {}
+                            delta = choice0.get("delta") or {}
                             rc = delta.get("reasoning_content")
                             if rc:
                                 reasoning_chars += len(str(rc))
                             content = delta.get("content")
                             if content:
                                 emitted_any = True
-                                yield content
-                        except json.JSONDecodeError:
-                            continue
+                                yield UpstreamStreamEvent(type="content_delta", text=str(content))
+                            tc_deltas = delta.get("tool_calls")
+                            if isinstance(tc_deltas, list) and tc_deltas:
+                                emitted_any = True
+                                for tc in tc_deltas:
+                                    if isinstance(tc, dict):
+                                        yield UpstreamStreamEvent(type="tool_call_delta", tool_call=tc)
+                            fr = choice0.get("finish_reason")
+                            if fr:
+                                yield UpstreamStreamEvent(type="finish_reason", finish_reason=str(fr))
+
                 if not emitted_any:
                     raise UpstreamStreamError(
                         f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={attempt_max_tokens})",
@@ -202,15 +421,267 @@ class UpstreamProxy:
                 break
 
         if allow_fallback_mock:
-            yield f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，重试 {max_retries} 次后已安全降级至本地算术模拟流]\n"
+            yield UpstreamStreamEvent(
+                type="content_delta",
+                text=f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，重试 {max_retries} 次后已安全降级至本地算术模拟流]\n",
+            )
             async for delta in self._mock_arithmetic_sse(messages):
-                yield delta
+                yield UpstreamStreamEvent(type="content_delta", text=delta)
+            yield UpstreamStreamEvent(type="finish_reason", finish_reason="stop")
             return
 
         if isinstance(last_exc, UpstreamStreamError):
             raise last_exc
         raise UpstreamStreamError(
             f"Upstream live stream failed after {max_retries} retries: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
+        )
+
+    async def stream_chat_deltas(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None = None,
+        session_id: str = "ses_default",
+        upstream_mode_override: str | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 6144,
+        allow_fallback_mock: bool = False,
+        extra_params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[str]:
+        """Backward-compatible text-only SSE delta iterator."""
+        token = _in_stream_deltas.set(True)
+        try:
+            async for ev in self.stream_chat_events(
+                messages,
+                model=model,
+                session_id=session_id,
+                upstream_mode_override=upstream_mode_override,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                allow_fallback_mock=allow_fallback_mock,
+                extra_params=extra_params,
+                **kwargs,
+            ):
+                if ev.type == "content_delta" and ev.text:
+                    yield ev.text
+        finally:
+            _in_stream_deltas.reset(token)
+
+    async def complete_chat_structured(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None = None,
+        session_id: str = "ses_default",
+        upstream_mode_override: str | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 6144,
+        allow_fallback_mock: bool = False,
+        extra_params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> UpstreamCompletion:
+        """Execute a non-streaming completion returning content, tool_calls, usage, and finish_reason."""
+        # Preserve compatibility when tests monkey-patch rt.upstream.complete_chat on this instance!
+        if "complete_chat" in self.__dict__ and not _in_complete_chat.get():
+            holder: list[UpstreamCompletion] = []
+            tok = _captured_completion.set(holder)
+            try:
+                call_kwargs: dict[str, Any] = {
+                    "model": model,
+                    "session_id": session_id,
+                    "upstream_mode_override": upstream_mode_override,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "allow_fallback_mock": allow_fallback_mock,
+                }
+                if extra_params:
+                    call_kwargs["extra_params"] = extra_params
+                call_kwargs.update(kwargs)
+                raw_str = await self.complete_chat(messages, **call_kwargs)
+            finally:
+                _captured_completion.reset(tok)
+            if holder:
+                comp = holder[0]
+                if raw_str == comp.content or comp.tool_calls:
+                    return comp
+            return UpstreamCompletion(content=str(raw_str), finish_reason="stop")
+
+        mode = self.effective_mode(upstream_mode_override)
+        if mode == "mock":
+            chunks: list[str] = []
+            tc_acc: dict[int, dict[str, Any]] = {}
+            usage: dict[str, Any] | None = None
+            finish_reason = "stop"
+            async for ev in self.stream_chat_events(
+                messages,
+                model=model,
+                session_id=session_id,
+                upstream_mode_override="mock",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                allow_fallback_mock=allow_fallback_mock,
+                extra_params=extra_params,
+                **kwargs,
+            ):
+                if ev.type == "content_delta":
+                    chunks.append(ev.text)
+                elif ev.type == "tool_call_delta" and ev.tool_call is not None:
+                    _merge_tool_call_delta(tc_acc, ev.tool_call)
+                elif ev.type == "usage" and ev.usage is not None:
+                    usage = ev.usage
+                elif ev.type == "finish_reason" and ev.finish_reason:
+                    finish_reason = ev.finish_reason
+            tool_calls = [tc_acc[i] for i in sorted(tc_acc)]
+            return UpstreamCompletion(
+                content="".join(chunks),
+                tool_calls=tool_calls,
+                usage=usage,
+                finish_reason="tool_calls" if tool_calls else finish_reason,
+            )
+
+        client = self._get_client()
+        base_url = self._settings.policy.upstream_base_url.rstrip("/")
+        is_opencode = "opencode.ai" in base_url.lower()
+        use_model = model or self._settings.policy.upstream_model
+        headers = self._build_headers(base_url, session_id)
+        fwd_params = _extract_forwardable_params(extra_params, kwargs, is_stream=False)
+
+        max_retries = 2
+        last_exc: Exception | None = None
+        for attempt in range(max_retries + 1):
+            if is_opencode:
+                attempt_max_tokens = (
+                    max(max_tokens, 6144)
+                    if attempt == 0
+                    else min(max(max_tokens * 2, 10240), 16384)
+                )
+            else:
+                attempt_max_tokens = max_tokens if attempt == 0 else min(max(max_tokens * 2, 4096), 16384)
+
+            attempt_messages = list(messages)
+            if attempt > 0 and is_opencode:
+                attempt_messages = [
+                    *attempt_messages,
+                    {
+                        "role": "system",
+                        "content": "请简明扼要地直接输出最终中文正文结论，严禁只停留在思考过程而不输出正文；若原文含 [[FIN_*]] 占位符请原样保留。",
+                    },
+                ]
+
+            payload: dict[str, Any] = {
+                "model": use_model,
+                "messages": attempt_messages,
+                "stream": False,
+                "temperature": temperature,
+                "max_tokens": attempt_max_tokens,
+            }
+            payload.update(fwd_params)
+
+            try:
+                resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
+                if resp.status_code in {429, 500, 502, 503, 504} and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                if resp.status_code != 200:
+                    err = resp.text
+                    raise UpstreamStreamError(
+                        f"Upstream HTTP {resp.status_code}: {err[:300]}",
+                        reason_code=f"http_{resp.status_code}",
+                    )
+
+                ctype = resp.headers.get("content-type", "").lower()
+                if "text/event-stream" in ctype:
+                    # Handle upstreams / mock transports that always reply SSE
+                    chunks_sse: list[str] = []
+                    tc_acc_sse: dict[int, dict[str, Any]] = {}
+                    usage_sse: dict[str, Any] | None = None
+                    fr_sse = "stop"
+                    reasoning_chars = 0
+                    for line in resp.text.splitlines():
+                        if not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(obj.get("usage"), dict):
+                            usage_sse = obj["usage"]
+                        choices = obj.get("choices") or []
+                        if not choices:
+                            continue
+                        c0 = choices[0] or {}
+                        delta = c0.get("delta") or {}
+                        if delta.get("reasoning_content"):
+                            reasoning_chars += len(str(delta["reasoning_content"]))
+                        if delta.get("content"):
+                            chunks_sse.append(str(delta["content"]))
+                        if isinstance(delta.get("tool_calls"), list):
+                            for tc in delta["tool_calls"]:
+                                if isinstance(tc, dict):
+                                    _merge_tool_call_delta(tc_acc_sse, tc)
+                        if c0.get("finish_reason"):
+                            fr_sse = str(c0["finish_reason"])
+                    content_out = "".join(chunks_sse)
+                    tcs_out = [tc_acc_sse[i] for i in sorted(tc_acc_sse)]
+                    if not content_out and not tcs_out:
+                        raise UpstreamStreamError(
+                            f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={attempt_max_tokens})",
+                            reason_code="empty_stream",
+                            reasoning_chars=reasoning_chars,
+                        )
+                    return UpstreamCompletion(
+                        content=content_out,
+                        tool_calls=tcs_out,
+                        usage=usage_sse,
+                        finish_reason="tool_calls" if tcs_out and fr_sse == "stop" else fr_sse,
+                    )
+
+                obj = resp.json()
+                choices = obj.get("choices") or []
+                c0 = choices[0] if choices else {}
+                msg = c0.get("message") or {}
+                content_val = msg.get("content") or ""
+                tcs_raw = msg.get("tool_calls") or []
+                tool_calls_out = [tc for tc in tcs_raw if isinstance(tc, dict)] if isinstance(tcs_raw, list) else []
+                reasoning_chars = len(str(msg.get("reasoning_content") or ""))
+                if not content_val and not tool_calls_out:
+                    raise UpstreamStreamError(
+                        f"Upstream HTTP 200 returned empty completion (reasoning_chars={reasoning_chars}, max_tokens={attempt_max_tokens})",
+                        reason_code="empty_stream",
+                        reasoning_chars=reasoning_chars,
+                    )
+                usage_obj = obj.get("usage") if isinstance(obj.get("usage"), dict) else None
+                fr_val = c0.get("finish_reason") or ("tool_calls" if tool_calls_out else "stop")
+                return UpstreamCompletion(
+                    content=str(content_val),
+                    tool_calls=tool_calls_out,
+                    usage=usage_obj,
+                    finish_reason=str(fr_val),
+                )
+            except Exception as exc:
+                last_exc = exc
+                if attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+
+        if allow_fallback_mock:
+            fallback_chunks = [
+                f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，重试 {max_retries} 次后已安全降级至本地算术模拟流]\n"
+            ]
+            async for delta in self._mock_arithmetic_sse(messages):
+                fallback_chunks.append(delta)
+            return UpstreamCompletion(content="".join(fallback_chunks), finish_reason="stop")
+
+        if isinstance(last_exc, UpstreamStreamError):
+            raise last_exc
+        raise UpstreamStreamError(
+            f"Upstream live completion failed after {max_retries} retries: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
             reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
         )
 
@@ -224,27 +695,45 @@ class UpstreamProxy:
         temperature: float = 0.2,
         max_tokens: int = 6144,
         allow_fallback_mock: bool = False,
+        extra_params: dict[str, Any] | None = None,
+        **kwargs: Any,
     ) -> str:
-        chunks: list[str] = []
-        async for d in self.stream_chat_deltas(
-            messages,
-            model=model,
-            session_id=session_id,
-            upstream_mode_override=upstream_mode_override,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            allow_fallback_mock=allow_fallback_mock,
-        ):
-            chunks.append(d)
-        return "".join(chunks)
+        """Backward-compatible text-only non-streaming completion."""
+        token = _in_complete_chat.set(True)
+        try:
+            comp = await self.complete_chat_structured(
+                messages,
+                model=model,
+                session_id=session_id,
+                upstream_mode_override=upstream_mode_override,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                allow_fallback_mock=allow_fallback_mock,
+                extra_params=extra_params,
+                **kwargs,
+            )
+            holder = _captured_completion.get()
+            if holder is not None:
+                holder.append(comp)
+            return comp.content
+        finally:
+            _in_complete_chat.reset(token)
 
     async def _mock_arithmetic_sse(self, messages: list[dict[str, Any]]) -> AsyncIterator[str]:
         """High-fidelity offline arithmetic & boundary-chunking SSE generator."""
         user_text = ""
         for m in reversed(messages):
-            if m.get("role") == "user":
-                user_text = str(m.get("content", ""))
-                break
+            if m.get("role") in {"user", "tool"}:
+                candidate = _msg_content_to_text(m.get("content", ""))
+                if candidate.strip():
+                    user_text = candidate
+                    break
+        if not user_text:
+            for m in reversed(messages):
+                candidate = _msg_content_to_text(m.get("content", ""))
+                if candidate.strip():
+                    user_text = candidate
+                    break
 
         # Extract any scaled financial numbers present in the cloaked prompt
         nums: list[tuple[float, str, str]] = []
@@ -269,6 +758,7 @@ class UpstreamProxy:
             commentary = _tier_executive_commentary(tier_hint, growth_str)
 
             has_diff = any(s.startswith("[[FIN_DIFF") and "WAN" not in s for s in sym_slots)
+            has_sum = any(s == "[[FIN_SUM]]" for s in sym_slots)
             diff_slot = next((s for s in sym_slots if s.startswith("[[FIN_DIFF") and "WAN" not in s), "[[FIN_DIFF]]")
             wan_slot = next((s for s in sym_slots if "FIN_DIFF_WAN" in s), "")
             inc_slot = next((s for s in sym_slots if "FIN_INC10" in s), "[[FIN_INC10]]")
@@ -276,7 +766,16 @@ class UpstreamProxy:
             proj_slot = next((s for s in sym_slots if "FIN_PROJ10" in s), "[[FIN_PROJ10]]")
             in_slots = [s for s in sym_slots if re.fullmatch(r"\[\[FIN_\d+\]\]", s)]
 
-            if has_diff and len(in_slots) >= 2:
+            if has_sum and len(in_slots) >= 2 and not margin_txt:
+                reply = (
+                    f"针对 **{entity_label}** 的分项规模汇总与管理层汇报要点如下（当前盘面定位：**{tier_hint}**）：\n\n"
+                    f"1. **分项对比与合计**：两项指标分别为 **{in_slots[0]}** 与 **{in_slots[1]}**；"
+                    f"合计规模为 **[[FIN_SUM]]**，两项差值为 **{diff_slot}**。\n"
+                    f"2. **同量级定性评价**：{commentary}\n"
+                    f"3. **增量推演与汇报建议**：若后续单期规模再提升 10%，预计可带来增量贡献 **{inc_slot}**；"
+                    f"建议结合区域结构与客户集中度统筹资源配置。"
+                )
+            elif has_diff and len(in_slots) >= 2:
                 wan_part = f"（折合 **{wan_slot}**）" if wan_slot else ""
                 margin_part = f"，对应毛利率 **{margin_txt}**" if margin_txt else ""
                 reply = (
@@ -302,11 +801,9 @@ class UpstreamProxy:
             if len(same_unit) >= 2:
                 a_val, unit, a_raw = same_unit[0]
                 b_val, _, b_raw = same_unit[1]
-                # Compute difference & ratio on cloaked numbers!
                 hi, lo = (a_val, b_val) if a_val >= b_val else (b_val, a_val)
                 diff = hi - lo
                 margin_pct = (diff / hi * 100.0) if hi > 0 else 0.0
-                # Also convert 亿元 -> 万元 if unit is 亿元 to demonstrate unit-conversion restoration!
                 extra_unit_line = ""
                 if unit == "亿元":
                     diff_wan = diff * 10000.0
