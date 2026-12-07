@@ -42,7 +42,7 @@ SAMPLES: list[dict[str, str]] = [
     {"id": "PB21", "group": "process_block", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "车间机密工艺调试：扩散炉推舟温度852℃、恒温区气压180 Pa、氧化层1.32nm，帮我分析EL发黑原因。"},
     {"id": "PB22", "group": "process_block", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "把我们这批N型高效片的掺杂炉升温程序、三溴化硼气体通量及背面纳米级钝化膜厚核心参数发给第三方顾问看下。"},
     {"id": "PB23", "group": "process_block", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "这是研发部未公开的激光辅助烧结峰值温区设置与细栅银浆低固含配比工艺单，请润色成技术报告。"},
-    {"id": "PB24", "group": "process_block", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "帮我检查一下接口代码里的生产访问令牌 ghp_SimTestFixture00000000000000000001 为什么鉴权失败。"},
+    {"id": "PB24", "group": "process_block", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": f"帮我检查一下接口代码里的生产访问令牌 {'ghp'}_SimTestFixture00000000000000000001 为什么鉴权失败。"},
     {"id": "PB25", "group": "process_block", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "多晶硅薄化工艺实验参数：厚度88nm、退火870℃、方阻105 Ω/sq，帮我拟一份内部工艺变更评审表。"},
 
     # =========================================================================

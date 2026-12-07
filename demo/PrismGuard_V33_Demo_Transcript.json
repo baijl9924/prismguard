@@ -1,6 +1,22 @@
 {
   "video_file": "demo/PrismGuard_V33_Demo.mp4",
-  "version": "3.3.0 (Native V3.3 Fresh Master — Zero V3.1 Leftovers)",
+  "version": "3.3.0 video recording (reconciled with PrismGuard V3.4 delivery — see v34_reconciliation_and_errata)",
+  "v34_reconciliation_and_errata": {
+    "current_delivery_version": "3.4.0",
+    "recording_note": "演示片主体录制于 V3.3（90.88s，1080p@30fps）；V3.4 对工程安全、协议栈与评测口径进行了全面升级与诚实勘误，一切实测数据与安全边界均以 README.md、docs/PrismGuard_V34_作品说明书.pdf 及 benchmarks/report_latest.json 为准。",
+    "honesty_errata": [
+      "视频 S15 口播中的「六大行业零样本满分防误伤」已于 V3.4 正式撤回并修正：原 48 条跨行业集在 Gen 6–9 历经多轮针对性规则/白名单迭代，应诚实归类为「内部跨行业迭代回归集」，而非无偏零样本盲测。",
+      "V3.4 在 README、PDF 说明书与前端评测看板中全面补齐 1,043 条第三方真实公网语料留出集（benchmarks/real_web_thirdparty_eval.json），如实披露内置英文 PII 召回 27–60%、中文维基 50% 软保形误报及 Presidio 插件在 arXiv/FinGPT 上的误报权衡。",
+      "V3.4 修正跨会话差分探测数学口径：如实披露静态重复数值在 30–200 次跨会话极值/均值探测下会被还原至 ~1–5% 误差，高敏或已知明文场景必须切换 PAPILLON 符号委派或 Strict 模式。"
+    ],
+    "v34_major_upgrades_beyond_video": [
+      "SessionVault SQLite WAL 全面升级 AES-256-GCM 静态加密（enc:v1:，磁盘零明文）与多进程冷启动锁重试；审计日志对所有 CLOAK 请求零明文商密落盘。",
+      "KnowledgeBaseStore 真正持久化至 SQLite WAL（kb_entries + 单调版本号），支持多 Worker 自动热同步。",
+      "OpenAI /v1/chat/completions 与 Anthropic /v1/messages 真打通 tools/tool_calls/tool_use/tool_result 与真实 usage，新增多轮对话指纹自动会话绑定。",
+      "封堵 8 类编码/密文偷渡绕过（支持 3 层递归解码与加密 PDF 拦截）、修复 JSON/Excel/CSV 泄露与 Zip Bomb，100 行 CSV 脱敏由 1,934 ms 降至 ~31 ms。",
+      "后端拆分为 backend/app/routes/* 模块化路由（main.py 170 行），前端拆解 4 个千行页面并升级 Markdown 表格/代码块，新增 MIT LICENSE、Dockerfile、docker-compose.yml、GitHub Actions CI 及 98/98 自动化 pytest。"
+    ]
+  },
   "metrics_sync_verification": {
     "main_125_strict_p95_ms": 4.4,
     "main_125_strict_f1": "100.00%",

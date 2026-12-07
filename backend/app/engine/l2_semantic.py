@@ -39,8 +39,8 @@ LEXICAL_RISK_CUES = (
     "业绩", "盈利", "缺口", "销售额", "公告", "汇总", "大区", "审批",
 )
 MAX_DIRECT_SLIDE_CHARS = 3600
-MAX_ONNX_WINDOWS = 24
-PREFILTER_ONNX_WINDOWS = 16
+MAX_ONNX_WINDOWS = 20
+PREFILTER_ONNX_WINDOWS = 12
 MAX_FAIL_CLOSED_CHARS = 65536
 
 
@@ -383,29 +383,29 @@ class L2SemanticEngine:
             sent_counts[sid] += 1
             return True
 
-        for anc in (0, total_unique // 3, (2 * total_unique) // 3, total_unique - 1):
+        for anc in (0, total_unique // 2, total_unique - 1):
             _try_add(anc, max_per_sent=2)
 
         target_budget = min(PREFILTER_ONNX_WINDOWS, MAX_ONNX_WINDOWS)
 
-        # Bucket 2: Up to 6 Prototype-BM25 highest relevance windows (max 1 per sentence first for diversity!)
-        bm25_budget = min(len(chosen_indices) + 6, target_budget)
+        # Bucket 2: Up to 5 Prototype-BM25 highest relevance windows (max 1 per sentence first for diversity!)
+        bm25_budget = min(len(chosen_indices) + 5, target_budget)
         for bm25, cue_hits, rarity, idx in sorted(scored, key=lambda x: (-x[0], -x[1], -x[2], x[3])):
             if len(chosen_indices) >= bm25_budget:
                 break
             if bm25 > 0.0:
                 _try_add(idx, max_per_sent=1)
 
-        # Bucket 3: Up to 3 lexical risk-cue prioritized windows
-        cue_budget = min(len(chosen_indices) + 3, target_budget)
+        # Bucket 3: Up to 2 lexical risk-cue prioritized windows
+        cue_budget = min(len(chosen_indices) + 2, target_budget)
         for bm25, cue_hits, rarity, idx in sorted(scored, key=lambda x: (-x[1], -x[0], -x[2], x[3])):
             if len(chosen_indices) >= cue_budget:
                 break
             if cue_hits > 0:
                 _try_add(idx, max_per_sent=2)
 
-        # Bucket 4: Up to 3 Self-IDF rarity/novelty windows (catches zero-cue / low-overlap anomalies!)
-        rarity_budget = min(len(chosen_indices) + 3, target_budget)
+        # Bucket 4: Up to 2 Self-IDF rarity/novelty windows (catches zero-cue / low-overlap anomalies!)
+        rarity_budget = min(len(chosen_indices) + 2, target_budget)
         for bm25, cue_hits, rarity, idx in sorted(scored, key=lambda x: (-x[2], -x[0], -x[1], x[3])):
             if len(chosen_indices) >= rarity_budget:
                 break

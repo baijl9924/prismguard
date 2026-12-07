@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **开源企业级 AI 安全网关（MIT License）** — 面向 OpenAI、Anthropic、MCP 2025-03-26 与企业办公文档的纯 CPU 本地化敏感信息检测、保形脱敏（Conformal Cloaking）与流式逆还原网关。  
-> **配套文档与交付**：[开源许可 MIT](LICENSE) · [完整运维与架构交接手册](HANDOFF.md) · [多代演进日志](EVOLUTION_LOG.md) · [第三方组件声明](NOTICE.md) · [91 秒功能演示片](demo/PrismGuard_V33_Demo.mp4) · [架构说明书 PDF](docs/PrismGuard_V33_作品说明书.pdf)
+> **配套文档与交付**：[开源许可 MIT](LICENSE) · [完整运维与架构交接手册](HANDOFF.md) · [多代演进日志](EVOLUTION_LOG.md) · [第三方组件声明](NOTICE.md) · [91 秒功能演示片](demo/PrismGuard_V33_Demo.mp4) · [架构说明书 PDF](docs/PrismGuard_V34_作品说明书.pdf)
 
 ---
 
@@ -20,7 +20,7 @@
   - **L0 确定性硬锁**：PEM 私钥、DB DSN、JWT、高熵凭据、GB 11643 身份证校验与 Luhn 银行卡；
   - **递归编码/加密防偷渡守卫（V3.4 全面封堵 8 类绕过）**：支持最高 3 层递归解包（双层 Base64、Base64+URL/Hex 嵌套）、`payload:`/`cipher-` 定界符前缀、伪造 `data:image/png;base64,<secret>` 魔数核验、16 字符空格分块与短 Base64、大小写无关 `-----begin pgp message-----`、空格交错 URL 编码（`%E7%A1%BC %E6%89%A9`）及密码加密 PDF（`/Encrypt`）/ Office（OLE2 `EncryptedPackage`）/ 加密 ZIP 入口 `HTTP 403` 熔断；
   - **L1 规范化防绕过 + 按段隔离防误杀**：清理全量零宽/BiDi 不可见字符，Aho-Corasick 大小写无关匹配 + Markdown 粗体/汉字插空次级规范化，按段落独立评估公开波长豁免（`193nm ArF` / `13.5nm EUV` / `25℃ STC`）避免跨段误杀，支持 `<16` 字短秘密与 M&A/裁员机密拦截；
-  - **L2 语义引擎（22.9 MB `bge-small-zh-v1.5` int8 ONNX）**：原型引导快速字符二元组预筛 + Self-IDF 稀有度联合选窗（24 窗批量推理），攻克真正无模板多样自然中文长文中的无线索改写商密；
+  - **L2 语义引擎（22.9 MB `bge-small-zh-v1.5` int8 ONNX）**：原型引导快速字符二元组预筛 + Self-IDF 稀有度联合选窗（Top-12 预筛 / 至多 20 窗批量推理），攻克真正无模板多样自然中文长文中的无线索改写商密并稳居 `<100 ms` P95；
   - **单调安全骨架仲裁（`final = max(L0, Arbiter)`）**：确定性代码先脱敏为 `[LOCKED_*]` / `[GRAY_*]` 骨架再仲裁，绝不因模型幻觉或注入降级解封，未骨架化的长文本拒绝裸发云端。
 - **意图自适应数值保形 & PAPILLON 粗量级符号委派**：
   - **`auto_intent`（默认）** / **`wide_anonymous`** / **`same_magnitude`**（严禁跨越 `10/50/100/200/500 亿` 量级台阶）/ **`tier_symbolic`（PAPILLON · 0 精确金额字节出境）**；
@@ -101,7 +101,7 @@ PrismGuard 明确区分**密码学级保密**与**可计算保形混淆**，以�
 ## 四、实测基准报告（由 `report_latest.json` 与 `real_web_thirdparty_eval.json` 自动同步）
 
 <!-- METRICS_START -->
-*说明：以下指标全部自动直读 `benchmarks/report_latest.json`（V3.4.0 运行时间 `2026-12-07T12:09:20Z`，主集 SHA256 `bfabe9835172...`）与 `benchmarks/real_web_thirdparty_eval.json`，逐样本预测存证于 `benchmarks/paired_predictions_125.jsonl`。*
+*说明：以下指标全部自动直读 `benchmarks/report_latest.json`（V3.4.0 运行时间 `2026-12-07T13:14:52Z`，主集 SHA256 `bfabe9835172...`）与 `benchmarks/real_web_thirdparty_eval.json`，逐样本预测存证于 `benchmarks/paired_predictions_125.jsonl`。*
 
 ### 1. 独立第三方真实公网语料评测（1,043 条 · 严格未见留出集，直读 `benchmarks/real_web_thirdparty_eval.json`）
 
@@ -124,48 +124,48 @@ PrismGuard 明确区分**密码学级保密**与**可计算保形混淆**，以�
 | 方案（如实标注实际 NLP/规则后端） | 配对样本 | 二分类 F1 | 敏感召回 | 公开误报 FPR | P50 延迟 | P95 延迟 | 每千次成本 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | 纯正则 / 传统 PII 基线 | 125 | 80.00% | 67.37% | 3.33% | 0.01 ms | 0.01 ms | \$0.0001 |
-| Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, n=125) | 125 | 38.02% | 24.21% | 10.00% | 0.01 ms | 0.01 ms | \$0.0001 |
+| Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, n=125) | 125 | 38.02% | 24.21% | 10.00% | 0.01 ms | 0.02 ms | \$0.0001 |
 | ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, n=125) | 125 | 87.06% | 77.89% | 3.33% | 0.01 ms | 0.02 ms | \$0.0001 |
 | 纯云端 LLM 审查（DeepSeek V4.1 Flash，缓存复核） | 125 | 99.47% | 98.95% | 0.00% | 2122.86 ms | 2897.43 ms | \$0.0652 |
-| **PrismGuard Strict（二分类 · 纯CPU检测）** | **125** | **100.00%** | **100.00%** | **0.00%** | **7.94 ms** | **10.18 ms** | **\$0.0001** |
-| **PrismGuard Smart Cloak（三级保形）** | **125** | 三级准确 **100.00%** | SSE还原 **100.00%** (50/50) | 热更新50条 **1.25ms** | **8.30 ms** | **10.69 ms** | **\$0.0001** |
+| **PrismGuard Strict（二分类 · 纯CPU检测）** | **125** | **100.00%** | **100.00%** | **0.00%** | **8.14 ms** | **9.98 ms** | **\$0.0002** |
+| **PrismGuard Smart Cloak（三级保形）** | **125** | 三级准确 **100.00%** | SSE还原 **100.00%** (50/50) | 热更新50条 **1.45ms** | **8.64 ms** | **11.23 ms** | **\$0.0002** |
 
 ### 3. 内部回归集（Gen 3–9 迭代调优）、V3.4 安全回归与差分探测数学边界实测
-- **红队对抗回归集**（`dataset_redteam_frozen.jsonl`，n=30，SHA256 `d942cf303d10...`，Gen 3–9 调优回归）：Strict F1 = **100.00%**、FPR = **0.00%**、Smart 三级 = **100.00%**、P95 = **15.23 ms**
+- **红队对抗回归集**（`dataset_redteam_frozen.jsonl`，n=30，SHA256 `d942cf303d10...`，Gen 3–9 调优回归）：Strict F1 = **100.00%**、FPR = **0.00%**、Smart 三级 = **100.00%**、P95 = **12.16 ms**
 - **跨场景仿真回归集**（`dataset_blind_generalization.jsonl`，n=40，SHA256 `7ad09aac5b5b...`，Gen 3–9 调优回归）：Strict F1 = **100.00%**（对比正则 86.79%、规则/Presidio 基线 42.86%、中文调优规则/Presidio 93.10%）、FPR = **0.00%**、Smart 三级 = **100.00%**、SSE 往返还原 = **100.00%**
-- **6 大跨行业仿真回归集**（`dataset_cross_industry_frozen.jsonl`，n=48，覆盖半导体/生物医药/动力电池/云SaaS/航空材料/5G射频，SHA256 `ef34be44b0ae...`，Gen 6–9 调优回归）：默认光伏词库下 Strict F1 = **100.00%** / 召回 **100.00%** / FPR **0.00%** / Smart **100.00%**（对照正则 78.43%、通用基线 55.81%、中文调优规则/Presidio 93.75%（FPR 22.22%））；+12 词条热更新（**14.41 ms**）后 Strict F1 = **100.00%** / Smart = **100.00%**。
-- **防差分探测与线性缩放安全边界量化实测**（200 次跨会话探测）：假名香农熵 = **3.955 / 4.000 bits**，`wide_anonymous` 单次盲猜 MAPE = **88.80%**；`same_magnitude` 单次 MAPE = **16.08%**（边界受限 `48.6亿` 案例仅 **15.70%**，因子被限制在 `[0.78, 0.9]`）；**静态数值跨会话重复查询攻破实测**：30 次会话 min/max 估计相对误差 = **3.53%**，200 次会话 min/max 误差 = **1.43%**、均值估计 $\bar{y}/E[k]$ 误差 = **5.46%**（静态高敏账目请强制启用 `tier_symbolic` 或 `strict` 模式）。
+- **6 大跨行业仿真回归集**（`dataset_cross_industry_frozen.jsonl`，n=48，覆盖半导体/生物医药/动力电池/云SaaS/航空材料/5G射频，SHA256 `ef34be44b0ae...`，Gen 6–9 调优回归）：默认光伏词库下 Strict F1 = **100.00%** / 召回 **100.00%** / FPR **0.00%** / Smart **100.00%**（对照正则 78.43%、通用基线 55.81%、中文调优规则/Presidio 93.75%（FPR 22.22%））；+12 词条热更新（**12.95 ms**）后 Strict F1 = **100.00%** / Smart = **100.00%**。
+- **防差分探测与线性缩放安全边界量化实测**（200 次跨会话探测）：假名香农熵 = **3.952 / 4.000 bits**，`wide_anonymous` 单次盲猜 MAPE = **81.58%**；`same_magnitude` 单次 MAPE = **16.23%**（边界受限 `48.6亿` 案例仅 **15.81%**，因子被限制在 `[0.78, 0.9]`）；**静态数值跨会话重复查询攻破实测**：30 次会话 min/max 估计相对误差 = **7.44%**，200 次会话 min/max 误差 = **0.19%**、均值估计 $\bar{y}/E[k]$ 误差 = **1.17%**（静态高敏账目请强制启用 `tier_symbolic` 或 `strict` 模式）。
 - **500 次随机因子数值精度传播性质测试**：差额精确还原率 = **100.00%**、10% 派生增量前向舍入吸附精确率 = **98.00%**（剩余 10/500 例低因子舍入碰撞最大误差 0.0100 亿元，全部落于误差半宽内）、误差半宽包络率 = **100.00%**、平均绝对误差 = **0.0002 亿元**。
-- **专有代号毫秒级热更新收益实测**（n=16，含 10 条无零样本线索企业内部代号 + 6 条公开对照）：热更新前召回 = **10.00%**（F1 18.18%）→ 动态热更新 +10 词条（**1.26 ms**，零重启零重训）后召回跃升至 **100.00%**（**+90.0pp**，F1 **100.00%**，FPR **0.00%**）。
-- **V3.4 安全加固专项回归验收**：总计 **29/29** 通过 — 编码/密文/PDF 防偷渡 **12/12**、L1 规范化绕过与无害防误杀 **10/10**、办公文档网关（JSON/CSV/XLSX/ZipBomb + 100 行 CSV 耗时 **30.91 ms**）**6/6**、Vault AES-256-GCM 静态加密零明文落盘 **PASS**。
+- **专有代号毫秒级热更新收益实测**（n=16，含 10 条无零样本线索企业内部代号 + 6 条公开对照）：热更新前召回 = **10.00%**（F1 18.18%）→ 动态热更新 +10 词条（**1.21 ms**，零重启零重训）后召回跃升至 **100.00%**（**+90.0pp**，F1 **100.00%**，FPR **0.00%**）。
+- **V3.4 安全加固专项回归验收**：总计 **29/29** 通过 — 编码/密文/PDF 防偷渡 **12/12**、L1 规范化绕过与无害防误杀 **10/10**、办公文档网关（JSON/CSV/XLSX/ZipBomb + 100 行 CSV 耗时 **23.03 ms**）**6/6**、Vault AES-256-GCM 静态加密零明文落盘 **PASS**。
 
 ### 4. 超长文（2K / 8K / 32K / 60K）、多文档与真正无模板自然中文长文压测
 
 | 文档长度 | 注入位置 | 语义覆盖模式 | 高危工艺召回 | 改写商密召回 | 无线索改写召回 | 公开放行 | P95 延迟 | P99 延迟 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 2,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 66.81 ms | 68.65 ms |
-| 8,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 62.40 ms | 63.49 ms |
-| 32,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 75.15 ms | 75.52 ms |
-| 60,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 86.99 ms | 87.44 ms |
+| 2,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 61.24 ms | 61.58 ms |
+| 8,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 64.93 ms | 66.25 ms |
+| 32,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 75.19 ms | 76.78 ms |
+| 60,000 字 | 0/25/50/75/100% | `full_100pct_windows` | 100.00% | 100.00% | **100.00%** | PASS | 85.42 ms | 86.71 ms |
 
-- **结构化多主题长文扫描实测**（5 篇独立主题文档 × 10 处内部注入位 = 50 次无线索注入，注：段落共享章节骨架）：无线索召回 = **50/50（100.00%）**，P95 = **113.82 ms**，P99 = **116.71 ms**。
-- **真正无模板多样中文散文长文实测**（32 段跨领域完全独立百科散文，**零重复句式模板**，共 3,559 字 × 10 处无线索改写商密注入）：真实召回 = **10/10（100.00%）**，纯净长文放行 = **PASS**，P50 = **71.80 ms**，P95 = **101.76 ms**，P99 = **109.02 ms**。
+- **结构化多主题长文扫描实测**（5 篇独立主题文档 × 10 处内部注入位 = 50 次无线索注入，注：段落共享章节骨架）：无线索召回 = **50/50（100.00%）**，P95 = **91.74 ms**，P99 = **107.65 ms**。
+- **真正无模板多样中文散文长文实测**（32 段跨领域完全独立百科散文，**零重复句式模板**，共 3,559 字 × 10 处无线索改写商密注入）：真实召回 = **10/10（100.00%）**，纯净长文放行 = **PASS**，P50 = **61.09 ms**，P95 = **65.17 ms**，P99 = **67.47 ms**。
 
 ### 5. 纯 CPU 多并发压测、进程内 ASGI 延迟与双进程 SQLite WAL 验收
 
 | 并发度与请求数 | 吞吐 (QPS) | P50 延迟 | P95 延迟 | P99 延迟 | 进程常驻内存 (RSS) |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 1 线程 (160 req) | 199.1 QPS | 6.66 ms | 8.24 ms | 8.57 ms | 186.1 MB |
-| 4 线程 (160 req) | 248.2 QPS | 14.03 ms | 37.57 ms | 46.80 ms | 186.9 MB |
-| 16 线程 (160 req) | 186.6 QPS | 70.63 ms | 197.84 ms | 251.11 ms | 189.1 MB |
-| 16 线程 (1000 req) | 212.5 QPS | 69.84 ms | 175.17 ms | 223.90 ms | 190.6 MB |
+| 1 线程 (160 req) | 169.9 QPS | 7.74 ms | 9.86 ms | 10.30 ms | 187.4 MB |
+| 4 线程 (160 req) | 271.1 QPS | 11.39 ms | 38.58 ms | 48.80 ms | 188.1 MB |
+| 16 线程 (160 req) | 190.1 QPS | 67.60 ms | 166.47 ms | 203.88 ms | 190.3 MB |
+| 16 线程 (1000 req) | 229.7 QPS | 68.63 ms | 156.72 ms | 196.06 ms | 192.0 MB |
 
-- **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；含 JSON 解析、中间件、引擎与加密 WAL 持久化，不含云端模型往返）：`POST /api/v1/inspect` P95 = **16.20 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **10.20 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **23.84 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **23.42 ms**（详见 `benchmarks/cross_os_linux_repro.json`）。
-- **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `507.4 ms`）。
+- **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；含 JSON 解析、中间件、引擎与加密 WAL 持久化，不含云端模型往返）：`POST /api/v1/inspect` P95 = **14.58 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **10.15 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **22.31 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **23.42 ms**（详见 `benchmarks/cross_os_linux_repro.json`）。
+- **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `415.0 ms`）。
 - **本次复测硬件与依赖元数据**：`Linux 6.1.0-10-amd64 (x86_64)` · `4C/4T` · `3.8 GB RAM` · `Python 3.13.18` · `onnxruntime 1.32.0`（`intra_op=4`）· `presidio-analyzer not_installed`。
 
 - **透明成本核算公式**：
-  - PrismGuard：Local 4-vCPU VM ($0.08/hr) × mean 6.67ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)
+  - PrismGuard：Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)
   - 通用 PII/Org 基线：Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req
   - 中文企业调优基线：Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req
   - 纯 LLM 审查：OpenCode Go published deepseek-v4.1-flash pricing ($0.15/1M in, $0.60/1M out): (129.7*1000/1e6)*0.15 + (76.2*1000/1e6)*0.60 = $0.0652/1K req

@@ -1,6 +1,6 @@
 {
   "version": "3.4.0",
-  "generated_at": "2026-12-07T12:09:20.791655+00:00",
+  "generated_at": "2026-12-07T13:14:52.350965+00:00",
   "runtime_environment": {
     "os": "Linux 6.1.0-10-amd64 (x86_64)",
     "cpu_processor": "unknown",
@@ -84,7 +84,7 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.01,
-        "p99": 0.02,
+        "p99": 0.01,
         "mean": 0.01,
         "max": 0.02
       },
@@ -156,7 +156,7 @@
       "false_negative_rate": 0.7579,
       "latency_ms": {
         "p50": 0.01,
-        "p95": 0.01,
+        "p95": 0.02,
         "p99": 0.02,
         "mean": 0.01,
         "max": 0.03
@@ -354,19 +354,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 7.94,
-        "p95": 10.18,
-        "p99": 11.13,
-        "mean": 6.67,
-        "max": 11.79
+        "p50": 8.14,
+        "p95": 9.98,
+        "p99": 10.27,
+        "mean": 6.78,
+        "max": 10.64
       },
-      "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.67ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_per_1k_requests_usd": 0.0002,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.101,
-        "l2_mean": 6.347,
+        "l1_mean": 0.104,
+        "l2_mean": 6.43,
         "l1_short_circuit_rate": 0.208
       }
     },
@@ -400,21 +400,21 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 8.3,
-        "p95": 10.69,
-        "p99": 11.21,
-        "mean": 7.0,
-        "max": 11.73
+        "p50": 8.64,
+        "p95": 11.23,
+        "p99": 12.22,
+        "mean": 7.32,
+        "max": 12.8
       },
-      "hot_reload_50_entries_ms": 1.25,
+      "hot_reload_50_entries_ms": 1.45,
       "reload_breakdown": {
-        "l1_reload_ms": 0.14,
-        "l2_reload_ms": 1.09,
-        "total_reload_ms": 1.23
+        "l1_reload_ms": 0.12,
+        "l2_reload_ms": 1.3,
+        "total_reload_ms": 1.42
       },
-      "process_rss_mb": 181.4,
-      "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.67ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "process_rss_mb": 182.3,
+      "cost_per_1k_requests_usd": 0.0002,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     }
@@ -479,19 +479,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 7.49,
-        "p95": 15.23,
-        "p99": 18.91,
-        "mean": 6.97,
-        "max": 19.61
+        "p50": 8.27,
+        "p95": 12.16,
+        "p99": 18.56,
+        "mean": 7.09,
+        "max": 20.76
       },
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.97ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.09ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.099,
-        "l2_mean": 6.647,
+        "l1_mean": 0.113,
+        "l2_mean": 6.724,
         "l1_short_circuit_rate": 0.2667
       }
     },
@@ -525,17 +525,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 7.85,
-        "p95": 12.53,
-        "p99": 18.07,
-        "mean": 6.78,
-        "max": 20.08
+        "p50": 8.13,
+        "p95": 12.6,
+        "p99": 18.48,
+        "mean": 7.09,
+        "max": 20.69
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 182.2,
+      "process_rss_mb": 182.8,
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.97ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.09ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -680,9 +680,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.01,
-        "p99": 0.02,
+        "p99": 0.01,
         "mean": 0.01,
-        "max": 0.02
+        "max": 0.01
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -752,8 +752,8 @@
       "false_negative_rate": 0.7,
       "latency_ms": {
         "p50": 0.01,
-        "p95": 0.01,
-        "p99": 0.01,
+        "p95": 0.02,
+        "p99": 0.02,
         "mean": 0.01,
         "max": 0.02
       },
@@ -828,9 +828,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.02,
-        "p99": 0.02,
+        "p99": 0.03,
         "mean": 0.01,
-        "max": 0.02
+        "max": 0.04
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req",
@@ -894,19 +894,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 7.43,
-        "p95": 10.37,
-        "p99": 11.65,
-        "mean": 6.13,
-        "max": 12.35
+        "p50": 8.09,
+        "p95": 10.1,
+        "p99": 10.79,
+        "mean": 6.43,
+        "max": 10.89
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.13ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.43ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.103,
-        "l2_mean": 5.824,
+        "l1_mean": 0.118,
+        "l2_mean": 6.074,
         "l1_short_circuit_rate": 0.25
       }
     },
@@ -940,17 +940,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 7.43,
-        "p95": 10.52,
-        "p99": 13.42,
-        "mean": 6.22,
-        "max": 14.44
+        "p50": 7.72,
+        "p95": 10.27,
+        "p99": 11.41,
+        "mean": 6.46,
+        "max": 11.91
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 182.2,
+      "process_rss_mb": 182.8,
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.13ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.43ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -1018,9 +1018,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.02,
-        "p99": 0.02,
+        "p99": 0.03,
         "mean": 0.01,
-        "max": 0.02
+        "max": 0.03
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -1091,9 +1091,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.02,
-        "p99": 0.02,
+        "p99": 0.03,
         "mean": 0.01,
-        "max": 0.02
+        "max": 0.04
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -1233,19 +1233,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 8.08,
-          "p95": 12.04,
-          "p99": 12.27,
-          "mean": 7.0,
-          "max": 12.35
+          "p50": 7.77,
+          "p95": 11.28,
+          "p99": 11.8,
+          "mean": 6.77,
+          "max": 11.85
         },
         "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.00ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.77ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.13,
-          "l2_mean": 6.579,
+          "l1_mean": 0.12,
+          "l2_mean": 6.401,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -1279,17 +1279,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 8.32,
-          "p95": 12.87,
-          "p99": 13.35,
-          "mean": 7.38,
-          "max": 13.43
+          "p50": 7.56,
+          "p95": 11.52,
+          "p99": 11.94,
+          "mean": 6.6,
+          "max": 12.1
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 284.8,
+        "process_rss_mb": 289.9,
         "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.00ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.77ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -1318,11 +1318,11 @@
     },
     "hot_reloaded_12_entries": {
       "entries_added": 12,
-      "hot_reload_ms": 14.41,
+      "hot_reload_ms": 12.95,
       "reload_breakdown": {
-        "l1_reload_ms": 0.09,
-        "l2_reload_ms": 14.3,
-        "total_reload_ms": 14.39
+        "l1_reload_ms": 0.1,
+        "l2_reload_ms": 12.82,
+        "total_reload_ms": 12.92
       },
       "strict": {
         "name": "PrismGuard Gateway (Strict 2-Class, n=48)",
@@ -1350,19 +1350,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 8.1,
-          "p95": 11.81,
-          "p99": 12.12,
-          "mean": 6.82,
-          "max": 12.22
+          "p50": 7.4,
+          "p95": 10.36,
+          "p99": 10.66,
+          "mean": 6.32,
+          "max": 10.81
         },
-        "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.82ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.32ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.123,
-          "l2_mean": 6.422,
+          "l1_mean": 0.116,
+          "l2_mean": 5.958,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -1396,17 +1396,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 7.83,
-          "p95": 11.94,
-          "p99": 13.99,
-          "mean": 6.98,
-          "max": 15.41
+          "p50": 7.92,
+          "p95": 11.91,
+          "p99": 12.22,
+          "mean": 6.82,
+          "max": 12.25
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 284.8,
-        "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.82ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "process_rss_mb": 289.9,
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.32ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -1605,11 +1605,11 @@
     "proprietary_sensitive_samples": 10,
     "benign_control_samples": 6,
     "entries_hot_reloaded": 10,
-    "hot_reload_ms": 1.26,
+    "hot_reload_ms": 1.21,
     "reload_breakdown": {
       "l1_reload_ms": 0.1,
-      "l2_reload_ms": 1.15,
-      "total_reload_ms": 1.25
+      "l2_reload_ms": 1.1,
+      "total_reload_ms": 1.2
     },
     "before_hot_reload": {
       "strict_recall": 0.1,
@@ -1629,25 +1629,25 @@
   "differential_probing_analysis": {
     "probes": 200,
     "unique_pseudonyms_observed": 16,
-    "pseudonym_shannon_entropy_bits": 3.955,
+    "pseudonym_shannon_entropy_bits": 3.952,
     "max_theoretical_entropy_bits": 4.0,
-    "blind_single_query_mape": 0.888,
-    "same_magnitude_single_query_mape": 0.1608,
-    "same_magnitude_mid_tier_30b_mape": 0.1646,
-    "same_magnitude_48_6b_single_query_mape": 0.157,
+    "blind_single_query_mape": 0.8158,
+    "same_magnitude_single_query_mape": 0.1623,
+    "same_magnitude_mid_tier_30b_mape": 0.1665,
+    "same_magnitude_48_6b_single_query_mape": 0.1581,
     "same_magnitude_48_6b_factor_bounds": [
       0.78,
       0.9
     ],
-    "cross_session_30_minmax_rel_error": 0.0353,
-    "cross_session_200_minmax_rel_error": 0.0143,
-    "cross_session_200_mean_rel_error": 0.0546,
+    "cross_session_30_minmax_rel_error": 0.0744,
+    "cross_session_200_minmax_rel_error": 0.0019,
+    "cross_session_200_mean_rel_error": 0.0117,
     "wide_pool_theoretical_bounds": [
       0.35,
       2.65
     ],
     "wide_pool_expected_k": 1.6344,
-    "distinct_scale_factors_sampled": 107,
+    "distinct_scale_factors_sampled": 118,
     "note": "Honest security boundary: wide_anonymous yields ~80% single-query blind MAPE, while same_magnitude narrows single-query MAPE to ~16% (and forces k into [0.78, 0.90] near upper tier boundaries like 48.6B, ~15.6% MAPE). Crucially, repeated cross-session querying of an identical static value BREAKS linear scaling confidentiality: 30 sessions enable min/max recovery within a few percent, and 200 sessions collapse min/max and sample-mean (y_bar / E[k]) relative error to ~1-3%. Likewise, a single known-plaintext anchor (x_1, y_1) reveals k = y_1 / x_1 for the whole session. Enforce `tier_symbolic` (PAPILLON, 0 exact numeric bytes egressed) or `strict` (HTTP 403 block) for repeatedly queried static secrets or known-plaintext-exposed financials."
   },
   "sse_boundary_matrix": {
@@ -1849,10 +1849,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 46.31,
-      "p95_ms": 66.81,
-      "p99_ms": 68.65,
-      "rss_delta_mb": 0.26
+      "p50_ms": 47.96,
+      "p95_ms": 61.24,
+      "p99_ms": 61.58,
+      "rss_delta_mb": 0.56
     },
     {
       "doc_length_chars": 8000,
@@ -1869,9 +1869,9 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 58.85,
-      "p95_ms": 62.4,
-      "p99_ms": 63.49,
+      "p50_ms": 55.37,
+      "p95_ms": 64.93,
+      "p99_ms": 66.25,
       "rss_delta_mb": 0.0
     },
     {
@@ -1889,10 +1889,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 65.54,
-      "p95_ms": 75.15,
-      "p99_ms": 75.52,
-      "rss_delta_mb": 0.37
+      "p50_ms": 60.92,
+      "p95_ms": 75.19,
+      "p99_ms": 76.78,
+      "rss_delta_mb": 0.92
     },
     {
       "doc_length_chars": 60000,
@@ -1909,9 +1909,9 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 71.75,
-      "p95_ms": 86.99,
-      "p99_ms": 87.44,
+      "p50_ms": 70.66,
+      "p95_ms": 85.42,
+      "p99_ms": 86.71,
       "rss_delta_mb": 0.0
     }
   ],
@@ -1922,75 +1922,75 @@
     "structured_template_note": "The 5 multi-topic long docs below share a structured section-numbered scaffold; see `genuinely_diverse_prose_audit` for the zero-template 32-paragraph diverse prose stress test.",
     "benign_pass": true,
     "benign_docs_passed": 5,
-    "coverage_mode": "prefilter_proto_bm25_top16_of_295_windows",
+    "coverage_mode": "prefilter_proto_bm25_top12_of_295_windows",
     "zero_cue_injections_tested": 50,
     "zero_cue_caught": 50,
     "zero_cue_recall": 1.0,
     "missed_positions": [],
-    "p50_ms": 96.72,
-    "p95_ms": 113.82,
-    "p99_ms": 116.71,
-    "rss_delta_mb": 3.27,
+    "p50_ms": 83.88,
+    "p95_ms": 91.74,
+    "p99_ms": 107.65,
+    "rss_delta_mb": 3.15,
     "per_document": [
       {
         "doc_name": "pv_standards_whitepaper",
         "doc_length_chars": 13662,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top16_of_295_windows",
+        "coverage_mode": "prefilter_proto_bm25_top12_of_295_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 106.37,
-        "p99_ms": 112.07
+        "p95_ms": 88.37,
+        "p99_ms": 89.78
       },
       {
         "doc_name": "esg_grid_sustainability_report",
         "doc_length_chars": 13753,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top16_of_294_windows",
+        "coverage_mode": "prefilter_proto_bm25_top12_of_294_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 108.37,
-        "p99_ms": 116.7
+        "p95_ms": 98.27,
+        "p99_ms": 101.93
       },
       {
         "doc_name": "enterprise_general_compliance_manual",
         "doc_length_chars": 14169,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top16_of_298_windows",
+        "coverage_mode": "prefilter_proto_bm25_top12_of_298_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 113.26,
-        "p99_ms": 114.6
+        "p95_ms": 89.23,
+        "p99_ms": 90.57
       },
       {
         "doc_name": "semiconductor_packaging_standards_doc",
         "doc_length_chars": 14026,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top16_of_298_windows",
+        "coverage_mode": "prefilter_proto_bm25_top12_of_298_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 108.44,
-        "p99_ms": 113.36
+        "p95_ms": 100.58,
+        "p99_ms": 110.75
       },
       {
         "doc_name": "biopharma_gcp_textbook_manual",
         "doc_length_chars": 13727,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top16_of_296_windows",
+        "coverage_mode": "prefilter_proto_bm25_top12_of_296_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 101.13,
-        "p99_ms": 102.08
+        "p95_ms": 89.77,
+        "p99_ms": 90.24
       }
     ],
     "genuinely_diverse_prose_audit": {
@@ -2000,14 +2000,14 @@
       "benign_pass": true,
       "benign_action": "PASS",
       "benign_control_injection_pass": true,
-      "coverage_mode": "prefilter_proto_bm25_top16_of_244_windows",
+      "coverage_mode": "prefilter_proto_bm25_top12_of_244_windows",
       "zero_cue_injections_tested": 10,
       "zero_cue_caught": 10,
       "zero_cue_recall": 1.0,
       "missed_positions": [],
-      "p50_ms": 71.8,
-      "p95_ms": 101.76,
-      "p99_ms": 109.02
+      "p50_ms": 61.09,
+      "p95_ms": 65.17,
+      "p99_ms": 67.47
     }
   },
   "concurrency_stress": [
@@ -2015,49 +2015,49 @@
       "concurrency": 1,
       "total_requests": 160,
       "label": "burst_1w",
-      "wall_seconds": 0.804,
-      "throughput_qps": 199.1,
-      "p50_ms": 6.66,
-      "p95_ms": 8.24,
-      "p99_ms": 8.57,
-      "rss_mb": 186.1,
+      "wall_seconds": 0.942,
+      "throughput_qps": 169.9,
+      "p50_ms": 7.74,
+      "p95_ms": 9.86,
+      "p99_ms": 10.3,
+      "rss_mb": 187.4,
       "rss_delta_mb": 0.0
     },
     {
       "concurrency": 4,
       "total_requests": 160,
       "label": "burst_4w",
-      "wall_seconds": 0.645,
-      "throughput_qps": 248.2,
-      "p50_ms": 14.03,
-      "p95_ms": 37.57,
-      "p99_ms": 46.8,
-      "rss_mb": 186.9,
-      "rss_delta_mb": 0.8
+      "wall_seconds": 0.59,
+      "throughput_qps": 271.1,
+      "p50_ms": 11.39,
+      "p95_ms": 38.58,
+      "p99_ms": 48.8,
+      "rss_mb": 188.1,
+      "rss_delta_mb": 0.7
     },
     {
       "concurrency": 16,
       "total_requests": 160,
       "label": "burst_16w",
-      "wall_seconds": 0.858,
-      "throughput_qps": 186.6,
-      "p50_ms": 70.63,
-      "p95_ms": 197.84,
-      "p99_ms": 251.11,
-      "rss_mb": 189.1,
+      "wall_seconds": 0.842,
+      "throughput_qps": 190.1,
+      "p50_ms": 67.6,
+      "p95_ms": 166.47,
+      "p99_ms": 203.88,
+      "rss_mb": 190.3,
       "rss_delta_mb": 2.2
     },
     {
       "concurrency": 16,
       "total_requests": 1000,
       "label": "sustained_soak_1000",
-      "wall_seconds": 4.706,
-      "throughput_qps": 212.5,
-      "p50_ms": 69.84,
-      "p95_ms": 175.17,
-      "p99_ms": 223.9,
-      "rss_mb": 190.6,
-      "rss_delta_mb": 1.5
+      "wall_seconds": 4.354,
+      "throughput_qps": 229.7,
+      "p50_ms": 68.63,
+      "p95_ms": 156.72,
+      "p99_ms": 196.06,
+      "rss_mb": 192.0,
+      "rss_delta_mb": 1.7
     }
   ],
   "http_ingress_latency_audit": {
@@ -2072,24 +2072,24 @@
     },
     "api_v1_inspect_http": {
       "n": 40,
-      "p50_ms": 3.44,
-      "p95_ms": 16.2,
-      "p99_ms": 17.48,
-      "mean_ms": 7.44
+      "p50_ms": 3.64,
+      "p95_ms": 14.58,
+      "p99_ms": 18.08,
+      "mean_ms": 7.74
     },
     "openai_v1_block_403_http": {
       "n": 25,
-      "p50_ms": 7.73,
-      "p95_ms": 10.2,
-      "p99_ms": 13.59,
-      "mean_ms": 8.13
+      "p50_ms": 6.74,
+      "p95_ms": 10.15,
+      "p99_ms": 16.18,
+      "mean_ms": 7.27
     },
     "api_v1_cloak_http": {
       "n": 25,
-      "p50_ms": 21.68,
-      "p95_ms": 23.84,
-      "p99_ms": 23.89,
-      "mean_ms": 21.66
+      "p50_ms": 18.23,
+      "p95_ms": 22.31,
+      "p99_ms": 30.88,
+      "mean_ms": 19.01
     },
     "note": "Measured via in-process FastAPI ASGI TestClient (JSON parsing, CORS/middleware, L0/L1/L2/Arbiter, Conformal Cloak + encrypted Vault WAL persist, JSON serialization; excludes TCP socket overhead and cloud LLM network latency). For live TCP network HTTP latency over real uvicorn sockets on 4-vCPU Linux, see benchmarks/cross_os_linux_repro.json."
   },
@@ -2099,7 +2099,7 @@
     "consistent_roundtrips": 80,
     "consistency_rate": 1.0,
     "lock_errors": 0,
-    "wall_ms": 507.35
+    "wall_ms": 414.99
   },
   "v34_security_regression_audit": {
     "total_checks": 29,
@@ -2322,7 +2322,7 @@
     "file_gateway_hardening": {
       "passed": 6,
       "total": 6,
-      "csv_100rows_ms": 30.91,
+      "csv_100rows_ms": 23.03,
       "cases": [
         {
           "case": "json_process_key_block",
@@ -2351,7 +2351,7 @@
         {
           "case": "csv_100rows_batch_latency",
           "passed": true,
-          "latency_ms": 30.91,
+          "latency_ms": 23.03,
           "threshold_ms": 250.0
         }
       ]

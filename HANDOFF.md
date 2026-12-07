@@ -91,7 +91,7 @@
 │   │   ├── engine/
 │   │   │   ├── kb_store.py                     # SQLite WAL 持久化知识库 + 原子版本号多 Worker 同步
 │   │   │   ├── l1_scanner.py                   # 零宽/BiDi 清洗 + 大小写无关 AC + 按段隔离量纲/波长豁免
-│   │   │   ├── l2_semantic.py                  # bge-small-zh-v1.5 int8 ONNX + 原型引导二元组 + Self-IDF 24 窗
+│   │   │   ├── l2_semantic.py                  # bge-small-zh-v1.5 int8 ONNX + 原型引导二元组 + Self-IDF Top-12/20 窗
 │   │   │   ├── oss_detectors.py                # L0 校验和/高熵 + AC 后缀锚定零样本 NER + Presidio/GLiNER 适配
 │   │   │   ├── smuggling_guard.py              # 3 层递归 Base64/Hex/URL 解包 + 强密文/加密 PDF/Office 403
 │   │   │   ├── skeleton_arbiter.py             # 零真值骨架 + 单调防幻觉仲裁锁
@@ -113,7 +113,7 @@
 │   └── dist/                                   # Vite 生产构建产物
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
 ├── benchmarks/                                 # 4 套内部回归集 + run_eval.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json
-├── docs/PrismGuard_V33_作品说明书.pdf           # 架构说明书 PDF
+├── docs/PrismGuard_V34_作品说明书.pdf           # V3.4 架构与竞赛作品说明书 PDF
 ├── demo/PrismGuard_V33_Demo.mp4                # 91s 官方功能演示片
 └── scripts/sync_readme_metrics.py              # 基准报告 -> README 自动同步脚本
 ```
