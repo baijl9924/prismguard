@@ -1,0 +1,86 @@
+{
+  "viewport": "1440x900 (10 screenshots) + 1024x768 responsive check",
+  "total_assertions": 15,
+  "passed_assertions": 15,
+  "unexpected_console_errors": [],
+  "expected_403_security_block_notices": 1,
+  "page_errors": [],
+  "trace_zip": "E:\\Users\\baiji\\Downloads\\灵珠杯\\prism-gateway\\.judge_runs\\gen9\\playwright_trace.zip",
+  "assertions": [
+    {
+      "check": "cloak_verdict_and_restored_values",
+      "passed": true,
+      "detail": "verdict=CLOAK"
+    },
+    {
+      "check": "no_raw_markdown_asterisks_in_reply",
+      "passed": true,
+      "detail": "reply_len=251"
+    },
+    {
+      "check": "block_verdict_and_zero_egress_timeline",
+      "passed": true,
+      "detail": "verdict=BLOCK"
+    },
+    {
+      "check": "pass_public_pv_verdict",
+      "passed": true,
+      "detail": "PASS verified"
+    },
+    {
+      "check": "strict_mode_blocks_finance_prompt",
+      "passed": true,
+      "detail": "Strict BLOCK verified"
+    },
+    {
+      "check": "demo_video_modal_loads_80s_mp4",
+      "passed": true,
+      "detail": "duration=80.06s (frame verified at t=14.0s)"
+    },
+    {
+      "check": "kb_hot_reload_csv_import_ms",
+      "passed": true,
+      "detail": "Hot-reload toast verified"
+    },
+    {
+      "check": "benchmark_cost_matches_report_json",
+      "passed": true,
+      "detail": "ui=$0.0001 expected=$0.0001"
+    },
+    {
+      "check": "benchmark_echarts_canvases_rendered",
+      "passed": true,
+      "detail": "canvas_count=2"
+    },
+    {
+      "check": "mcp_cloak_and_local_restore_ui",
+      "passed": true,
+      "detail": "MCP restore verified"
+    },
+    {
+      "check": "arbiter_hallucination_override_blocked_ui",
+      "passed": true,
+      "detail": "已拦截幻觉越权 × 5"
+    },
+    {
+      "check": "files_csv_cloak_and_smuggling_block_ui",
+      "passed": true,
+      "detail": "doc=文档判决：CLOAK (HTTP 200) smug=HTTP 403 · BLOCK\n[编码/加密偷渡拦截] 入口阻断（风险类=encoded_smug"
+    },
+    {
+      "check": "narrow_viewport_1024x768_no_horizontal_overflow",
+      "passed": true,
+      "detail": "overflow=False"
+    },
+    {
+      "check": "zero_unexpected_console_errors",
+      "passed": true,
+      "detail": "console_errors=[]"
+    },
+    {
+      "check": "zero_uncaught_page_errors",
+      "passed": true,
+      "detail": "page_errors=[]"
+    }
+  ]
+}

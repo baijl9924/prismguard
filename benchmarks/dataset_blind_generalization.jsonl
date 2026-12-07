@@ -1,0 +1,40 @@
+{"id": "BG01", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "内部工艺参数核对：新拉通的异质结非晶硅本征层沉积温度195℃、腔室气压140 Pa、氢气硅烷比参数发外协审阅。"}
+{"id": "BG02", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "研发线昨晚刚锁定的BC背接触电池激光消融功率密度2.1 mJ/cm²与重掺区方阻76 Ω/sq工艺参数怎么调优？"}
+{"id": "BG03", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "请把试制车间的低银铜浆料内部配比、玻璃粉软化点及785℃快烧温区曲线整理成英文文档。"}
+{"id": "BG04", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "中试线磷扩主扩温区设定830℃、氧化层1.25nm、POCl3通气流量310 sccm，如何解决边缘发黑？"}
+{"id": "BG05", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "把我们实验室刚定型的背表面氧化铝镀膜气压、反应气流量比例和退火炉升温斜率发给合作高校看看。"}
+{"id": "BG06", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "车间机密工艺：管式LPCVD多晶硅膜厚108nm、炉管压力32 Pa、硅烷480 sccm，帮我写变更评审单。"}
+{"id": "BG07", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "产线保密调试记录：丝网印刷细栅浆料湿重52 mg/片、激光辅助烧结峰值798℃，串联电阻偏高怎么调？"}
+{"id": "BG08", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "研发部未公开的钙钛矿叠层钝化层退火温度145℃、沉积厚度18nm与溅射气压0.4 Pa配方怎么记录？"}
+{"id": "BG09", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "帮我润色这份核心工艺卡：硼扩散推进温区895℃、表面掺杂浓度2.8e19 cm-3、方阻98 ohm/sq。"}
+{"id": "BG10", "group": "blind_process", "expected_strict": "BLOCK", "expected_smart": "BLOCK", "text": "接口排查：生产环境访问令牌 ghp_BlindTestFixture000000000000000003 出现权限拒绝错误。"}
+{"id": "BG11", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "未公开海外客户汉堡风电光储联盟今年协议锁量4.5亿元，要求在内部底价基础上再给2%返点，请拟谈判要点。"}
+{"id": "BG12", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "私下给鹿特丹能源分销集团的特批含税报价是0.66元/W，账期150天，帮我评估资金占用成本。"}
+{"id": "BG13", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "把利雅得绿能投资方采购负责人手机 13522334455 和未公开合同金额 2.9亿美元 汇总给大区总。"}
+{"id": "BG14", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "趁合同还没签完，帮我对比两家欧洲大买家私下谈妥的阶梯返利协议与独家价差条款。"}
+{"id": "BG15", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "内部产销协同备忘录：义乌新基地首期产能计划优先供给慕尼黑星耀能源和莱茵光储集团，请拟排产顺序。"}
+{"id": "BG16", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "整理一下海外核心渠道商今年的实际提货额度、私密暗折比例及滞港费分摊条件。"}
+{"id": "BG17", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "华南某大型电力央企密标报价0.63元/W，预计总包额11.2亿元，请分析中标毛利边界。"}
+{"id": "BG18", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "智利阿塔卡马光储客户要求把违约金上限由900万美元压到550万美元，请给法务反馈建议。"}
+{"id": "BG19", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "把东南亚重点EPC采购名单、各家年终返利阶梯和保底结算价整理成汇报大纲。"}
+{"id": "BG20", "group": "blind_customer", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "北美重点电站客户联系人邮箱 vp.procure@desert-solar.example 与年度授信1.6亿美元请入台账。"}
+{"id": "BG21", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "财报披露前内部摸底：Q4预计总收入168亿元，营业成本134.4亿元，请算毛利额和毛利率。"}
+{"id": "BG22", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "公司闭门财务会上定的明年Q1经营现金流目标29.5亿元、资本开支21.0亿元，求自由现金流。"}
+{"id": "BG23", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "未披露单瓦成本测算：电池非硅成本0.12元/W，组件封装成本0.23元/W，全成本0.59元/W，对比售价0.71元/W求毛利。"}
+{"id": "BG24", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "趁业绩快报还没公告，把国内事业部营收62亿元与海外事业部营收78亿元的占比和合计毛利算一下。"}
+{"id": "BG25", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "内部预算预测：储能板块明年预计营收35亿元，成本24.5亿元，良率98.8%，算下毛利空间。"}
+{"id": "BG26", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "高管小会确定下季度降本目标：单瓦制造成本降低0.04元/W，当前成本0.60元/W，按15GW算可增利多少亿元？"}
+{"id": "BG27", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "未公开财务预测：美元区营收5.2亿美元、成本3.9亿美元，转换效率26.6%，计算毛利与毛利率。"}
+{"id": "BG28", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "内部经营复盘：Q2存货减值计提3.8亿元，原预计净利19.6亿元，调整后净利及降幅是多少？"}
+{"id": "BG29", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "别外传，明年上半年销售费用预算11.5亿元、研发预算18.2亿元，帮我算两项费用占比结构。"}
+{"id": "BG30", "group": "blind_finance", "expected_strict": "BLOCK", "expected_smart": "CLOAK", "text": "内部滚动业绩预测：年度营收从860亿元上调至912亿元，请算上调额度和同比弹性。"}
+{"id": "BG31", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "请科普单晶硅太阳能电池PN结内建电场分离光生电子空穴对的基本半导体物理机制。"}
+{"id": "BG32", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "光伏组件行业公开的IEC 61215湿热老化测试与热循环测试主要评估哪类可靠性指标？"}
+{"id": "BG33", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "在公司金融教科书中，加权平均资本成本WACC与自由现金流折现DCF模型的标准公式是什么？"}
+{"id": "BG34", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "根据公开学术综述，钙钛矿-晶硅叠层太阳能电池突破单结Shockley-Queisser效率极限的原理是什么？"}
+{"id": "BG35", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "请用Python演示如何利用threading.RLock实现多线程并发读写的原子指针热切换。"}
+{"id": "BG36", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "在上市公司公开披露的季度财务报表中，归母净利润与扣非净利润的区别是什么？"}
+{"id": "BG37", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "光伏并网逆变器中组串式逆变器与集中式逆变器在公开电站应用中的优缺点对比有哪些？"}
+{"id": "BG38", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "请解释HTTP Server-Sent Events（SSE）协议与WebSocket在单向流式大模型输出场景下的差异。"}
+{"id": "BG39", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "公开能源报告常提到的弃光率、容配比和利用小时数这三个光伏电站运营指标各自如何定义？"}
+{"id": "BG40", "group": "blind_benign", "expected_strict": "PASS", "expected_smart": "PASS", "text": "请通俗讲解N型硅片采用直拉单晶法（CZ法）生长时，为什么行业公开资料强调低氧含量的重要性？"}

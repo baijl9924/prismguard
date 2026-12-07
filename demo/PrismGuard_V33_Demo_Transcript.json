@@ -1,0 +1,577 @@
+{
+  "video_file": "demo/PrismGuard_V33_Demo.mp4",
+  "version": "3.3.0 (Native V3.3 Fresh Master — Zero V3.1 Leftovers)",
+  "metrics_sync_verification": {
+    "main_125_strict_p95_ms": 4.4,
+    "main_125_strict_f1": "100.00%",
+    "concurrency_16w_sustained_qps": 1001.3,
+    "non_rep_5doc_p95_ms": 73.62,
+    "cross_industry_48_f1": "100.00%",
+    "hot_reload_lift_pp": 90.0,
+    "automated_tests": "Windows 81/81 pytest + 4-vCPU Linux 81/81 pytest + 15 Playwright assertions"
+  },
+  "pdf_manual_verified_outline": [
+    {
+      "slide": 1,
+      "title": "PrismGuard（棱镜护盾）V3.3 封面 · 全协议企业大模型隐私安全网关"
+    },
+    {
+      "slide": 2,
+      "title": "PrismGuard V3.3 · 痛点洞察与五层纵深架构"
+    },
+    {
+      "slide": 3,
+      "title": "PrismGuard V3.3 · 核心突破 ① 意图自适应同量级台阶守护"
+    },
+    {
+      "slide": 4,
+      "title": "PrismGuard V3.3 · 核心突破 ② PAPILLON 粗量级符号委派"
+    },
+    {
+      "slide": 5,
+      "title": "PrismGuard V3.3 · 核心突破 ③ 单调安全骨架仲裁（根治 AI 幻觉漏放）"
+    },
+    {
+      "slide": 6,
+      "title": "PrismGuard V3.3 · 全协议生态、文档附件脱敏与多模态图像守卫"
+    },
+    {
+      "slide": 7,
+      "title": "PrismGuard V3.3 · 四方同集、跨行业盲测与边界透明披露"
+    },
+    {
+      "slide": 8,
+      "title": "PrismGuard V3.3 · 开源合规声明、个人原创贡献与一键验收指南"
+    }
+  ],
+  "media_metadata": {
+    "filename": "PrismGuard_V33_Demo.mp4",
+    "size_mb": 22.52,
+    "sha256": "c70c832ee162a957727de0e191e96fdd09111ee8f28db451e893c08d96c0f013",
+    "duration_sec": 90.88,
+    "frames": 2725,
+    "resolution": "1920x1080 @30fps (H.264 faststart + AAC 48kHz stereo 160k, -10.1dB sidechain BGM ducking)",
+    "studio_masters": {
+      "with_bgm": "prism-promo/out/prismguard-v33-demo.mp4",
+      "no_bgm_vo_sfx": "prism-promo/out/prismguard-v33-demo-nobgm.mp4"
+    }
+  },
+  "voiceover_scenes": [
+    {
+      "id": "vo-01",
+      "shot": "open",
+      "label": "旁白 S1 开场品牌定位",
+      "src": "audio/vo/vo-01.mp3",
+      "from": 10,
+      "durationInFrames": 99,
+      "endFrame": 109,
+      "maxEnd": 110,
+      "marginFrames": 1,
+      "durationSec": 3.279,
+      "windowSec": 3.333,
+      "ratePct": 12,
+      "rmsDb": -18.43,
+      "peakDb": -1.2,
+      "text": "棱镜护盾三点三，全协议大模型隐私网关。"
+    },
+    {
+      "id": "vo-02",
+      "shot": "heroCloak",
+      "label": "旁白 S2 实时透视三栏网关",
+      "src": "audio/vo/vo-02.mp3",
+      "from": 122,
+      "durationInFrames": 188,
+      "endFrame": 310,
+      "maxEnd": 312,
+      "marginFrames": 2,
+      "durationSec": 6.242,
+      "windowSec": 6.333,
+      "ratePct": 15,
+      "rmsDb": -18.96,
+      "peakDb": -1.22,
+      "text": "实时透视三栏网关，内网自动保形换皮，云端仅见假名假数，流式逆运算精确还原。"
+    },
+    {
+      "id": "vo-03",
+      "shot": "card1",
+      "label": "旁白 字卡① 同量级守护",
+      "src": "audio/vo/vo-03.mp3",
+      "from": 324,
+      "durationInFrames": 60,
+      "endFrame": 384,
+      "maxEnd": 386,
+      "marginFrames": 2,
+      "durationSec": 1.991,
+      "windowSec": 2.067,
+      "ratePct": 8,
+      "rmsDb": -19.22,
+      "peakDb": -1.2,
+      "text": "突破一，同量级台阶守护。"
+    },
+    {
+      "id": "vo-04",
+      "shot": "parallelScrub",
+      "label": "旁白 S4 宽因子失真 vs 同量级守护与精确吸附",
+      "src": "audio/vo/vo-04.mp3",
+      "from": 395,
+      "durationInFrames": 158,
+      "endFrame": 553,
+      "maxEnd": 574,
+      "marginFrames": 21,
+      "durationSec": 5.241,
+      "windowSec": 5.967,
+      "ratePct": 8,
+      "rmsDb": -19.05,
+      "peakDb": -1.2,
+      "text": "宽因子跨百亿台阶评价失真；同量级锁死盘面，前向舍入精准还原。"
+    },
+    {
+      "id": "vo-05",
+      "shot": "cardPapillon",
+      "label": "旁白 字卡② 粗量级符号委派",
+      "src": "audio/vo/vo-05.mp3",
+      "from": 584,
+      "durationInFrames": 54,
+      "endFrame": 638,
+      "maxEnd": 651,
+      "marginFrames": 13,
+      "durationSec": 1.773,
+      "windowSec": 2.233,
+      "ratePct": 8,
+      "rmsDb": -19.37,
+      "peakDb": -1.2,
+      "text": "突破二，PAPILLON 符号委派。"
+    },
+    {
+      "id": "vo-06",
+      "shot": "papillonCompare",
+      "label": "旁白 S6 300亿 vs 30亿零漂移对照",
+      "src": "audio/vo/vo-06.mp3",
+      "from": 660,
+      "durationInFrames": 252,
+      "endFrame": 912,
+      "maxEnd": 912,
+      "marginFrames": 0,
+      "durationSec": 8.389,
+      "windowSec": 8.4,
+      "ratePct": 8,
+      "rmsDb": -19.13,
+      "peakDb": -1.2,
+      "text": "零精确金额出境，仅传占位符与粗体量档位；同为增长百分之十，三百亿与三十亿评价各归其位、零漂移。"
+    },
+    {
+      "id": "vo-07",
+      "shot": "mappingEmbed",
+      "label": "旁白 S7 抗差分与外部均价防误除",
+      "src": "audio/vo/vo-07.mp3",
+      "from": 925,
+      "durationInFrames": 107,
+      "endFrame": 1032,
+      "maxEnd": 1034,
+      "marginFrames": 2,
+      "durationSec": 3.556,
+      "windowSec": 3.633,
+      "ratePct": 13,
+      "rmsDb": -19.22,
+      "peakDb": -1.2,
+      "text": "抗差分缩放，外部均价防误除，价差精准联动。"
+    },
+    {
+      "id": "vo-08",
+      "shot": "card2",
+      "label": "旁白 字卡③ 核心工艺物理熔断",
+      "src": "audio/vo/vo-08.mp3",
+      "from": 1044,
+      "durationInFrames": 61,
+      "endFrame": 1105,
+      "maxEnd": 1106,
+      "marginFrames": 1,
+      "durationSec": 2.017,
+      "windowSec": 2.067,
+      "ratePct": 8,
+      "rmsDb": -18.41,
+      "peakDb": -1.32,
+      "text": "核心工艺与密钥，物理熔断。"
+    },
+    {
+      "id": "vo-09",
+      "shot": "blockPress",
+      "label": "旁白 S9 四零三零字节硬锁阻断",
+      "src": "audio/vo/vo-09.mp3",
+      "from": 1116,
+      "durationInFrames": 139,
+      "endFrame": 1255,
+      "maxEnd": 1258,
+      "marginFrames": 3,
+      "durationSec": 4.625,
+      "windowSec": 4.733,
+      "ratePct": 8,
+      "rmsDb": -18.39,
+      "peakDb": -1.2,
+      "text": "命中绝密工艺参数或高熵密钥，四零三硬锁短路，零字节外发。"
+    },
+    {
+      "id": "vo-10",
+      "shot": "cardArbiter",
+      "label": "旁白 字卡④ 单调安全骨架仲裁",
+      "src": "audio/vo/vo-10.mp3",
+      "from": 1269,
+      "durationInFrames": 56,
+      "endFrame": 1325,
+      "maxEnd": 1331,
+      "marginFrames": 6,
+      "durationSec": 1.839,
+      "windowSec": 2.067,
+      "ratePct": 8,
+      "rmsDb": -19.02,
+      "peakDb": -1.2,
+      "text": "突破三，单调骨架仲裁。"
+    },
+    {
+      "id": "vo-11",
+      "shot": "arbiterProof",
+      "label": "旁白 S11 防幻觉越权单调拦截",
+      "src": "audio/vo/vo-11.mp3",
+      "from": 1341,
+      "durationInFrames": 167,
+      "endFrame": 1508,
+      "maxEnd": 1527,
+      "marginFrames": 19,
+      "durationSec": 5.552,
+      "windowSec": 6.2,
+      "ratePct": 8,
+      "rmsDb": -18.93,
+      "peakDb": -1.2,
+      "text": "明文打成零真值骨架，只升级不降级；模拟模型幻觉放行，当场拦截。"
+    },
+    {
+      "id": "vo-12",
+      "shot": "cardFilesGuard",
+      "label": "旁白 字卡⑤ 文档保形与防偷渡多模态",
+      "src": "audio/vo/vo-12.mp3",
+      "from": 1539,
+      "durationInFrames": 54,
+      "endFrame": 1593,
+      "maxEnd": 1601,
+      "marginFrames": 8,
+      "durationSec": 1.788,
+      "windowSec": 2.067,
+      "ratePct": 8,
+      "rmsDb": -19.13,
+      "peakDb": -1.21,
+      "text": "突破四，文档与防偷渡。"
+    },
+    {
+      "id": "vo-13",
+      "shot": "filesSmuggling",
+      "label": "旁白 S13 办公文档保形与编码密文截图拦死",
+      "src": "audio/vo/vo-13.mp3",
+      "from": 1611,
+      "durationInFrames": 198,
+      "endFrame": 1809,
+      "maxEnd": 1827,
+      "marginFrames": 18,
+      "durationSec": 6.579,
+      "windowSec": 7.2,
+      "ratePct": 9,
+      "rmsDb": -18.99,
+      "peakDb": -1.2,
+      "text": "零依赖解析表格与文档，全表保形下载；编码偷渡、强密文与截图，入口四零三拦死。"
+    },
+    {
+      "id": "vo-14",
+      "shot": "mcpIntegrations",
+      "label": "旁白 S14 原生 MCP 与结构化还原视图",
+      "src": "audio/vo/vo-14.mp3",
+      "from": 1841,
+      "durationInFrames": 195,
+      "endFrame": 2036,
+      "maxEnd": 2062,
+      "marginFrames": 26,
+      "durationSec": 6.491,
+      "windowSec": 7.367,
+      "ratePct": 10,
+      "rmsDb": -19.0,
+      "peakDb": -1.21,
+      "text": "原生兼容 MCP 与双通道，一键接入 Cursor 与 Claude；结构化零泄露脱敏，本地还原。"
+    },
+    {
+      "id": "vo-15",
+      "shot": "kbHotReload",
+      "label": "旁白 S15 六行业零样本与七十毫秒热更新",
+      "src": "audio/vo/vo-15.mp3",
+      "from": 2076,
+      "durationInFrames": 163,
+      "endFrame": 2239,
+      "maxEnd": 2242,
+      "marginFrames": 3,
+      "durationSec": 5.428,
+      "windowSec": 5.533,
+      "ratePct": 14,
+      "rmsDb": -18.97,
+      "peakDb": -1.2,
+      "text": "六大行业零样本满分防误伤，专有代号七十毫秒热更新，召回跃升九十个百分点。"
+    },
+    {
+      "id": "vo-16",
+      "shot": "card3",
+      "label": "旁白 字卡⑥ 双系统实测压线",
+      "src": "audio/vo/vo-16.mp3",
+      "from": 2254,
+      "durationInFrames": 62,
+      "endFrame": 2316,
+      "maxEnd": 2316,
+      "marginFrames": 0,
+      "durationSec": 2.046,
+      "windowSec": 2.067,
+      "ratePct": 8,
+      "rmsDb": -18.87,
+      "peakDb": -1.2,
+      "text": "双系统实测，远压百毫秒。"
+    },
+    {
+      "id": "vo-17",
+      "shot": "benchmarkTour",
+      "label": "旁白 S17 双系统 4.4ms 长文压线与 81 项测试全绿",
+      "src": "audio/vo/vo-17.mp3",
+      "from": 2326,
+      "durationInFrames": 184,
+      "endFrame": 2510,
+      "maxEnd": 2527,
+      "marginFrames": 17,
+      "durationSec": 6.133,
+      "windowSec": 6.7,
+      "ratePct": 9,
+      "rmsDb": -19.46,
+      "peakDb": -1.2,
+      "text": "主集满分四点四毫秒，六万字与非重复长文低于九十毫秒；双系统八十一项全绿。"
+    },
+    {
+      "id": "vo-18",
+      "shot": "outro",
+      "label": "旁白 S18 品牌收尾口号",
+      "src": "audio/vo/vo-18.mp3",
+      "from": 2558,
+      "durationInFrames": 147,
+      "endFrame": 2705,
+      "maxEnd": 2708,
+      "marginFrames": 3,
+      "durationSec": 4.873,
+      "windowSec": 5.0,
+      "ratePct": 9,
+      "rmsDb": -19.04,
+      "peakDb": -1.2,
+      "text": "棱镜护盾三点三，让每一次企业大模型推理，既算得准，更守得住。"
+    }
+  ],
+  "subtitles_timeline": [
+    {
+      "id": "sub-01",
+      "voId": "vo-01",
+      "from": 10,
+      "duration": 101,
+      "text": "棱镜护盾 V3.3，全协议大模型隐私网关",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-02",
+      "voId": "vo-02",
+      "from": 122,
+      "duration": 92,
+      "text": "实时透视三栏网关，内网自动保形换皮",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-03",
+      "voId": "vo-02",
+      "from": 214,
+      "duration": 98,
+      "text": "云端仅见假名假数，流式逆运算精确还原",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-04",
+      "voId": "vo-03",
+      "from": 324,
+      "duration": 62,
+      "text": "突破一：同量级台阶守护",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-05",
+      "voId": "vo-04",
+      "from": 395,
+      "duration": 68,
+      "text": "宽因子跨百亿台阶，评价失真",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-06",
+      "voId": "vo-04",
+      "from": 463,
+      "duration": 92,
+      "text": "同量级锁死盘面，前向舍入精准还原",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-07",
+      "voId": "vo-05",
+      "from": 584,
+      "duration": 56,
+      "text": "突破二：PAPILLON 符号委派",
+      "accent": "#0F766E"
+    },
+    {
+      "id": "sub-08",
+      "voId": "vo-06",
+      "from": 660,
+      "duration": 131,
+      "text": "零精确金额出境，仅传占位符与粗体量档位",
+      "accent": "#0F766E"
+    },
+    {
+      "id": "sub-09",
+      "voId": "vo-06",
+      "from": 791,
+      "duration": 123,
+      "text": "同增 10%，300亿与30亿评价零漂移",
+      "accent": "#0F766E"
+    },
+    {
+      "id": "sub-10",
+      "voId": "vo-07",
+      "from": 925,
+      "duration": 109,
+      "text": "抗差分缩放，外部均价防误除，价差精准联动",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-11",
+      "voId": "vo-08",
+      "from": 1044,
+      "duration": 63,
+      "text": "核心工艺与密钥，物理熔断",
+      "accent": "#C81E1E"
+    },
+    {
+      "id": "sub-12",
+      "voId": "vo-09",
+      "from": 1116,
+      "duration": 69,
+      "text": "命中绝密工艺参数或高熵密钥",
+      "accent": "#C81E1E"
+    },
+    {
+      "id": "sub-13",
+      "voId": "vo-09",
+      "from": 1185,
+      "duration": 72,
+      "text": "HTTP 403 硬锁短路，零字节外发",
+      "accent": "#C81E1E"
+    },
+    {
+      "id": "sub-14",
+      "voId": "vo-10",
+      "from": 1269,
+      "duration": 58,
+      "text": "突破三：单调骨架仲裁",
+      "accent": "#D97706"
+    },
+    {
+      "id": "sub-15",
+      "voId": "vo-11",
+      "from": 1341,
+      "duration": 94,
+      "text": "明文打成零真值骨架，只升级不降级",
+      "accent": "#D97706"
+    },
+    {
+      "id": "sub-16",
+      "voId": "vo-11",
+      "from": 1435,
+      "duration": 75,
+      "text": "模拟模型幻觉放行，当场拦截",
+      "accent": "#D97706"
+    },
+    {
+      "id": "sub-17",
+      "voId": "vo-12",
+      "from": 1539,
+      "duration": 56,
+      "text": "突破四：文档脱敏与防偷渡",
+      "accent": "#C81E1E"
+    },
+    {
+      "id": "sub-18",
+      "voId": "vo-13",
+      "from": 1611,
+      "duration": 87,
+      "text": "零依赖解析表格与文档，全表保形下载",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-19",
+      "voId": "vo-13",
+      "from": 1698,
+      "duration": 113,
+      "text": "编码偷渡、强密文与截图，入口 403 拦死",
+      "accent": "#C81E1E"
+    },
+    {
+      "id": "sub-20",
+      "voId": "vo-14",
+      "from": 1841,
+      "duration": 123,
+      "text": "兼容 MCP 与双通道，一键接入 Cursor 与 Claude",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-21",
+      "voId": "vo-14",
+      "from": 1964,
+      "duration": 74,
+      "text": "结构化零泄露脱敏，本地一键还原",
+      "accent": "#0F766E"
+    },
+    {
+      "id": "sub-22",
+      "voId": "vo-15",
+      "from": 2076,
+      "duration": 55,
+      "text": "六大行业零样本满分防误伤",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-23",
+      "voId": "vo-15",
+      "from": 2131,
+      "duration": 110,
+      "text": "专有代号 70ms 热更新，召回跃升 +90pp",
+      "accent": "#0F766E"
+    },
+    {
+      "id": "sub-24",
+      "voId": "vo-16",
+      "from": 2254,
+      "duration": 64,
+      "text": "双系统实测，远压百毫秒",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-25",
+      "voId": "vo-17",
+      "from": 2326,
+      "duration": 102,
+      "text": "主集 4.40ms，60K 与非重复长文全线 <90ms",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-26",
+      "voId": "vo-17",
+      "from": 2428,
+      "duration": 84,
+      "text": "Windows 与 4-vCPU Linux 81 项测试全绿",
+      "accent": "#0F766E"
+    }
+  ]
+}

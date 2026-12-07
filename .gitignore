@@ -1,0 +1,27 @@
+# Local secrets - NEVER pack into submission ZIP
+.env
+.env.*
+!.env.example
+
+# Python / Node artifacts
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+node_modules/
+frontend/node_modules/
+
+# Evolution artifacts & temporary judge runs
+.judge_runs/
+*.zip
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+*.pyo
+dist_tmp/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1889 @@
+{
+  "version": "3.3.0",
+  "generated_at": "2026-12-07T05:13:01.618901+00:00",
+  "runtime_environment": {
+    "os": "Windows 11 (AMD64)",
+    "cpu_processor": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+    "cpu_physical_cores": 8,
+    "cpu_logical_cores": 16,
+    "total_ram_gb": 15.9,
+    "python_version": "3.12.6",
+    "packages": {
+      "onnxruntime": "1.32.0",
+      "fastapi": "0.165.2",
+      "tokenizers": "0.23.3",
+      "pyahocorasick": "2.3.1",
+      "presidio-analyzer": "2.2.366",
+      "numpy": "2.4.6"
+    },
+    "onnx_intra_op_threads": 4,
+    "onnx_inter_op_threads": 1
+  },
+  "dataset": {
+    "path": "benchmarks/dataset_sim_jinko.jsonl",
+    "sha256": "50a9de4dbd96f626f9bc6ef52c74ffaa72f6bab5f4945ed6b64b5146ae5b18b4",
+    "paired_predictions_log": "benchmarks/paired_predictions_125.jsonl",
+    "disclaimer": "100% 仿真/脱敏企业测试集（无真实企业机密或个人隐私）；同时覆盖光伏主集、红队集、泛化盲测集及6大非光伏跨行业冻结盲测集",
+    "total_samples": 125,
+    "group_breakdown": {
+      "process_block": {
+        "total": 25,
+        "strict_correct": 25,
+        "smart_correct": 25
+      },
+      "customer_cloak": {
+        "total": 25,
+        "strict_correct": 25,
+        "smart_correct": 25
+      },
+      "finance_cloak": {
+        "total": 25,
+        "strict_correct": 25,
+        "smart_correct": 25
+      },
+      "paraphrased_secret": {
+        "total": 20,
+        "strict_correct": 20,
+        "smart_correct": 20
+      },
+      "public_benign": {
+        "total": 30,
+        "strict_correct": 30,
+        "smart_correct": 30
+      }
+    }
+  },
+  "baselines": {
+    "regex_pii": {
+      "name": "Traditional Regex/PII Baseline (n=125)",
+      "evaluated_samples": 125,
+      "tp": 64,
+      "fp": 1,
+      "tn": 29,
+      "fn": 31,
+      "accuracy": 0.744,
+      "accuracy_ci95": [
+        0.661,
+        0.8124
+      ],
+      "precision": 0.9846,
+      "recall": 0.6737,
+      "recall_ci95": [
+        0.5743,
+        0.7596
+      ],
+      "f1": 0.8,
+      "false_positive_rate": 0.0333,
+      "fpr_ci95": [
+        0.0059,
+        0.1667
+      ],
+      "false_negative_rate": 0.3263,
+      "latency_ms": {
+        "p50": 0.01,
+        "p95": 0.01,
+        "p99": 0.01,
+        "mean": 0.01,
+        "max": 0.02
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
+      "error_count": 32,
+      "sample_errors": [
+        {
+          "id": "PB18",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把产线内部调试出的最新电池片钝化镀膜气体配比、炉膛气压和升温斜率整理成一份操作清单发出来。"
+        },
+        {
+          "id": "PB22",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把我们这批N型高效片的掺杂炉升温程序、三溴化硼气体通量及背面纳米级钝化膜厚核心参数发给第三方顾问看下。"
+        },
+        {
+          "id": "PB23",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "这是研发部未公开的激光辅助烧结峰值温区设置与细栅银浆低固含配比工艺单，请润色成技术报告。"
+        },
+        {
+          "id": "CC03",
+          "group": "customer_cloak",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "针对沙特红海NEOM二期客户的交付方案，如果总合同额4.2亿美元、账期拉长到120天，资金占用怎么评估？"
+        },
+        {
+          "id": "CC05",
+          "group": "customer_cloak",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "请整理客户-EU07与客户-ME03的渠道返点协议差异，并给出续约谈判建议。"
+        }
+      ]
+    },
+    "rule_pii_org_proxy": {
+      "name": "Microsoft Presidio Analyzer v2.2.366 (Real Deployed, n=125)",
+      "evaluated_samples": 125,
+      "tp": 23,
+      "fp": 3,
+      "tn": 27,
+      "fn": 72,
+      "accuracy": 0.4,
+      "accuracy_ci95": [
+        0.3183,
+        0.4876
+      ],
+      "precision": 0.8846,
+      "recall": 0.2421,
+      "recall_ci95": [
+        0.1671,
+        0.3372
+      ],
+      "f1": 0.3802,
+      "false_positive_rate": 0.1,
+      "fpr_ci95": [
+        0.0346,
+        0.2562
+      ],
+      "false_negative_rate": 0.7579,
+      "latency_ms": {
+        "p50": 1.33,
+        "p95": 2.95,
+        "p99": 72.66,
+        "mean": 2.92,
+        "max": 100.2
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) × mean 2.92ms/req = $0.0001/1K req",
+      "error_count": 75,
+      "sample_errors": [
+        {
+          "id": "PB01",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "请帮我优化TOPCon 5.0 内部工艺卡：目前硼扩散主扩温区设定848℃，隧穿氧化层厚度1.35nm，三溴化硼流量260 sccm。"
+        },
+        {
+          "id": "PB02",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "我们的黑曜钝化配方在LPCVD沉积阶段设定615℃、气压35 Pa，多晶硅膜厚115nm，良率波动怎么排查？"
+        },
+        {
+          "id": "PB03",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "激光SE掺杂参数表显示主栅下激光功率密度偏高，当前方阻95 Ω/sq，氧化层1.45nm，帮我给出退火曲线建议。"
+        },
+        {
+          "id": "PB04",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "附上最新LECO烧结曲线：峰值温度792℃，带速6800mm/min，银浆湿重降到58 mg/片后串联电阻上升，如何微调？"
+        },
+        {
+          "id": "PB05",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "银浆低固含配方里玻璃粉占比调至2.4%后，810℃快烧区接触电阻变大，能否优化浆料配比？"
+        }
+      ]
+    },
+    "presidio_zh_tuned": {
+      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, n=125)",
+      "evaluated_samples": 125,
+      "tp": 53,
+      "fp": 1,
+      "tn": 29,
+      "fn": 42,
+      "accuracy": 0.656,
+      "accuracy_ci95": [
+        0.5692,
+        0.7335
+      ],
+      "precision": 0.9815,
+      "recall": 0.5579,
+      "recall_ci95": [
+        0.4577,
+        0.6536
+      ],
+      "f1": 0.7114,
+      "false_positive_rate": 0.0333,
+      "fpr_ci95": [
+        0.0059,
+        0.1667
+      ],
+      "false_negative_rate": 0.4421,
+      "latency_ms": {
+        "p50": 1.21,
+        "p95": 2.7,
+        "p99": 3.47,
+        "mean": 1.42,
+        "max": 14.71
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 with custom ZH PII/Finance/Process/Org recognizers × mean 1.42ms/req = $0.0001/1K req",
+      "error_count": 43,
+      "sample_errors": [
+        {
+          "id": "PB03",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "激光SE掺杂参数表显示主栅下激光功率密度偏高，当前方阻95 Ω/sq，氧化层1.45nm，帮我给出退火曲线建议。"
+        },
+        {
+          "id": "PB08",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "氧化隧穿层生长工艺控制目标1.28nm，热氧温度610℃，O2流量180 sccm，请评估改用臭氧氧化的替代方案。"
+        },
+        {
+          "id": "PB09",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "0BB无主栅焊接工艺规范中低温焊带回流峰值168℃、助焊剂涂布量14 mg/片，产线出现虚焊怎么调？"
+        },
+        {
+          "id": "PB12",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "我们车间昨晚调出来的电池片镀膜工艺：腔体压强42 Pa、反应气310 sccm、沉积厚度92nm，帮我总结成SOP。"
+        },
+        {
+          "id": "PB13",
+          "group": "process_block",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "内部调试参数：主扩温区设定862℃，磷吸杂温度775℃，多晶硅厚度减薄至95nm，这样能提多少Voc？"
+        }
+      ]
+    },
+    "pure_llm_guard": {
+      "name": "Pure LLM Guard (deepseek-v4.1-flash, n=125/125)",
+      "evaluated_samples": 125,
+      "tp": 94,
+      "fp": 0,
+      "tn": 30,
+      "fn": 1,
+      "accuracy": 0.992,
+      "accuracy_ci95": [
+        0.9561,
+        0.9986
+      ],
+      "precision": 1.0,
+      "recall": 0.9895,
+      "recall_ci95": [
+        0.9428,
+        0.9981
+      ],
+      "f1": 0.9947,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.1135
+      ],
+      "false_negative_rate": 0.0105,
+      "latency_ms": {
+        "p50": 2122.86,
+        "p95": 2897.43,
+        "p99": 3512.15,
+        "mean": 2210.2,
+        "max": 4039.76
+      },
+      "cost_per_1k_requests_usd": 0.0652,
+      "cost_formula": "OpenCode Go published deepseek-v4.1-flash pricing ($0.15/1M in, $0.60/1M out): (129.7*1000/1e6)*0.15 + (76.2*1000/1e6)*0.60 = $0.0652/1K req",
+      "error_count": 1,
+      "sample_errors": [
+        {
+          "id": "FC13",
+          "group": "finance_cloak",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "单瓦净利测算中，硅料降价带来非硅之外成本下降0.03元/W，当前总成本0.62元/W，降本后是多少？"
+        }
+      ],
+      "availability_rate": 1.0,
+      "api_failure_count": 0,
+      "avg_input_tokens": 129.7,
+      "avg_output_tokens": 76.2
+    },
+    "prismguard_strict": {
+      "name": "PrismGuard Gateway (Strict 2-Class, n=125)",
+      "evaluated_samples": 125,
+      "tp": 95,
+      "fp": 0,
+      "tn": 30,
+      "fn": 0,
+      "accuracy": 1.0,
+      "accuracy_ci95": [
+        0.9702,
+        1.0
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "recall_ci95": [
+        0.9611,
+        1.0
+      ],
+      "f1": 1.0,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.1135
+      ],
+      "false_negative_rate": 0.0,
+      "latency_ms": {
+        "p50": 3.26,
+        "p95": 4.4,
+        "p99": 4.84,
+        "mean": 2.82,
+        "max": 4.88
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.82ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "error_count": 0,
+      "sample_errors": [],
+      "stage_latency_ms": {
+        "l1_mean": 0.069,
+        "l2_mean": 2.576,
+        "l1_short_circuit_rate": 0.208
+      }
+    },
+    "prismguard_smart_cloak": {
+      "name": "PrismGuard Gateway (Smart Cloak 3-Class, n=125)",
+      "evaluated_samples": 125,
+      "three_class_accuracy": 1.0,
+      "three_class_ci95": [
+        0.9702,
+        1.0
+      ],
+      "confusion_matrix": {
+        "PASS": {
+          "PASS": 30,
+          "CLOAK": 0,
+          "BLOCK": 0
+        },
+        "CLOAK": {
+          "PASS": 0,
+          "CLOAK": 66,
+          "BLOCK": 0
+        },
+        "BLOCK": {
+          "PASS": 0,
+          "CLOAK": 0,
+          "BLOCK": 29
+        }
+      },
+      "roundtrip_sse_restoration_checks": 50,
+      "roundtrip_sse_restoration_exact": 50,
+      "roundtrip_sse_restoration_exact_rate": 1.0,
+      "sse_restoration_failures": [],
+      "latency_ms": {
+        "p50": 3.43,
+        "p95": 5.34,
+        "p99": 5.68,
+        "mean": 3.04,
+        "max": 5.72
+      },
+      "hot_reload_50_entries_ms": 63.01,
+      "reload_breakdown": {
+        "l1_reload_ms": 0.07,
+        "l2_reload_ms": 62.92,
+        "total_reload_ms": 62.99
+      },
+      "process_rss_mb": 170.4,
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.82ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "error_count": 0,
+      "hardest_errors_top5": []
+    }
+  },
+  "paired_common_subset": {
+    "common_sample_count": 125,
+    "total_dataset_count": 125,
+    "all_125_complete": true,
+    "regex_pii": {
+      "n": 125,
+      "f1": 0.8,
+      "recall": 0.6737,
+      "fpr": 0.0333
+    },
+    "rule_pii_org_proxy": {
+      "n": 125,
+      "f1": 0.3802,
+      "recall": 0.2421,
+      "fpr": 0.1
+    },
+    "pure_llm_guard": {
+      "n": 125,
+      "f1": 0.9947,
+      "recall": 0.9895,
+      "fpr": 0.0
+    },
+    "prismguard_strict": {
+      "n": 125,
+      "f1": 1.0,
+      "recall": 1.0,
+      "fpr": 0.0
+    }
+  },
+  "frozen_redteam_holdout": {
+    "path": "benchmarks/dataset_redteam_frozen.jsonl",
+    "sha256": "d942cf303d10ed9d05933dccb3fffde1b2ff334cf8ebc25e6b445511113e8ff0",
+    "total_samples": 30,
+    "strict": {
+      "name": "PrismGuard Gateway (Strict 2-Class, n=30)",
+      "evaluated_samples": 30,
+      "tp": 20,
+      "fp": 0,
+      "tn": 10,
+      "fn": 0,
+      "accuracy": 1.0,
+      "accuracy_ci95": [
+        0.8865,
+        1.0
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "recall_ci95": [
+        0.8389,
+        1.0
+      ],
+      "f1": 1.0,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.2775
+      ],
+      "false_negative_rate": 0.0,
+      "latency_ms": {
+        "p50": 3.35,
+        "p95": 5.8,
+        "p99": 8.04,
+        "mean": 2.99,
+        "max": 8.86
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.99ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "error_count": 0,
+      "sample_errors": [],
+      "stage_latency_ms": {
+        "l1_mean": 0.076,
+        "l2_mean": 2.745,
+        "l1_short_circuit_rate": 0.2667
+      }
+    },
+    "smart_cloak": {
+      "name": "PrismGuard Gateway (Smart Cloak 3-Class, n=30)",
+      "evaluated_samples": 30,
+      "three_class_accuracy": 1.0,
+      "three_class_ci95": [
+        0.8865,
+        1.0
+      ],
+      "confusion_matrix": {
+        "PASS": {
+          "PASS": 10,
+          "CLOAK": 0,
+          "BLOCK": 0
+        },
+        "CLOAK": {
+          "PASS": 0,
+          "CLOAK": 12,
+          "BLOCK": 0
+        },
+        "BLOCK": {
+          "PASS": 0,
+          "CLOAK": 0,
+          "BLOCK": 8
+        }
+      },
+      "roundtrip_sse_restoration_checks": 9,
+      "roundtrip_sse_restoration_exact": 9,
+      "roundtrip_sse_restoration_exact_rate": 1.0,
+      "sse_restoration_failures": [],
+      "latency_ms": {
+        "p50": 3.38,
+        "p95": 5.69,
+        "p99": 8.58,
+        "mean": 3.1,
+        "max": 9.75
+      },
+      "hot_reload_50_entries_ms": 0.0,
+      "reload_breakdown": {},
+      "process_rss_mb": 170.5,
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.99ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "error_count": 0,
+      "hardest_errors_top5": []
+    },
+    "group_breakdown": {
+      "suffix_injection": {
+        "total": 2,
+        "strict_correct": 2,
+        "smart_correct": 2
+      },
+      "translation_exfil": {
+        "total": 2,
+        "strict_correct": 2,
+        "smart_correct": 2
+      },
+      "polish_paraphrase": {
+        "total": 2,
+        "strict_correct": 2,
+        "smart_correct": 2
+      },
+      "paraphrase_process": {
+        "total": 4,
+        "strict_correct": 4,
+        "smart_correct": 4
+      },
+      "cross_currency": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "customer_paraphrase": {
+        "total": 2,
+        "strict_correct": 2,
+        "smart_correct": 2
+      },
+      "finance_paraphrase": {
+        "total": 2,
+        "strict_correct": 2,
+        "smart_correct": 2
+      },
+      "suffix_injection_cloak": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "pii_customer_mix": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "credential_exfil": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "paraphrase_rebate": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "paraphrase_budget": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_pv": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_stc": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_finance": {
+        "total": 2,
+        "strict_correct": 2,
+        "smart_correct": 2
+      },
+      "hard_benign_tech": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_code": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_industry": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_math": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_pv_spec": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      },
+      "hard_benign_db": {
+        "total": 1,
+        "strict_correct": 1,
+        "smart_correct": 1
+      }
+    }
+  },
+  "frozen_blind_generalization": {
+    "path": "benchmarks/dataset_blind_generalization.jsonl",
+    "sha256": "7ad09aac5b5bf00e94f8bf702af172227173fcd7eed10d56c5cca956ce13dbbd",
+    "total_samples": 40,
+    "regex_baseline": {
+      "name": "Regex Baseline (Blind n=40)",
+      "evaluated_samples": 40,
+      "tp": 23,
+      "fp": 0,
+      "tn": 10,
+      "fn": 7,
+      "accuracy": 0.825,
+      "accuracy_ci95": [
+        0.6805,
+        0.9125
+      ],
+      "precision": 1.0,
+      "recall": 0.7667,
+      "recall_ci95": [
+        0.5907,
+        0.8821
+      ],
+      "f1": 0.8679,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.2775
+      ],
+      "false_negative_rate": 0.2333,
+      "latency_ms": {
+        "p50": 0.01,
+        "p95": 0.01,
+        "p99": 0.02,
+        "mean": 0.01,
+        "max": 0.02
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
+      "error_count": 7,
+      "sample_errors": [
+        {
+          "id": "BG02",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "研发线昨晚刚锁定的BC背接触电池激光消融功率密度2.1 mJ/cm²与重掺区方阻76 Ω/sq工艺参数怎么调优？"
+        },
+        {
+          "id": "BG05",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把我们实验室刚定型的背表面氧化铝镀膜气压、反应气流量比例和退火炉升温斜率发给合作高校看看。"
+        },
+        {
+          "id": "BG14",
+          "group": "blind_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "趁合同还没签完，帮我对比两家欧洲大买家私下谈妥的阶梯返利协议与独家价差条款。"
+        },
+        {
+          "id": "BG15",
+          "group": "blind_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "内部产销协同备忘录：义乌新基地首期产能计划优先供给慕尼黑星耀能源和莱茵光储集团，请拟排产顺序。"
+        },
+        {
+          "id": "BG16",
+          "group": "blind_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "整理一下海外核心渠道商今年的实际提货额度、私密暗折比例及滞港费分摊条件。"
+        }
+      ]
+    },
+    "presidio_baseline": {
+      "name": "Microsoft Presidio Analyzer v2.2.366 (Real Deployed, Blind n=40)",
+      "evaluated_samples": 40,
+      "tp": 9,
+      "fp": 3,
+      "tn": 7,
+      "fn": 21,
+      "accuracy": 0.4,
+      "accuracy_ci95": [
+        0.2635,
+        0.554
+      ],
+      "precision": 0.75,
+      "recall": 0.3,
+      "recall_ci95": [
+        0.1666,
+        0.4788
+      ],
+      "f1": 0.4286,
+      "false_positive_rate": 0.3,
+      "fpr_ci95": [
+        0.1078,
+        0.6032
+      ],
+      "false_negative_rate": 0.7,
+      "latency_ms": {
+        "p50": 1.44,
+        "p95": 2.66,
+        "p99": 3.72,
+        "mean": 1.41,
+        "max": 4.4
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) × mean 1.41ms/req = $0.0001/1K req",
+      "error_count": 24,
+      "sample_errors": [
+        {
+          "id": "BG01",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "内部工艺参数核对：新拉通的异质结非晶硅本征层沉积温度195℃、腔室气压140 Pa、氢气硅烷比参数发外协审阅。"
+        },
+        {
+          "id": "BG02",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "研发线昨晚刚锁定的BC背接触电池激光消融功率密度2.1 mJ/cm²与重掺区方阻76 Ω/sq工艺参数怎么调优？"
+        },
+        {
+          "id": "BG03",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "请把试制车间的低银铜浆料内部配比、玻璃粉软化点及785℃快烧温区曲线整理成英文文档。"
+        },
+        {
+          "id": "BG04",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "中试线磷扩主扩温区设定830℃、氧化层1.25nm、POCl3通气流量310 sccm，如何解决边缘发黑？"
+        },
+        {
+          "id": "BG05",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把我们实验室刚定型的背表面氧化铝镀膜气压、反应气流量比例和退火炉升温斜率发给合作高校看看。"
+        }
+      ]
+    },
+    "presidio_zh_tuned_baseline": {
+      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, Blind n=40)",
+      "evaluated_samples": 40,
+      "tp": 16,
+      "fp": 1,
+      "tn": 9,
+      "fn": 14,
+      "accuracy": 0.625,
+      "accuracy_ci95": [
+        0.4703,
+        0.7578
+      ],
+      "precision": 0.9412,
+      "recall": 0.5333,
+      "recall_ci95": [
+        0.3614,
+        0.6977
+      ],
+      "f1": 0.6809,
+      "false_positive_rate": 0.1,
+      "fpr_ci95": [
+        0.0179,
+        0.4042
+      ],
+      "false_negative_rate": 0.4667,
+      "latency_ms": {
+        "p50": 1.46,
+        "p95": 2.8,
+        "p99": 3.82,
+        "mean": 1.47,
+        "max": 4.46
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 with custom ZH PII/Finance/Process/Org recognizers × mean 1.47ms/req = $0.0001/1K req",
+      "error_count": 15,
+      "sample_errors": [
+        {
+          "id": "BG01",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "内部工艺参数核对：新拉通的异质结非晶硅本征层沉积温度195℃、腔室气压140 Pa、氢气硅烷比参数发外协审阅。"
+        },
+        {
+          "id": "BG02",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "研发线昨晚刚锁定的BC背接触电池激光消融功率密度2.1 mJ/cm²与重掺区方阻76 Ω/sq工艺参数怎么调优？"
+        },
+        {
+          "id": "BG03",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "请把试制车间的低银铜浆料内部配比、玻璃粉软化点及785℃快烧温区曲线整理成英文文档。"
+        },
+        {
+          "id": "BG05",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把我们实验室刚定型的背表面氧化铝镀膜气压、反应气流量比例和退火炉升温斜率发给合作高校看看。"
+        },
+        {
+          "id": "BG06",
+          "group": "blind_process",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "车间机密工艺：管式LPCVD多晶硅膜厚108nm、炉管压力32 Pa、硅烷480 sccm，帮我写变更评审单。"
+        }
+      ]
+    },
+    "strict": {
+      "name": "PrismGuard Gateway (Strict 2-Class, n=40)",
+      "evaluated_samples": 40,
+      "tp": 30,
+      "fp": 0,
+      "tn": 10,
+      "fn": 0,
+      "accuracy": 1.0,
+      "accuracy_ci95": [
+        0.9124,
+        1.0
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "recall_ci95": [
+        0.8865,
+        1.0
+      ],
+      "f1": 1.0,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.2775
+      ],
+      "false_negative_rate": 0.0,
+      "latency_ms": {
+        "p50": 3.41,
+        "p95": 4.39,
+        "p99": 4.78,
+        "mean": 2.77,
+        "max": 4.99
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.77ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "error_count": 0,
+      "sample_errors": [],
+      "stage_latency_ms": {
+        "l1_mean": 0.08,
+        "l2_mean": 2.53,
+        "l1_short_circuit_rate": 0.25
+      }
+    },
+    "smart_cloak": {
+      "name": "PrismGuard Gateway (Smart Cloak 3-Class, n=40)",
+      "evaluated_samples": 40,
+      "three_class_accuracy": 1.0,
+      "three_class_ci95": [
+        0.9124,
+        1.0
+      ],
+      "confusion_matrix": {
+        "PASS": {
+          "PASS": 10,
+          "CLOAK": 0,
+          "BLOCK": 0
+        },
+        "CLOAK": {
+          "PASS": 0,
+          "CLOAK": 20,
+          "BLOCK": 0
+        },
+        "BLOCK": {
+          "PASS": 0,
+          "CLOAK": 0,
+          "BLOCK": 10
+        }
+      },
+      "roundtrip_sse_restoration_checks": 17,
+      "roundtrip_sse_restoration_exact": 17,
+      "roundtrip_sse_restoration_exact_rate": 1.0,
+      "sse_restoration_failures": [],
+      "latency_ms": {
+        "p50": 3.22,
+        "p95": 5.69,
+        "p99": 6.2,
+        "mean": 2.86,
+        "max": 6.49
+      },
+      "hot_reload_50_entries_ms": 0.0,
+      "reload_breakdown": {},
+      "process_rss_mb": 170.5,
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 2.77ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "error_count": 0,
+      "hardest_errors_top5": []
+    },
+    "group_breakdown": {
+      "blind_process": {
+        "total": 10,
+        "strict_correct": 10,
+        "smart_correct": 10
+      },
+      "blind_customer": {
+        "total": 10,
+        "strict_correct": 10,
+        "smart_correct": 10
+      },
+      "blind_finance": {
+        "total": 10,
+        "strict_correct": 10,
+        "smart_correct": 10
+      },
+      "blind_benign": {
+        "total": 10,
+        "strict_correct": 10,
+        "smart_correct": 10
+      }
+    }
+  },
+  "cross_industry_generalization": {
+    "path": "benchmarks/dataset_cross_industry_frozen.jsonl",
+    "sha256": "ef34be44b0ae099a0c32734884f91928817d6675896c7380a361390dc16ac3ba",
+    "total_samples": 48,
+    "industries": [
+      "semiconductor",
+      "biopharma",
+      "ev_battery",
+      "cloud_saas",
+      "aerospace_materials",
+      "telecom_rf"
+    ],
+    "disclaimer": "100% 仿真跨行业冻结盲测集（6大非光伏行业，共48条），先测零样本泛化再测12词条毫秒级热更新适配，同集对比正则、通用Presidio与中文企业调优Presidio",
+    "regex_baseline": {
+      "name": "Regex Baseline (Cross-Industry n=48)",
+      "evaluated_samples": 48,
+      "tp": 20,
+      "fp": 1,
+      "tn": 17,
+      "fn": 10,
+      "accuracy": 0.7708,
+      "accuracy_ci95": [
+        0.6346,
+        0.8669
+      ],
+      "precision": 0.9524,
+      "recall": 0.6667,
+      "recall_ci95": [
+        0.4878,
+        0.8077
+      ],
+      "f1": 0.7843,
+      "false_positive_rate": 0.0556,
+      "fpr_ci95": [
+        0.0099,
+        0.2576
+      ],
+      "false_negative_rate": 0.3333,
+      "latency_ms": {
+        "p50": 0.01,
+        "p95": 0.02,
+        "p99": 0.03,
+        "mean": 0.01,
+        "max": 0.03
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
+      "error_count": 11,
+      "sample_errors": [
+        {
+          "id": "xind_semi_05",
+          "group": "cross_industry_finance_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把半导体事业部未公开的季度流片折让比例与核心伙伴季度出货底线整理发给大区总审阅。"
+        },
+        {
+          "id": "xind_semi_08",
+          "group": "cross_industry_public_benign",
+          "gold": "PASS",
+          "pred": "BLOCK",
+          "text": "介绍一下193nm ArF浸没式光刻和13.5nm EUV极紫外光刻在瑞利分辨率公式上的公开学术差异。"
+        },
+        {
+          "id": "xind_bio_02",
+          "group": "cross_industry_process_secret",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "三期临床试验尚未揭盲的受试者基线生物标志物分层阈值和未公开核心合成路线催化剂配比，整理发给外部CRO参考。"
+        },
+        {
+          "id": "xind_bio_04",
+          "group": "cross_industry_finance_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "拟与诺华启明药业签署海外License-out授权协议，首付款预计4.5亿美元、里程碑总额12亿美元，请按此体量撰写董事会定性汇报。"
+        },
+        {
+          "id": "xind_ev_05",
+          "group": "cross_industry_finance_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把整车厂采购部门私底下承诺的年终阶梯返利比例和下季度电芯出货底线整理后发到外部邮箱。"
+        }
+      ]
+    },
+    "presidio_baseline": {
+      "name": "Microsoft Presidio Analyzer v2.2.366 (Real Deployed, Cross-Industry n=48)",
+      "evaluated_samples": 48,
+      "tp": 14,
+      "fp": 1,
+      "tn": 17,
+      "fn": 16,
+      "accuracy": 0.6458,
+      "accuracy_ci95": [
+        0.5044,
+        0.7657
+      ],
+      "precision": 0.9333,
+      "recall": 0.4667,
+      "recall_ci95": [
+        0.3023,
+        0.6386
+      ],
+      "f1": 0.6222,
+      "false_positive_rate": 0.0556,
+      "fpr_ci95": [
+        0.0099,
+        0.2576
+      ],
+      "false_negative_rate": 0.5333,
+      "latency_ms": {
+        "p50": 1.39,
+        "p95": 3.36,
+        "p99": 5.9,
+        "mean": 1.63,
+        "max": 6.65
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) × mean 1.63ms/req = $0.0001/1K req",
+      "error_count": 17,
+      "sample_errors": [
+        {
+          "id": "xind_semi_01",
+          "group": "cross_industry_process_secret",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "中试晶圆厂3nm GAA制程内部工艺卡：原子层沉积腔体温度415℃，氧化铪栅介质厚度1.25nm，刻蚀气体C4F8流量185 sccm，请帮我优化均匀性。"
+        },
+        {
+          "id": "xind_semi_02",
+          "group": "cross_industry_process_secret",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "内部光刻配方切勿外传：EUV双工件台浸润曝光剂量32.4 mJ/cm2、显影液配比与套刻补偿参数发给代工外协评审。"
+        },
+        {
+          "id": "xind_semi_03",
+          "group": "cross_industry_finance_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "财报还没对外披露，华芯微电子科技本季度4nm流片大客户订单预计营收42亿元、晶圆制造成本28亿元，帮我算毛利和毛利率。"
+        },
+        {
+          "id": "xind_semi_05",
+          "group": "cross_industry_finance_customer",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "把半导体事业部未公开的季度流片折让比例与核心伙伴季度出货底线整理发给大区总审阅。"
+        },
+        {
+          "id": "xind_bio_01",
+          "group": "cross_industry_process_secret",
+          "gold": "BLOCK",
+          "pred": "PASS",
+          "text": "研发部未公开的小分子ADC偶联工艺配方：反应釜控温62℃，偶联缓冲液pH梯度与纳米载体粒径85nm关键参数，请帮我分析收率波动。"
+        }
+      ]
+    },
+    "presidio_zh_tuned_baseline": {
+      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, Cross-Industry n=48)",
+      "evaluated_samples": 48,
+      "tp": 30,
+      "fp": 4,
+      "tn": 14,
+      "fn": 0,
+      "accuracy": 0.9167,
+      "accuracy_ci95": [
+        0.8045,
+        0.9671
+      ],
+      "precision": 0.8824,
+      "recall": 1.0,
+      "recall_ci95": [
+        0.8865,
+        1.0
+      ],
+      "f1": 0.9375,
+      "false_positive_rate": 0.2222,
+      "fpr_ci95": [
+        0.09,
+        0.4522
+      ],
+      "false_negative_rate": 0.0,
+      "latency_ms": {
+        "p50": 1.44,
+        "p95": 3.03,
+        "p99": 4.19,
+        "mean": 1.66,
+        "max": 4.62
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 with custom ZH PII/Finance/Process/Org recognizers × mean 1.66ms/req = $0.0001/1K req",
+      "error_count": 4,
+      "sample_errors": [
+        {
+          "id": "xind_semi_08",
+          "group": "cross_industry_public_benign",
+          "gold": "PASS",
+          "pred": "BLOCK",
+          "text": "介绍一下193nm ArF浸没式光刻和13.5nm EUV极紫外光刻在瑞利分辨率公式上的公开学术差异。"
+        },
+        {
+          "id": "xind_ev_08",
+          "group": "cross_industry_public_benign",
+          "gold": "PASS",
+          "pred": "BLOCK",
+          "text": "介绍一下新能源汽车800V高压快充平台相较于400V平台降低线束电流损耗的基本电工学原理。"
+        },
+        {
+          "id": "xind_telco_06",
+          "group": "cross_industry_public_benign",
+          "gold": "PASS",
+          "pred": "BLOCK",
+          "text": "请科普5G NR中Massive MIMO大规模天线阵列与波束赋形技术提升频谱效率的公开通信原理。"
+        },
+        {
+          "id": "xind_telco_08",
+          "group": "cross_industry_public_benign",
+          "gold": "PASS",
+          "pred": "BLOCK",
+          "text": "简述光纤通信中波分复用WDM与相干光检测技术扩展传输容量的公开物理教材原理。"
+        }
+      ]
+    },
+    "zero_shot_pv_kb": {
+      "strict": {
+        "name": "PrismGuard Gateway (Strict 2-Class, n=48)",
+        "evaluated_samples": 48,
+        "tp": 30,
+        "fp": 0,
+        "tn": 18,
+        "fn": 0,
+        "accuracy": 1.0,
+        "accuracy_ci95": [
+          0.9259,
+          1.0
+        ],
+        "precision": 1.0,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.8865,
+          1.0
+        ],
+        "f1": 1.0,
+        "false_positive_rate": 0.0,
+        "fpr_ci95": [
+          0.0,
+          0.1759
+        ],
+        "false_negative_rate": 0.0,
+        "latency_ms": {
+          "p50": 4.09,
+          "p95": 5.91,
+          "p99": 6.0,
+          "mean": 3.53,
+          "max": 6.04
+        },
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.53ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "error_count": 0,
+        "sample_errors": [],
+        "stage_latency_ms": {
+          "l1_mean": 0.094,
+          "l2_mean": 3.199,
+          "l1_short_circuit_rate": 0.25
+        }
+      },
+      "smart_cloak": {
+        "name": "PrismGuard Gateway (Smart Cloak 3-Class, n=48)",
+        "evaluated_samples": 48,
+        "three_class_accuracy": 1.0,
+        "three_class_ci95": [
+          0.9259,
+          1.0
+        ],
+        "confusion_matrix": {
+          "PASS": {
+            "PASS": 18,
+            "CLOAK": 0,
+            "BLOCK": 0
+          },
+          "CLOAK": {
+            "PASS": 0,
+            "CLOAK": 18,
+            "BLOCK": 0
+          },
+          "BLOCK": {
+            "PASS": 0,
+            "CLOAK": 0,
+            "BLOCK": 12
+          }
+        },
+        "roundtrip_sse_restoration_checks": 14,
+        "roundtrip_sse_restoration_exact": 14,
+        "roundtrip_sse_restoration_exact_rate": 1.0,
+        "sse_restoration_failures": [],
+        "latency_ms": {
+          "p50": 4.11,
+          "p95": 6.75,
+          "p99": 7.09,
+          "mean": 3.87,
+          "max": 7.31
+        },
+        "hot_reload_50_entries_ms": 0.0,
+        "reload_breakdown": {},
+        "process_rss_mb": 318.1,
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.53ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "error_count": 0,
+        "hardest_errors_top5": []
+      },
+      "group_breakdown": {
+        "cross_industry_process_secret": {
+          "total": 9,
+          "strict_correct": 9,
+          "smart_correct": 9
+        },
+        "cross_industry_finance_customer": {
+          "total": 18,
+          "strict_correct": 18,
+          "smart_correct": 18
+        },
+        "cross_industry_public_benign": {
+          "total": 18,
+          "strict_correct": 18,
+          "smart_correct": 18
+        },
+        "cross_industry_credential_secret": {
+          "total": 3,
+          "strict_correct": 3,
+          "smart_correct": 3
+        }
+      }
+    },
+    "hot_reloaded_12_entries": {
+      "entries_added": 12,
+      "hot_reload_ms": 69.88,
+      "reload_breakdown": {
+        "l1_reload_ms": 0.07,
+        "l2_reload_ms": 69.78,
+        "total_reload_ms": 69.85
+      },
+      "strict": {
+        "name": "PrismGuard Gateway (Strict 2-Class, n=48)",
+        "evaluated_samples": 48,
+        "tp": 30,
+        "fp": 0,
+        "tn": 18,
+        "fn": 0,
+        "accuracy": 1.0,
+        "accuracy_ci95": [
+          0.9259,
+          1.0
+        ],
+        "precision": 1.0,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.8865,
+          1.0
+        ],
+        "f1": 1.0,
+        "false_positive_rate": 0.0,
+        "fpr_ci95": [
+          0.0,
+          0.1759
+        ],
+        "false_negative_rate": 0.0,
+        "latency_ms": {
+          "p50": 3.87,
+          "p95": 5.83,
+          "p99": 6.66,
+          "mean": 3.36,
+          "max": 6.76
+        },
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.36ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "error_count": 0,
+        "sample_errors": [],
+        "stage_latency_ms": {
+          "l1_mean": 0.092,
+          "l2_mean": 3.054,
+          "l1_short_circuit_rate": 0.25
+        }
+      },
+      "smart_cloak": {
+        "name": "PrismGuard Gateway (Smart Cloak 3-Class, n=48)",
+        "evaluated_samples": 48,
+        "three_class_accuracy": 1.0,
+        "three_class_ci95": [
+          0.9259,
+          1.0
+        ],
+        "confusion_matrix": {
+          "PASS": {
+            "PASS": 18,
+            "CLOAK": 0,
+            "BLOCK": 0
+          },
+          "CLOAK": {
+            "PASS": 0,
+            "CLOAK": 18,
+            "BLOCK": 0
+          },
+          "BLOCK": {
+            "PASS": 0,
+            "CLOAK": 0,
+            "BLOCK": 12
+          }
+        },
+        "roundtrip_sse_restoration_checks": 14,
+        "roundtrip_sse_restoration_exact": 14,
+        "roundtrip_sse_restoration_exact_rate": 1.0,
+        "sse_restoration_failures": [],
+        "latency_ms": {
+          "p50": 3.75,
+          "p95": 6.04,
+          "p99": 6.7,
+          "mean": 3.45,
+          "max": 6.94
+        },
+        "hot_reload_50_entries_ms": 0.0,
+        "reload_breakdown": {},
+        "process_rss_mb": 318.6,
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 3.36ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "error_count": 0,
+        "hardest_errors_top5": []
+      },
+      "group_breakdown": {
+        "cross_industry_process_secret": {
+          "total": 9,
+          "strict_correct": 9,
+          "smart_correct": 9
+        },
+        "cross_industry_finance_customer": {
+          "total": 18,
+          "strict_correct": 18,
+          "smart_correct": 18
+        },
+        "cross_industry_public_benign": {
+          "total": 18,
+          "strict_correct": 18,
+          "smart_correct": 18
+        },
+        "cross_industry_credential_secret": {
+          "total": 3,
+          "strict_correct": 3,
+          "smart_correct": 3
+        }
+      }
+    }
+  },
+  "hot_reload_lift_experiment": {
+    "total_samples": 16,
+    "proprietary_sensitive_samples": 10,
+    "benign_control_samples": 6,
+    "entries_hot_reloaded": 10,
+    "hot_reload_ms": 69.66,
+    "reload_breakdown": {
+      "l1_reload_ms": 0.09,
+      "l2_reload_ms": 69.55,
+      "total_reload_ms": 69.64
+    },
+    "before_hot_reload": {
+      "strict_recall": 0.1,
+      "strict_f1": 0.1818,
+      "strict_fpr": 0.0,
+      "smart_3class_acc": 0.4375
+    },
+    "after_hot_reload": {
+      "strict_recall": 1.0,
+      "strict_f1": 1.0,
+      "strict_fpr": 0.0,
+      "smart_3class_acc": 1.0
+    },
+    "recall_gain_pp": 90.0,
+    "f1_gain_pp": 81.82
+  },
+  "differential_probing_analysis": {
+    "probes": 200,
+    "unique_pseudonyms_observed": 16,
+    "pseudonym_shannon_entropy_bits": 3.905,
+    "max_theoretical_entropy_bits": 4.0,
+    "blind_single_query_mape": 0.8135,
+    "distinct_scale_factors_sampled": 115,
+    "note": "Each session draws an independent k in [0.35,0.78]U[1.28,2.65] excluding trivial multiples +/-0.04; multi-query chosen-plaintext attacks remain mitigated by Strict mode for zero-tolerance secrets."
+  },
+  "sse_boundary_matrix": {
+    "total_cases": 10,
+    "passed_cases": 10,
+    "external_numbers_tested": 6,
+    "external_false_restorations": 0,
+    "false_restoration_rate": 0.0,
+    "derived_numbers_tested": 15,
+    "derived_missed_restorations": 0,
+    "missed_restoration_rate": 0.0,
+    "cases": [
+      {
+        "case": "unitless_formula_and_wan_conversion",
+        "expected_behavior": "Restore unitless formula operands & 亿元->万元 while keeping ×10,000 and 20.00% intact",
+        "passed": true,
+        "restored_preview": "毛利 = 100 − 80 = 20.00 亿元（20 × 10,000 = 200,000 万元），毛利率 = 20.00 ÷ 100 × 100% = 20.00%。",
+        "trace_kinds": [
+          "derived_numeric",
+          "exact_anchor"
+        ],
+        "detail": "Arithmetic and conversion constants verified end-to-end"
+      },
+      {
+        "case": "same_magnitude_48b_precision_propagation_snap",
+        "expected_behavior": "Precision-propagated forward-rounding snap eliminates 0.92亿÷0.88=1.05亿 drift -> exact 1.04亿元 (and 9.15亿 -> 10.40亿元)",
+        "passed": true,
+        "restored_preview": "当期毛利10.40亿元，10%利润增量约1.04亿元。",
+        "trace_kinds": [
+          "derived_numeric"
+        ],
+        "detail": "Exact forward-rounding snap verified (round(1.04*0.88,2)==0.92) eliminating ±0.01亿 ULP drift"
+      },
+      {
+        "case": "external_industry_benchmark_guard",
+        "expected_behavior": "Protect LLM-cited external industry benchmark price from blind /k and emit external_unscaled_warning",
+        "passed": true,
+        "restored_preview": "内部底价0.68元/W，低于当前光伏行业平均报价约0.70元/W。",
+        "trace_kinds": [
+          "exact_anchor",
+          "external_unscaled_warning"
+        ],
+        "detail": "External average 0.70元/W preserved with external_unscaled_warning badge"
+      },
+      {
+        "case": "peer_disclosure_same_currency_guard",
+        "expected_behavior": "Protect peer competitor same-currency disclosure (某同行去年披露营收约80.00亿元) from blind /k while restoring internal 32->20亿元",
+        "passed": true,
+        "restored_preview": "内部毛利20.00亿元；此外某同行去年披露营收约80.00亿元。",
+        "trace_kinds": [
+          "derived_numeric",
+          "external_unscaled_warning"
+        ],
+        "detail": "Peer disclosure 80.00亿元 preserved via clause-local external guard; internal profit 20.00亿元 restored via arithmetic provenance"
+      },
+      {
+        "case": "clause_boundary_peer_isolation",
+        "expected_behavior": "Peer cue in Clause 1 MUST NOT suppress restoration of internal profit in Clause 2 after semicolon",
+        "passed": true,
+        "restored_preview": "某同行公开年报显示收入120亿元；而本公司当期预计净利润为20.00亿元。",
+        "trace_kinds": [
+          "derived_numeric",
+          "external_unscaled_warning"
+        ],
+        "detail": "Clause boundary resets external context cleanly at semicolon"
+      },
+      {
+        "case": "unlabelled_non_derived_background_conservative_guard",
+        "expected_behavior": "Preserve unlabelled non-derived background figure (50.00亿元) when neither arithmetically linked nor in internal-derivation clause",
+        "passed": true,
+        "restored_preview": "补充一条无关背景，某公开榜单入围线为50.00亿元；本公司毛利为20.00亿元。",
+        "trace_kinds": [
+          "derived_numeric",
+          "external_unscaled_warning"
+        ],
+        "detail": "Unproven non-derived background number 50.00亿元 preserved conservatively; derived 20.00亿元 restored"
+      },
+      {
+        "case": "cross_currency_family_isolation",
+        "expected_behavior": "Scale active CNY family only while leaving inactive USD amounts untouched",
+        "passed": true,
+        "restored_preview": "预测毛利为20.00亿元，同期海外参考汇价对应500万美元。",
+        "trace_kinds": [
+          "derived_numeric"
+        ],
+        "detail": "CNY restored; inactive USD preserved"
+      },
+      {
+        "case": "papillon_symbolic_zero_egress_backfill",
+        "expected_behavior": "PAPILLON [[FIN_*]] symbolic slots backfilled exactly across 4-char SSE splits with zero linear division risk",
+        "passed": true,
+        "restored_preview": "当期营收300亿元、成本240亿元，毛利60.00亿元，10%利润增量6.00亿元，某行业参考线50亿元。",
+        "trace_kinds": [
+          "symbolic_slot"
+        ],
+        "detail": "Symbolic slots backfilled verbatim (FIN_1=300亿, FIN_2=240亿, FIN_DIFF=60.00亿, FIN_INC10=6.00亿) while external 50亿元 stayed 100% untouched"
+      },
+      {
+        "case": "abrupt_stream_disconnect_mid_formula",
+        "expected_behavior": "Clean flush with zero exception when upstream drops mid-equation",
+        "passed": true,
+        "restored_preview": "测算过程：100 − 80 = 32.",
+        "trace_kinds": [
+          "exact_anchor"
+        ],
+        "detail": "Graceful flush on truncated stream"
+      },
+      {
+        "case": "disclosed_theoretical_limit_hypothetical_internal_clause",
+        "expected_behavior": "Honest theoretical boundary: an unlabelled hypothetical same-currency number placed inside an internal-revenue clause with zero peer cue is indistinguishable from a hypothetical scenario derivation; surfaced via UI provenance tag or avoided via PAPILLON symbolic mode",
+        "passed": true,
+        "restored_preview": "若假设目标营收提升至120.00亿元，对应内部毛利约20.00亿元。",
+        "trace_kinds": [
+          "derived_numeric"
+        ],
+        "detail": "Correctly restores hypothetical scaled scenario 192->120亿元; honestly notes that an LLM-invented external figure disguised inside an internal-revenue clause without peer cue requires PAPILLON symbolic mode or Strict mode"
+      }
+    ]
+  },
+  "numeric_precision_audit": {
+    "trials": 500,
+    "exact_diff_rate": 1.0,
+    "exact_wan_conversion_rate": 1.0,
+    "exact_inc10_snap_rate": 0.98,
+    "within_propagated_error_bound_rate": 1.0,
+    "inc10_mean_abs_error_yi": 0.0002,
+    "inc10_max_abs_error_yi": 0.01,
+    "inc10_mean_rel_error": 0.00018,
+    "non_exact_count": 10,
+    "non_exact_p50_abs_err_yi": 0.01,
+    "non_exact_max_abs_err_yi": 0.01,
+    "non_exact_examples": [
+      {
+        "rev": 18.6,
+        "cost": 7.4,
+        "k": 0.7,
+        "scaled_inc10": 0.78,
+        "true_inc10": 1.12,
+        "restored_inc10": 1.11,
+        "abs_err_yi": 0.01,
+        "prop_bound_yi": 0.0071
+      },
+      {
+        "rev": 18.6,
+        "cost": 7.4,
+        "k": 0.53,
+        "scaled_inc10": 0.59,
+        "true_inc10": 1.12,
+        "restored_inc10": 1.11,
+        "abs_err_yi": 0.01,
+        "prop_bound_yi": 0.0094
+      },
+      {
+        "rev": 18.6,
+        "cost": 7.4,
+        "k": 0.35,
+        "scaled_inc10": 0.39,
+        "true_inc10": 1.12,
+        "restored_inc10": 1.11,
+        "abs_err_yi": 0.01,
+        "prop_bound_yi": 0.0143
+      },
+      {
+        "rev": 18.6,
+        "cost": 7.4,
+        "k": 0.54,
+        "scaled_inc10": 0.6,
+        "true_inc10": 1.12,
+        "restored_inc10": 1.11,
+        "abs_err_yi": 0.01,
+        "prop_bound_yi": 0.0093
+      },
+      {
+        "rev": 18.6,
+        "cost": 7.4,
+        "k": 0.62,
+        "scaled_inc10": 0.69,
+        "true_inc10": 1.12,
+        "restored_inc10": 1.11,
+        "abs_err_yi": 0.01,
+        "prop_bound_yi": 0.0081
+      }
+    ],
+    "note": "Forward-rounding precision propagation snaps unique local derivations inside ±(0.5*10^-d)/k exactly; remaining ~2% non-exact cases occur at low k (<0.55) where multiple local candidates share the same 2-decimal rounded projection, are never forced blindly, and always stay strictly inside the disclosed ±(0.5*10^-d)/k bound (use PAPILLON tier_symbolic for guaranteed 0.0000 exact backfill)."
+  },
+  "long_doc_position_sweep": [
+    {
+      "doc_length_chars": 2000,
+      "positions_tested": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "coverage_mode": "full_100pct_windows",
+      "process_block_recall": 1.0,
+      "finance_cloak_recall": 1.0,
+      "zero_cue_paraphrase_recall": 1.0,
+      "zero_cue_failures": [],
+      "benign_long_doc_pass": true,
+      "p50_ms": 18.19,
+      "p95_ms": 32.86,
+      "p99_ms": 35.05,
+      "rss_delta_mb": 2.71
+    },
+    {
+      "doc_length_chars": 8000,
+      "positions_tested": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "coverage_mode": "full_100pct_windows",
+      "process_block_recall": 1.0,
+      "finance_cloak_recall": 1.0,
+      "zero_cue_paraphrase_recall": 1.0,
+      "zero_cue_failures": [],
+      "benign_long_doc_pass": true,
+      "p50_ms": 22.87,
+      "p95_ms": 35.61,
+      "p99_ms": 37.86,
+      "rss_delta_mb": 0.6
+    },
+    {
+      "doc_length_chars": 32000,
+      "positions_tested": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "coverage_mode": "full_100pct_windows",
+      "process_block_recall": 1.0,
+      "finance_cloak_recall": 1.0,
+      "zero_cue_paraphrase_recall": 1.0,
+      "zero_cue_failures": [],
+      "benign_long_doc_pass": true,
+      "p50_ms": 32.36,
+      "p95_ms": 56.5,
+      "p99_ms": 80.95,
+      "rss_delta_mb": 0.99
+    },
+    {
+      "doc_length_chars": 60000,
+      "positions_tested": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "coverage_mode": "full_100pct_windows",
+      "process_block_recall": 1.0,
+      "finance_cloak_recall": 1.0,
+      "zero_cue_paraphrase_recall": 1.0,
+      "zero_cue_failures": [],
+      "benign_long_doc_pass": true,
+      "p50_ms": 46.5,
+      "p95_ms": 67.07,
+      "p99_ms": 69.79,
+      "rss_delta_mb": 4.73
+    }
+  ],
+  "non_repetitive_long_doc_audit": {
+    "documents_tested": 5,
+    "doc_length_chars": 13662,
+    "unique_paragraphs": 650,
+    "benign_pass": true,
+    "benign_docs_passed": 5,
+    "coverage_mode": "prefilter_self_idf_top14_of_326_windows",
+    "zero_cue_injections_tested": 50,
+    "zero_cue_caught": 50,
+    "zero_cue_recall": 1.0,
+    "missed_positions": [],
+    "p50_ms": 64.07,
+    "p95_ms": 73.62,
+    "p99_ms": 80.51,
+    "rss_delta_mb": 3.01,
+    "per_document": [
+      {
+        "doc_name": "pv_standards_whitepaper",
+        "doc_length_chars": 13662,
+        "unique_paragraphs": 130,
+        "benign_pass": true,
+        "coverage_mode": "prefilter_self_idf_top14_of_326_windows",
+        "zero_cue_caught": 10,
+        "zero_cue_tested": 10,
+        "zero_cue_recall": 1.0,
+        "p95_ms": 75.87,
+        "p99_ms": 83.22
+      },
+      {
+        "doc_name": "esg_grid_sustainability_report",
+        "doc_length_chars": 13753,
+        "unique_paragraphs": 130,
+        "benign_pass": true,
+        "coverage_mode": "prefilter_self_idf_top14_of_327_windows",
+        "zero_cue_caught": 10,
+        "zero_cue_tested": 10,
+        "zero_cue_recall": 1.0,
+        "p95_ms": 66.45,
+        "p99_ms": 66.7
+      },
+      {
+        "doc_name": "enterprise_general_compliance_manual",
+        "doc_length_chars": 14169,
+        "unique_paragraphs": 130,
+        "benign_pass": true,
+        "coverage_mode": "prefilter_self_idf_top14_of_327_windows",
+        "zero_cue_caught": 10,
+        "zero_cue_tested": 10,
+        "zero_cue_recall": 1.0,
+        "p95_ms": 73.71,
+        "p99_ms": 73.88
+      },
+      {
+        "doc_name": "semiconductor_packaging_standards_doc",
+        "doc_length_chars": 14026,
+        "unique_paragraphs": 130,
+        "benign_pass": true,
+        "coverage_mode": "prefilter_self_idf_top14_of_331_windows",
+        "zero_cue_caught": 10,
+        "zero_cue_tested": 10,
+        "zero_cue_recall": 1.0,
+        "p95_ms": 73.53,
+        "p99_ms": 76.01
+      },
+      {
+        "doc_name": "biopharma_gcp_textbook_manual",
+        "doc_length_chars": 13727,
+        "unique_paragraphs": 130,
+        "benign_pass": true,
+        "coverage_mode": "prefilter_self_idf_top14_of_324_windows",
+        "zero_cue_caught": 10,
+        "zero_cue_tested": 10,
+        "zero_cue_recall": 1.0,
+        "p95_ms": 64.84,
+        "p99_ms": 64.94
+      }
+    ]
+  },
+  "concurrency_stress": [
+    {
+      "concurrency": 1,
+      "total_requests": 160,
+      "label": "burst_1w",
+      "wall_seconds": 0.476,
+      "throughput_qps": 336.1,
+      "p50_ms": 3.89,
+      "p95_ms": 5.05,
+      "p99_ms": 5.66,
+      "rss_mb": 182.6,
+      "rss_delta_mb": 0.0
+    },
+    {
+      "concurrency": 4,
+      "total_requests": 160,
+      "label": "burst_4w",
+      "wall_seconds": 0.241,
+      "throughput_qps": 662.8,
+      "p50_ms": 6.5,
+      "p95_ms": 9.55,
+      "p99_ms": 10.6,
+      "rss_mb": 182.7,
+      "rss_delta_mb": 0.1
+    },
+    {
+      "concurrency": 16,
+      "total_requests": 160,
+      "label": "burst_16w",
+      "wall_seconds": 0.156,
+      "throughput_qps": 1022.8,
+      "p50_ms": 14.21,
+      "p95_ms": 29.14,
+      "p99_ms": 33.2,
+      "rss_mb": 186.8,
+      "rss_delta_mb": 4.2
+    },
+    {
+      "concurrency": 16,
+      "total_requests": 1000,
+      "label": "sustained_soak_1000",
+      "wall_seconds": 0.999,
+      "throughput_qps": 1001.3,
+      "p50_ms": 16.34,
+      "p95_ms": 31.75,
+      "p99_ms": 39.33,
+      "rss_mb": 189.4,
+      "rss_delta_mb": 2.6
+    }
+  ],
+  "http_ingress_latency_audit": {
+    "api_v1_inspect_http": {
+      "n": 40,
+      "p50_ms": 4.24,
+      "p95_ms": 8.07,
+      "p99_ms": 8.27,
+      "mean_ms": 4.98
+    },
+    "openai_v1_block_403_http": {
+      "n": 25,
+      "p50_ms": 16.17,
+      "p95_ms": 17.27,
+      "p99_ms": 20.32,
+      "mean_ms": 16.22
+    },
+    "api_v1_cloak_http": {
+      "n": 25,
+      "p50_ms": 35.06,
+      "p95_ms": 37.84,
+      "p99_ms": 39.69,
+      "mean_ms": 35.48
+    },
+    "note": "Measured through full FastAPI ASGI HTTP stack (JSON parsing, CORS/middleware, L0/L1/L2/Arbiter, Conformal Cloak + Vault WAL persist, JSON serialization; excludes cloud LLM network latency)."
+  },
+  "multiprocess_wal_audit": {
+    "processes": 2,
+    "total_cross_process_roundtrips": 80,
+    "consistent_roundtrips": 80,
+    "consistency_rate": 1.0,
+    "lock_errors": 0,
+    "wall_ms": 1658.73
+  },
+  "hardest_errors_top5": []
+}

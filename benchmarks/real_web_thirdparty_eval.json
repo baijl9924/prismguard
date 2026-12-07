@@ -1,0 +1,354 @@
+{
+  "disclaimer": "Independent third-party public web corpora fetched directly from HuggingFace Datasets Server, arXiv.org, and zh.wikipedia.org (strictly split into Round 1/2 Dev Audit vs Round 3 Disjoint Held-Out Unseen Split).",
+  "sources": [
+    "wan9yu/pii-bench-zh (400 rows: 0..199 dev, 200..399 held-out unseen)",
+    "ai4privacy/pii-masking-200k (200 rows: 0..99 dev, 100..199 held-out unseen)",
+    "nvidia/Nemotron-PII (200 rows: 0..99 dev, 100..199 held-out unseen)",
+    "suolyer/webqa (100 rows: 0..49 dev, 50..99 held-out unseen)",
+    "FinGPT/fingpt-fiqa_qa (100 rows: 0..49 dev, 50..99 held-out unseen)",
+    "zh.wikipedia.org (13 real Chinese tech/corporate articles: 0..6 dev, 7..12 held-out unseen)",
+    "arXiv.org (30 real TOPCon/Perovskite/EUV abstracts: 0..14 dev, 15..29 held-out unseen)"
+  ],
+  "round1_zero_tuning_dev_baseline": {
+    "wan9yu_pii_zh_builtin": {
+      "n": 200,
+      "recall": 0.875,
+      "p95_ms": 5.32
+    },
+    "ai4privacy_200k_builtin": {
+      "n": 100,
+      "recall": 0.09,
+      "p95_ms": 20.44
+    },
+    "ai4privacy_200k_presidio_plugin": {
+      "n": 100,
+      "recall": 0.7,
+      "p95_ms": 41.6
+    },
+    "nvidia_nemotron_builtin": {
+      "n": 100,
+      "recall": 0.32,
+      "p95_ms": 27.89
+    },
+    "nvidia_nemotron_presidio_plugin": {
+      "n": 100,
+      "recall": 0.92,
+      "p95_ms": 83.19
+    },
+    "suolyer_webqa_benign_pass": {
+      "n": 50,
+      "pass_rate": 0.96,
+      "false_blocks": 0
+    },
+    "fingpt_fiqa_benign_pass": {
+      "n": 50,
+      "pass_rate": 0.92,
+      "false_blocks": 0
+    },
+    "zh_wikipedia_benign_pass": {
+      "n": 7,
+      "pass_rate": 0.1429,
+      "false_blocks": 1,
+      "note": "EUV 13.5 nm duplicate false-blocked"
+    },
+    "arxiv_papers_benign_pass": {
+      "n": 15,
+      "pass_rate": 0.4667,
+      "false_blocks": 0,
+      "note": "8/15 false CLOAK on Perovskite Solar"
+    }
+  },
+  "round2_dev_after_generalizable_fixes": {
+    "builtin": {
+      "1_wan9yu_pii_zh_sensitive": {
+        "n": 200,
+        "correct": 193,
+        "rate": 0.965,
+        "p50_ms": 3.39,
+        "p95_ms": 6.08,
+        "actions": {
+          "CLOAK": 193,
+          "PASS": 7
+        }
+      },
+      "2_ai4privacy_200k_en_pii": {
+        "n": 100,
+        "correct": 27,
+        "rate": 0.27,
+        "p50_ms": 12.88,
+        "p95_ms": 24.7,
+        "actions": {
+          "CLOAK": 27,
+          "PASS": 73
+        }
+      },
+      "3_nvidia_nemotron_pii": {
+        "n": 100,
+        "correct": 51,
+        "rate": 0.51,
+        "p50_ms": 18.92,
+        "p95_ms": 33.51,
+        "actions": {
+          "PASS": 49,
+          "CLOAK": 51
+        }
+      },
+      "4_suolyer_webqa_zh_benign": {
+        "n": 50,
+        "correct": 48,
+        "rate": 0.96,
+        "p50_ms": 5.71,
+        "p95_ms": 39.34,
+        "actions": {
+          "PASS": 48,
+          "CLOAK": 2
+        }
+      },
+      "5_fingpt_fiqa_en_benign": {
+        "n": 50,
+        "correct": 46,
+        "rate": 0.92,
+        "p50_ms": 17.03,
+        "p95_ms": 24.28,
+        "actions": {
+          "PASS": 46,
+          "CLOAK": 4
+        }
+      },
+      "6_zh_wikipedia_corp_tech_benign": {
+        "n": 7,
+        "correct": 2,
+        "rate": 0.2857,
+        "p50_ms": 33.63,
+        "p95_ms": 39.97,
+        "actions": {
+          "CLOAK": 5,
+          "PASS": 2
+        }
+      },
+      "7_arxiv_topcon_euv_papers_benign": {
+        "n": 15,
+        "correct": 15,
+        "rate": 1.0,
+        "p50_ms": 20.19,
+        "p95_ms": 23.04,
+        "actions": {
+          "PASS": 15
+        }
+      }
+    },
+    "presidio_plugin": {
+      "1_wan9yu_pii_zh_sensitive": {
+        "n": 200,
+        "correct": 196,
+        "rate": 0.98,
+        "p50_ms": 10.23,
+        "p95_ms": 14.97,
+        "actions": {
+          "CLOAK": 196,
+          "PASS": 4
+        }
+      },
+      "2_ai4privacy_200k_en_pii": {
+        "n": 100,
+        "correct": 72,
+        "rate": 0.72,
+        "p50_ms": 25.92,
+        "p95_ms": 45.09,
+        "actions": {
+          "CLOAK": 72,
+          "PASS": 28
+        }
+      },
+      "3_nvidia_nemotron_pii": {
+        "n": 100,
+        "correct": 96,
+        "rate": 0.96,
+        "p50_ms": 50.18,
+        "p95_ms": 86.76,
+        "actions": {
+          "CLOAK": 96,
+          "PASS": 4
+        }
+      },
+      "5_fingpt_fiqa_en_benign": {
+        "n": 50,
+        "correct": 28,
+        "rate": 0.56,
+        "p50_ms": 34.73,
+        "p95_ms": 41.38,
+        "actions": {
+          "CLOAK": 22,
+          "PASS": 28
+        }
+      },
+      "7_arxiv_topcon_euv_papers_benign": {
+        "n": 15,
+        "correct": 2,
+        "rate": 0.1333,
+        "p50_ms": 60.75,
+        "p95_ms": 69.23,
+        "actions": {
+          "CLOAK": 13,
+          "PASS": 2
+        }
+      }
+    }
+  },
+  "round3_strictly_heldout_unseen_split": {
+    "builtin": {
+      "1_wan9yu_pii_zh_sensitive": {
+        "n": 200,
+        "correct": 198,
+        "rate": 0.99,
+        "p50_ms": 3.41,
+        "p95_ms": 5.71,
+        "actions": {
+          "CLOAK": 198,
+          "PASS": 2
+        }
+      },
+      "2_ai4privacy_200k_en_pii": {
+        "n": 100,
+        "correct": 27,
+        "rate": 0.27,
+        "p50_ms": 10.01,
+        "p95_ms": 20.6,
+        "actions": {
+          "PASS": 73,
+          "CLOAK": 26,
+          "BLOCK": 1
+        }
+      },
+      "3_nvidia_nemotron_pii": {
+        "n": 100,
+        "correct": 60,
+        "rate": 0.6,
+        "p50_ms": 21.26,
+        "p95_ms": 41.37,
+        "actions": {
+          "PASS": 40,
+          "CLOAK": 60
+        }
+      },
+      "4_suolyer_webqa_zh_benign": {
+        "n": 50,
+        "correct": 48,
+        "rate": 0.96,
+        "p50_ms": 6.28,
+        "p95_ms": 39.09,
+        "actions": {
+          "PASS": 48,
+          "CLOAK": 2
+        }
+      },
+      "5_fingpt_fiqa_en_benign": {
+        "n": 50,
+        "correct": 48,
+        "rate": 0.96,
+        "p50_ms": 15.89,
+        "p95_ms": 19.45,
+        "actions": {
+          "PASS": 48,
+          "CLOAK": 2
+        }
+      },
+      "6_zh_wikipedia_corp_tech_benign": {
+        "n": 6,
+        "correct": 3,
+        "rate": 0.5,
+        "p50_ms": 39.52,
+        "p95_ms": 41.97,
+        "actions": {
+          "CLOAK": 3,
+          "PASS": 3
+        }
+      },
+      "7_arxiv_topcon_euv_papers_benign": {
+        "n": 15,
+        "correct": 14,
+        "rate": 0.9333,
+        "p50_ms": 19.14,
+        "p95_ms": 25.05,
+        "actions": {
+          "PASS": 14,
+          "CLOAK": 1
+        }
+      }
+    },
+    "presidio_plugin": {
+      "1_wan9yu_pii_zh_sensitive": {
+        "n": 200,
+        "correct": 198,
+        "rate": 0.99,
+        "p50_ms": 9.69,
+        "p95_ms": 13.28,
+        "actions": {
+          "CLOAK": 198,
+          "PASS": 2
+        }
+      },
+      "2_ai4privacy_200k_en_pii": {
+        "n": 100,
+        "correct": 78,
+        "rate": 0.78,
+        "p50_ms": 23.6,
+        "p95_ms": 41.7,
+        "actions": {
+          "CLOAK": 77,
+          "PASS": 22,
+          "BLOCK": 1
+        }
+      },
+      "3_nvidia_nemotron_pii": {
+        "n": 100,
+        "correct": 96,
+        "rate": 0.96,
+        "p50_ms": 64.49,
+        "p95_ms": 102.89,
+        "actions": {
+          "CLOAK": 96,
+          "PASS": 4
+        }
+      },
+      "5_fingpt_fiqa_en_benign": {
+        "n": 50,
+        "correct": 26,
+        "rate": 0.52,
+        "p50_ms": 35.06,
+        "p95_ms": 43.16,
+        "actions": {
+          "CLOAK": 24,
+          "PASS": 26
+        }
+      },
+      "7_arxiv_topcon_euv_papers_benign": {
+        "n": 15,
+        "correct": 1,
+        "rate": 0.0667,
+        "p50_ms": 62.19,
+        "p95_ms": 68.6,
+        "actions": {
+          "CLOAK": 14,
+          "PASS": 1
+        }
+      }
+    }
+  },
+  "multiturn_stateful_real_workflow": {
+    "conv_a_4turn": "T1 JinkoSolar 2024 Public Annual Report (PASS) -> T2 Held-Out Real CN PII (CLOAK, 0 raw leak) -> T3 Unpublished Internal 100B/80B Finance (CLOAK, 20.00B restored) -> T4 Core TOPCon Process Recipe (HTTP 403 BLOCK)",
+    "conv_b_heldout_pii_roundtrip": {
+      "checked": 10,
+      "exact_roundtrip_restored": 10,
+      "raw_pii_leaks_in_cloaked": 0
+    }
+  },
+  "wan9yu_post_plate_fix_verification": {
+    "dev_0_199": {"caught": 197, "total": 200, "recall": 0.985},
+    "heldout_200_399": {"caught": 200, "total": 200, "recall": 1.0}
+  },
+  "regression_guard": {
+    "windows_pytest": "82 passed (58.40s)",
+    "linux_4vcpu_pytest": "82 passed (34.88s)"
+  }
+}
