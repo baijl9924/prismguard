@@ -1,7 +1,17 @@
 import React, { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, RotateCcw, Send } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  RotateCcw,
+  Send,
+  Square,
+  XCircle,
+} from 'lucide-react'
 import {
   CloakMappingItem,
+  ConsoleDonePayload,
   InspectResult,
   NumericCloakProfile,
   RestoreTrace,
@@ -16,9 +26,13 @@ interface Props {
   activePresetId: string | null
   composerText: string
   running: boolean
+  stoppedByUser: boolean
   inspect: InspectResult | null
   mappings: CloakMappingItem[]
   blockedReason: string | null
+  streamError: string | null
+  upstreamError: { code?: string; message: string } | null
+  doneInfo: ConsoleDonePayload | null
   restoredReply: string
   traces: RestoreTrace[]
   activeOriginal: string | null
@@ -27,6 +41,7 @@ interface Props {
   sessionId: string
   onComposerChange: (val: string) => void
   onRunInspection: (overridePrompt?: string, presetId?: string | null) => void
+  onStopStream: () => void
   onResetSession: () => void
   onNumericProfileChange: (next: NumericCloakProfile) => void
   onHoverOriginal: (orig: string | null) => void
@@ -38,9 +53,13 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   activePresetId,
   composerText,
   running,
+  stoppedByUser,
   inspect,
   mappings,
   blockedReason,
+  streamError,
+  upstreamError,
+  doneInfo,
   restoredReply,
   traces,
   activeOriginal,
@@ -49,6 +68,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   sessionId,
   onComposerChange,
   onRunInspection,
+  onStopStream,
   onResetSession,
   onNumericProfileChange,
   onHoverOriginal,
@@ -69,17 +89,25 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
     return list
   }, [traces])
 
-  const userAccentBarCls =
-    inspect?.action === 'CLOAK'
+  const isShadowBypass = Boolean(inspect?.shadow_mode || inspect?.mode === 'shadow')
+
+  const userAccentBarCls = isShadowBypass
+    ? 'border-l-[#D97706]'
+    : inspect?.action === 'CLOAK'
       ? 'border-l-[#1B4FD8]'
       : inspect?.action === 'BLOCK'
         ? 'border-l-[#C81E1E]'
         : 'border-l-[#94A3B8]'
 
+  const symbolicIgnored =
+    doneInfo?.upstream_status === 'symbolic_slot_ignored' ||
+    (Array.isArray(doneInfo?.symbolic_slots_missing) &&
+      doneInfo.symbolic_slots_missing.length > 0)
+
   return (
-    <section className="w-[58%] min-w-0 flex flex-col bg-white min-h-0">
+    <section className="w-full lg:w-[58%] min-w-0 flex flex-col bg-white min-h-0 flex-1 lg:flex-initial">
       {/* Top Quiet Prompt Example Strip */}
-      <div className="h-12 bg-[#F9FAFB] border-b border-[#E4E7EC] px-5 xl:px-8 flex items-center gap-2 shrink-0 overflow-x-auto">
+      <div className="h-12 bg-[#F9FAFB] border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center gap-2 shrink-0 overflow-x-auto">
         {PRESET_SCENARIOS.map((sc) => {
           const isActive = activePresetId === sc.id
           return (
@@ -106,13 +134,13 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       </div>
 
       {/* Left Domain Subheader */}
-      <div className="h-9 bg-white border-b border-[#E4E7EC] px-5 xl:px-8 flex items-center justify-between gap-3 shrink-0">
+      <div className="h-9 bg-white border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center justify-between gap-3 shrink-0">
         <span className="text-[13px] font-semibold text-[#111827]">内网真实域</span>
         <span className="text-[12px] text-[#475467] truncate">员工真实输入与逆还原结果</span>
       </div>
 
       {/* Center Scrollable Conversation Document Canvas */}
-      <div className="flex-1 overflow-y-auto min-h-0 pl-5 pr-[76px] xl:pl-8 xl:pr-[86px] py-5">
+      <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-5 lg:pr-[76px] xl:pl-8 xl:pr-[86px] py-5">
         <div className="max-w-[760px]">
           {!activePrompt ? (
             <div className="pt-4 pb-6">
@@ -174,103 +202,228 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 />
               </div>
 
-              <div data-testid="employee-reply-panel">
+              {isShadowBypass && inspect && (
+                <div
+                  data-testid="shadow-mode-banner"
+                  className="px-3.5 py-2.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E] flex items-start gap-2"
+                >
+                  <Eye className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                  <div className="leading-relaxed">
+                    <strong>影子审计模式（Shadow Bypass）：</strong>
+                    已完成本地全量检测并写入审计留痕，但本次请求按影子策略 100% 透传未拦截或改写。
+                    {inspect.shadow_would_action && (
+                      <span className="ml-1.5 font-mono font-semibold text-[#B45309]">
+                        [拦截态预计判决：{inspect.shadow_would_action}]
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div data-testid="employee-reply-panel" className="space-y-3">
+                {/* HTTP / Network / Stream-level Error Card */}
+                {streamError && (
+                  <div
+                    role="alert"
+                    data-testid="console-stream-error"
+                    className="border border-[#FECACA] rounded-md overflow-hidden bg-white"
+                  >
+                    <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 py-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[#991B1B] font-semibold text-[13.5px]">
+                        <XCircle className="w-4 h-4 text-[#C81E1E] shrink-0" />
+                        <span>网关流式请求失败</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRunInspection(activePrompt, activePresetId)}
+                        className="h-7 px-2.5 rounded bg-white hover:bg-[#FEF2F2] border border-[#FECACA] text-[#C81E1E] text-[12px] font-medium"
+                      >
+                        重新发送
+                      </button>
+                    </div>
+                    <div className="px-4 py-3 text-[13px] text-[#7F1D1D] font-mono break-words">
+                      {streamError}
+                    </div>
+                  </div>
+                )}
+
                 {blockedReason ? (
                   <BlockIncidentCard
+                    activePrompt={activePrompt}
                     inspect={inspect}
                     blockedReason={blockedReason}
                     onSafeRewrite={(prompt) => {
                       setProofExpanded(false)
                       onRunInspection(prompt, null)
                     }}
+                    onLoadDraftToComposer={(draft) => onComposerChange(draft)}
                   />
-                ) : restoredReply ? (
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="text-[12px] font-medium text-[#475467]">
-                        {inspect?.action === 'CLOAK' ? '网关逆还原回复' : '云端直通回复'}
-                      </span>
-                      {traces.length > 0 && (
-                        <span
-                          data-testid="restore-count-badge"
-                          className="text-[12px] font-mono font-medium text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-2 py-0.5 rounded tabular-nums"
-                        >
-                          已逆还原 {traces.length} 处
-                        </span>
-                      )}
-                    </div>
-
-                    <RichTraceMarkdown
-                      text={restoredReply}
-                      traces={traces}
-                      variant="restored"
-                      activeOriginal={activeOriginal}
-                      activeIndex={activeMappingIndex}
-                    />
-
-                    {uniqueTraces.length > 0 && (
-                      <div className="mt-5 pt-4 border-t border-[#E4E7EC]">
-                        <button
-                          type="button"
-                          onClick={() => setProofExpanded((v) => !v)}
-                          className="w-full min-h-[40px] px-3.5 py-2 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] hover:border-[#D0D5DD] hover:bg-white transition-colors flex items-center justify-between gap-3 text-left"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="text-[13px] font-medium text-[#111827]">
-                              本次流式逆还原核验
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#1B4FD8] tabular-nums">
-                              {uniqueTraces.length} 项唯一还原
-                            </span>
+                ) : (
+                  <>
+                    {/* Upstream Model Error Card (consumed from SSE `upstream_error` / `done`) */}
+                    {upstreamError && (
+                      <div
+                        role="alert"
+                        data-testid="console-upstream-error"
+                        className="border border-[#FECACA] rounded-md overflow-hidden bg-white"
+                      >
+                        <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 py-2.5 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[#991B1B] font-semibold text-[13.5px]">
+                            <XCircle className="w-4 h-4 text-[#C81E1E] shrink-0" />
+                            <span>上游大模型返回异常（upstream_error）</span>
                           </div>
-                          <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#475467] shrink-0">
-                            <span>{proofExpanded ? '收起公式明细' : '点击展开公式明细'}</span>
-                            {proofExpanded ? (
-                              <ChevronDown className="w-4 h-4" />
-                            ) : (
-                              <ChevronRight className="w-4 h-4" />
-                            )}
-                          </span>
-                        </button>
+                          {upstreamError.code && (
+                            <span className="font-mono text-[11.5px] text-[#C81E1E] bg-white border border-[#FECACA] px-2 py-0.5 rounded">
+                              {upstreamError.code}
+                            </span>
+                          )}
+                        </div>
+                        <div className="px-4 py-3 text-[12.5px] text-[#7F1D1D] leading-relaxed break-words">
+                          {upstreamError.message}
+                        </div>
+                      </div>
+                    )}
 
-                        {proofExpanded && (
-                          <div className="mt-2.5 border border-[#E4E7EC] rounded-md overflow-x-auto bg-white">
-                            <table className="w-full text-left border-collapse">
-                              <thead>
-                                <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-[12px] text-[#475467]">
-                                  <th className="py-2 px-3 font-medium">云端假值</th>
-                                  <th className="py-2 px-3 font-medium">真实还原值</th>
-                                  <th className="py-2 px-3 font-medium">逆运算公式</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-[#E4E7EC] font-mono text-[12px] tabular-nums">
-                                {uniqueTraces.map((tr, i) => (
-                                  <tr key={`${tr.cloaked_text}-${tr.restored_text}-${i}`}>
-                                    <td className="py-2 px-3 text-[#475467] whitespace-nowrap">
-                                      {tr.cloaked_text}
-                                    </td>
-                                    <td className="py-2 px-3 text-[#111827] font-medium whitespace-nowrap">
-                                      {tr.restored_text}
-                                    </td>
-                                    <td className="py-2 px-3 text-[#344054]">
-                                      {tr.formula ||
-                                        (tr.factor ? `÷ ${tr.factor.toFixed(2)}` : '会话双射')}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                    {/* Symbolic Slot Ignored Warning Banner (consumed from SSE `done`) */}
+                    {symbolicIgnored && (
+                      <div
+                        role="status"
+                        data-testid="console-symbolic-warning"
+                        className="px-3.5 py-2.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E] flex items-start gap-2"
+                      >
+                        <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                        <div className="leading-relaxed">
+                          <strong>PAPILLON 符号槽位回填告警：</strong>
+                          上游模型未完整保留全部本地符号占位符
+                          {doneInfo?.symbolic_slots_missing &&
+                          doneInfo.symbolic_slots_missing.length > 0 ? (
+                            <>
+                              （缺失：
+                              <span className="font-mono font-semibold">
+                                {doneInfo.symbolic_slots_missing.join(', ')}
+                              </span>
+                              ）
+                            </>
+                          ) : (
+                            '（upstream_status: symbolic_slot_ignored）'
+                          )}
+                          ，请核对上方逆还原结果或改用同量级保形档位。
+                        </div>
+                      </div>
+                    )}
+
+                    {restoredReply ? (
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                          <span className="text-[12px] font-medium text-[#475467]">
+                            {inspect?.action === 'CLOAK'
+                              ? '网关逆还原回复'
+                              : isShadowBypass
+                                ? '影子旁路直通回复'
+                                : '云端直通回复'}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {stoppedByUser && (
+                              <span
+                                data-testid="stream-stopped-badge"
+                                className="text-[11.5px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 rounded"
+                              >
+                                已手动停止生成
+                              </span>
+                            )}
+                            {doneInfo?.upstream_ms != null && !running && (
+                              <span className="text-[11.5px] font-mono text-[#667085] tabular-nums">
+                                上游 {doneInfo.upstream_ms.toFixed(0)} ms
+                              </span>
+                            )}
+                            {traces.length > 0 && (
+                              <span
+                                data-testid="restore-count-badge"
+                                className="text-[12px] font-mono font-medium text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-2 py-0.5 rounded tabular-nums"
+                              >
+                                已逆还原 {traces.length} 处
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <RichTraceMarkdown
+                          text={restoredReply}
+                          traces={traces}
+                          variant="restored"
+                          activeOriginal={activeOriginal}
+                          activeIndex={activeMappingIndex}
+                        />
+
+                        {uniqueTraces.length > 0 && (
+                          <div className="mt-5 pt-4 border-t border-[#E4E7EC]">
+                            <button
+                              type="button"
+                              onClick={() => setProofExpanded((v) => !v)}
+                              className="w-full min-h-[40px] px-3.5 py-2 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] hover:border-[#D0D5DD] hover:bg-white transition-colors flex items-center justify-between gap-3 text-left"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-[13px] font-medium text-[#111827]">
+                                  本次流式逆还原核验
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#1B4FD8] tabular-nums">
+                                  {uniqueTraces.length} 项唯一还原
+                                </span>
+                              </div>
+                              <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#475467] shrink-0">
+                                <span>{proofExpanded ? '收起公式明细' : '点击展开公式明细'}</span>
+                                {proofExpanded ? (
+                                  <ChevronDown className="w-4 h-4" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4" />
+                                )}
+                              </span>
+                            </button>
+
+                            {proofExpanded && (
+                              <div className="mt-2.5 border border-[#E4E7EC] rounded-md overflow-x-auto bg-white">
+                                <table className="w-full text-left border-collapse">
+                                  <thead>
+                                    <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-[12px] text-[#475467]">
+                                      <th className="py-2 px-3 font-medium">云端假值</th>
+                                      <th className="py-2 px-3 font-medium">真实还原值</th>
+                                      <th className="py-2 px-3 font-medium">逆运算公式</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[#E4E7EC] font-mono text-[12px] tabular-nums">
+                                    {uniqueTraces.map((tr, i) => (
+                                      <tr key={`${tr.cloaked_text}-${tr.restored_text}-${i}`}>
+                                        <td className="py-2 px-3 text-[#475467] whitespace-nowrap">
+                                          {tr.cloaked_text}
+                                        </td>
+                                        <td className="py-2 px-3 text-[#111827] font-medium whitespace-nowrap">
+                                          {tr.restored_text}
+                                        </td>
+                                        <td className="py-2 px-3 text-[#344054]">
+                                          {tr.formula ||
+                                            (tr.factor ? `÷ ${tr.factor.toFixed(2)}` : '会话双射')}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                ) : running ? (
-                  <div className="py-4 flex items-center gap-2 text-[13px] text-[#475467]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8]" />
-                    <span>正在执行本地检测与流式代理...</span>
-                  </div>
-                ) : null}
+                    ) : running ? (
+                      <div className="py-4 flex items-center gap-2 text-[13px] text-[#475467]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8] animate-pulse" />
+                        <span>正在执行本地检测与流式代理...</span>
+                      </div>
+                    ) : stoppedByUser ? (
+                      <div className="py-3 text-[12.5px] text-[#667085]">
+                        已手动停止生成，可修改提问后重新发送。
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -278,7 +431,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       </div>
 
       {/* Bottom Pinned Composer */}
-      <div className="border-t border-[#E4E7EC] bg-white pl-5 pr-[76px] xl:pl-8 xl:pr-[86px] py-3 shrink-0">
+      <div className="border-t border-[#E4E7EC] bg-white px-4 lg:pl-5 lg:pr-[76px] xl:pl-8 xl:pr-[86px] py-3 shrink-0">
         <div className="max-w-[760px]">
           <div className="border border-[#D0D5DD] focus-within:border-[#1B4FD8] rounded-lg bg-white transition-colors">
             <textarea
@@ -287,16 +440,18 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  setProofExpanded(false)
-                  onRunInspection()
+                  if (!running) {
+                    setProofExpanded(false)
+                    onRunInspection()
+                  }
                 }
               }}
               rows={2}
               placeholder="输入包含客户名称、财务预测、工艺配方或公开光伏知识的提问（Enter 发送，Shift+Enter 换行）"
               className="w-full px-3.5 pt-2.5 pb-1 bg-transparent text-[14px] text-[#111827] placeholder-[#667085] leading-[1.6] focus:outline-none resize-none"
             />
-            <div className="px-3 pb-2 pt-1 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="px-3 pb-2 pt-1 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -333,19 +488,34 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                   {sessionId}
                 </span>
               </div>
-              <button
-                type="button"
-                data-testid="btn-send-inspect"
-                onClick={() => {
-                  setProofExpanded(false)
-                  onRunInspection()
-                }}
-                disabled={running || !composerText.trim()}
-                className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] disabled:bg-[#E4E7EC] disabled:text-[#475467] text-white text-[13px] font-medium transition-colors shrink-0"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{running ? '检测处理中...' : '发送并检测'}</span>
-              </button>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {running ? (
+                  <button
+                    type="button"
+                    data-testid="btn-stop-stream"
+                    onClick={onStopStream}
+                    className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#C81E1E] text-[13px] font-medium transition-colors"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>停止生成</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="btn-send-inspect"
+                    onClick={() => {
+                      setProofExpanded(false)
+                      onRunInspection()
+                    }}
+                    disabled={!composerText.trim()}
+                    className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] disabled:bg-[#E4E7EC] disabled:text-[#475467] text-white text-[13px] font-medium transition-colors"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>发送并检测</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -1,10 +1,17 @@
 export type DecisionAction = 'PASS' | 'CLOAK' | 'BLOCK'
-export type PolicyMode = 'strict' | 'smart_cloak'
+export type PolicyMode = 'shadow' | 'smart_cloak' | 'strict'
 export type UpstreamMode = 'live' | 'mock'
 export type OssNerBackend = 'off' | 'builtin_zero_shot' | 'presidio' | 'gliner_onnx'
 export type ArbiterMode = 'off' | 'deterministic_local' | 'llm_skeleton'
 export type NumericCloakProfile = 'auto_intent' | 'same_magnitude' | 'tier_symbolic' | 'wide_anonymous'
 export type MultimodalImageGuard = 'audit' | 'block' | 'allow'
+export type ClientOs = 'macos' | 'windows' | 'linux'
+
+export interface AuthStatusResponse {
+  auth_required: boolean
+  authenticated: boolean
+  client_is_loopback: boolean
+}
 
 export interface HitSpan {
   start: number
@@ -69,6 +76,8 @@ export interface InspectResult {
   latency: LatencyBreakdown
   reason: string
   safe_reason?: string
+  shadow_mode?: boolean
+  shadow_would_action?: DecisionAction | null
 }
 
 export interface CloakMappingItem {
@@ -100,6 +109,20 @@ export interface RestoreTrace {
   formula: string
 }
 
+export interface ConsoleDonePayload {
+  request_id?: string
+  restore_count?: number
+  upstream_mode?: string
+  upstream_status?: 'ok' | 'error' | 'symbolic_slot_ignored' | string
+  upstream_error?: string | null
+  upstream_ms?: number
+  raw_chars?: number
+  restored_chars?: number
+  symbolic_slots_expected?: string[]
+  symbolic_slots_restored?: string[]
+  symbolic_slots_missing?: string[]
+}
+
 export interface PolicyConfig {
   mode: PolicyMode
   upstream_mode: UpstreamMode
@@ -127,6 +150,15 @@ export interface HealthResponse {
   [key: string]: unknown
 }
 
+export interface AuditHitSummaryItem {
+  category?: string
+  source?: string
+  detail?: string
+  text?: string
+  locked?: boolean
+  [key: string]: unknown
+}
+
 export interface AuditRecord {
   id: string
   timestamp: string
@@ -143,6 +175,16 @@ export interface AuditRecord {
   cloaked_preview: string
   hit_count: number
   restore_count: number
+  hits_summary?: AuditHitSummaryItem[]
+  shadow_would_action?: string | null
+}
+
+export interface AuditLogQuery {
+  limit?: number
+  action?: string
+  q?: string
+  risk_category?: string
+  offset?: number
 }
 
 export interface AuditMetrics {
@@ -232,11 +274,14 @@ export interface SnippetsResponse {
   mcp_http_url: string
   openai_base_url: string
   anthropic_base_url: string
+  os?: ClientOs
   tools: ToolSnippet[]
 }
 
 export interface DocCloakResponse {
-  action: DecisionAction
+  action?: DecisionAction
+  is_error?: boolean
+  detail?: string
   filename: string
   cloaked_filename?: string
   file_format?: string

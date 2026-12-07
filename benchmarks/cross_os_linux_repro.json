@@ -1,4 +1,13 @@
 {
+  "v35_alignment_note": {
+    "snapshot_version": "3.3.0 (historical 4-vCPU Linux live systemd TCP repro snapshot, captured 2026-12-07 prior to V3.4/V3.5 hardening)",
+    "current_release_version": "3.5.0",
+    "current_automated_tests": {
+      "backend_pytest": "130/130 passed (98 V3.4 tests + 32 V3.5 red-team remediation tests in test_v35_redteam_remediation.py)",
+      "frontend_vitest": "18/18 passed (4 Vitest + Testing Library contract/UI suites)"
+    },
+    "reconciliation_note": "Below `pytest_linux` (81 passed) and `live_health.version` (3.3.0) are preserved verbatim as an immutable historical 4-vCPU Linux systemd live-TCP HTTP latency reference (POST /api/v1/inspect P95 = 23.42 ms). For current V3.5 full metrics, 71-check red-team security regression audit, and 130/130 backend + 18/18 frontend verification, see benchmarks/report_latest.json, README.md, and docs/PrismGuard_V35_作品说明书.pdf."
+  },
   "host_environment": {
     "os": "Linux 6.1.0-10-amd64 (x86_64)",
     "cpu_model": "AMD EPYC 7452 32-Core Processor",

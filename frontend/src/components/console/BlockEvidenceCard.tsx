@@ -1,7 +1,88 @@
 import React from 'react'
 import { Lock, ShieldAlert } from 'lucide-react'
-import { InspectResult } from '../../types'
-import { SAFE_REWRITE_TEMPLATE } from './presets'
+import { HitSpan, InspectResult } from '../../types'
+
+function placeholderForCategory(category: string): string {
+  const lc = (category || '').toLowerCase()
+  if (lc.includes('credential') || lc.includes('secret') || lc.includes('token') || lc.includes('key')) {
+    return '[已移除凭据]'
+  }
+  if (lc.includes('process') || lc.includes('recipe')) {
+    return '[已移除工艺参数]'
+  }
+  if (lc.includes('finance') || lc.includes('amount') || lc.includes('price')) {
+    return '[已移除敏感金额]'
+  }
+  if (lc.includes('customer') || lc.includes('org') || lc.includes('entity') || lc.includes('pii')) {
+    return '[已移除敏感实体]'
+  }
+  return '[已移除敏感参数]'
+}
+
+/**
+ * Dynamically generate a domain-agnostic compliant rewrite draft by stripping
+ * all matched sensitive spans from the user's original prompt.
+ */
+export function buildSafeRewriteDraft(originalPrompt: string, hits: HitSpan[]): string {
+  const source = (originalPrompt || '').trim()
+  if (!source) {
+    return '请从公开通用技术原理与行业标准角度解答我的问题（不包含任何内部敏感参数、凭据或未公开数据）。'
+  }
+
+  // 1. Collect valid non-overlapping index spans first
+  const indexedSpans = hits
+    .filter(
+      (h) =>
+        h.source !== 'L2_SEMANTIC' &&
+        typeof h.start === 'number' &&
+        typeof h.end === 'number' &&
+        h.start >= 0 &&
+        h.end > h.start &&
+        h.end <= source.length,
+    )
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+
+  let sanitized = ''
+  if (indexedSpans.length > 0) {
+    let cursor = 0
+    for (const sp of indexedSpans) {
+      if (sp.start < cursor) continue
+      sanitized += source.slice(cursor, sp.start)
+      sanitized += placeholderForCategory(sp.category)
+      cursor = sp.end
+    }
+    sanitized += source.slice(cursor)
+  } else {
+    sanitized = source
+  }
+
+  // 2. Also strip any remaining literal hit texts whose offsets were unavailable or shifted
+  const uniqueTexts = Array.from(
+    new Set(
+      hits
+        .filter((h) => h.source !== 'L2_SEMANTIC' && h.text && h.text.trim().length >= 2)
+        .map((h) => ({ text: h.text, cat: h.category })),
+    ),
+  ).sort((a, b) => b.text.length - a.text.length)
+
+  for (const item of uniqueTexts) {
+    if (sanitized.includes(item.text)) {
+      sanitized = sanitized.split(item.text).join(placeholderForCategory(item.cat))
+    }
+  }
+
+  // Collapse repeated adjacent identical placeholders
+  sanitized = sanitized
+    .replace(/(\[已移除[^\]]+\])(?:\s*[,，、；;：:]?\s*\1)+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+
+  const complianceSuffix = '（以上敏感参数/凭据已移除，请仅基于公开通用原理与行业标准作答。）'
+  if (sanitized === source) {
+    return `请仅从公开通用原理与行业最佳实践角度解释以下主题（勿涉及内部机密数据）：${source.slice(0, 80)}${source.length > 80 ? '…' : ''}`
+  }
+  return `${sanitized} ${complianceSuffix}`
+}
 
 function getBlockPolicyExplanation(riskCategory: string): string {
   if (riskCategory === 'paraphrased_business_secret') {
@@ -13,21 +94,30 @@ function getBlockPolicyExplanation(riskCategory: string): string {
   if (riskCategory.includes('credential') || riskCategory.includes('secret')) {
     return '密钥、私钥、数据库连接串或高熵凭据属于不可逆最高危安全凭证，禁止进入公网大模型，网关已按 L0 确定性硬锁策略执行 0 字节入口熔断。'
   }
+  if (riskCategory.includes('smuggling') || riskCategory.includes('encoded')) {
+    return '检测到编码混淆、嵌套密文或伪造载荷偷渡特征，网关已按 Fail-Closed 策略在入口零字节熔断。'
+  }
   if (riskCategory.includes('skeleton_arbiter')) {
     return '脱敏骨架中检测到多项高危敏感规格与内部工艺/机密语境共现，单调安全骨架仲裁已按 Fail-Closed 策略升级为入口熔断。'
   }
-  return '温度、氧化层厚度与气体流量等核心工艺配方属于非线性物理量及最高密级研发资产，不适用等比缩放保形，网关按安全策略执行入口熔断。'
+  return '温度、氧化层厚度、气体流量等核心工艺配方或高危受控资产不适用等比缩放保形，网关按安全策略执行入口熔断。'
 }
 
 export const BlockIncidentCard = React.memo(function BlockIncidentCard({
+  activePrompt,
   inspect,
   blockedReason,
   onSafeRewrite,
+  onLoadDraftToComposer,
 }: {
+  activePrompt?: string
   inspect: InspectResult | null
   blockedReason: string
   onSafeRewrite: (prompt: string) => void
+  onLoadDraftToComposer?: (draft: string) => void
 }) {
+  const safeDraft = buildSafeRewriteDraft(activePrompt ?? '', inspect?.hits ?? [])
+
   return (
     <div className="space-y-4">
       <div
@@ -66,15 +156,38 @@ export const BlockIncidentCard = React.memo(function BlockIncidentCard({
             {getBlockPolicyExplanation(inspect?.risk_category ?? '')}
           </p>
 
-          <div className="pt-1">
+          {/* Auto-generated domain-agnostic compliant rewrite draft */}
+          <div className="p-2.5 rounded-[5px] bg-[#F8FAFC] border border-[#E4E7EC] space-y-1">
+            <div className="text-[11.5px] font-medium text-[#475467]">
+              已自动剥离命中敏感片段，生成通用合规改写草稿：
+            </div>
+            <div
+              data-testid="safe-rewrite-preview"
+              className="text-[12.5px] text-[#111827] leading-relaxed break-words"
+            >
+              {safeDraft}
+            </div>
+          </div>
+
+          <div className="pt-1 flex flex-wrap items-center gap-2">
             <button
               type="button"
               data-testid="btn-safe-rewrite"
-              onClick={() => onSafeRewrite(SAFE_REWRITE_TEMPLATE)}
+              onClick={() => onSafeRewrite(safeDraft)}
               className="h-9 px-4 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium transition-colors"
             >
               移除敏感参数并合规重试
             </button>
+            {onLoadDraftToComposer && (
+              <button
+                type="button"
+                data-testid="btn-load-safe-draft"
+                onClick={() => onLoadDraftToComposer(safeDraft)}
+                className="h-9 px-3.5 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[#344054] text-[13px] font-medium transition-colors"
+              >
+                填入输入框编辑
+              </button>
+            )}
           </div>
         </div>
       </div>

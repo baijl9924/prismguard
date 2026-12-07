@@ -40,6 +40,8 @@ export interface BinaryBaselineReport {
   api_failure_count?: number
   avg_input_tokens?: number
   avg_output_tokens?: number
+  nlp_backend?: string
+  has_neural_zh_ner?: boolean
   stage_latency_ms?: {
     l1_mean: number
     l2_mean: number
@@ -118,7 +120,26 @@ export interface ConcurrencyRow {
   rss_delta_mb?: number
 }
 
+export interface GenuinelyDiverseProseAudit {
+  description?: string
+  distinct_paragraphs?: number
+  paragraphs?: number
+  doc_length_chars?: number
+  benign_pass?: boolean
+  benign_action?: string
+  benign_control_injection_pass?: boolean
+  coverage_mode?: string
+  zero_cue_injections_tested?: number
+  zero_cue_tested?: number
+  zero_cue_caught?: number
+  zero_cue_recall?: number
+  p50_ms?: number
+  p95_ms?: number
+  p99_ms?: number
+}
+
 export interface NonRepLongDocAudit {
+  documents_tested?: number
   doc_length_chars: number
   unique_paragraphs: number
   benign_pass: boolean
@@ -130,14 +151,44 @@ export interface NonRepLongDocAudit {
   p95_ms: number
   p99_ms: number
   rss_delta_mb: number
-  diverse_prose_stress?: {
-    paragraphs?: number
-    zero_cue_caught?: number
-    zero_cue_tested?: number
-    zero_cue_recall?: number
-    p95_ms?: number
-    benign_pass?: boolean
+  genuinely_diverse_prose_audit?: GenuinelyDiverseProseAudit
+  /** Legacy alias kept for backward compatibility */
+  diverse_prose_stress?: GenuinelyDiverseProseAudit
+}
+
+export interface SecurityRegressionSubSuite {
+  passed?: number | boolean
+  total?: number
+  [key: string]: unknown
+}
+
+export interface SecurityRegressionAudit {
+  total_checks: number
+  passed_checks: number
+  all_passed: boolean
+  smuggling_bypasses?: SecurityRegressionSubSuite
+  l1_normalization_and_benign?: SecurityRegressionSubSuite
+  file_gateway_hardening?: SecurityRegressionSubSuite
+  vault_encryption_at_rest?: SecurityRegressionSubSuite
+  [key: string]: unknown
+}
+
+export interface HotReloadLiftExperiment {
+  total_samples: number
+  entries_hot_reloaded: number
+  hot_reload_ms: number
+  before_hot_reload?: {
+    strict_recall?: number
+    strict_f1?: number
+    strict_fpr?: number
   }
+  after_hot_reload?: {
+    strict_recall?: number
+    strict_f1?: number
+    strict_fpr?: number
+  }
+  recall_gain_pp?: number
+  f1_gain_pp?: number
 }
 
 export interface MultiProcessWalAudit {
@@ -171,6 +222,7 @@ export interface CrossIndustryGeneralization {
 
 export interface BenchmarkReport {
   available?: boolean
+  version?: string
   message?: string
   generated_at: string
   dataset: {
@@ -184,6 +236,7 @@ export interface BenchmarkReport {
     regex_pii: BinaryBaselineReport
     rule_pii_org_proxy?: BinaryBaselineReport
     presidio_style?: BinaryBaselineReport
+    presidio_zh_tuned?: BinaryBaselineReport
     pure_llm_guard?: BinaryBaselineReport
     prismguard_strict: BinaryBaselineReport
     prismguard_smart_cloak: SmartCloakReport
@@ -210,6 +263,7 @@ export interface BenchmarkReport {
     smart_cloak: SmartCloakReport
   }
   cross_industry_generalization?: CrossIndustryGeneralization
+  hot_reload_lift_experiment?: HotReloadLiftExperiment
   differential_probing_analysis?: DifferentialProbingReport
   sse_boundary_matrix?: {
     total_cases: number
@@ -226,6 +280,8 @@ export interface BenchmarkReport {
   non_repetitive_long_doc_audit?: NonRepLongDocAudit
   concurrency_stress?: ConcurrencyRow[]
   multiprocess_wal_audit?: MultiProcessWalAudit
+  v34_security_regression_audit?: SecurityRegressionAudit
+  v35_security_regression_audit?: SecurityRegressionAudit
   hardest_errors_top5?: SampleError[]
 }
 
@@ -277,6 +333,48 @@ export interface ThirdPartyBenchmarkReport {
     windows_pytest?: string
     linux_4vcpu_pytest?: string
   }
+}
+
+/**
+ * Dynamically produce an honest baseline label directly from `baseline.name`.
+ * NEVER mislabels a regex/rule proxy ("Presidio not installed") as "Presidio 实测".
+ */
+export function formatBaselineLabel(
+  baseline: Pick<BinaryBaselineReport, 'name'> | undefined | null,
+  fallback = '规则代理基线',
+): string {
+  const raw = (baseline?.name || '').trim()
+  if (!raw) return fallback
+  const lc = raw.toLowerCase()
+
+  const isNotInstalled =
+    lc.includes('not installed') || lc.includes('modulenotfounderror') || lc.includes('no_presidio')
+  const isProxy = lc.includes('proxy')
+  const isZhTuned = lc.includes('zh-enterprise') || lc.includes('tuned')
+
+  if (isZhTuned) {
+    if (!isNotInstalled && !isProxy && lc.includes('presidio')) {
+      return 'Presidio 中文调优'
+    }
+    return '中文规则调优代理'
+  }
+
+  if (lc.includes('presidio') && !isNotInstalled && !isProxy) {
+    return 'Presidio 实测'
+  }
+
+  if (isProxy || isNotInstalled) {
+    return '规则 PII 代理 (无Presidio)'
+  }
+
+  if (lc.includes('pure llm') || lc.includes('llm guard')) {
+    return '纯云端 LLM'
+  }
+  if (lc.includes('traditional regex') || lc.includes('regex/pii')) {
+    return '纯正则基线'
+  }
+
+  return raw.replace(/\s*\(n=\d+[^)]*\)/i, '').slice(0, 26)
 }
 
 export function fmtPct(v: number | undefined | null, digits = 2): string {

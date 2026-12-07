@@ -16,6 +16,7 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
+    PRISM_ROOT=/app \
     PRISM_HOST=0.0.0.0 \
     PRISM_PORT=8080
 
@@ -27,11 +28,12 @@ RUN groupadd --system prismguard \
     && mkdir -p /app/backend/data \
     && chown -R prismguard:prismguard /app
 
-# Install backend Python package in editable mode so REPO_ROOT resolves cleanly to /app
-COPY backend/pyproject.toml /app/backend/pyproject.toml
-COPY backend/app /app/backend/app
+# Non-editable wheel install into site-packages (compatible with read_only root filesystem)
+COPY backend/pyproject.toml /tmp/prismguard-build/pyproject.toml
+COPY backend/app /tmp/prismguard-build/app
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -e /app/backend
+    && pip install --no-cache-dir /tmp/prismguard-build \
+    && rm -rf /tmp/prismguard-build
 
 # Copy offline int8 ONNX model, benchmark evidence JSONs, and built frontend assets
 COPY models/ /app/models/
@@ -44,7 +46,7 @@ USER prismguard
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" || exit 1
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--timeout-graceful-shutdown", "30"]

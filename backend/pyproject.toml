@@ -20,6 +20,8 @@ dependencies = [
     "python-multipart>=0.0.12",
     "cryptography>=42.0.0",
     "defusedxml>=0.7.1",
+    "pypdf>=5.0.0",
+    "Pillow>=10.0.0",
 ]
 
 [project.optional-dependencies]

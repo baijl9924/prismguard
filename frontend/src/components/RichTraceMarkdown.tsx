@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { RestoreTrace } from '../types'
+import { copyToClipboard } from '../utils/clipboard'
 
 interface Props {
   text: string
@@ -15,9 +16,9 @@ const NUMERIC_UNIT_RE =
   /(\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm))/g
 const IS_NUMERIC_UNIT_RE =
   /^\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm)$/
-const HEADING_RE = /^(#{1,4})\s+(.*)$/
-const UL_RE = /^\s*[-•*]\s+(.*)$/
-const OL_RE = /^\s*(\d+\.)\s+(.*)$/
+const HEADING_RE = /^(#{1,6})\s+(.*)$/
+const UL_RE = /^(\s*)[-•*]\s+(.*)$/
+const OL_RE = /^(\s*)(\d+\.)\s+(.*)$/
 const HR_RE = /^\s*([-*_])\1{2,}\s*$/
 const BLOCKQUOTE_RE = /^\s*>\s?(.*)$/
 const FENCE_OPEN_RE = /^\s*(`{3,}|~{3,})\s*([a-zA-Z0-9_+#.-]*)\s*$/
@@ -26,22 +27,29 @@ const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g
 
 // Ordered inline tokenizer:
 // 1. inline code (`...`)
-// 2. link ([text](url))
+// 2. link ([text](url)) — supports balanced parentheses in URLs such as Wikipedia links
 // 3. bold+italic (***...***)
 // 4. bold (**...**)
 // 5. strikethrough (~~...~~)
 // 6. italic (*...*) — requires non-space edges to avoid matching bare multiplication
 const INLINE_MASTER_RE =
-  /(`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*)/g
+  /(`[^`\n]+`|\[[^\]\n]+\]\((?:[^\s()]+|\([^\s()]*\))+\)|(?<![0-9A-Za-z_])\*\*\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*\*\*(?![0-9A-Za-z_])|(?<![0-9A-Za-z_])\*\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*\*(?![0-9A-Za-z_])|~~[^\s~\n](?:[^~\n]*[^\s~\n])?~~|(?<![0-9A-Za-z_])\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*(?![0-9A-Za-z_]))/g
 
 type TableAlign = 'left' | 'center' | 'right'
+
+interface ListItemNode {
+  key: number
+  indent: number
+  marker?: string
+  content: string
+}
 
 type MarkdownBlock =
   | { type: 'blank'; key: number }
   | { type: 'hr'; key: number }
   | { type: 'heading'; key: number; level: number; content: string }
-  | { type: 'ul'; key: number; content: string }
-  | { type: 'ol'; key: number; marker: string; content: string }
+  | { type: 'ul_group'; key: number; items: ListItemNode[] }
+  | { type: 'ol_group'; key: number; items: ListItemNode[] }
   | { type: 'blockquote'; key: number; lines: string[] }
   | { type: 'code'; key: number; lang: string; code: string }
   | { type: 'table'; key: number; headers: string[]; aligns: TableAlign[]; rows: string[][] }
@@ -85,6 +93,25 @@ export function getSafeHttpUrl(rawUrl: string): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Strip only stray unclosed bold markers (`**`) at opening/closing boundaries,
+ * while strictly preserving arithmetic exponentiation like `2**10`, `x**2`, `(a+b)**2`, `2 ** 10`.
+ */
+export function stripStrayBoldMarkers(segment: string): string {
+  if (!segment.includes('**')) return segment
+  return segment
+    .replace(/(^|[\s([{"'（【「])\*\*(?=[^\s*])/g, '$1')
+    .replace(/([^\s*])\*\*(?=$|[\s.,;:!?)\]}"'，。；：！？）】」])/g, '$1')
+}
+
+function computeIndentLevel(leadingWhitespace: string): number {
+  let spaces = 0
+  for (const ch of leadingWhitespace) {
+    spaces += ch === '\t' ? 2 : 1
+  }
+  return Math.min(4, Math.floor(spaces / 2))
 }
 
 function splitTableRow(line: string): string[] {
@@ -219,7 +246,7 @@ function parseMarkdownBlocks(text: string): MarkdownBlock[] {
       continue
     }
 
-    // 5. Heading
+    // 5. Heading (H1-H6)
     const hMatch = line.match(HEADING_RE)
     if (hMatch) {
       blocks.push({ type: 'heading', key: i, level: hMatch[1].length, content: hMatch[2] })
@@ -227,19 +254,42 @@ function parseMarkdownBlocks(text: string): MarkdownBlock[] {
       continue
     }
 
-    // 6. Unordered list item
+    // 6. Unordered list group (semantic <ul> with nested indent levels)
     const ulMatch = line.match(UL_RE)
     if (ulMatch) {
-      blocks.push({ type: 'ul', key: i, content: ulMatch[1] })
-      i += 1
+      const startKey = i
+      const items: ListItemNode[] = []
+      while (i < lines.length) {
+        const lm = lines[i].trimEnd().match(UL_RE)
+        if (!lm) break
+        items.push({
+          key: i,
+          indent: computeIndentLevel(lm[1]),
+          content: lm[2],
+        })
+        i += 1
+      }
+      blocks.push({ type: 'ul_group', key: startKey, items })
       continue
     }
 
-    // 7. Ordered list item
+    // 7. Ordered list group (semantic <ol> with nested indent levels)
     const olMatch = line.match(OL_RE)
     if (olMatch) {
-      blocks.push({ type: 'ol', key: i, marker: olMatch[1], content: olMatch[2] })
-      i += 1
+      const startKey = i
+      const items: ListItemNode[] = []
+      while (i < lines.length) {
+        const lm = lines[i].trimEnd().match(OL_RE)
+        if (!lm) break
+        items.push({
+          key: i,
+          indent: computeIndentLevel(lm[1]),
+          marker: lm[2],
+          content: lm[3],
+        })
+        i += 1
+      }
+      blocks.push({ type: 'ol_group', key: startKey, items })
       continue
     }
 
@@ -284,7 +334,7 @@ function renderInlineWithTraces(
 ): React.ReactNode[] {
   const stripStrayBold = options?.stripStrayBold ?? true
   const inCode = options?.inCode ?? false
-  const cleanSegment = stripStrayBold ? segment.replace(/\*\*/g, '') : segment
+  const cleanSegment = stripStrayBold ? stripStrayBoldMarkers(segment) : segment
 
   if (ctx.variant === 'cloud') {
     if (!ctx.activeCloaked) {
@@ -353,7 +403,8 @@ function renderInlineWithTraces(
     return (
       <span
         key={`${keyPrefix}-${idx}`}
-        className={`group relative inline-flex items-baseline cursor-help tabular-nums whitespace-nowrap transition-colors animate-restore-flash ${tokenCls}`}
+        tabIndex={0}
+        className={`group relative inline-flex items-baseline cursor-help tabular-nums whitespace-nowrap transition-colors animate-restore-flash focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/40 ${tokenCls}`}
       >
         <span>{part}</span>
         {isLinked && ctx.activeIndex != null && (
@@ -366,7 +417,7 @@ function renderInlineWithTraces(
         )}
         <span
           role="tooltip"
-          className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-2 z-40 w-max max-w-[300px] whitespace-normal px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left"
+          className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-2 z-40 w-max max-w-[300px] whitespace-normal px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left"
         >
           <span className="block text-[12px] font-sans font-normal text-[#475467] leading-snug mb-1">
             {getTraceKindLabel(tr.kind)}
@@ -409,9 +460,9 @@ function renderFormattedInline(
       )
     }
 
-    // 2. Markdown link [label](url) — strictly allow http:// and https:// only
+    // 2. Markdown link [label](url) — balanced-paren URLs, strictly allow http:// and https:// only
     if (chunk.startsWith('[') && chunk.includes('](') && chunk.endsWith(')')) {
-      const match = chunk.match(/^\[([^\]\n]+)\]\(([^)\s]+)\)$/)
+      const match = chunk.match(/^\[([^\]\n]+)\]\(((?:[^\s()]+|\([^\s()]*\))+)\)$/)
       if (match) {
         const [, label, rawUrl] = match
         const safeUrl = getSafeHttpUrl(rawUrl)
@@ -501,12 +552,10 @@ const FencedCodeBlock = React.memo(function FencedCodeBlock({
   const [copied, setCopied] = useState(false)
 
   const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(code)
+    const ok = await copyToClipboard(code)
+    if (ok) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      // ignore clipboard errors in headless environments
     }
   }, [code])
 
@@ -557,6 +606,53 @@ function alignClass(align: TableAlign): string {
   if (align === 'right') return 'text-right'
   if (align === 'center') return 'text-center'
   return 'text-left'
+}
+
+function renderHeadingElement(
+  level: number,
+  key: number,
+  className: string,
+  children: React.ReactNode,
+) {
+  switch (level) {
+    case 1:
+      return (
+        <h1 key={key} className={className}>
+          {children}
+        </h1>
+      )
+    case 2:
+      return (
+        <h2 key={key} className={className}>
+          {children}
+        </h2>
+      )
+    case 3:
+      return (
+        <h3 key={key} className={className}>
+          {children}
+        </h3>
+      )
+    case 4:
+      return (
+        <h4 key={key} className={className}>
+          {children}
+        </h4>
+      )
+    case 5:
+      return (
+        <h5 key={key} className={className}>
+          {children}
+        </h5>
+      )
+    case 6:
+    default:
+      return (
+        <h6 key={key} className={className}>
+          {children}
+        </h6>
+      )
+  }
 }
 
 export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
@@ -685,34 +781,60 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
                 ? 'text-[14px] font-semibold text-[#111827] pt-1.5'
                 : block.level <= 2
                   ? 'text-[15.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-2'
-                  : 'text-[14.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-1.5'
-            return (
-              <div key={block.key} className={hCls}>
-                {renderFormattedInline(block.content, ctx, `h-${block.key}`)}
-              </div>
+                  : block.level <= 4
+                    ? 'text-[14.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-1.5'
+                    : 'text-[13.5px] font-semibold text-[#344054] pt-1'
+            return renderHeadingElement(
+              block.level,
+              block.key,
+              hCls,
+              renderFormattedInline(block.content, ctx, `h-${block.key}`),
             )
           }
 
-          case 'ul':
+          case 'ul_group':
             return (
-              <div key={block.key} className="flex items-start gap-2.5 pl-1">
-                <span className="mt-[10px] w-1.5 h-1.5 rounded-full bg-[#667085] shrink-0" />
-                <div className="flex-1 min-w-0">
-                  {renderFormattedInline(block.content, ctx, `ul-${block.key}`)}
-                </div>
-              </div>
+              <ul key={block.key} className="space-y-1 list-none pl-1">
+                {block.items.map((item) => (
+                  <li
+                    key={item.key}
+                    style={item.indent > 0 ? { paddingLeft: `${item.indent * 16}px` } : undefined}
+                    className="flex items-start gap-2.5"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`mt-[10px] w-1.5 h-1.5 shrink-0 ${
+                        item.indent > 0
+                          ? 'rounded-full border border-[#667085] bg-white'
+                          : 'rounded-full bg-[#667085]'
+                      }`}
+                    />
+                    <div className="flex-1 min-w-0">
+                      {renderFormattedInline(item.content, ctx, `ul-${item.key}`)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )
 
-          case 'ol':
+          case 'ol_group':
             return (
-              <div key={block.key} className="flex items-start gap-2">
-                <span className="w-5 text-right font-mono text-[13px] text-[#475467] shrink-0 tabular-nums leading-[1.7]">
-                  {block.marker}
-                </span>
-                <div className="flex-1 min-w-0">
-                  {renderFormattedInline(block.content, ctx, `ol-${block.key}`)}
-                </div>
-              </div>
+              <ol key={block.key} className="space-y-1 list-none">
+                {block.items.map((item) => (
+                  <li
+                    key={item.key}
+                    style={item.indent > 0 ? { paddingLeft: `${item.indent * 16}px` } : undefined}
+                    className="flex items-start gap-2"
+                  >
+                    <span className="w-5 text-right font-mono text-[13px] text-[#475467] shrink-0 tabular-nums leading-[1.7]">
+                      {item.marker}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      {renderFormattedInline(item.content, ctx, `ol-${item.key}`)}
+                    </div>
+                  </li>
+                ))}
+              </ol>
             )
 
           case 'paragraph':

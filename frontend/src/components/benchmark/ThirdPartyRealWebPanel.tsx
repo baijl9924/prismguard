@@ -123,6 +123,48 @@ function renderMetricCell(
 export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
   const [splitTab, setSplitTab] = useState<SplitTab>('round3')
 
+  // Compute all prose metrics dynamically from JSON (zero hardcoded percentages!)
+  const r2Builtin = data?.round2_dev_after_generalizable_fixes?.builtin ?? {}
+  const r3Builtin = data?.round3_strictly_heldout_unseen_split?.builtin ?? {}
+  const r3Presidio = data?.round3_strictly_heldout_unseen_split?.presidio_plugin ?? {}
+
+  const totalDynamicSamples =
+    Object.values(r2Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0) +
+    Object.values(r3Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+  const sourceCount = Array.isArray(data?.sources) ? data.sources.length : CORPUS_SPECS.length
+
+  const r3Wan9yu = r3Builtin['1_wan9yu_pii_zh_sensitive']
+  const r3Ai4Builtin = r3Builtin['2_ai4privacy_200k_en_pii']
+  const r3NemoBuiltin = r3Builtin['3_nvidia_nemotron_pii']
+  const r3Webqa = r3Builtin['4_suolyer_webqa_zh_benign']
+  const r3Fingpt = r3Builtin['5_fingpt_fiqa_en_benign']
+  const r3Wiki = r3Builtin['6_zh_wikipedia_corp_tech_benign']
+  const r3Arxiv = r3Builtin['7_arxiv_topcon_euv_papers_benign']
+
+  const r3Ai4Presidio = r3Presidio['2_ai4privacy_200k_en_pii']
+  const r3NemoPresidio = r3Presidio['3_nvidia_nemotron_pii']
+  const r3FingptPresidio = r3Presidio['5_fingpt_fiqa_en_benign']
+  const r3ArxivPresidio = r3Presidio['7_arxiv_topcon_euv_papers_benign']
+
+  const webqaFalseBlocks = r3Webqa?.actions?.BLOCK ?? 0
+  const fingptFalseBlocks = r3Fingpt?.actions?.BLOCK ?? 0
+  const benignQaFalseBlocks = webqaFalseBlocks + fingptFalseBlocks
+
+  const wikiFpr = typeof r3Wiki?.rate === 'number' ? 1 - r3Wiki.rate : null
+  const arxivPresidioFpr =
+    typeof r3ArxivPresidio?.rate === 'number' ? 1 - r3ArxivPresidio.rate : null
+  const fingptPresidioFpr =
+    typeof r3FingptPresidio?.rate === 'number' ? 1 - r3FingptPresidio.rate : null
+
+  const presidioEnP95Vals = [
+    r3Ai4Presidio?.p95_ms,
+    r3NemoPresidio?.p95_ms,
+    r3FingptPresidio?.p95_ms,
+    r3ArxivPresidio?.p95_ms,
+  ].filter((v): v is number => typeof v === 'number')
+  const presidioP95Min = presidioEnP95Vals.length > 0 ? Math.min(...presidioEnP95Vals) : null
+  const presidioP95Max = presidioEnP95Vals.length > 0 ? Math.max(...presidioEnP95Vals) : null
+
   return (
     <section
       id="thirdparty-real-web-section"
@@ -136,7 +178,9 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <Globe className="w-4 h-4 text-[#1B4FD8] shrink-0" />
             <h2 className="text-[14.5px] font-semibold text-[#111827]">
-              第三方公开真实网页语料评测（1,043 条 · 7 大外部数据源）
+              第三方公开真实网页语料评测（
+              {totalDynamicSamples > 0 ? totalDynamicSamples.toLocaleString() : '—'} 条 ·{' '}
+              {sourceCount} 大外部数据源）
             </h2>
             <span className="px-2 py-0.5 rounded-[3px] bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[11px] font-medium text-[#1B4FD8]">
               Unfiltered Real Web
@@ -376,7 +420,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
             )}
           </div>
 
-          {/* Honest Strengths vs Weaknesses & Trade-off Strip */}
+          {/* Honest Strengths vs Weaknesses & Trade-off Strip (100% Dynamic JSON Values) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#E4E7EC] bg-[#FAFBFD]">
             <div className="p-4 space-y-2">
               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0F766E]">
@@ -387,57 +431,54 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                 <li>
                   <span className="font-mono font-medium text-[#111827]">wan9yu/pii-bench-zh</span>{' '}
                   未见留出集召回{' '}
-                  <strong className="font-mono text-[#0F766E]">
-                    {fmtPct(
-                      data.round3_strictly_heldout_unseen_split?.builtin?.[
-                        '1_wan9yu_pii_zh_sensitive'
-                      ]?.rate,
-                      1,
-                    )}
-                  </strong>
-                  （车牌规则修复后复验{' '}
-                  <span className="font-mono font-semibold text-[#0F766E]">
-                    {data.wan9yu_post_plate_fix_verification?.heldout_200_399
-                      ? `${data.wan9yu_post_plate_fix_verification.heldout_200_399.caught}/${data.wan9yu_post_plate_fix_verification.heldout_200_399.total} = ${fmtPct(data.wan9yu_post_plate_fix_verification.heldout_200_399.recall, 1)}`
-                      : '200/200 = 100.0%'}
-                  </span>
-                  ，P95{' '}
-                  <span className="font-mono">
-                    {fmtMs(
-                      data.round3_strictly_heldout_unseen_split?.builtin?.[
-                        '1_wan9yu_pii_zh_sensitive'
-                      ]?.p95_ms,
-                      2,
-                    )}
-                  </span>
-                  ）。
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Wan9yu?.rate, 1)}</strong>
+                  {data.wan9yu_post_plate_fix_verification?.heldout_200_399 && (
+                    <>
+                      （车牌规则修复后复验{' '}
+                      <span className="font-mono font-semibold text-[#0F766E]">
+                        {data.wan9yu_post_plate_fix_verification.heldout_200_399.caught}/
+                        {data.wan9yu_post_plate_fix_verification.heldout_200_399.total} ={' '}
+                        {fmtPct(
+                          data.wan9yu_post_plate_fix_verification.heldout_200_399.recall,
+                          1,
+                        )}
+                      </span>
+                      ，
+                    </>
+                  )}
+                  P95 <span className="font-mono">{fmtMs(r3Wan9yu?.p95_ms, 2)}</span>
+                  {data.wan9yu_post_plate_fix_verification?.heldout_200_399 ? '）。' : '。'}
                 </li>
-                <li>
+                <li data-testid="thirdparty-dynamic-benign-summary">
                   <span className="font-mono font-medium text-[#111827]">arXiv.org</span>{' '}
                   TOPCon/EUV 公开论文放行{' '}
-                  <strong className="font-mono text-[#0F766E]">
-                    {fmtPct(
-                      data.round3_strictly_heldout_unseen_split?.builtin?.[
-                        '7_arxiv_topcon_euv_papers_benign'
-                      ]?.rate,
-                      1,
-                    )}
-                  </strong>
-                  ，<span className="font-mono font-medium text-[#111827]">suolyer/webqa</span> 与{' '}
-                  <span className="font-mono font-medium text-[#111827]">FinGPT</span> 均达{' '}
-                  <strong className="font-mono text-[#0F766E]">96.0%</strong> 放行（0 误阻断）。
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Arxiv?.rate, 1)}</strong>，
+                  <span className="font-mono font-medium text-[#111827]">suolyer/webqa</span> 放行{' '}
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Webqa?.rate, 1)}</strong>、
+                  <span className="font-mono font-medium text-[#111827]">FinGPT</span> 放行{' '}
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Fingpt?.rate, 1)}</strong>
+                  （合计误阻断 <span className="font-mono">{benignQaFalseBlocks}</span> 条）。
                 </li>
                 {data.multiturn_stateful_real_workflow?.conv_b_heldout_pii_roundtrip && (
                   <li>
                     未见中文 PII 端到端脱敏→还原往返校验：
                     <strong className="font-mono text-[#0F766E]">
-                      {data.multiturn_stateful_real_workflow.conv_b_heldout_pii_roundtrip.exact_roundtrip_restored}
+                      {
+                        data.multiturn_stateful_real_workflow.conv_b_heldout_pii_roundtrip
+                          .exact_roundtrip_restored
+                      }
                       /
-                      {data.multiturn_stateful_real_workflow.conv_b_heldout_pii_roundtrip.checked}
+                      {
+                        data.multiturn_stateful_real_workflow.conv_b_heldout_pii_roundtrip
+                          .checked
+                      }
                     </strong>{' '}
                     精确还原，脱敏报文原始 PII 泄露{' '}
                     <strong className="font-mono text-[#0F766E]">
-                      {data.multiturn_stateful_real_workflow.conv_b_heldout_pii_roundtrip.raw_pii_leaks_in_cloaked}
+                      {
+                        data.multiturn_stateful_real_workflow.conv_b_heldout_pii_roundtrip
+                          .raw_pii_leaks_in_cloaked
+                      }
                     </strong>
                     。
                   </li>
@@ -451,38 +492,45 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                 <span>真实短板与 Builtin vs Presidio 权衡（不隐藏）</span>
               </div>
               <ul className="space-y-1 text-[12px] text-[#344054] leading-relaxed list-disc pl-4">
-                <li>
+                <li data-testid="thirdparty-dynamic-weakness-summary">
                   <strong>英文无结构 PII 短板</strong>：内置零样本引擎未加载英文人名/街道神经网络 NER，在{' '}
                   <span className="font-mono">ai4privacy</span>（
                   <span className="font-mono text-[#B45309] font-semibold">
-                    {fmtPct(
-                      data.round3_strictly_heldout_unseen_split?.builtin?.['2_ai4privacy_200k_en_pii']
-                        ?.rate,
-                      1,
-                    )}
+                    {fmtPct(r3Ai4Builtin?.rate, 1)}
                   </span>
                   ）与 <span className="font-mono">Nemotron-PII</span>（
                   <span className="font-mono text-[#B45309] font-semibold">
-                    {fmtPct(
-                      data.round3_strictly_heldout_unseen_split?.builtin?.['3_nvidia_nemotron_pii']
-                        ?.rate,
-                      1,
-                    )}
+                    {fmtPct(r3NemoBuiltin?.rate, 1)}
                   </span>
                   ）上召回偏低；<span className="font-mono">zh.wikipedia</span> 企业长条目存在{' '}
-                  <span className="font-mono text-[#C81E1E] font-semibold">50.0%</span> 误脱敏（FPR）。
+                  <span className="font-mono text-[#C81E1E] font-semibold">
+                    {fmtPct(wikiFpr, 1)}
+                  </span>{' '}
+                  误脱敏（FPR）。
                 </li>
-                <li>
+                <li data-testid="thirdparty-dynamic-presidio-summary">
                   <span className="inline-flex items-center gap-1 font-semibold text-[#111827]">
                     <Scale className="w-3.5 h-3.5 text-[#1B4FD8]" />
                     Presidio 插件双刃剑：
                   </span>
                   开启后英文 PII 召回显著拉升至{' '}
-                  <span className="font-mono text-[#0F766E] font-semibold">78.0% / 96.0%</span>，但会导致{' '}
-                  <span className="font-mono">arXiv</span> 放行率骤降至{' '}
-                  <span className="font-mono text-[#C81E1E] font-semibold">6.7%</span>（FPR 93.3%）、
+                  <span className="font-mono text-[#0F766E] font-semibold">
+                    {fmtPct(r3Ai4Presidio?.rate, 1)} / {fmtPct(r3NemoPresidio?.rate, 1)}
+                  </span>
+                  ，但会导致 <span className="font-mono">arXiv</span> 放行率骤降至{' '}
+                  <span className="font-mono text-[#C81E1E] font-semibold">
+                    {fmtPct(r3ArxivPresidio?.rate, 1)}
+                  </span>
+                  （FPR {fmtPct(arxivPresidioFpr, 1)}）、
                   <span className="font-mono">FinGPT</span> 降至{' '}
-                  <span className="font-mono text-[#C81E1E] font-semibold">52.0%</span>（FPR 48.0%），且 P95 增至 41–103ms。中文生产网关建议默认使用{' '}
+                  <span className="font-mono text-[#C81E1E] font-semibold">
+                    {fmtPct(r3FingptPresidio?.rate, 1)}
+                  </span>
+                  （FPR {fmtPct(fingptPresidioFpr, 1)}）
+                  {presidioP95Min !== null && presidioP95Max !== null
+                    ? `，且 P95 增至 ${presidioP95Min.toFixed(0)}–${presidioP95Max.toFixed(0)}ms`
+                    : ''}
+                  。中文生产网关建议默认使用{' '}
                   <span className="font-mono">builtin_zero_shot</span>，跨国英文 PII 场景按需切换插件。
                 </li>
               </ul>

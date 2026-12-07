@@ -3,14 +3,30 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: prismguard:3.4.0
+    image: prismguard:3.5.0
     container_name: prismguard-gateway
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: 4.0
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 2G
     ports:
       - "${PRISM_PORT:-8080}:8080"
     environment:
+      PRISM_ROOT: "/app"
       PRISM_HOST: "0.0.0.0"
       PRISM_PORT: "8080"
+      # shadow | smart_cloak | strict
       PRISM_DEFAULT_MODE: "${PRISM_DEFAULT_MODE:-smart_cloak}"
       PRISM_NUMERIC_PROFILE: "${PRISM_NUMERIC_PROFILE:-auto_intent}"
       PRISM_MULTIMODAL_IMAGE_GUARD: "${PRISM_MULTIMODAL_IMAGE_GUARD:-audit}"
@@ -18,22 +34,36 @@ services:
       PRISM_ARBITER_MODE: "${PRISM_ARBITER_MODE:-deterministic_local}"
       # Strongly recommended for non-loopback / containerized deployments:
       PRISM_ADMIN_TOKEN: "${PRISM_ADMIN_TOKEN:-}"
+      # Comma-separated browser origins allowed by CORS & CSRF guard (required behind reverse proxy):
+      # e.g. https://prismguard.corp.example,https://console.corp.example
+      PRISM_ALLOWED_ORIGINS: "${PRISM_ALLOWED_ORIGINS:-}"
+      # Comma-separated trusted reverse proxy IPs/CIDRs allowed to supply X-Forwarded-For / Forwarded:
+      # e.g. 127.0.0.1,10.0.0.0/8,172.16.0.0/12 (leave empty if directly exposed to prevent XFF spoofing)
+      PRISM_TRUSTED_PROXIES: "${PRISM_TRUSTED_PROXIES:-}"
+      # Optional comma-separated client API keys enforcing tenant auth across /v1/*, /mcp, /api/v1/*:
+      PRISM_CLIENT_KEYS: "${PRISM_CLIENT_KEYS:-}"
+      # Worker count hint for multi-worker deployments (policy/KB/vaults sync via SQLite WAL; keep <= 4 on single node):
+      PRISM_WORKERS: "${PRISM_WORKERS:-1}"
       PRISM_VAULT_KEY: "${PRISM_VAULT_KEY:-}"
+      PRISM_VAULT_KEYS_JSON: "${PRISM_VAULT_KEYS_JSON:-}"
+      PRISM_SESSION_SECRET: "${PRISM_SESSION_SECRET:-}"
       PRISM_ALLOW_INSECURE_PUBLIC_ADMIN: "${PRISM_ALLOW_INSECURE_PUBLIC_ADMIN:-false}"
       PRISM_RATE_LIMIT_RPM: "${PRISM_RATE_LIMIT_RPM:-0}"
       # Leave UPSTREAM_API_KEY empty for offline high-fidelity Mock SSE mode
       UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-https://api.openai.com/v1}"
       UPSTREAM_API_KEY: "${UPSTREAM_API_KEY:-}"
       UPSTREAM_MODEL: "${UPSTREAM_MODEL:-gpt-4o-mini}"
+      UPSTREAM_ANTHROPIC_BASE_URL: "${UPSTREAM_ANTHROPIC_BASE_URL:-}"
+      UPSTREAM_ANTHROPIC_API_KEY: "${UPSTREAM_ANTHROPIC_API_KEY:-}"
     volumes:
-      # Persists AES-256-GCM encrypted SQLite WAL Vault, Knowledge Base, and Audit DB
+      # Persists AES-256-GCM encrypted SQLite WAL Vault, Policy, Knowledge Base, and Audit DB
       - prismguard_data:/app/backend/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 20s
 
 volumes:
   prismguard_data:

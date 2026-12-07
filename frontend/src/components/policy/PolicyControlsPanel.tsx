@@ -5,10 +5,12 @@ import {
   MultimodalImageGuard,
   NumericCloakProfile,
   OssNerBackend,
+  PolicyMode,
 } from '../../types'
 import { clampNumeric } from './constants'
 
 export interface PolicyDraftState {
+  mode: PolicyMode
   l2Enabled: boolean
   blockSim: number
   cloakSim: number
@@ -92,7 +94,7 @@ export function PolicyControlsPanel({ draft, isDirty, engineStatus, onChange }: 
   return (
     <section className="px-4 py-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold text-[#111827]">V3.4 分层检测与保形策略</h2>
+        <h2 className="text-[13px] font-semibold text-[#111827]">V3.5 分层检测与保形策略</h2>
         {isDirty && (
           <span className="text-[11px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded-[3px] leading-none">
             未保存
@@ -101,6 +103,41 @@ export function PolicyControlsPanel({ draft, isDirty, engineStatus, onChange }: 
       </div>
 
       <div className="mt-2.5 space-y-2.5">
+        {/* Global Runtime Policy Mode (3-way: shadow / smart_cloak / strict) */}
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label htmlFor="select-policy-mode" className="text-[12px] font-medium text-[#344054]">
+              网关运行模式 <span className="font-mono text-[#667085] font-normal">mode</span>
+            </label>
+            <span
+              className={`text-[11px] font-medium ${
+                draft.mode === 'strict'
+                  ? 'text-[#C81E1E]'
+                  : draft.mode === 'shadow'
+                    ? 'text-[#B45309]'
+                    : 'text-[#1B4FD8]'
+              }`}
+            >
+              {draft.mode === 'shadow'
+                ? '影子审计·仅留痕'
+                : draft.mode === 'strict'
+                  ? '全量 403 阻断'
+                  : '保形+工艺硬锁'}
+            </span>
+          </div>
+          <select
+            id="select-policy-mode"
+            data-testid="select-policy-mode"
+            value={draft.mode}
+            onChange={(e) => onChange({ mode: e.target.value as PolicyMode })}
+            className="w-full h-8 px-2 rounded-[4px] bg-white border border-[#D0D5DD] text-[12px] text-[#111827] focus:outline-none focus:border-[#1B4FD8]"
+          >
+            <option value="shadow">影子审计 (shadow) · 全量检测落库，0 阻断 0 改写透传</option>
+            <option value="smart_cloak">智能保形 (smart_cloak) · 商密保形还原 + 工艺/密钥硬阻断</option>
+            <option value="strict">严格阻断 (strict) · 命中任意敏感商密或工艺一律 403 阻断</option>
+          </select>
+        </div>
+
         {/* L0 Hard-Lock Entropy Guard */}
         <div className="flex items-center justify-between gap-3 py-1.5 px-2.5 bg-white border border-[#E4E7EC] rounded-[4px]">
           <div className="min-w-0">
@@ -108,7 +145,7 @@ export function PolicyControlsPanel({ draft, isDirty, engineStatus, onChange }: 
               L0 确定性硬锁与高熵守卫
             </div>
             <div className="text-[11px] text-[#667085] leading-tight mt-0.5">
-              PEM/DSN/JWT + Shannon 熵 + Luhn/GB11643
+              NFKC / PEM / DSN / JWT + Shannon 熵 + Luhn/GB11643
             </div>
           </div>
           <button
@@ -267,7 +304,7 @@ export function PolicyControlsPanel({ draft, isDirty, engineStatus, onChange }: 
               {draft.imageGuard === 'block'
                 ? 'Fail-Closed 403'
                 : draft.imageGuard === 'audit'
-                  ? '审计头标记'
+                  ? '审计告警留痕'
                   : '允许直放'}
             </span>
           </div>
@@ -278,7 +315,7 @@ export function PolicyControlsPanel({ draft, isDirty, engineStatus, onChange }: 
             onChange={(e) => onChange({ imageGuard: e.target.value as MultimodalImageGuard })}
             className="w-full h-8 px-2 rounded-[4px] bg-white border border-[#D0D5DD] text-[12px] text-[#111827] focus:outline-none focus:border-[#1B4FD8]"
           >
-            <option value="audit">审计追踪（默认 · 标记多模态图像外发头并留痕）</option>
+            <option value="audit">审计追踪（默认 · 记 multimodal_image_unscanned 告警）</option>
             <option value="block">严控阻断（Fail-Closed · 拦截截图绕过，HTTP 403）</option>
             <option value="allow">直放图像（跳过图像块门控）</option>
           </select>

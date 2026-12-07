@@ -1,20 +1,18 @@
-"""PrismGuard Native MCP Server (Model Context Protocol JSON-RPC 2.0 — Round-1 Hardened).
+"""PrismGuard Native MCP Server (Model Context Protocol JSON-RPC 2.0 — V3.5 Hardened).
 
 Supports BOTH:
 1. Streamable HTTP transport mounted inside FastAPI at `POST /mcp` (2025-03-26 compliant).
 2. Local `stdio` transport via `python -m app.mcp_server` (UTF-8 hardened on Windows, stdout isolated).
 
-Round-1 Hardened Security Invariants:
-- Zero-leak MCP tool contract: `safe_reason` NEVER echoes raw hit values; `prism_inspect` hides
-  skeleton_preview on BLOCK/L2 hits; `prism_cloak` & `prism_safe_read_file` NEVER echo raw originals.
-- CLOAK Zero-Mapping Fail-Closed guard: if `action == "CLOAK"` produces 0 replaceable mappings,
-  auto-upgrades to BLOCK (0 bytes returned) instead of silently passing raw text!
-- `prism_safe_read_file`: strict safe-extension allowlist + bans ALL hidden dot-segments (`.git/`,
-  `.ssh/`, `.env*`, `.npmrc`), bans internal state dirs (`backend/data`), bans backup suffixes
-  (`*.bak`, `*.old`, `*.orig`, `*.swp`), atomic `os.open(O_RDONLY | O_NOFOLLOW)` + `fstat` + bounded read.
-- `prismguard://audit/recent`: telemetry metadata ONLY (zero prompt or cloaked text previews).
-- `prism_safe_ask`: inspects AND cloaks `system_prompt` too.
-- Shared SQLite WAL Vault persistence (`rt.vaults.persist(vault)`) across stdio & HTTP processes.
+V3.5 Hardened Security Invariants:
+- Monotonic strictness policy gating (`resolve_effective_mode`): non-admin MCP callers cannot downgrade `strict`.
+- Vault ownership & one-time `restore_token` issuance (`acquire_vault_checked`): reusing an existing
+  `session_id` requires matching `restore_token`; third parties can never harvest an existing token.
+- `prism_safe_read_file`: checks `DENIED_SUBSTRINGS` across ALL relative path segments (including parent
+  directory names like `secrets/config.yaml`), bans hidden dot-segments (`.git/`, `.ssh/`, `.env*`),
+  internal state dirs, backup suffixes, symlinks (`O_NOFOLLOW`), and oversized files.
+- Non-blocking async dispatch: sync KB/vault/scaler/restorer I/O runs inside `asyncio.to_thread`.
+- Zero-leak MCP tool contract & Shadow mode telemetry support.
 """
 
 from __future__ import annotations
@@ -30,9 +28,8 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from app.cloak.sse_restorer import StreamRestorer
 from app.config import APP_VERSION, DATA_DIR, REPO_ROOT, settings
-from app.schemas import ArbiterMode, NumericCloakProfile, PolicyMode
+from app.schemas import ArbiterMode, NumericCloakProfile
 
 _VALID_NUMERIC_PROFILES = {"auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"}
 
@@ -43,6 +40,7 @@ if TYPE_CHECKING:
 MCP_PROTOCOL_VERSION = "2025-03-26"
 MCP_SUPPORTED_VERSIONS = {"2025-03-26", "2024-11-05"}
 MAX_SAFE_FILE_BYTES = 60_000
+MAX_STDIO_BATCH_SIZE = 20
 
 # Strict allowlist of readable text file extensions
 ALLOWED_SAFE_EXTENSIONS = {
@@ -93,7 +91,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "text": {"type": "string", "minLength": 1, "description": "Input text to inspect locally."},
-                "mode": {"type": "string", "enum": ["smart_cloak", "strict"]},
+                "mode": {"type": "string", "enum": ["shadow", "smart_cloak", "strict"]},
                 "arbiter_mode": {"type": "string", "enum": ["off", "deterministic_local"]},
             },
             "required": ["text"],
@@ -111,7 +109,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "text": {"type": "string", "minLength": 1, "description": "Raw sensitive text to sanitize locally."},
                 "session_id": {"type": "string"},
-                "mode": {"type": "string", "enum": ["smart_cloak", "strict"]},
+                "restore_token": {"type": "string", "description": "Required when reusing an existing session_id."},
+                "mode": {"type": "string", "enum": ["shadow", "smart_cloak", "strict"]},
                 "numeric_profile": {
                     "type": "string",
                     "enum": ["auto_intent", "same_magnitude", "tier_symbolic", "wide_anonymous"],
@@ -142,7 +141,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
         "name": "prism_safe_read_file",
         "description": (
             "Safely read a whitelisted workspace text file (.txt/.md/.csv/.json/.py/.ts/.yaml/.sql/.log) "
-            "inside authorized roots (hidden dot-paths, .git, .env, keys, backups, symlinks blocked), "
+            "inside authorized roots (hidden dot-paths, .git, .env, secrets dirs, keys, backups, symlinks blocked), "
             "run PrismGuard locally, block secrets/recipes with 0 bytes returned, and conformally cloak business data."
         ),
         "inputSchema": {
@@ -150,7 +149,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "path": {"type": "string", "minLength": 1},
                 "session_id": {"type": "string"},
-                "mode": {"type": "string", "enum": ["smart_cloak", "strict"]},
+                "restore_token": {"type": "string", "description": "Required when reusing an existing session_id."},
+                "mode": {"type": "string", "enum": ["shadow", "smart_cloak", "strict"]},
                 "numeric_profile": {
                     "type": "string",
                     "enum": ["auto_intent", "same_magnitude", "tier_symbolic", "wide_anonymous"],
@@ -172,7 +172,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "prompt": {"type": "string", "minLength": 1},
                 "session_id": {"type": "string"},
-                "mode": {"type": "string", "enum": ["smart_cloak", "strict"]},
+                "restore_token": {"type": "string", "description": "Required when reusing an existing session_id."},
+                "mode": {"type": "string", "enum": ["shadow", "smart_cloak", "strict"]},
                 "numeric_profile": {
                     "type": "string",
                     "enum": ["auto_intent", "same_magnitude", "tier_symbolic", "wide_anonymous"],
@@ -239,6 +240,14 @@ def _safe_open_and_read_file(raw_path: str) -> tuple[str | None, str, str]:
     rel_parts = resolved.relative_to(matched_root).parts
     if any(part.startswith(".") for part in rel_parts):
         return None, "", f"L0硬锁阻断：禁止读取隐藏路径或敏感目录文件（{resolved.name}），外发 0 字节"
+
+    # V3.5 P0 Fix: Check DENIED_SUBSTRINGS across ALL relative path segments (including parent dir names like secrets/config.yaml!)
+    if any(sub in seg.lower() for seg in rel_parts for sub in DENIED_SUBSTRINGS):
+        return (
+            None,
+            "",
+            f"L0硬锁阻断：路径或父目录命中敏感词黑名单（{resolved.name}），禁止读取，外发 0 字节",
+        )
 
     # Block internal gateway state directory (KB / audit SQLite / vaults DB) and gateway source code (P2-1)
     for blocked_dir in (DATA_DIR.resolve(), (REPO_ROOT / "backend" / "app").resolve()):
@@ -314,7 +323,7 @@ class PrismMCPDispatcher:
     def __init__(self, runtime: GatewayRuntime) -> None:
         self.rt = runtime
 
-    async def handle_message(self, msg: Any) -> dict[str, Any] | None:
+    async def handle_message(self, msg: Any, *, request: Any = None) -> dict[str, Any] | None:
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             return _jsonrpc_error(None, -32600, "Invalid Request: expected JSON-RPC 2.0 object")
 
@@ -386,18 +395,20 @@ class PrismMCPDispatcher:
                 arguments = {}
             if not isinstance(tool_name, str) or not isinstance(arguments, dict):
                 return _jsonrpc_error(req_id, -32602, "Invalid params: expected tool name and object arguments")
-            return await self._dispatch_tool(req_id, tool_name, arguments)
+            return await self._dispatch_tool(req_id, tool_name, arguments, request=request)
 
         return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
     async def _handle_resource_read(self, req_id: Any, uri: str) -> dict[str, Any]:
         if uri == "prismguard://policy":
             pol = settings.get_policy_snapshot()
+            kb_entries = len(await asyncio.to_thread(self.rt.kb.list_entries))
+            active_sessions = await asyncio.to_thread(self.rt.vaults.active_count)
             data = {
                 "policy": settings.public_policy_view(),
                 "oss_ner": self.rt.oss_ner.status(pol.oss_ner_backend),
-                "kb_entries": len(self.rt.kb.list_entries()),
-                "active_sessions": self.rt.vaults.active_count(),
+                "kb_entries": kb_entries,
+                "active_sessions": active_sessions,
             }
             return {
                 "jsonrpc": "2.0",
@@ -439,7 +450,33 @@ class PrismMCPDispatcher:
         # MCP Resource-not-found standard error code: -32002
         return _jsonrpc_error(req_id, -32002, f"Resource not found: {uri}", {"uri": uri})
 
-    async def _dispatch_tool(self, req_id: Any, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _extract_supplied_restore_token(args: dict[str, Any], request: Any) -> str | None:
+        tok = args.get("restore_token")
+        if isinstance(tok, str) and tok.strip():
+            return tok.strip()
+        if request is not None:
+            hdr = request.headers.get("x-prismguard-restore-token")
+            if hdr and hdr.strip():
+                return hdr.strip()
+        return None
+
+    async def _dispatch_tool(
+        self,
+        req_id: Any,
+        name: str,
+        args: dict[str, Any],
+        *,
+        request: Any = None,
+    ) -> dict[str, Any]:
+        from app.routes.proxy_helpers import (
+            acquire_vault_checked,
+            apply_shadow_mode,
+            namespace_session_id,
+            restore_text_with_vault,
+        )
+        from app.routes.security import resolve_effective_mode
+
         pol = settings.get_policy_snapshot()
         http_client = self.rt.upstream.get_async_client()
 
@@ -447,7 +484,7 @@ class PrismMCPDispatcher:
             text = args.get("text")
             if not isinstance(text, str) or not text.strip():
                 return _jsonrpc_error(req_id, -32602, "Invalid params: 'text' must be a non-empty string")
-            mode: PolicyMode | None = args.get("mode") if args.get("mode") in {"smart_cloak", "strict"} else None
+            eff_mode = resolve_effective_mode(request, args.get("mode"), pol.mode)
             # P1-4: prism_inspect guarantees strictly 0-egress local inspection (clamp llm_skeleton -> deterministic_local)
             req_arb = args.get("arbiter_mode")
             arb: ArbiterMode | None = (
@@ -458,45 +495,51 @@ class PrismMCPDispatcher:
             res, _ = await self.rt.decision.inspect_async(
                 text,
                 pol,
-                mode,
+                eff_mode,
                 arbiter_mode_override=arb,
                 async_client=http_client,
             )
+            res, shadow_would = apply_shadow_mode(res, eff_mode)
             arb_dump = res.arbiter.model_dump()
             # Zero-leak MCP invariant: hide skeleton_preview on BLOCK or un-tokenized L2 hits!
             if res.action == "BLOCK" or any(h.source == "L2_SEMANTIC" for h in res.hits):
                 arb_dump["skeleton_preview"] = "[REDACTED_ON_BLOCK_OR_L2]"
+            out_obj: dict[str, Any] = {
+                "request_id": res.request_id,
+                "action": res.action,
+                "mode": res.mode,
+                "risk_category": res.risk_category,
+                "confidence": res.confidence,
+                "hit_count": len(res.hits),
+                "hit_categories": sorted({h.category for h in res.hits}),
+                "hit_sources": sorted({h.source for h in res.hits}),
+                "latency_ms": res.latency.model_dump(),
+                "arbiter": arb_dump,
+                "reason": res.safe_reason,
+            }
+            if eff_mode == "shadow":
+                out_obj["shadow_mode"] = True
+                out_obj["shadow_would_action"] = shadow_would or "PASS"
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": _ok_tool_result(
-                    {
-                        "request_id": res.request_id,
-                        "action": res.action,
-                        "mode": res.mode,
-                        "risk_category": res.risk_category,
-                        "confidence": res.confidence,
-                        "hit_count": len(res.hits),
-                        "hit_categories": sorted({h.category for h in res.hits}),
-                        "hit_sources": sorted({h.source for h in res.hits}),
-                        "latency_ms": res.latency.model_dump(),
-                        "arbiter": arb_dump,
-                        "reason": res.safe_reason,
-                    }
-                ),
+                "result": _ok_tool_result(out_obj),
             }
 
         if name == "prism_cloak":
             text = args.get("text")
             if not isinstance(text, str) or not text.strip():
                 return _jsonrpc_error(req_id, -32602, "Invalid params: 'text' must be a non-empty string")
-            session_id = str(args.get("session_id") or f"mcp_{uuid.uuid4().hex[:10]}")
-            mode = args.get("mode") if args.get("mode") in {"smart_cloak", "strict"} else None
+            raw_sid = str(args.get("session_id") or f"mcp_{uuid.uuid4().hex[:10]}")
+            session_id = namespace_session_id(request, raw_sid)
+            supplied_tok = self._extract_supplied_restore_token(args, request)
+            eff_mode = resolve_effective_mode(request, args.get("mode"), pol.mode)
             req_np = args.get("numeric_profile")
             eff_np: NumericCloakProfile = (
                 req_np if req_np in _VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
             )
-            res, l1_out = await self.rt.decision.inspect_async(text, pol, mode, async_client=http_client)
+            res, l1_out = await self.rt.decision.inspect_async(text, pol, eff_mode, async_client=http_client)
+            res, shadow_would = apply_shadow_mode(res, eff_mode)
             if res.action == "BLOCK":
                 await asyncio.to_thread(
                     self._audit_mcp, res, session_id, text, "[MCP BLOCKED - 0 BYTES EGRESS]", "mcp:prism_cloak"
@@ -517,31 +560,49 @@ class PrismMCPDispatcher:
                     ),
                 }
             if res.action == "PASS":
-                await asyncio.to_thread(self._audit_mcp, res, session_id, text, text, "mcp:prism_cloak")
+                await asyncio.to_thread(
+                    self._audit_mcp, res, session_id, text, text, "mcp:prism_cloak", shadow_would or None
+                )
+                pass_out: dict[str, Any] = {
+                    "action": "PASS",
+                    "session_id": session_id,
+                    "cloaked_text": text,
+                    "mapping_count": 0,
+                    "latency_ms": res.latency.model_dump(),
+                    "reason": res.safe_reason,
+                }
+                if eff_mode == "shadow":
+                    pass_out["shadow_mode"] = True
+                    pass_out["shadow_would_action"] = shadow_would or "PASS"
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
-                    "result": _ok_tool_result(
-                        {
-                            "action": "PASS",
-                            "session_id": session_id,
-                            "cloaked_text": text,
-                            "mapping_count": 0,
-                            "latency_ms": res.latency.model_dump(),
-                            "reason": res.safe_reason,
-                        }
-                    ),
+                    "result": _ok_tool_result(pass_out),
                 }
 
             try:
-                vault = await asyncio.to_thread(self.rt.vaults.get_or_create, session_id, False, "mcp")
+                vault, is_new = await asyncio.to_thread(
+                    acquire_vault_checked,
+                    self.rt.vaults,
+                    session_id,
+                    channel="mcp",
+                    supplied_restore_token=supplied_tok,
+                )
+            except PermissionError as exc:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": _ok_tool_result({"error": "session_unauthorized", "message": str(exc)}, is_error=True),
+                }
             except ValueError as exc:
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
                     "result": _ok_tool_result({"error": "cross_channel_session_blocked", "message": str(exc)}, is_error=True),
                 }
-            cloak_res = self.rt.scaler.cloak_text(text, l1_out, vault, numeric_profile=eff_np)
+            cloak_res = await asyncio.to_thread(
+                self.rt.scaler.cloak_text, text, l1_out, vault, numeric_profile=eff_np
+            )
             # Fail-Closed invariant: NEVER claim CLOAK while sending unmasked plaintext (0 mappings)!
             if len(cloak_res.mappings) == 0:
                 res.action = "BLOCK"
@@ -570,24 +631,25 @@ class PrismMCPDispatcher:
             await asyncio.to_thread(
                 self._audit_mcp, res, session_id, text, cloak_res.cloaked_text, "mcp:prism_cloak"
             )
+            cloak_out: dict[str, Any] = {
+                "action": "CLOAK",
+                "session_id": session_id,
+                "cloaked_text": cloak_res.cloaked_text,
+                "mapping_count": len(cloak_res.mappings),
+                "cloaked_categories": sorted({m.category for m in cloak_res.mappings}),
+                "active_currency_scaled": cloak_res.active_currency_scaled,
+                "effective_numeric_profile": cloak_res.effective_profile,
+                "magnitude_tier": cloak_res.magnitude_tier,
+                "latency_ms": res.latency.model_dump(),
+                "note": "Raw values stay strictly in local SQLite WAL SessionVault. Use local POST /api/v1/restore with session_id + restore_token to restore without exposing secrets to cloud MCP hosts.",
+            }
+            # P0 restore_token theft defense: emit restore_token ONLY when Vault is newly created!
+            if is_new:
+                cloak_out["restore_token"] = vault.restore_token
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": _ok_tool_result(
-                    {
-                        "action": "CLOAK",
-                        "session_id": session_id,
-                        "restore_token": vault.restore_token,
-                        "cloaked_text": cloak_res.cloaked_text,
-                        "mapping_count": len(cloak_res.mappings),
-                        "cloaked_categories": sorted({m.category for m in cloak_res.mappings}),
-                        "active_currency_scaled": cloak_res.active_currency_scaled,
-                        "effective_numeric_profile": cloak_res.effective_profile,
-                        "magnitude_tier": cloak_res.magnitude_tier,
-                        "latency_ms": res.latency.model_dump(),
-                        "note": "Raw values stay strictly in local SQLite WAL SessionVault. Use local POST /api/v1/restore with session_id + restore_token to restore without exposing secrets to cloud MCP hosts.",
-                    }
-                ),
+                "result": _ok_tool_result(cloak_out),
             }
 
         if name == "prism_restore":
@@ -622,6 +684,10 @@ class PrismMCPDispatcher:
                     req_id, -32602, "Invalid params: 'text', 'session_id', and 'restore_token' must be non-empty strings"
                 )
             vault = await asyncio.to_thread(self.rt.vaults.get, session_id)
+            if vault is None:
+                ns_sid = namespace_session_id(request, session_id)
+                if ns_sid != session_id:
+                    vault = await asyncio.to_thread(self.rt.vaults.get, ns_sid)
             if vault is None or vault.channel != "mcp" or not hmac.compare_digest(vault.restore_token, restore_token):
                 return {
                     "jsonrpc": "2.0",
@@ -634,17 +700,14 @@ class PrismMCPDispatcher:
                         is_error=True,
                     ),
                 }
-            restorer = StreamRestorer(vault)
-            out1, tr1 = restorer.feed(text)
-            out2, tr2 = restorer.flush()
-            traces = tr1 + tr2
+            restored_text, traces = await asyncio.to_thread(restore_text_with_vault, text, vault)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": _ok_tool_result(
                     {
                         "session_id": session_id,
-                        "restored_text": out1 + out2,
+                        "restored_text": restored_text,
                         "restore_count": len(traces),
                         "traces": [t.model_dump() for t in traces],
                         "security_notice": "Restored text contains real enterprise values. Display locally ONLY; do not re-send to external cloud models.",
@@ -656,8 +719,10 @@ class PrismMCPDispatcher:
             raw_path = args.get("path")
             if not isinstance(raw_path, str) or not raw_path.strip():
                 return _jsonrpc_error(req_id, -32602, "Invalid params: 'path' must be a non-empty string")
-            session_id = str(args.get("session_id") or f"mcpf_{uuid.uuid4().hex[:10]}")
-            mode = args.get("mode") if args.get("mode") in {"smart_cloak", "strict"} else None
+            raw_sid = str(args.get("session_id") or f"mcpf_{uuid.uuid4().hex[:10]}")
+            session_id = namespace_session_id(request, raw_sid)
+            supplied_tok = self._extract_supplied_restore_token(args, request)
+            eff_mode = resolve_effective_mode(request, args.get("mode"), pol.mode)
             req_np = args.get("numeric_profile")
             eff_np: NumericCloakProfile = (
                 req_np if req_np in _VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
@@ -671,7 +736,8 @@ class PrismMCPDispatcher:
                     "result": _ok_tool_result({"action": "BLOCK", "egress_bytes": 0, "reason": err_msg}, is_error=True),
                 }
 
-            res, l1_out = await self.rt.decision.inspect_async(content, pol, mode, async_client=http_client)
+            res, l1_out = await self.rt.decision.inspect_async(content, pol, eff_mode, async_client=http_client)
+            res, shadow_would = apply_shadow_mode(res, eff_mode)
             if res.action == "BLOCK":
                 await asyncio.to_thread(
                     self._audit_mcp, res, session_id, f"[file:{fname}]", "[MCP FILE BLOCKED - 0 BYTES EGRESS]", "mcp:prism_safe_read_file"
@@ -694,14 +760,28 @@ class PrismMCPDispatcher:
 
             if res.action == "CLOAK":
                 try:
-                    vault = await asyncio.to_thread(self.rt.vaults.get_or_create, session_id, False, "mcp")
+                    vault, is_new = await asyncio.to_thread(
+                        acquire_vault_checked,
+                        self.rt.vaults,
+                        session_id,
+                        channel="mcp",
+                        supplied_restore_token=supplied_tok,
+                    )
+                except PermissionError as exc:
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": _ok_tool_result({"error": "session_unauthorized", "message": str(exc)}, is_error=True),
+                    }
                 except ValueError as exc:
                     return {
                         "jsonrpc": "2.0",
                         "id": req_id,
                         "result": _ok_tool_result({"error": "cross_channel_session_blocked", "message": str(exc)}, is_error=True),
                     }
-                cloak_res = self.rt.scaler.cloak_text(content, l1_out, vault, numeric_profile=eff_np)
+                cloak_res = await asyncio.to_thread(
+                    self.rt.scaler.cloak_text, content, l1_out, vault, numeric_profile=eff_np
+                )
                 if len(cloak_res.mappings) == 0:
                     res.action = "BLOCK"
                     await asyncio.to_thread(
@@ -727,47 +807,53 @@ class PrismMCPDispatcher:
                 await asyncio.to_thread(
                     self._audit_mcp, res, session_id, f"[file:{fname}]", cloak_res.cloaked_text[:140], "mcp:prism_safe_read_file"
                 )
+                file_out: dict[str, Any] = {
+                    "action": "CLOAK",
+                    "file": fname,
+                    "session_id": session_id,
+                    "cloaked_content": cloak_res.cloaked_text,
+                    "mapping_count": len(cloak_res.mappings),
+                    "effective_numeric_profile": cloak_res.effective_profile,
+                    "magnitude_tier": cloak_res.magnitude_tier,
+                    "latency_ms": res.latency.model_dump(),
+                    "note": "File content conformally cloaked locally. Raw values stay strictly in local vault.",
+                }
+                if is_new:
+                    file_out["restore_token"] = vault.restore_token
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
-                    "result": _ok_tool_result(
-                        {
-                            "action": "CLOAK",
-                            "file": fname,
-                            "session_id": session_id,
-                            "restore_token": vault.restore_token,
-                            "cloaked_content": cloak_res.cloaked_text,
-                            "mapping_count": len(cloak_res.mappings),
-                            "effective_numeric_profile": cloak_res.effective_profile,
-                            "magnitude_tier": cloak_res.magnitude_tier,
-                            "latency_ms": res.latency.model_dump(),
-                            "note": "File content conformally cloaked locally. Raw values stay strictly in local vault.",
-                        }
-                    ),
+                    "result": _ok_tool_result(file_out),
                 }
 
-            await asyncio.to_thread(self._audit_mcp, res, session_id, f"[file:{fname}]", "[PASS FILE]", "mcp:prism_safe_read_file")
+            await asyncio.to_thread(
+                self._audit_mcp, res, session_id, f"[file:{fname}]", "[PASS FILE]", "mcp:prism_safe_read_file", shadow_would or None
+            )
+            pass_file_out: dict[str, Any] = {
+                "action": "PASS",
+                "file": fname,
+                "session_id": session_id,
+                "cloaked_content": content,
+                "mapping_count": 0,
+                "latency_ms": res.latency.model_dump(),
+            }
+            if eff_mode == "shadow":
+                pass_file_out["shadow_mode"] = True
+                pass_file_out["shadow_would_action"] = shadow_would or "PASS"
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": _ok_tool_result(
-                    {
-                        "action": "PASS",
-                        "file": fname,
-                        "session_id": session_id,
-                        "cloaked_content": content,
-                        "mapping_count": 0,
-                        "latency_ms": res.latency.model_dump(),
-                    }
-                ),
+                "result": _ok_tool_result(pass_file_out),
             }
 
         if name == "prism_safe_ask":
             prompt = args.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip():
                 return _jsonrpc_error(req_id, -32602, "Invalid params: 'prompt' must be a non-empty string")
-            session_id = str(args.get("session_id") or f"mcpa_{uuid.uuid4().hex[:10]}")
-            mode = args.get("mode") if args.get("mode") in {"smart_cloak", "strict"} else None
+            raw_sid = str(args.get("session_id") or f"mcpa_{uuid.uuid4().hex[:10]}")
+            session_id = namespace_session_id(request, raw_sid)
+            supplied_tok = self._extract_supplied_restore_token(args, request)
+            eff_mode = resolve_effective_mode(request, args.get("mode"), pol.mode)
             req_np = args.get("numeric_profile")
             eff_np: NumericCloakProfile = (
                 req_np if req_np in _VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
@@ -778,8 +864,9 @@ class PrismMCPDispatcher:
             # and enforce Fail-Closed zero-mapping check PER SEGMENT!
             seg_list = [sys_prompt, prompt]
             res, per_seg = await self.rt.decision.inspect_many_with_l1_async(
-                seg_list, pol, mode, async_client=http_client
+                seg_list, pol, eff_mode, async_client=http_client
             )
+            res, shadow_would = apply_shadow_mode(res, eff_mode)
             if res.action == "BLOCK":
                 await asyncio.to_thread(
                     self._audit_mcp, res, session_id, prompt, "[MCP ASK BLOCKED - 0 BYTES EGRESS]", "mcp:prism_safe_ask"
@@ -799,26 +886,44 @@ class PrismMCPDispatcher:
                     ),
                 }
 
-            restorer: StreamRestorer | None = None
+            vault_for_restore = None
             vault_restore_token: str | None = None
             send_sys = sys_prompt
             send_text = prompt
             if res.action == "CLOAK":
                 try:
-                    vault = await asyncio.to_thread(self.rt.vaults.get_or_create, session_id, False, "mcp")
+                    vault, is_new = await asyncio.to_thread(
+                        acquire_vault_checked,
+                        self.rt.vaults,
+                        session_id,
+                        channel="mcp",
+                        supplied_restore_token=supplied_tok,
+                    )
+                except PermissionError as exc:
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": _ok_tool_result({"error": "session_unauthorized", "message": str(exc)}, is_error=True),
+                    }
                 except ValueError as exc:
                     return {
                         "jsonrpc": "2.0",
                         "id": req_id,
                         "result": _ok_tool_result({"error": "cross_channel_session_blocked", "message": str(exc)}, is_error=True),
                     }
-                vault_restore_token = vault.restore_token
+                if is_new:
+                    vault_restore_token = vault.restore_token
                 sys_res, l1_sys = per_seg[0]
                 usr_res, l1_usr = per_seg[1]
                 cloak_ms_total = 0.0
                 if send_sys.strip() and sys_res.action == "CLOAK":
-                    csys = self.rt.scaler.cloak_text(
-                        send_sys, l1_sys, vault, numeric_profile=eff_np, append_delegation_brief=False
+                    csys = await asyncio.to_thread(
+                        self.rt.scaler.cloak_text,
+                        send_sys,
+                        l1_sys,
+                        vault,
+                        numeric_profile=eff_np,
+                        append_delegation_brief=False,
                     )
                     if len(csys.mappings) == 0:
                         res.action = "BLOCK"
@@ -842,7 +947,9 @@ class PrismMCPDispatcher:
                     send_sys = csys.cloaked_text
                     cloak_ms_total += csys.cloak_ms
                 if usr_res.action == "CLOAK":
-                    cusr = self.rt.scaler.cloak_text(prompt, l1_usr, vault, numeric_profile=eff_np)
+                    cusr = await asyncio.to_thread(
+                        self.rt.scaler.cloak_text, prompt, l1_usr, vault, numeric_profile=eff_np
+                    )
                     if len(cusr.mappings) == 0:
                         res.action = "BLOCK"
                         await asyncio.to_thread(
@@ -868,7 +975,7 @@ class PrismMCPDispatcher:
                 await asyncio.to_thread(self.rt.vaults.persist, vault)
                 res.latency.cloak_ms = round(cloak_ms_total, 3)
                 res.latency.total_detect_ms = round(res.latency.total_detect_ms + cloak_ms_total, 3)
-                restorer = StreamRestorer(vault)
+                vault_for_restore = vault
 
             messages: list[dict[str, Any]] = []
             if send_sys.strip():
@@ -876,17 +983,17 @@ class PrismMCPDispatcher:
             messages.append({"role": "user", "content": send_text})
 
             eff_up = self.rt.upstream.effective_mode()
-            await asyncio.to_thread(self._audit_mcp, res, session_id, prompt, send_text, f"mcp:{eff_up}")
+            await asyncio.to_thread(
+                self._audit_mcp, res, session_id, prompt, send_text, f"mcp:{eff_up}", shadow_would or None
+            )
             raw_reply = await self.rt.upstream.complete_chat(messages, session_id=session_id)
             restore_count = 0
             restored_in_mcp = False
             # P0-2 Zero-Leak MCP: Do NOT echo restored real enterprise secrets back into cloud MCP host tool_result
             # unless operator explicitly opts in for local-only harnesses (PRISM_MCP_ALLOW_SAFE_ASK_RESTORE=true).
-            if restorer is not None and settings.mcp_allow_safe_ask_restore:
-                o1, t1 = restorer.feed(raw_reply)
-                o2, t2 = restorer.flush()
-                final_reply = o1 + o2
-                restore_count = len(t1) + len(t2)
+            if vault_for_restore is not None and settings.mcp_allow_safe_ask_restore:
+                final_reply, traces = await asyncio.to_thread(restore_text_with_vault, raw_reply, vault_for_restore)
+                restore_count = len(traces)
                 restored_in_mcp = True
                 if restore_count:
                     await asyncio.to_thread(self.rt.audit.update_restore_count, res.request_id, restore_count)
@@ -910,6 +1017,9 @@ class PrismMCPDispatcher:
             }
             if vault_restore_token is not None:
                 payload_out["restore_token"] = vault_restore_token
+            if eff_mode == "shadow":
+                payload_out["shadow_mode"] = True
+                payload_out["shadow_would_action"] = shadow_would or "PASS"
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -919,8 +1029,19 @@ class PrismMCPDispatcher:
         # Per MCP 2025-03-26 spec: unknown tool returns JSON-RPC -32602 Invalid Params
         return _jsonrpc_error(req_id, -32602, f"Unknown tool: {name}")
 
-    def _audit_mcp(self, res, session_id: str, prompt_preview: str, cloaked_preview: str, channel: str) -> None:
-        self.rt.audit.record(
+    def _audit_mcp(
+        self,
+        res,
+        session_id: str,
+        prompt_preview: str,
+        cloaked_preview: str,
+        channel: str,
+        shadow_would_action: str | None = None,
+    ) -> None:
+        from app.routes.proxy_helpers import audit_record_safe
+
+        audit_record_safe(
+            self.rt.audit,
             req_id=res.request_id,
             session_id=session_id,
             mode=res.mode,
@@ -934,6 +1055,7 @@ class PrismMCPDispatcher:
             prompt_preview=prompt_preview,
             cloaked_preview=cloaked_preview,
             hits_summary=[h.model_dump() for h in res.hits],
+            shadow_would_action=shadow_would_action,
         )
 
 
@@ -979,6 +1101,20 @@ async def run_stdio_server() -> None:
             if isinstance(payload, list):
                 if not payload:
                     proto_out.write(json.dumps(_jsonrpc_error(None, -32600, "Empty batch"), ensure_ascii=False) + "\n")
+                    proto_out.flush()
+                    continue
+                if len(payload) > MAX_STDIO_BATCH_SIZE:
+                    proto_out.write(
+                        json.dumps(
+                            _jsonrpc_error(
+                                None,
+                                -32600,
+                                f"Batch size {len(payload)} exceeds maximum {MAX_STDIO_BATCH_SIZE}",
+                            ),
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
                     proto_out.flush()
                     continue
                 responses: list[dict[str, Any]] = []

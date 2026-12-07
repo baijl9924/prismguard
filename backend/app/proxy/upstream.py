@@ -1,28 +1,33 @@
-"""Async OpenAI-Compatible Upstream Client + High-Fidelity Local Arithmetic Mock SSE.
+"""Async OpenAI-Compatible & Native Anthropic Upstream Client + High-Fidelity Local Arithmetic Mock SSE.
 
-Supports:
-1. Live upstream calls to any OpenAI-compatible API (OpenAI, DeepSeek, vLLM, OpenCode Go, etc.)
-   with persistent httpx.AsyncClient connection pooling, standard OpenAI parameter forwarding
-   (tools, tool_choice, response_format, top_p, stop, seed, penalties, reasoning_effort, etc.),
-   structured SSE event streaming (content_delta, tool_call_delta, usage, finish_reason),
-   non-streaming structured completions, and scoped x-opencode-session header (ONLY for opencode.ai).
-2. Zero-Key High-Fidelity Offline Mock SSE engine that genuinely parses incoming cloaked
-   entities & scaled numbers, computes derived financial metrics (gross profit, margin,
-   unit spread, YoY deltas), and intentionally splits chunks across entity & numeric unit
-   boundaries to exercise real sliding-window SSE restoration offline.
+V3.5 Hardening:
+1. Strict `urlparse(base_url).hostname` validation for `opencode.ai` (`x-opencode-session` never leaks).
+2. Zero-retry on non-retryable 4xx (`400/401/403/404/422`) with exact HTTP status code passthrough;
+   retry ONLY on network errors, `429`, and `500/502/503/504` honoring upstream `Retry-After`.
+3. Only forwards `temperature` and `max_tokens` when explicitly provided; natively supports
+   `max_completion_tokens` (o1/o3/o4-mini) and `reasoning_content` (streaming & non-streaming).
+4. Embeddings proxy support (`create_embeddings`) in live & deterministic mock modes.
+5. Native Anthropic Messages passthrough when configured with an Anthropic upstream (`thinking`,
+   `cache_control`, `document`, `tool_result.is_error` preserved verbatim).
+6. Dynamic CSPRNG pseudonym detection via `vault.PSEUDONYM_PATTERN_RE` fallback-merged with legacy pools.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextvars
+import hashlib
 import json
+import math
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Literal
+from urllib.parse import urlparse
 
 import httpx
 
+from app.cloak import vault as _vault_mod
 from app.cloak.scaler import UNIT_SPECS
 from app.cloak.vault import (
     CUSTOMER_PSEUDONYM_POOL,
@@ -83,7 +88,10 @@ FORWARDABLE_OPENAI_PARAMS: tuple[str, ...] = (
     "parallel_tool_calls",
     "stream_options",
     "reasoning_effort",
+    "max_completion_tokens",
 )
+
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 _in_complete_chat: contextvars.ContextVar[bool] = contextvars.ContextVar("_pg_in_complete_chat", default=False)
 _in_stream_deltas: contextvars.ContextVar[bool] = contextvars.ContextVar("_pg_in_stream_deltas", default=False)
@@ -92,11 +100,59 @@ _captured_completion: contextvars.ContextVar[list[UpstreamCompletion] | None] = 
 )
 
 
+def _is_opencode_url(base_url: str) -> bool:
+    """Strict hostname validation for opencode.ai (blocks evil.com/opencode.ai & opencode.ai.evil.com)."""
+    try:
+        host = (urlparse(base_url).hostname or "").lower()
+    except Exception:
+        return False
+    return host == "opencode.ai" or host.endswith(".opencode.ai")
+
+
+def is_native_anthropic_url(base_url: str) -> bool:
+    """Return True when upstream targets native Anthropic Messages API."""
+    if os.environ.get("UPSTREAM_ANTHROPIC_NATIVE", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    try:
+        host = (urlparse(base_url).hostname or "").lower()
+    except Exception:
+        return False
+    return host == "api.anthropic.com" or host.endswith(".anthropic.com")
+
+
+def _parse_retry_after(resp: httpx.Response, attempt: int) -> float:
+    raw = (resp.headers.get("retry-after") or "").strip()
+    if raw:
+        try:
+            sec = float(raw)
+            if math.isfinite(sec) and sec > 0:
+                return min(max(0.05, sec), 10.0)
+        except ValueError:
+            pass
+    return 0.5 * (attempt + 1)
+
+
+def _find_pseudonyms_in_text(text: str) -> list[str]:
+    """Detect both dynamic CSPRNG pseudonyms (vault.PSEUDONYM_PATTERN_RE) and legacy pool names."""
+    hits: list[str] = []
+    dyn_re = getattr(_vault_mod, "PSEUDONYM_PATTERN_RE", None)
+    if dyn_re is not None:
+        for m in dyn_re.finditer(text):
+            val = m.group(0)
+            if val and val not in hits:
+                hits.append(val)
+    for m in _ALL_PSEUDONYMS_RE.finditer(text):
+        val = m.group(0)
+        if val and val not in hits:
+            hits.append(val)
+    return hits
+
+
 @dataclass
 class UpstreamStreamEvent:
     """Typed streaming event emitted by UpstreamProxy.stream_chat_events()."""
 
-    type: Literal["content_delta", "tool_call_delta", "usage", "finish_reason"]
+    type: Literal["content_delta", "reasoning_delta", "tool_call_delta", "usage", "finish_reason"]
     text: str = ""
     tool_call: dict[str, Any] | None = None
     usage: dict[str, Any] | None = None
@@ -108,6 +164,7 @@ class UpstreamCompletion:
     """Structured non-streaming completion returned by UpstreamProxy.complete_chat_structured()."""
 
     content: str = ""
+    reasoning_content: str = ""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, Any] | None = None
     finish_reason: str = "stop"
@@ -180,6 +237,9 @@ def _events_from_nonstream_json(obj: dict[str, Any]) -> list[UpstreamStreamEvent
     if choices:
         c0 = choices[0] or {}
         msg = c0.get("message") or {}
+        rc = msg.get("reasoning_content")
+        if rc:
+            events.append(UpstreamStreamEvent(type="reasoning_delta", text=str(rc)))
         content = msg.get("content")
         if content:
             events.append(UpstreamStreamEvent(type="content_delta", text=str(content)))
@@ -213,12 +273,22 @@ def _msg_content_to_text(content: Any) -> str:
 
 
 class UpstreamStreamError(RuntimeError):
-    """Raised when live upstream fails, times out, or returns an empty content stream after retries."""
+    """Raised when live upstream fails, times out, returns an error status, or emits an empty stream."""
 
-    def __init__(self, message: str, *, reason_code: str = "upstream_error", reasoning_chars: int = 0) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason_code: str = "upstream_error",
+        reasoning_chars: int = 0,
+        status_code: int | None = None,
+        response_body: str = "",
+    ) -> None:
         super().__init__(message)
         self.reason_code = reason_code
         self.reasoning_chars = reasoning_chars
+        self.status_code = status_code
+        self.response_body = response_body
 
 
 class UpstreamProxy:
@@ -249,12 +319,36 @@ class UpstreamProxy:
 
     def effective_mode(self, override: str | None = None) -> str:
         mode = override or self._settings.policy.upstream_mode
-        if mode == "live" and not self._settings.upstream_api_key:
+        if mode == "live" and not (self._settings.upstream_api_key or getattr(self._settings, "upstream_anthropic_api_key", "")):
             return "mock"
         return mode
 
+    def is_native_anthropic_configured(self) -> bool:
+        anth_url = getattr(self._settings, "upstream_anthropic_base_url", "") or ""
+        if anth_url.strip():
+            return True
+        return is_native_anthropic_url(self._settings.policy.upstream_base_url)
+
+    def _anthropic_base_and_headers(self, incoming_version: str | None = None) -> tuple[str, dict[str, str]]:
+        anth_url = (getattr(self._settings, "upstream_anthropic_base_url", "") or "").strip()
+        base = (anth_url or self._settings.policy.upstream_base_url).rstrip("/")
+        if base.endswith("/v1/messages"):
+            endpoint = base
+        elif base.endswith("/v1"):
+            endpoint = f"{base}/messages"
+        else:
+            endpoint = f"{base}/v1/messages"
+        api_key = getattr(self._settings, "upstream_anthropic_api_key", "") or self._settings.upstream_api_key
+        headers: dict[str, str] = {
+            "x-api-key": api_key,
+            "anthropic-version": incoming_version or "2023-06-01",
+            "Content-Type": "application/json",
+            "User-Agent": f"PrismGuard-Gateway/{APP_VERSION}",
+        }
+        return endpoint, headers
+
     def _build_headers(self, base_url: str, session_id: str) -> dict[str, str]:
-        is_opencode = "opencode.ai" in base_url.lower()
+        is_opencode = _is_opencode_url(base_url)
         headers: dict[str, str] = {
             "Authorization": f"Bearer {self._settings.upstream_api_key}",
             "Content-Type": "application/json",
@@ -269,6 +363,43 @@ class UpstreamProxy:
             headers["x-opencode-session"] = f"ses_pg_{session_id[:20]}"
         return headers
 
+    def _build_openai_payload(
+        self,
+        *,
+        use_model: str,
+        messages: list[dict[str, Any]],
+        stream: bool,
+        temperature: float | None,
+        max_tokens: int | None,
+        fwd_params: dict[str, Any],
+        is_opencode: bool,
+        attempt: int,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "model": use_model,
+            "messages": messages,
+            "stream": stream,
+        }
+        if temperature is not None:
+            payload["temperature"] = temperature
+        has_mct = "max_completion_tokens" in fwd_params and fwd_params["max_completion_tokens"] is not None
+        if not has_mct:
+            if max_tokens is not None:
+                if is_opencode:
+                    payload["max_tokens"] = (
+                        max(max_tokens, 6144)
+                        if attempt == 0
+                        else min(max(max_tokens * 2, 10240), 16384)
+                    )
+                else:
+                    payload["max_tokens"] = (
+                        max_tokens if attempt == 0 else min(max(max_tokens * 2, 4096), 16384)
+                    )
+            elif is_opencode:
+                payload["max_tokens"] = 6144 if attempt == 0 else 10240
+        payload.update(fwd_params)
+        return payload
+
     async def stream_chat_events(
         self,
         messages: list[dict[str, Any]],
@@ -276,13 +407,13 @@ class UpstreamProxy:
         model: str | None = None,
         session_id: str = "ses_default",
         upstream_mode_override: str | None = None,
-        temperature: float = 0.2,
-        max_tokens: int = 6144,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         allow_fallback_mock: bool = False,
         extra_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> AsyncIterator[UpstreamStreamEvent]:
-        """Yield typed UpstreamStreamEvent items (content_delta, tool_call_delta, usage, finish_reason)."""
+        """Yield typed UpstreamStreamEvent items (content_delta, reasoning_delta, tool_call_delta, usage, finish_reason)."""
         # Preserve backward compatibility if a caller/test monkey-patched stream_chat_deltas on this instance
         if "stream_chat_deltas" in self.__dict__ and not _in_stream_deltas.get():
             async for delta in self.stream_chat_deltas(
@@ -309,7 +440,7 @@ class UpstreamProxy:
 
         client = self._get_client()
         base_url = self._settings.policy.upstream_base_url.rstrip("/")
-        is_opencode = "opencode.ai" in base_url.lower()
+        is_opencode = _is_opencode_url(base_url)
         use_model = model or self._settings.policy.upstream_model
         headers = self._build_headers(base_url, session_id)
         fwd_params = _extract_forwardable_params(extra_params, kwargs, is_stream=True)
@@ -319,18 +450,9 @@ class UpstreamProxy:
         for attempt in range(max_retries + 1):
             emitted_any = False
             reasoning_chars = 0
-            if is_opencode:
-                attempt_max_tokens = (
-                    max(max_tokens, 6144)
-                    if attempt == 0
-                    else min(max(max_tokens * 2, 10240), 16384)
-                )
-            else:
-                attempt_max_tokens = max_tokens if attempt == 0 else min(max(max_tokens * 2, 4096), 16384)
 
             attempt_messages = list(messages)
             if attempt > 0 and is_opencode:
-                # On empty/retry attempt for reasoning models, steer to emit concise final answer directly
                 attempt_messages = [
                     *attempt_messages,
                     {
@@ -338,27 +460,32 @@ class UpstreamProxy:
                         "content": "请简明扼要地直接输出最终中文正文结论，严禁只停留在思考过程而不输出正文；若原文含 [[FIN_*]] 占位符请原样保留。",
                     },
                 ]
-            payload: dict[str, Any] = {
-                "model": use_model,
-                "messages": attempt_messages,
-                "stream": True,
-                "temperature": temperature,
-                "max_tokens": attempt_max_tokens,
-            }
-            payload.update(fwd_params)
+            payload = self._build_openai_payload(
+                use_model=use_model,
+                messages=attempt_messages,
+                stream=True,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                fwd_params=fwd_params,
+                is_opencode=is_opencode,
+                attempt=attempt,
+            )
 
             try:
                 async with client.stream(
                     "POST", f"{base_url}/chat/completions", json=payload, headers=headers
                 ) as resp:
-                    if resp.status_code in {429, 500, 502, 503, 504} and attempt < max_retries:
-                        await asyncio.sleep(0.5 * (attempt + 1))
+                    if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                        await resp.aread()
+                        await asyncio.sleep(_parse_retry_after(resp, attempt))
                         continue
                     if resp.status_code != 200:
                         err = (await resp.aread()).decode("utf-8", errors="replace")
                         raise UpstreamStreamError(
                             f"Upstream HTTP {resp.status_code}: {err[:300]}",
                             reason_code=f"http_{resp.status_code}",
+                            status_code=resp.status_code,
+                            response_body=err[:1000],
                         )
 
                     ctype = resp.headers.get("content-type", "").lower()
@@ -391,7 +518,9 @@ class UpstreamProxy:
                             delta = choice0.get("delta") or {}
                             rc = delta.get("reasoning_content")
                             if rc:
-                                reasoning_chars += len(str(rc))
+                                rc_str = str(rc)
+                                reasoning_chars += len(rc_str)
+                                yield UpstreamStreamEvent(type="reasoning_delta", text=rc_str)
                             content = delta.get("content")
                             if content:
                                 emitted_any = True
@@ -408,11 +537,22 @@ class UpstreamProxy:
 
                 if not emitted_any:
                     raise UpstreamStreamError(
-                        f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={attempt_max_tokens})",
+                        f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={payload.get('max_tokens')})",
                         reason_code="empty_stream",
                         reasoning_chars=reasoning_chars,
                     )
                 return
+            except UpstreamStreamError as uerr:
+                last_exc = uerr
+                # NEVER retry non-retryable 4xx (400/401/403/404/422)!
+                is_retryable_err = (
+                    (uerr.status_code in _RETRYABLE_STATUS_CODES)
+                    or (uerr.reason_code == "empty_stream")
+                )
+                if is_retryable_err and not emitted_any and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
             except Exception as exc:
                 last_exc = exc
                 if not emitted_any and attempt < max_retries:
@@ -444,8 +584,8 @@ class UpstreamProxy:
         model: str | None = None,
         session_id: str = "ses_default",
         upstream_mode_override: str | None = None,
-        temperature: float = 0.2,
-        max_tokens: int = 6144,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         allow_fallback_mock: bool = False,
         extra_params: dict[str, Any] | None = None,
         **kwargs: Any,
@@ -476,13 +616,13 @@ class UpstreamProxy:
         model: str | None = None,
         session_id: str = "ses_default",
         upstream_mode_override: str | None = None,
-        temperature: float = 0.2,
-        max_tokens: int = 6144,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         allow_fallback_mock: bool = False,
         extra_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> UpstreamCompletion:
-        """Execute a non-streaming completion returning content, tool_calls, usage, and finish_reason."""
+        """Execute a non-streaming completion returning content, reasoning_content, tool_calls, usage, and finish_reason."""
         # Preserve compatibility when tests monkey-patch rt.upstream.complete_chat on this instance!
         if "complete_chat" in self.__dict__ and not _in_complete_chat.get():
             holder: list[UpstreamCompletion] = []
@@ -511,6 +651,7 @@ class UpstreamProxy:
         mode = self.effective_mode(upstream_mode_override)
         if mode == "mock":
             chunks: list[str] = []
+            reasoning_chunks: list[str] = []
             tc_acc: dict[int, dict[str, Any]] = {}
             usage: dict[str, Any] | None = None
             finish_reason = "stop"
@@ -527,6 +668,8 @@ class UpstreamProxy:
             ):
                 if ev.type == "content_delta":
                     chunks.append(ev.text)
+                elif ev.type == "reasoning_delta":
+                    reasoning_chunks.append(ev.text)
                 elif ev.type == "tool_call_delta" and ev.tool_call is not None:
                     _merge_tool_call_delta(tc_acc, ev.tool_call)
                 elif ev.type == "usage" and ev.usage is not None:
@@ -536,6 +679,7 @@ class UpstreamProxy:
             tool_calls = [tc_acc[i] for i in sorted(tc_acc)]
             return UpstreamCompletion(
                 content="".join(chunks),
+                reasoning_content="".join(reasoning_chunks),
                 tool_calls=tool_calls,
                 usage=usage,
                 finish_reason="tool_calls" if tool_calls else finish_reason,
@@ -543,7 +687,7 @@ class UpstreamProxy:
 
         client = self._get_client()
         base_url = self._settings.policy.upstream_base_url.rstrip("/")
-        is_opencode = "opencode.ai" in base_url.lower()
+        is_opencode = _is_opencode_url(base_url)
         use_model = model or self._settings.policy.upstream_model
         headers = self._build_headers(base_url, session_id)
         fwd_params = _extract_forwardable_params(extra_params, kwargs, is_stream=False)
@@ -551,15 +695,6 @@ class UpstreamProxy:
         max_retries = 2
         last_exc: Exception | None = None
         for attempt in range(max_retries + 1):
-            if is_opencode:
-                attempt_max_tokens = (
-                    max(max_tokens, 6144)
-                    if attempt == 0
-                    else min(max(max_tokens * 2, 10240), 16384)
-                )
-            else:
-                attempt_max_tokens = max_tokens if attempt == 0 else min(max(max_tokens * 2, 4096), 16384)
-
             attempt_messages = list(messages)
             if attempt > 0 and is_opencode:
                 attempt_messages = [
@@ -570,31 +705,35 @@ class UpstreamProxy:
                     },
                 ]
 
-            payload: dict[str, Any] = {
-                "model": use_model,
-                "messages": attempt_messages,
-                "stream": False,
-                "temperature": temperature,
-                "max_tokens": attempt_max_tokens,
-            }
-            payload.update(fwd_params)
+            payload = self._build_openai_payload(
+                use_model=use_model,
+                messages=attempt_messages,
+                stream=False,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                fwd_params=fwd_params,
+                is_opencode=is_opencode,
+                attempt=attempt,
+            )
 
             try:
                 resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
-                if resp.status_code in {429, 500, 502, 503, 504} and attempt < max_retries:
-                    await asyncio.sleep(0.5 * (attempt + 1))
+                if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    await asyncio.sleep(_parse_retry_after(resp, attempt))
                     continue
                 if resp.status_code != 200:
                     err = resp.text
                     raise UpstreamStreamError(
                         f"Upstream HTTP {resp.status_code}: {err[:300]}",
                         reason_code=f"http_{resp.status_code}",
+                        status_code=resp.status_code,
+                        response_body=err[:1000],
                     )
 
                 ctype = resp.headers.get("content-type", "").lower()
                 if "text/event-stream" in ctype:
-                    # Handle upstreams / mock transports that always reply SSE
                     chunks_sse: list[str] = []
+                    reasoning_sse: list[str] = []
                     tc_acc_sse: dict[int, dict[str, Any]] = {}
                     usage_sse: dict[str, Any] | None = None
                     fr_sse = "stop"
@@ -617,7 +756,9 @@ class UpstreamProxy:
                         c0 = choices[0] or {}
                         delta = c0.get("delta") or {}
                         if delta.get("reasoning_content"):
-                            reasoning_chars += len(str(delta["reasoning_content"]))
+                            rc_s = str(delta["reasoning_content"])
+                            reasoning_chars += len(rc_s)
+                            reasoning_sse.append(rc_s)
                         if delta.get("content"):
                             chunks_sse.append(str(delta["content"]))
                         if isinstance(delta.get("tool_calls"), list):
@@ -630,12 +771,13 @@ class UpstreamProxy:
                     tcs_out = [tc_acc_sse[i] for i in sorted(tc_acc_sse)]
                     if not content_out and not tcs_out:
                         raise UpstreamStreamError(
-                            f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={attempt_max_tokens})",
+                            f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={payload.get('max_tokens')})",
                             reason_code="empty_stream",
                             reasoning_chars=reasoning_chars,
                         )
                     return UpstreamCompletion(
                         content=content_out,
+                        reasoning_content="".join(reasoning_sse),
                         tool_calls=tcs_out,
                         usage=usage_sse,
                         finish_reason="tool_calls" if tcs_out and fr_sse == "stop" else fr_sse,
@@ -646,12 +788,13 @@ class UpstreamProxy:
                 c0 = choices[0] if choices else {}
                 msg = c0.get("message") or {}
                 content_val = msg.get("content") or ""
+                reasoning_val = str(msg.get("reasoning_content") or "")
                 tcs_raw = msg.get("tool_calls") or []
                 tool_calls_out = [tc for tc in tcs_raw if isinstance(tc, dict)] if isinstance(tcs_raw, list) else []
-                reasoning_chars = len(str(msg.get("reasoning_content") or ""))
+                reasoning_chars = len(reasoning_val)
                 if not content_val and not tool_calls_out:
                     raise UpstreamStreamError(
-                        f"Upstream HTTP 200 returned empty completion (reasoning_chars={reasoning_chars}, max_tokens={attempt_max_tokens})",
+                        f"Upstream HTTP 200 returned empty completion (reasoning_chars={reasoning_chars}, max_tokens={payload.get('max_tokens')})",
                         reason_code="empty_stream",
                         reasoning_chars=reasoning_chars,
                     )
@@ -659,10 +802,22 @@ class UpstreamProxy:
                 fr_val = c0.get("finish_reason") or ("tool_calls" if tool_calls_out else "stop")
                 return UpstreamCompletion(
                     content=str(content_val),
+                    reasoning_content=reasoning_val,
                     tool_calls=tool_calls_out,
                     usage=usage_obj,
                     finish_reason=str(fr_val),
                 )
+            except UpstreamStreamError as uerr:
+                last_exc = uerr
+                # NEVER retry non-retryable 4xx (400/401/403/404/422)!
+                is_retryable_err = (
+                    (uerr.status_code in _RETRYABLE_STATUS_CODES)
+                    or (uerr.reason_code == "empty_stream")
+                )
+                if is_retryable_err and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
             except Exception as exc:
                 last_exc = exc
                 if attempt < max_retries:
@@ -692,8 +847,8 @@ class UpstreamProxy:
         model: str | None = None,
         session_id: str = "ses_default",
         upstream_mode_override: str | None = None,
-        temperature: float = 0.2,
-        max_tokens: int = 6144,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         allow_fallback_mock: bool = False,
         extra_params: dict[str, Any] | None = None,
         **kwargs: Any,
@@ -719,6 +874,202 @@ class UpstreamProxy:
         finally:
             _in_complete_chat.reset(token)
 
+    async def create_embeddings(
+        self,
+        *,
+        inputs: list[str],
+        model: str,
+        session_id: str = "ses_emb",
+        upstream_mode_override: str | None = None,
+        extra_params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Forward POST /v1/embeddings in live mode or emit deterministic unit-norm vectors in mock mode."""
+        mode = self.effective_mode(upstream_mode_override)
+        if mode == "mock":
+            dims = 64
+            if extra_params and isinstance(extra_params.get("dimensions"), int):
+                dims = max(8, min(1536, int(extra_params["dimensions"])))
+            data = []
+            total_tok = 0
+            for idx, txt in enumerate(inputs):
+                total_tok += max(1, len(txt) // 2)
+                vec: list[float] = []
+                for d in range(dims):
+                    h = hashlib.sha256(f"{d}:{txt}".encode("utf-8")).digest()
+                    val = (int.from_bytes(h[:4], "big") / 0xFFFFFFFF) * 2.0 - 1.0
+                    vec.append(val)
+                norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+                vec = [round(v / norm, 6) for v in vec]
+                data.append({"object": "embedding", "index": idx, "embedding": vec})
+            return {
+                "object": "list",
+                "data": data,
+                "model": model,
+                "usage": {"prompt_tokens": total_tok, "total_tokens": total_tok},
+            }
+
+        client = self._get_client()
+        base_url = self._settings.policy.upstream_base_url.rstrip("/")
+        headers = self._build_headers(base_url, session_id)
+        payload: dict[str, Any] = {
+            "model": model,
+            "input": inputs if len(inputs) != 1 else inputs[0],
+        }
+        if extra_params:
+            for k in ("encoding_format", "dimensions", "user"):
+                if k in extra_params and extra_params[k] is not None:
+                    payload[k] = extra_params[k]
+
+        max_retries = 2
+        last_exc: Exception | None = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = await client.post(f"{base_url}/embeddings", json=payload, headers=headers)
+                if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    await asyncio.sleep(_parse_retry_after(resp, attempt))
+                    continue
+                if resp.status_code != 200:
+                    err = resp.text
+                    raise UpstreamStreamError(
+                        f"Upstream Embeddings HTTP {resp.status_code}: {err[:300]}",
+                        reason_code=f"http_{resp.status_code}",
+                        status_code=resp.status_code,
+                        response_body=err[:1000],
+                    )
+                return resp.json()
+            except UpstreamStreamError as uerr:
+                last_exc = uerr
+                if uerr.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+
+        if isinstance(last_exc, UpstreamStreamError):
+            raise last_exc
+        raise UpstreamStreamError(
+            f"Upstream embeddings failed: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
+        )
+
+    async def complete_anthropic_native(
+        self,
+        payload: dict[str, Any],
+        *,
+        anthropic_version: str | None = None,
+    ) -> dict[str, Any]:
+        """Forward native Anthropic Messages payload verbatim (preserving thinking, cache_control, document, is_error)."""
+        client = self._get_client()
+        endpoint, headers = self._anthropic_base_and_headers(anthropic_version)
+        body = dict(payload)
+        body["stream"] = False
+        max_retries = 2
+        last_exc: Exception | None = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = await client.post(endpoint, json=body, headers=headers)
+                if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    await asyncio.sleep(_parse_retry_after(resp, attempt))
+                    continue
+                if resp.status_code != 200:
+                    err = resp.text
+                    raise UpstreamStreamError(
+                        f"Upstream Anthropic HTTP {resp.status_code}: {err[:300]}",
+                        reason_code=f"http_{resp.status_code}",
+                        status_code=resp.status_code,
+                        response_body=err[:1000],
+                    )
+                return resp.json()
+            except UpstreamStreamError as uerr:
+                last_exc = uerr
+                if uerr.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+
+        if isinstance(last_exc, UpstreamStreamError):
+            raise last_exc
+        raise UpstreamStreamError(
+            f"Upstream Anthropic request failed: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
+        )
+
+    async def stream_anthropic_native(
+        self,
+        payload: dict[str, Any],
+        *,
+        anthropic_version: str | None = None,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Stream native Anthropic Messages SSE events `(event_name, parsed_json)` verbatim."""
+        client = self._get_client()
+        endpoint, headers = self._anthropic_base_and_headers(anthropic_version)
+        body = dict(payload)
+        body["stream"] = True
+        max_retries = 2
+        last_exc: Exception | None = None
+        for attempt in range(max_retries + 1):
+            emitted_any = False
+            try:
+                async with client.stream("POST", endpoint, json=body, headers=headers) as resp:
+                    if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                        await resp.aread()
+                        await asyncio.sleep(_parse_retry_after(resp, attempt))
+                        continue
+                    if resp.status_code != 200:
+                        err = (await resp.aread()).decode("utf-8", errors="replace")
+                        raise UpstreamStreamError(
+                            f"Upstream Anthropic HTTP {resp.status_code}: {err[:300]}",
+                            reason_code=f"http_{resp.status_code}",
+                            status_code=resp.status_code,
+                            response_body=err[:1000],
+                        )
+                    cur_event = ""
+                    async for line in resp.aiter_lines():
+                        if line.startswith("event:"):
+                            cur_event = line[6:].strip()
+                        elif line.startswith("data:"):
+                            data_str = line[5:].strip()
+                            if not data_str or data_str == "[DONE]":
+                                continue
+                            try:
+                                obj = json.loads(data_str)
+                            except json.JSONDecodeError:
+                                continue
+                            ev_name = cur_event or str(obj.get("type") or "message")
+                            emitted_any = True
+                            yield ev_name, obj
+                return
+            except UpstreamStreamError as uerr:
+                last_exc = uerr
+                if uerr.status_code in _RETRYABLE_STATUS_CODES and not emitted_any and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+            except Exception as exc:
+                last_exc = exc
+                if not emitted_any and attempt < max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                break
+
+        if isinstance(last_exc, UpstreamStreamError):
+            raise last_exc
+        raise UpstreamStreamError(
+            f"Upstream Anthropic stream failed: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
+        )
+
     async def _mock_arithmetic_sse(self, messages: list[dict[str, Any]]) -> AsyncIterator[str]:
         """High-fidelity offline arithmetic & boundary-chunking SSE generator."""
         user_text = ""
@@ -741,8 +1092,8 @@ class UpstreamProxy:
             val = float(f"{m.group('sign') or ''}{m.group('num').replace(',', '')}")
             nums.append((val, m.group("unit"), m.group(0)))
 
-        # Detect ANY randomized commercial pseudonym from vault pools
-        pseudonym_hits = _ALL_PSEUDONYMS_RE.findall(user_text)
+        # Detect ANY randomized commercial pseudonym (dynamic CSPRNG + legacy vault pools)
+        pseudonym_hits = _find_pseudonyms_in_text(user_text)
         entity_label = pseudonym_hits[0] if pseudonym_hits else "目标合作方"
         has_reporting_intent, _ = detect_reporting_intent(user_text)
         g_match = _GROWTH_RE.search(user_text)

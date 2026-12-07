@@ -2,20 +2,25 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
+  Lock,
   SlidersHorizontal,
   Upload,
   X,
   Zap,
 } from 'lucide-react'
 import {
+  ApiError,
   createKbEntry,
   deleteKbEntry,
+  emitAuthRequired,
   fetchEnginesStatus,
   fetchKbEntries,
   resetKb,
   uploadKbFile,
 } from '../api/client'
 import { EnginesStatusResponse, KBEntry, KBReloadStats, PolicyConfig } from '../types'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { KbAssetDirectory } from '../components/policy/KbAssetDirectory'
 import { KbHotReloadPanel } from '../components/policy/KbHotReloadPanel'
 import {
@@ -27,12 +32,14 @@ import { DEMO_CSV_LINES, formatMs, StatusBanner } from '../components/policy/con
 
 export interface PolicyHubPageProps {
   policy?: PolicyConfig | null
+  authEpoch?: number
   onPolicyChange?: (patch: Partial<PolicyConfig>) => Promise<void>
   onKBChanged: () => void
 }
 
 function buildDraftFromPolicy(policy?: PolicyConfig | null): PolicyDraftState {
   return {
+    mode: policy?.mode ?? 'smart_cloak',
     l2Enabled: policy?.l2_enabled ?? true,
     blockSim: policy?.l2_block_sim_threshold ?? 0.56,
     cloakSim: policy?.l2_cloak_sim_threshold ?? 0.54,
@@ -45,13 +52,22 @@ function buildDraftFromPolicy(policy?: PolicyConfig | null): PolicyDraftState {
   }
 }
 
-export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHubPageProps) {
+export function PolicyHubPage({
+  policy,
+  authEpoch = 0,
+  onPolicyChange,
+  onKBChanged,
+}: PolicyHubPageProps) {
   const [allEntries, setAllEntries] = useState<KBEntry[]>([])
   const [isLoadingEntries, setIsLoadingEntries] = useState(true)
+  const [kbAuthRequired, setKbAuthRequired] = useState(false)
   const [isMutatingKB, setIsMutatingKB] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [lastReload, setLastReload] = useState<KBReloadStats | null>(null)
   const [banner, setBanner] = useState<StatusBanner | null>(null)
+
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<KBEntry | null>(null)
+  const [pendingResetConfirm, setPendingResetConfirm] = useState(false)
 
   const [draft, setDraft] = useState<PolicyDraftState>(() => buildDraftFromPolicy(policy))
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
@@ -63,6 +79,7 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     if (!policy) return
     setDraft(buildDraftFromPolicy(policy))
   }, [
+    policy?.mode,
     policy?.l2_enabled,
     policy?.l2_block_sim_threshold,
     policy?.l2_cloak_sim_threshold,
@@ -79,12 +96,22 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     try {
       const entries = await fetchKbEntries()
       setAllEntries(entries)
-    } catch {
-      setBanner({
-        tone: 'error',
-        title: '无法读取知识库词条',
-        detail: '请确认网关后端服务运行正常（若已启用管理令牌请配置 X-PrismGuard-Admin-Token），然后重试。',
-      })
+      setKbAuthRequired(false)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setKbAuthRequired(true)
+        setBanner({
+          tone: 'error',
+          title: '读取知识库词条需要管理员令牌（HTTP 401）',
+          detail: '请点击顶栏「需管理令牌」或下方按钮验证 PRISM_ADMIN_TOKEN 后自动解锁词库。',
+        })
+      } else {
+        setBanner({
+          tone: 'error',
+          title: '无法读取知识库词条',
+          detail: err instanceof Error ? err.message : '请确认网关后端服务运行正常，然后重试。',
+        })
+      }
     } finally {
       setIsLoadingEntries(false)
     }
@@ -101,11 +128,12 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     return () => {
       cancelled = true
     }
-  }, [loadEntries])
+  }, [loadEntries, authEpoch])
 
   const isPolicyDirty = useMemo(() => {
     if (!policy) return false
     return (
+      draft.mode !== policy.mode ||
       draft.l2Enabled !== policy.l2_enabled ||
       Math.abs(draft.blockSim - policy.l2_block_sim_threshold) > 1e-4 ||
       Math.abs(draft.cloakSim - policy.l2_cloak_sim_threshold) > 1e-4 ||
@@ -126,6 +154,19 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     if (!policy) return
     setDraft(buildDraftFromPolicy(policy))
   }
+
+  const handleExportCurrentKbJson = useCallback(() => {
+    const payload = JSON.stringify(allEntries, null, 2)
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `prismguard_kb_backup_${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }, [allEntries])
 
   const handleUpload = async (file: File) => {
     setIsMutatingKB(true)
@@ -157,7 +198,7 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     await handleUpload(file)
   }
 
-  const handleReset = async () => {
+  const executeReset = async () => {
     setIsMutatingKB(true)
     try {
       const data = await resetKb()
@@ -167,13 +208,14 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
         title: `已恢复默认词库（共 ${data.total} 条资产），重建耗时 ${data.reload.total_reload_ms} ms`,
         detail: `L1 自动机 ${data.reload.l1_reload_ms} ms，L2 向量索引 ${data.reload.l2_reload_ms} ms。`,
       })
+      setPendingResetConfirm(false)
       await loadEntries()
       onKBChanged()
-    } catch {
+    } catch (err) {
       setBanner({
         tone: 'error',
         title: '恢复默认词库失败',
-        detail: '无法连接到 /api/kb/reset，请稍后重试。',
+        detail: err instanceof Error ? err.message : '无法连接到 /api/kb/reset，请稍后重试。',
       })
     } finally {
       setIsMutatingKB(false)
@@ -209,7 +251,9 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     }
   }
 
-  const handleDeleteEntry = async (entry: KBEntry) => {
+  const executeDeleteEntry = async () => {
+    if (!pendingDeleteEntry) return
+    const entry = pendingDeleteEntry
     setDeletingId(entry.id)
     try {
       const data = await deleteKbEntry(entry.id)
@@ -219,13 +263,14 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
         title: `已删除词条 ${entry.id}（「${entry.text}」），重建耗时 ${data.reload.total_reload_ms} ms`,
         detail: `索引已同步移除，L1 ${data.reload.l1_reload_ms} ms，L2 ${data.reload.l2_reload_ms} ms。`,
       })
+      setPendingDeleteEntry(null)
       await loadEntries()
       onKBChanged()
-    } catch {
+    } catch (err) {
       setBanner({
         tone: 'error',
         title: `删除词条 ${entry.id} 失败`,
-        detail: '请刷新资产列表后重试。',
+        detail: err instanceof Error ? err.message : '请刷新资产列表后重试。',
       })
     } finally {
       setDeletingId(null)
@@ -237,6 +282,7 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
     setIsSavingPolicy(true)
     try {
       await onPolicyChange({
+        mode: draft.mode,
         l2_enabled: draft.l2Enabled,
         l2_block_sim_threshold: Number(draft.blockSim.toFixed(2)),
         l2_cloak_sim_threshold: Number(draft.cloakSim.toFixed(2)),
@@ -250,7 +296,7 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
       setBanner({
         tone: 'success',
         title: '实时引擎策略参数已应用',
-        detail: `保形档位：${draft.numericProfile}，开源 NER：${draft.ossNer}，骨架仲裁：${draft.arbiterMode}，L2 ${draft.l2Enabled ? '已启用' : '已停用'}。`,
+        detail: `运行模式：${draft.mode}，保形档位：${draft.numericProfile}，开源 NER：${draft.ossNer}，骨架仲裁：${draft.arbiterMode}，L2 ${draft.l2Enabled ? '已启用' : '已停用'}。`,
       })
     } catch (err) {
       setBanner({
@@ -293,7 +339,7 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
 
   return (
     <div className="bg-white text-[#111827] lg:h-[calc(100vh-52px)] lg:overflow-hidden">
-      <div className="h-full flex flex-col max-w-[1360px] mx-auto px-6 lg:px-8 py-4 lg:overflow-hidden">
+      <div className="h-full flex flex-col max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:overflow-hidden">
         {/* Top Studio Header Bar */}
         <header className="shrink-0 pb-3 border-b border-[#E4E7EC] flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-4xl">
@@ -305,12 +351,23 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
             </p>
           </div>
 
-          <div className="flex items-center gap-4 text-[12px] text-[#475467] shrink-0">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#475467] shrink-0">
             <div className="flex items-baseline gap-1.5">
               <span>当前词条</span>
-              <span className="font-mono tabular-nums text-[15px] font-semibold text-[#111827]">
-                {allEntries.length}
-              </span>
+              {kbAuthRequired ? (
+                <button
+                  type="button"
+                  onClick={() => emitAuthRequired('读取企业敏感资产词库需要管理员令牌')}
+                  className="inline-flex items-center gap-1 font-mono text-[12px] font-medium text-[#C81E1E] underline"
+                >
+                  <Lock className="w-3 h-3" />
+                  需鉴权
+                </button>
+              ) : (
+                <span className="font-mono tabular-nums text-[15px] font-semibold text-[#111827]">
+                  {allEntries.length}
+                </span>
+              )}
             </div>
             <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
             <div className="flex items-baseline gap-1.5">
@@ -349,12 +406,22 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
               ) : (
                 <AlertCircle className="w-4 h-4 text-[#C81E1E] shrink-0 mt-0.5" />
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1">
                 <div className="text-[13px] font-medium leading-snug">{banner.title}</div>
                 {banner.detail && (
-                  <div className="text-[12px] mt-0.5 font-mono tabular-nums leading-snug">
+                  <div className="text-[12px] font-mono tabular-nums leading-snug">
                     {banner.detail}
                   </div>
+                )}
+                {kbAuthRequired && banner.tone === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() => emitAuthRequired('管理敏感资产词库与策略需要管理员令牌')}
+                    className="mt-1 h-7 px-2.5 rounded bg-[#C81E1E] hover:bg-[#991B1B] text-white text-[12px] font-medium inline-flex items-center gap-1"
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>输入管理令牌解锁</span>
+                  </button>
                 )}
               </div>
             </div>
@@ -412,7 +479,7 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
                   isMutating={isMutatingKB}
                   onDemoBatchImport={handleDemoBatchImport}
                   onUploadFile={handleUpload}
-                  onResetKb={handleReset}
+                  onResetKb={async () => setPendingResetConfirm(true)}
                   onAddEntry={handleAddEntry}
                 />
               )}
@@ -465,15 +532,74 @@ export function PolicyHubPage({ policy, onPolicyChange, onKBChanged }: PolicyHub
                 isLoading={isLoadingEntries}
                 isMutating={isMutatingKB}
                 deletingId={deletingId}
-                onDeleteEntry={(entry) => void handleDeleteEntry(entry)}
+                onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
                 headerExtra={viewToggle}
               />
             ) : (
-              <RedactedAuditLogTable headerExtra={viewToggle} />
+              <RedactedAuditLogTable headerExtra={viewToggle} authEpoch={authEpoch} />
             )}
           </section>
         </div>
       </div>
+
+      {/* Confirm Modal: Reset KB to defaults (with 1-click JSON backup before reset) */}
+      <ConfirmModal
+        open={pendingResetConfirm}
+        title="确认恢复默认敏感资产词库？"
+        description={
+          <div className="space-y-2">
+            <p>
+              此操作将<strong>永久清空所有手动新增与批量导入的企业自定义词条</strong>
+              （当前共 <span className="font-mono font-semibold">{allEntries.length}</span> 条），
+              并重置为系统出厂默认词库后立即原子重建 L1/L2 索引。
+            </p>
+            <p className="text-[12px] text-[#667085]">
+              建议先点击左下角导出当前词库 JSON 备份文件，再执行重置。
+            </p>
+          </div>
+        }
+        confirmLabel="确认重置默认词库"
+        busy={isMutatingKB}
+        extraAction={
+          <button
+            type="button"
+            data-testid="btn-export-kb-json"
+            disabled={allEntries.length === 0}
+            onClick={handleExportCurrentKbJson}
+            className="h-8 px-2.5 rounded-[5px] bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>先导出当前词库 JSON</span>
+          </button>
+        }
+        onConfirm={() => void executeReset()}
+        onCancel={() => setPendingResetConfirm(false)}
+      />
+
+      {/* Confirm Modal: Delete single KB entry */}
+      <ConfirmModal
+        open={Boolean(pendingDeleteEntry)}
+        title="确认删除该敏感资产词条？"
+        description={
+          pendingDeleteEntry ? (
+            <div className="space-y-2">
+              <p>删除后将立即触发 L1/L2 索引热重建，该词条将不再匹配入口防护规则：</p>
+              <div className="p-2.5 rounded bg-[#F8FAFC] border border-[#E4E7EC] text-[12px] space-y-1">
+                <div className="font-mono text-[#667085]">
+                  ID: {pendingDeleteEntry.id} · 分类: {pendingDeleteEntry.category}
+                </div>
+                <div className="font-medium text-[#111827] break-words">
+                  「{pendingDeleteEntry.text}」
+                </div>
+              </div>
+            </div>
+          ) : null
+        }
+        confirmLabel="确认删除并重建索引"
+        busy={Boolean(deletingId)}
+        onConfirm={() => void executeDeleteEntry()}
+        onCancel={() => setPendingDeleteEntry(null)}
+      />
     </div>
   )
 }

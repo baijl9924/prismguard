@@ -95,7 +95,7 @@ export const TelemetryTabPanel = React.memo(function TelemetryTabPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5 mt-3 font-mono text-[11.5px] tabular-nums">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5 mt-3 font-mono text-[11.5px] tabular-nums">
           {stageCards.map((st) => (
             <div key={st.label} className="bg-white border border-[#E4E7EC] rounded px-2 py-1.5">
               <div className="font-sans text-[11px] text-[#475467] flex items-center gap-1">

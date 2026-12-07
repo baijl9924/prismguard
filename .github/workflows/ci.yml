@@ -1,5 +1,8 @@
 name: PrismGuard CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, master]
@@ -42,7 +45,7 @@ jobs:
           pytest -v backend/tests
 
   frontend-build:
-    name: Frontend TypeScript & Vite build
+    name: Frontend Type-check, Unit Tests & Vite Build
     runs-on: ubuntu-latest
 
     steps:
@@ -59,6 +62,10 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Run frontend unit & contract tests
+        working-directory: frontend
+        run: npm test
 
       - name: Type-check and build production bundle
         working-directory: frontend

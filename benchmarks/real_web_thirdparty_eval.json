@@ -1,4 +1,13 @@
 {
+  "v35_alignment_note": {
+    "snapshot_version": "3.3.x / 3.4.x immutable third-party public web evaluation snapshot (1,043 real samples, captured 2026-12-07)",
+    "current_release_version": "3.5.0",
+    "current_automated_tests": {
+      "backend_pytest": "130/130 passed (98 V3.4 tests + 32 V3.5 red-team remediation tests)",
+      "frontend_vitest": "18/18 passed (4 Vitest + Testing Library suites)"
+    },
+    "reconciliation_note": "The `regression_guard` block at the bottom (82 passed) records the historical test count at the time the 1,043-sample public web benchmark was originally executed and is preserved verbatim for provenance. Current V3.5 delivers 130/130 backend pytest + 18/18 frontend Vitest, and adds the 0.08ms offline public_entities.py Trie to reduce OOD false positives on public listed-company reports, PCR protocols, and job postings while keeping historical Round 3 held-out weaknesses (zh.wikipedia 50% soft-CLOAK, English unstructured PII 27%-60% without Presidio) transparently disclosed."
+  },
   "disclaimer": "Independent third-party public web corpora fetched directly from HuggingFace Datasets Server, arXiv.org, and zh.wikipedia.org (strictly split into Round 1/2 Dev Audit vs Round 3 Disjoint Held-Out Unseen Split).",
   "sources": [
     "wan9yu/pii-bench-zh (400 rows: 0..199 dev, 200..399 held-out unseen)",

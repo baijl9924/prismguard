@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react'
-import { BenchmarkReport, fmtMs, fmtPct, fmtUsd } from './types'
+import { BenchmarkReport, fmtMs, fmtPct, fmtUsd, formatBaselineLabel } from './types'
 
 interface Props {
   report: BenchmarkReport
@@ -81,8 +81,19 @@ export function SyntheticSuiteSection({
           <div className="mt-2 text-[12px] text-[#667085] leading-relaxed">
             正则 <span className="font-mono tabular-nums text-[#344054]">{fmtPct(regex.f1, 1)}</span>
             <span className="mx-1.5 text-[#D0D5DD]">|</span>
-            Presidio{' '}
+            <span title={presidio?.name}>{formatBaselineLabel(presidio, '规则代理')}</span>{' '}
             <span className="font-mono tabular-nums text-[#344054]">{fmtPct(presidio?.f1, 1)}</span>
+            {b.presidio_zh_tuned && (
+              <>
+                <span className="mx-1.5 text-[#D0D5DD]">|</span>
+                <span title={b.presidio_zh_tuned.name}>
+                  {formatBaselineLabel(b.presidio_zh_tuned, '中文调优代理')}
+                </span>{' '}
+                <span className="font-mono tabular-nums text-[#344054]">
+                  {fmtPct(b.presidio_zh_tuned.f1, 1)}
+                </span>
+              </>
+            )}
             <span className="mx-1.5 text-[#D0D5DD]">|</span>
             公开 FPR{' '}
             <span className="font-mono tabular-nums text-[#111827]">

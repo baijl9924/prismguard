@@ -1,9 +1,11 @@
-"""PrismGuard FastAPI Main Application (V3.4 Modular Universal AI Security Gateway).
+"""PrismGuard FastAPI Main Application (V3.5 Hardened Universal AI Security Gateway).
 
 Wires:
 - GatewayRuntime singleton (SQLite WAL KB, L1/L2/OSS-NER/Skeleton Arbiter, Encrypted WAL Vault, Audit, Upstream, MCP)
-- Lifespan connection pool startup/shutdown & hardened CORS headers
-- Modular routers under `app.routes.*` (OpenAI, Anthropic, MCP Streamable HTTP, Files, Console, Admin/Metrics)
+- Lifespan connection pool startup/shutdown & non-loopback hardened CORS policy
+- Modular routers under `app.routes.*` (OpenAI /v1/chat/completions + /v1/embeddings, Anthropic /v1/messages,
+  MCP Streamable HTTP /mcp, Files, Console, Admin/Auth/Readiness/Metrics)
+- Clean HTTP 404 JSON fallback for unknown `/v1/*` and `/api/*` endpoints (never falsely returns 405!)
 - Single-port SPA static hosting (`frontend/dist`) with canonical path confinement
 """
 
@@ -13,10 +15,11 @@ import inspect
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.cloak.scaler import ConformalScaler
@@ -103,10 +106,19 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# V3.5 CORS hardening: when non-loopback deployment explicitly configures PRISM_ALLOWED_ORIGINS,
+# do NOT wildcard-allow localhost:* origins (blocks malicious local dev servers from mutating remote gateways).
+_is_loopback_bind = (settings.host or "").strip().lower() in {"127.0.0.1", "localhost", "::1"}
+_cors_origin_regex = (
+    None
+    if (settings.allowed_origins and not _is_loopback_bind)
+    else r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
+    allow_origin_regex=_cors_origin_regex,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
     expose_headers=[
@@ -119,17 +131,84 @@ app.add_middleware(
         "X-PrismGuard-Numeric-Profile",
         "X-PrismGuard-Multimodal-Images",
         "X-PrismGuard-Detect-Ms",
+        "X-PrismGuard-Shadow",
+        "X-PrismGuard-Shadow-Would-Action",
         "request-id",
     ],
 )
 
 # Mount modular API & protocol routers
-app.include_router(admin_api.router)
-app.include_router(mcp_http.router)
-app.include_router(console_api.router)
-app.include_router(files_api.router)
-app.include_router(openai_proxy.router)
-app.include_router(anthropic_proxy.router)
+_MODULAR_ROUTERS = (
+    admin_api.router,
+    mcp_http.router,
+    console_api.router,
+    files_api.router,
+    openai_proxy.router,
+    anthropic_proxy.router,
+)
+for _router in _MODULAR_ROUTERS:
+    app.include_router(_router)
+
+# Snapshot registered route patterns before attaching catch-alls so known paths with wrong HTTP method still return 405
+_REGISTERED_API_ROUTES: list[tuple[Any, set[str]]] = []
+for _router in _MODULAR_ROUTERS:
+    for _route in _router.routes:
+        _r_regex = getattr(_route, "path_regex", None)
+        _r_methods = getattr(_route, "methods", None)
+        if _r_regex is not None and _r_methods:
+            _REGISTERED_API_ROUTES.append((_r_regex, set(_r_methods)))
+
+
+def _allowed_methods_for_path(full_path: str) -> list[str]:
+    allowed: set[str] = set()
+    for regex, methods in _REGISTERED_API_ROUTES:
+        if regex.match(full_path):
+            allowed.update(methods)
+    return sorted(allowed)
+
+
+@app.api_route("/v1/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+async def v1_not_found_fallback(rest: str, request: Request):
+    """Return standard OpenAI-shaped HTTP 404 JSON for unknown /v1/* endpoints instead of SPA 405."""
+    full_path = f"/v1/{rest}"
+    allowed = _allowed_methods_for_path(full_path)
+    if allowed:
+        return JSONResponse(
+            status_code=405,
+            headers={"Allow": ", ".join(allowed)},
+            content={
+                "error": {
+                    "type": "invalid_request_error",
+                    "message": f"Method {request.method} not allowed for {full_path}",
+                }
+            },
+        )
+    return JSONResponse(
+        status_code=404,
+        content={
+            "error": {
+                "type": "invalid_request_error",
+                "message": f"Unknown endpoint: {full_path}",
+            }
+        },
+    )
+
+
+@app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+async def api_not_found_fallback(rest: str, request: Request):
+    """Return clean HTTP 404 JSON for unknown /api/* endpoints instead of SPA 405."""
+    full_path = f"/api/{rest}"
+    allowed = _allowed_methods_for_path(full_path)
+    if allowed:
+        return JSONResponse(
+            status_code=405,
+            headers={"Allow": ", ".join(allowed)},
+            content={"detail": f"Method {request.method} not allowed for {full_path}"},
+        )
+    return JSONResponse(
+        status_code=404,
+        content={"detail": f"API route not found: {full_path}"},
+    )
 
 
 # Single-Port Frontend Static Hosting (frontend/dist)

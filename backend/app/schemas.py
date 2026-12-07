@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 DecisionAction = Literal["PASS", "CLOAK", "BLOCK"]
-PolicyMode = Literal["strict", "smart_cloak"]
+PolicyMode = Literal["shadow", "strict", "smart_cloak"]
 OssNerBackend = Literal["off", "builtin_zero_shot", "presidio", "gliner_onnx"]
 ArbiterMode = Literal["off", "deterministic_local", "llm_skeleton"]
 NumericCloakProfile = Literal["auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"]
@@ -86,6 +86,8 @@ class InspectResult(BaseModel):
     latency: LatencyBreakdown = Field(default_factory=LatencyBreakdown)
     reason: str = ""
     safe_reason: str = ""  # Zero-leak summary with NO raw secret/parameter values echoed
+    shadow_mode: bool = False
+    shadow_would_action: DecisionAction | None = None
 
 
 class CloakMappingItem(BaseModel):
@@ -170,6 +172,7 @@ class DirectCloakRequest(BaseModel):
     session_id: str | None = None
     mode: PolicyMode | None = None
     numeric_profile: NumericCloakProfile | None = None
+    restore_token: str | None = None
 
 
 class DirectRestoreRequest(BaseModel):
@@ -184,6 +187,7 @@ class DocumentCloakInlineRequest(BaseModel):
     session_id: str | None = None
     mode: PolicyMode | None = None
     numeric_profile: NumericCloakProfile | None = None
+    restore_token: str | None = None
 
 
 class AuditRecord(BaseModel):
@@ -203,3 +207,6 @@ class AuditRecord(BaseModel):
     hit_count: int
     restore_count: int
     hits_summary: list[dict[str, Any]] = Field(default_factory=list)
+    shadow_would_action: str = ""
+    prev_hash: str = ""
+    row_hash: str = ""

@@ -21,14 +21,18 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT.parent / "PrismGuard_LingzhuCup2026_V34_Submission.zip"
+DEFAULT_OUT = ROOT.parent / "PrismGuard_LingzhuCup2026_V35_Submission.zip"
 
 EXCLUDED_DIRS = {
     ".git",
     ".venv",
     "node_modules",
+    "coverage",
+    ".vitest",
     "__pycache__",
     ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
     ".judge_runs",
     "dist_tmp",
 }
@@ -44,7 +48,7 @@ EXCLUDED_REL_FILES = {
     "scripts/capture_evidence.py",
     "scripts/capture_ui_rev.py",
 }
-EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".key", ".log", ".zip"}
+EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".key", ".log", ".zip", ".tmp", ".bak"}
 
 SECRET_SCAN_PATTERNS = [
     re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),

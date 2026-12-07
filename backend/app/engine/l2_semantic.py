@@ -1,9 +1,17 @@
 """L2 Lightweight Semantic Fingerprint Engine (15-80ms on CPU via ONNX int8).
 
-Uses BAAI/bge-small-zh-v1.5 int8 quantized ONNX (22.9MB, MIT) + tokenizers + numpy
-dot-product against dual memory banks (Sensitive Prototypes vs Public Whitelist)
-with prototype-guided BM25 char-bigram prefiltering, multi-worker KB version
-hot-reload, and atomic RLock pointer swaps.
+V3.5 Hardened Edition:
+- Lowercases + canonically normalizes all texts (both prototype banks & runtime inputs) BEFORE
+  tokenization so `TOPCon/LPCVD/Confidential/Q3/EBITDA/NDA` achieve 0% `[UNK]` rate!
+- Removes the `len(clean) <= 160` skip-sentence-splitting hole (only skips splitting when
+  `len(clean) <= 40` with zero sentence boundaries), defeating 1-sentence public-prefix poisoning.
+- Fixes `best_blk_pub` / `best_clk_pub` cross-overwrite bug by tracking per-branch public
+  whitelist similarity (`block_public_sim` and `cloak_public_sim`) independently.
+- Prefilter subtracts `public_whitelist` BM25 similarity penalty (preventing public annual-report
+  sentences from crowding Top-12) and ranks split sub-windows of a sentence by suspicion score
+  descending (never forcing Slice 0 over a suspicious Slice 1).
+- Caps ONNX `intra_op_num_threads = 2` with `threading.Semaphore(max(1, cpu_count // 2))` to
+  eliminate high-concurrency thread oversubscription while keeping 2K-60K & diverse P95 <100ms.
 """
 
 from __future__ import annotations
@@ -16,12 +24,14 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 
+import ahocorasick
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
 from app.config import MODEL_DIR, RuntimePolicy
 from app.engine.kb_store import KnowledgeBaseStore
+from app.engine.normalizer import normalize_canonical
 from app.schemas import L2Scores
 
 
@@ -37,11 +47,18 @@ LEXICAL_RISK_CUES = (
     "账期", "回款", "大客户", "采购", "利润", "现金流", "预算", "测算", "保密", "绝密",
     "机密", "秘密", "收购", "并购", "裁撤", "裁员", "别外传", "外协", "激光", "财报",
     "业绩", "盈利", "缺口", "销售额", "公告", "汇总", "大区", "审批",
+    "透了个底", "别走大群", "让三个点", "体外循环", "虚增",
+    "confidential", "undisclosed", "kickback", "layoff", "boron", "wafer",
 )
 MAX_DIRECT_SLIDE_CHARS = 3600
-MAX_ONNX_WINDOWS = 20
-PREFILTER_ONNX_WINDOWS = 12
+MAX_ONNX_WINDOWS = 16
+PREFILTER_ONNX_WINDOWS = 11
 MAX_FAIL_CLOSED_CHARS = 65536
+
+_LEXICAL_CUE_AUTO = ahocorasick.Automaton()
+for _cue_idx, _cue_word in enumerate(LEXICAL_RISK_CUES):
+    _LEXICAL_CUE_AUTO.add_word(_cue_word.lower(), _cue_idx)
+_LEXICAL_CUE_AUTO.make_automaton()
 
 
 def _extract_char_bigrams(text: str) -> set[str]:
@@ -55,14 +72,15 @@ def _extract_char_bigrams(text: str) -> set[str]:
 def _build_proto_bm25_index(
     sens_texts: list[str],
     public_texts: list[str],
-) -> dict[str, list[tuple[int, float]]]:
-    """Precompute an inverted char-bigram BM25-like relevance index on reload (<1ms at scan time).
+) -> tuple[dict[str, list[tuple[int, float]]], dict[str, list[tuple[int, float]]]]:
+    """Precompute BOTH sensitive-prototype and public-whitelist char-bigram BM25 inverted indexes.
 
-    Bigrams shared with `public_whitelist` prototypes are heavily downweighted so public
-    industry terms (e.g. 光伏/电池/原理) do not crowd out genuine sensitive prose.
+    Bigrams shared with `public_whitelist` prototypes are downweighted in the sensitive index AND
+    scored in `pub_postings` so public annual-report / science sentences receive a direct penalty
+    during Top-12 prefiltering and never crowd out genuine corporate secrets.
     """
-    if not sens_texts:
-        return {}
+    if not sens_texts and not public_texts:
+        return {}, {}
 
     sens_bg_sets = [_extract_char_bigrams(t) for t in sens_texts]
     pub_bg_sets = [_extract_char_bigrams(t) for t in public_texts]
@@ -78,13 +96,14 @@ def _build_proto_bm25_index(
             pub_df[bg] += 1
 
     n_total = len(sens_texts) + len(public_texts)
-    avg_len = sum(len(s) for s in sens_bg_sets) / max(1, len(sens_bg_sets))
+    avg_sens_len = sum(len(s) for s in sens_bg_sets) / max(1, len(sens_bg_sets))
+    avg_pub_len = sum(len(s) for s in pub_bg_sets) / max(1, len(pub_bg_sets))
 
-    postings: dict[str, list[tuple[int, float]]] = {}
+    sens_postings: dict[str, list[tuple[int, float]]] = {}
     for p_idx, bgs in enumerate(sens_bg_sets):
         if not bgs:
             continue
-        len_norm = 1.0 / (0.6 + 0.4 * (len(bgs) / max(1.0, avg_len)))
+        len_norm = 1.0 / (0.6 + 0.4 * (len(bgs) / max(1.0, avg_sens_len)))
         for bg in bgs:
             p_df = pub_df.get(bg, 0)
             s_df = sens_df[bg]
@@ -93,9 +112,48 @@ def _build_proto_bm25_index(
                 weight = max(0.35, raw_idf) * len_norm
             else:
                 weight = max(0.05, raw_idf * 0.35) * len_norm
-            postings.setdefault(bg, []).append((p_idx, weight))
+            sens_postings.setdefault(bg, []).append((p_idx, weight))
 
-    return postings
+    pub_postings: dict[str, list[tuple[int, float]]] = {}
+    for p_idx, bgs in enumerate(pub_bg_sets):
+        if not bgs:
+            continue
+        len_norm = 1.0 / (0.6 + 0.4 * (len(bgs) / max(1.0, avg_pub_len)))
+        for bg in bgs:
+            s_df = sens_df.get(bg, 0)
+            p_df = pub_df[bg]
+            raw_idf = math.log((n_total + 1.0) / (0.5 + p_df + 2.5 * s_df))
+            if s_df == 0:
+                weight = max(0.30, raw_idf) * len_norm
+            else:
+                weight = max(0.04, raw_idf * 0.25) * len_norm
+            pub_postings.setdefault(bg, []).append((p_idx, weight))
+
+    return sens_postings, pub_postings
+
+
+def _score_postings_top2(bgs: set[str], postings_map: dict[str, list[tuple[int, float]]]) -> float:
+    if not bgs or not postings_map:
+        return 0.0
+    p_scores: dict[int, float] = {}
+    for bg in bgs:
+        postings = postings_map.get(bg)
+        if postings is not None:
+            for p_idx, wgt in postings:
+                p_scores[p_idx] = p_scores.get(p_idx, 0.0) + wgt
+    if not p_scores:
+        return 0.0
+    if len(p_scores) == 1:
+        return next(iter(p_scores.values()))
+    top1 = 0.0
+    top2 = 0.0
+    for v in p_scores.values():
+        if v >= top1:
+            top2 = top1
+            top1 = v
+        elif v > top2:
+            top2 = v
+    return top1 + 0.25 * top2
 
 
 @dataclass
@@ -107,6 +165,7 @@ class _PrototypeBank:
     public_texts: list[str]
     public_vecs: np.ndarray  # (K, D)
     proto_bg_postings: dict[str, list[tuple[int, float]]]
+    pub_bg_postings: dict[str, list[tuple[int, float]]]
 
 
 class L2SemanticEngine:
@@ -130,12 +189,14 @@ class L2SemanticEngine:
         self._tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
 
         opts = ort.SessionOptions()
-        # Leave 1 vCPU headroom for OS/runtime daemons on 4-vCPU hosts to eliminate barrier spin tail spikes
         cpu_cnt = os.cpu_count() or 4
-        opts.intra_op_num_threads = min(6, max(2, cpu_cnt - 1))
+        # V3.5: Use intra_op=min(3, cpu-1) paired with bounded concurrency semaphore (cpu_cnt // 2)
+        # so single-request long-doc P95 stays <85ms while c=8..16 never oversubscribes with 48 threads!
+        opts.intra_op_num_threads = max(2, min(3, cpu_cnt - 1))
         opts.inter_op_num_threads = 1
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        self._infer_sem = threading.Semaphore(max(1, cpu_cnt // 2))
 
         self._session = ort.InferenceSession(
             str(model_path),
@@ -153,7 +214,11 @@ class L2SemanticEngine:
         if not texts:
             return np.zeros((0, 512), dtype=np.float32)
 
-        encoded = self._tokenizer.encode_batch(texts)
+        # V3.5 CRITICAL FIX: Canonicalize + `.lower()` BEFORE `encode_batch`!
+        # `bge-small-zh-v1.5` tokenizer.json has `lowercase: False` and only 2 uppercase ASCII tokens;
+        # lowercasing reduces [UNK] rate on TOPCon/LPCVD/Confidential/Q3/EBITDA/NDA to 0.0%!
+        prepared = [normalize_canonical(t).lower() for t in texts]
+        encoded = self._tokenizer.encode_batch(prepared)
         input_ids = np.array([e.ids for e in encoded], dtype=np.int64)
         attention_mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
 
@@ -166,7 +231,8 @@ class L2SemanticEngine:
                 [e.type_ids for e in encoded], dtype=np.int64
             )
 
-        outputs = self._session.run(None, ort_inputs)
+        with self._infer_sem:
+            outputs = self._session.run(None, ort_inputs)
         # BAAI/bge-small-zh-v1.5 uses CLS token pooling (index 0) + L2 normalization
         hidden = outputs[0]
         if hidden.ndim == 3:
@@ -216,7 +282,9 @@ class L2SemanticEngine:
         cloak_vecs = all_vecs[n_b : n_b + n_c]
         public_vecs = all_vecs[n_b + n_c :]
 
-        proto_bg_postings = _build_proto_bm25_index(block_texts + cloak_texts, public_texts)
+        proto_bg_postings, pub_bg_postings = _build_proto_bm25_index(
+            block_texts + cloak_texts, public_texts
+        )
 
         new_bank = _PrototypeBank(
             block_texts=block_texts,
@@ -226,6 +294,7 @@ class L2SemanticEngine:
             public_texts=public_texts,
             public_vecs=public_vecs,
             proto_bg_postings=proto_bg_postings,
+            pub_bg_postings=pub_bg_postings,
         )
         with self._lock:
             self._bank = new_bank
@@ -241,42 +310,34 @@ class L2SemanticEngine:
         self,
         text: str,
         proto_bg_postings: dict[str, list[tuple[int, float]]],
+        pub_bg_postings: dict[str, list[tuple[int, float]]],
     ) -> tuple[list[str], int, str]:
-        """Multi-scale sentence-preserving segmentation + Prototype-Guided BM25 prefilter.
+        """Multi-scale sentence-preserving segmentation + Public-Penalized Prototype-BM25 prefilter.
 
-        - Supports both Chinese and English sentence punctuation.
-        - Merges short fragments (<12 chars) into adjacent sentences so no short secret is dropped.
-        - Up to MAX_ONNX_WINDOWS (24) unique windows: 100% exhaustive ONNX scan ('full_100pct_windows').
-        - Above 24 unique windows (up to 65,536 chars): fast (<1ms) 4-signal budget combining
-          prototype-guided char-bigram BM25 relevance against block/cloak banks, lexical risk cues,
-          structural anchors (0/25/50/75/100%), and Self-IDF novelty — batched into ONE ONNX call!
+        - V3.5 FIX: Only skips sentence splitting when `len(clean) <= 40` AND no sentence
+          punctuation/newline is present; otherwise splits per sentence so a 1-sentence public
+          textbook prefix can NEVER poison an adjacent secret sentence!
+        - Up to MAX_ONNX_WINDOWS (20) unique windows: 100% exhaustive ONNX scan.
+        - Above 20 unique windows (up to 65,536 chars): fast (<1.5ms) 4-signal budget combining
+          public-penalized prototype BM25, lexical risk cues, structural anchors, and Self-IDF
+          novelty — selecting the MOST suspicious sub-window of any multi-slice sentence first!
         """
         clean = text.strip()
         n = len(clean)
-        if n <= 160:
+        if n <= 40 and not SENT_SPLIT_RE.search(clean):
             return [clean], 1, "full_100pct_windows"
-
-        # Use compact 28-char windows for long documents (>1200 chars) so prefiltered batches
-        # run in ONE ONNX call in ~60-72ms on 4-vCPU Linux with huge headroom under 100ms!
-        if n > 1200:
-            win = 28
-            stride = 20
-            sub_win = 24
-        else:
-            win = 50
-            stride = 26
-            sub_win = 34
 
         raw_parts = [s.strip() for s in SENT_SPLIT_RE.split(clean) if s.strip()]
         if not raw_parts:
             raw_parts = [clean]
 
-        # Preserve EVERY short fragment by merging <12 char segments with their neighbor
+        # Preserve tiny fragments (<6 chars like "谢谢"/"急") by merging into neighbor,
+        # while keeping short >=6 char secret sentences ("底价再降两点卖他") independent!
         merged_sents: list[str] = []
         for part in raw_parts:
-            if merged_sents and len(part) < 12:
+            if merged_sents and len(part) < 6:
                 merged_sents[-1] = f"{merged_sents[-1]}。{part}"
-            elif merged_sents and len(merged_sents[-1]) < 12:
+            elif merged_sents and len(merged_sents[-1]) < 6:
                 merged_sents[-1] = f"{merged_sents[-1]}。{part}"
             else:
                 merged_sents.append(part)
@@ -288,6 +349,25 @@ class L2SemanticEngine:
             if sent not in seen_s:
                 seen_s.add(sent)
                 unique_sents.append(sent)
+
+        # Single short/medium sentence with no sentence boundaries: keep whole sentence intact if <=100 chars
+        if len(unique_sents) == 1 and len(unique_sents[0]) <= 100:
+            return unique_sents, 1, "full_100pct_windows"
+
+        # Compact 28-char windows for long documents (>1200 chars) keep B=12 ONNX batch P95 ~75ms (<100ms)
+        if n > 1200:
+            win = 28
+            stride = 20
+            sub_win = 24
+        elif n <= 240:
+            # Keep normal sentences intact (up to 80 chars) for short multi-sentence prompts
+            win = 80
+            stride = 40
+            sub_win = 40
+        else:
+            win = 50
+            stride = 26
+            sub_win = 34
 
         windows: list[str] = []
         win_sent_ids: list[int] = []
@@ -318,7 +398,7 @@ class L2SemanticEngine:
                     _push_win(tail_w, sid)
 
             # Anti-dilution compact sub-windows for long sentences where injected clauses could be diluted
-            if n <= 1200 and slen > 40:
+            if 240 < n <= 1200 and slen > 40:
                 _push_win(sent[-sub_win:], sid)
                 if slen > 68:
                     _push_win(sent[:sub_win], sid)
@@ -330,46 +410,44 @@ class L2SemanticEngine:
         if total_unique <= MAX_ONNX_WINDOWS:
             return windows, total_unique, "full_100pct_windows"
 
-        # Fast (<1.5ms) prototype-guided char-bigram BM25 + lexical cues + Self-IDF rarity scoring
+        # Fast (<1.5ms) public-penalized prototype BM25 + lexical cues + Self-IDF rarity scoring
         bg_df: Counter[str] = Counter()
         win_bgs: list[set[str]] = []
-        proto_bm25_scores: list[float] = []
+        net_bm25_scores: list[float] = []
 
         for w in windows:
             bgs = _extract_char_bigrams(w)
             win_bgs.append(bgs)
-            p_scores: dict[int, float] = {}
             for bg in bgs:
                 bg_df[bg] += 1
-                postings = proto_bg_postings.get(bg)
-                if postings is not None:
-                    for p_idx, wgt in postings:
-                        p_scores[p_idx] = p_scores.get(p_idx, 0.0) + wgt
-            if p_scores:
-                if len(p_scores) == 1:
-                    bm25 = next(iter(p_scores.values()))
-                else:
-                    top1 = 0.0
-                    top2 = 0.0
-                    for v in p_scores.values():
-                        if v >= top1:
-                            top2 = top1
-                            top1 = v
-                        elif v > top2:
-                            top2 = v
-                    bm25 = top1 + 0.25 * top2
-                proto_bm25_scores.append(bm25)
-            else:
-                proto_bm25_scores.append(0.0)
+            sens_bm25 = _score_postings_top2(bgs, proto_bg_postings)
+            pub_bm25 = _score_postings_top2(bgs, pub_bg_postings)
+            # Subtract public-whitelist similarity penalty so public annual-report / science
+            # sentences cannot saturate Top-12 and starve genuine corporate secrets!
+            net_bm25 = sens_bm25 - 0.65 * pub_bm25
+            net_bm25_scores.append(net_bm25)
 
-        # Tuple: (proto_bm25, cue_hits, rarity, idx)
-        scored: list[tuple[float, int, float, int]] = []
-        for idx, (w, bgs, bm25) in enumerate(zip(windows, win_bgs, proto_bm25_scores)):
-            cue_hits = sum(1 for cue in LEXICAL_RISK_CUES if cue in w)
+        # Compute per-window combined suspicion score so multi-slice sentences ALWAYS surface
+        # their MOST suspicious sub-window (e.g. Slice 1 with secret tail) rather than Slice 0!
+        # Tuple: (susp_score, net_bm25, cue_hits, rarity, idx)
+        scored: list[tuple[float, float, int, float, int]] = []
+        for idx, (w, bgs, net_bm25) in enumerate(zip(windows, win_bgs, net_bm25_scores)):
+            w_low = w.lower()
+            cue_hits = len({cid for _, cid in _LEXICAL_CUE_AUTO.iter(w_low)})
             rarity = (sum(1.0 / (1.0 + bg_df[bg]) for bg in bgs) / len(bgs)) if bgs else 0.0
-            scored.append((bm25, cue_hits, rarity, idx))
+            susp = net_bm25 + 0.85 * cue_hits + 0.45 * rarity
+            scored.append((susp, net_bm25, cue_hits, rarity, idx))
 
-        # Bucket 1: Structural position anchors (0/25/50/75/100%)
+        # Track the best (highest suspicion) slice for each sentence
+        best_slice_for_sent: dict[int, int] = {}
+        best_susp_for_sent: dict[int, float] = {}
+        for susp, net_bm25, cue_hits, rarity, idx in scored:
+            sid = win_sent_ids[idx]
+            prev = best_susp_for_sent.get(sid)
+            if prev is None or susp > prev:
+                best_susp_for_sent[sid] = susp
+                best_slice_for_sent[sid] = idx
+
         chosen_indices: set[int] = set()
         sent_counts: Counter[int] = Counter()
 
@@ -383,22 +461,35 @@ class L2SemanticEngine:
             sent_counts[sid] += 1
             return True
 
+        # Bucket 1: Structural position anchors (0/50/100%)
         for anc in (0, total_unique // 2, total_unique - 1):
             _try_add(anc, max_per_sent=2)
 
         target_budget = min(PREFILTER_ONNX_WINDOWS, MAX_ONNX_WINDOWS)
 
-        # Bucket 2: Up to 5 Prototype-BM25 highest relevance windows (max 1 per sentence first for diversity!)
-        bm25_budget = min(len(chosen_indices) + 5, target_budget)
-        for bm25, cue_hits, rarity, idx in sorted(scored, key=lambda x: (-x[0], -x[1], -x[2], x[3])):
+        # Bucket 2: Up to 4 highest combined-suspicion / public-penalized BM25 windows
+        # (For any multi-slice sentence, pick its highest-suspicion sub-window first — never let an
+        # arbitrary Bucket 1 positional anchor block that sentence's highest-suspicion slice!)
+        bm25_budget = min(len(chosen_indices) + 4, target_budget)
+        bm25_sents: set[int] = set()
+        for susp, net_bm25, cue_hits, rarity, idx in sorted(
+            scored, key=lambda x: (-x[0], -x[1], -x[2], -x[3])
+        ):
             if len(chosen_indices) >= bm25_budget:
                 break
-            if bm25 > 0.0:
-                _try_add(idx, max_per_sent=1)
+            if net_bm25 > 0.0 or cue_hits > 0:
+                sid = win_sent_ids[idx]
+                if sid in bm25_sents:
+                    continue
+                best_idx = best_slice_for_sent.get(sid, idx)
+                if _try_add(best_idx, max_per_sent=2) or _try_add(idx, max_per_sent=2):
+                    bm25_sents.add(sid)
 
-        # Bucket 3: Up to 2 lexical risk-cue prioritized windows
+        # Bucket 3: Up to 2 lexical risk-cue prioritized windows (allows 2nd sub-window on rich secret sentences)
         cue_budget = min(len(chosen_indices) + 2, target_budget)
-        for bm25, cue_hits, rarity, idx in sorted(scored, key=lambda x: (-x[1], -x[0], -x[2], x[3])):
+        for susp, net_bm25, cue_hits, rarity, idx in sorted(
+            scored, key=lambda x: (-x[2], -x[0], -x[3])
+        ):
             if len(chosen_indices) >= cue_budget:
                 break
             if cue_hits > 0:
@@ -406,7 +497,9 @@ class L2SemanticEngine:
 
         # Bucket 4: Up to 2 Self-IDF rarity/novelty windows (catches zero-cue / low-overlap anomalies!)
         rarity_budget = min(len(chosen_indices) + 2, target_budget)
-        for bm25, cue_hits, rarity, idx in sorted(scored, key=lambda x: (-x[2], -x[0], -x[1], x[3])):
+        for susp, net_bm25, cue_hits, rarity, idx in sorted(
+            scored, key=lambda x: (-x[3], -x[0], -x[1])
+        ):
             if len(chosen_indices) >= rarity_budget:
                 break
             _try_add(idx, max_per_sent=2)
@@ -435,7 +528,9 @@ class L2SemanticEngine:
         if bank is None:
             return L2Scores(enabled=True, skipped_reason="KB bank empty"), 0.0
 
-        segments, total_unique, coverage_mode = self._select_segments(text, bank.proto_bg_postings)
+        segments, total_unique, coverage_mode = self._select_segments(
+            text, bank.proto_bg_postings, bank.pub_bg_postings
+        )
         q_vecs = self.encode(segments)
 
         def _per_seg_max(mat: np.ndarray, texts: list[str]) -> tuple[np.ndarray, list[str]]:
@@ -456,9 +551,6 @@ class L2SemanticEngine:
         seg_margin_blk = blk_vals - alpha * pub_vals
         seg_margin_clk = clk_vals - alpha * pub_vals
 
-        # Prioritize segments that ACTUALLY cross the similarity threshold and aren't overridden by public whitelist,
-        # so an unrelated low-pub benign paragraph (e.g. clk=0.49 - pub=0.40 = +0.09) can NEVER shadow a real secret
-        # (e.g. clk=0.61 - pub=0.54 = +0.07)!
         qual_blk = np.where(
             (blk_vals >= policy.l2_block_sim_threshold)
             & (pub_vals < policy.l2_public_override_sim)
@@ -484,25 +576,56 @@ class L2SemanticEngine:
         margin_block = float(seg_margin_blk[best_blk_i])
         margin_cloak = float(seg_margin_clk[best_clk_i])
 
-        worst_i = best_blk_i if margin_block >= margin_cloak else best_clk_i
-        pub_sim = float(pub_vals[worst_i])
+        # V3.5 FIX (L487): Track `best_blk_pub` and `best_clk_pub` INDEPENDENTLY so a non-qualifying
+        # block window with high `pub_vals` can NEVER overwrite `best_clk_pub` and suppress a true CLOAK!
+        best_blk_pub = float(pub_vals[best_blk_i])
+        best_clk_pub = float(pub_vals[best_clk_i])
+
+        blk_qualifies = (
+            blk_sim >= policy.l2_block_sim_threshold
+            and margin_block >= policy.l2_block_margin_threshold
+            and best_blk_pub < policy.l2_public_override_sim
+        )
+        clk_qualifies = (
+            clk_sim >= policy.l2_cloak_sim_threshold
+            and margin_cloak >= policy.l2_cloak_margin_threshold
+            and best_clk_pub < policy.l2_public_override_sim
+        )
+
+        if blk_qualifies and not clk_qualifies:
+            worst_i = best_blk_i
+            top_proto = blk_txts[best_blk_i]
+            pub_sim = best_blk_pub
+        elif clk_qualifies and not blk_qualifies:
+            worst_i = best_clk_i
+            top_proto = clk_txts[best_clk_i]
+            pub_sim = best_clk_pub
+        elif margin_block >= margin_cloak:
+            worst_i = best_blk_i
+            top_proto = blk_txts[best_blk_i]
+            pub_sim = best_blk_pub
+        else:
+            worst_i = best_clk_i
+            top_proto = clk_txts[best_clk_i]
+            pub_sim = best_clk_pub
+
         pub_txt = pub_txts[worst_i]
-        top_proto = blk_txts[best_blk_i] if margin_block >= margin_cloak else clk_txts[best_clk_i]
         elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
 
-        return (
-            L2Scores(
-                enabled=True,
-                coverage_mode=coverage_mode,
-                windows_scanned=len(segments),
-                windows_total=total_unique,
-                process_block_sim=round(blk_sim, 4),
-                sensitive_cloak_sim=round(clk_sim, 4),
-                public_whitelist_sim=round(pub_sim, 4),
-                margin_block=round(margin_block, 4),
-                margin_cloak=round(margin_cloak, 4),
-                top_matched_prototype=top_proto[:60],
-                top_public_match=pub_txt[:60],
-            ),
-            elapsed,
+        scores = L2Scores(
+            enabled=True,
+            coverage_mode=coverage_mode,
+            windows_scanned=len(segments),
+            windows_total=total_unique,
+            process_block_sim=round(blk_sim, 4),
+            sensitive_cloak_sim=round(clk_sim, 4),
+            public_whitelist_sim=round(pub_sim, 4),
+            margin_block=round(margin_block, 4),
+            margin_cloak=round(margin_cloak, 4),
+            top_matched_prototype=top_proto[:60],
+            top_public_match=pub_txt[:60],
         )
+        # Attach independent branch public similarities for decision.py (zero schema breakage)
+        object.__setattr__(scores, "block_public_sim", round(best_blk_pub, 4))
+        object.__setattr__(scores, "cloak_public_sim", round(best_clk_pub, 4))
+        return scores, elapsed

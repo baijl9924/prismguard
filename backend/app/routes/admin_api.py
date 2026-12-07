@@ -1,19 +1,30 @@
-"""Admin, Health, Policy, Engine Status, Integrations, KB, Audit, Benchmark & Prometheus Metrics APIs."""
+"""Admin, Auth Status, Health/Readiness, Policy, Engine Status, Integrations, KB, Audit Export & Metrics APIs."""
 
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from app.config import APP_VERSION, BENCHMARKS_DIR, DEMO_DIR, REPO_ROOT, settings
 from app.mcp_server import MCP_PROTOCOL_VERSION, MCP_RESOURCES, MCP_TOOLS
-from app.routes.security import MAX_KB_UPLOAD_BYTES, _read_upload_bounded, verify_admin_request
+from app.routes.security import (
+    MAX_KB_UPLOAD_BYTES,
+    _read_upload_bounded,
+    enforce_rate_limit,
+    get_auth_status,
+    is_loopback_client,
+    is_valid_admin_token,
+    verify_admin_request,
+)
 from app.schemas import KBCreateRequest, PolicyUpdateRequest
 
 router = APIRouter()
@@ -30,9 +41,85 @@ def _prom_escape(val: str) -> str:
     return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
+def _sanitize_origin_override(raw_origin: str | None, fallback_base: str) -> str:
+    if not raw_origin:
+        return fallback_base
+    p = urlparse(raw_origin.strip())
+    if p.scheme in {"http", "https"} and p.netloc:
+        return f"{p.scheme}://{p.netloc}".rstrip("/")
+    return fallback_base
+
+
+def _normalize_os(raw_os: str | None, user_agent: str) -> str:
+    val = (raw_os or "").strip().lower()
+    if val in {"macos", "darwin", "mac"}:
+        return "macos"
+    if val in {"windows", "win", "win32"}:
+        return "windows"
+    if val in {"linux", "ubuntu", "debian"}:
+        return "linux"
+    ua = (user_agent or "").lower()
+    if "windows" in ua:
+        return "windows"
+    if "mac os" in ua or "macintosh" in ua:
+        return "macos"
+    return "linux"
+
+
+def _is_container_path(p: Path) -> bool:
+    s = str(p).replace("\\", "/")
+    return s == "/app" or s.startswith("/app/")
+
+
 # ---------------------------------------------------------------------------
-# Health, Demo Video, Policy, Engine Status & Integration Snippets
+# Auth Status, Liveness/Readiness, Health, Demo Video, Policy & Engine Status
 # ---------------------------------------------------------------------------
+
+
+@router.get("/api/auth/status")
+def api_auth_status(request: Request) -> dict[str, bool]:
+    """Return frontend-facing authentication state (never exposes secrets)."""
+    return get_auth_status(request)
+
+
+@router.get("/healthz")
+def healthz() -> dict[str, Any]:
+    """Lightweight Kubernetes/Docker liveness probe."""
+    return {
+        "status": "ok",
+        "service": "PrismGuard Gateway",
+        "version": APP_VERSION,
+    }
+
+
+@router.get("/readyz")
+async def readyz():
+    """Kubernetes/Docker readiness probe verifying runtime, KB, Audit, Vault, and L2 engine."""
+    from app.main import get_runtime
+
+    checks: dict[str, Any] = {}
+    try:
+        rt = get_runtime()
+        pol = settings.get_policy_snapshot()
+        kb_count = len(await asyncio.to_thread(rt.kb.list_entries))
+        checks["kb_loaded"] = kb_count > 0
+        checks["kb_entries"] = kb_count
+        checks["vault_ready"] = rt.vaults is not None
+        checks["audit_ready"] = rt.audit is not None
+        if pol.l2_enabled:
+            l2_session = getattr(rt.l2, "_session", None)
+            checks["l2_onnx_ready"] = l2_session is not None
+        else:
+            checks["l2_onnx_ready"] = True
+        all_ok = bool(checks["kb_loaded"] and checks["vault_ready"] and checks["audit_ready"] and checks["l2_onnx_ready"])
+        if not all_ok:
+            return JSONResponse(status_code=503, content={"status": "not_ready", "checks": checks})
+        return {"status": "ready", "version": APP_VERSION, "mode": pol.mode, "checks": checks}
+    except Exception as exc:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "error": type(exc).__name__, "checks": checks},
+        )
 
 
 @router.get("/health")
@@ -54,6 +141,7 @@ def health() -> dict[str, Any]:
         "active_sessions": rt.vaults.active_count(),
         "protocols": [
             "openai:/v1/chat/completions",
+            "openai:/v1/embeddings",
             "anthropic:/v1/messages",
             "anthropic:/v1/messages/count_tokens",
             "mcp:/mcp",
@@ -97,11 +185,31 @@ def update_policy(req: PolicyUpdateRequest) -> dict[str, Any]:
 
 
 @router.get("/api/engines/status")
-def engines_status() -> dict[str, Any]:
+def engines_status(request: Request) -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
     pol = settings.get_policy_snapshot()
+
+    # Never leak host/container absolute paths (/app/backend, /home/..., sys.executable) to remote unauthenticated clients
+    expose_local_paths = (
+        (is_loopback_client(request) or is_valid_admin_token(request))
+        and not _is_container_path(REPO_ROOT)
+    )
+    stdio_cmd = f"{sys.executable} -m app.mcp_server" if expose_local_paths else "python -m app.mcp_server"
+    allowed_roots_view = (
+        [str(p) for p in settings.mcp_allowed_roots]
+        if expose_local_paths
+        else [f"<workspace:{idx + 1}>" for idx in range(len(settings.mcp_allowed_roots))]
+    )
+
+    oss_status = rt.oss_ner.status(pol.oss_ner_backend)
+    if not expose_local_paths and isinstance(oss_status, dict):
+        oss_status = json.loads(json.dumps(oss_status))
+        gliner_cfg = (oss_status.get("backends") or {}).get("gliner_onnx")
+        if isinstance(gliner_cfg, dict) and "model_dir" in gliner_cfg:
+            gliner_cfg["model_dir"] = "models/gliner-multi-pii-onnx"
+
     return {
         "l0_deterministic": {
             "enabled": True,
@@ -114,7 +222,7 @@ def engines_status() -> dict[str, Any]:
                 "Full Multiline PEM / DSN / JWT Rules",
             ],
         },
-        "oss_ner": rt.oss_ner.status(pol.oss_ner_backend),
+        "oss_ner": oss_status,
         "l2_semantic": {
             "enabled": pol.l2_enabled,
             "model": "bge-small-zh-v1.5-int8 (ONNX)",
@@ -142,26 +250,122 @@ def engines_status() -> dict[str, Any]:
         "mcp": {
             "protocol_version": MCP_PROTOCOL_VERSION,
             "http_endpoint": "/mcp",
-            "stdio_command": f"{sys.executable} -m app.mcp_server",
+            "stdio_command": stdio_cmd,
             "tools": [
                 t["name"]
                 for t in MCP_TOOLS
                 if (t["name"] != "prism_restore" or settings.mcp_allow_restore_tool)
             ],
             "resources": [r["uri"] for r in MCP_RESOURCES],
-            "allowed_roots": [str(p) for p in settings.mcp_allowed_roots],
+            "allowed_roots": allowed_roots_view,
         },
     }
 
 
 @router.get("/api/integrations/snippets")
-def integration_snippets(request: Request) -> dict[str, Any]:
+def integration_snippets(
+    request: Request,
+    origin: str | None = None,
+    os: str | None = None,
+) -> dict[str, Any]:
     pol = settings.get_policy_snapshot()
-    base = str(request.base_url).rstrip("/")
-    backend_dir = str((REPO_ROOT / "backend").resolve())
-    py_exec = sys.executable
+    fallback_base = str(request.base_url).rstrip("/")
+    base = _sanitize_origin_override(origin, fallback_base)
+    target_os = _normalize_os(os, request.headers.get("user-agent", ""))
+
+    # Determine whether client is remote OR gateway runs inside container (/app):
+    # NEVER emit server absolute paths or container /app/backend paths to end-user workstations!
+    base_host = (urlparse(base).hostname or "").lower()
+    is_local_workstation = (
+        is_loopback_client(request)
+        and base_host in {"localhost", "127.0.0.1", "::1", "testserver"}
+        and not _is_container_path(REPO_ROOT)
+    )
+
+    api_key_placeholder = "<YOUR_PRISM_CLIENT_KEY>" if settings.client_keys else "<YOUR_TENANT_KEY_OR_prismguard-local>"
+    claude_desktop_cfg_path = {
+        "macos": "~/Library/Application Support/Claude/claude_desktop_config.json",
+        "windows": r"%APPDATA%\Claude\claude_desktop_config.json",
+        "linux": "~/.config/Claude/claude_desktop_config.json",
+    }[target_os]
+
+    if is_local_workstation:
+        py_cmd = r".venv\Scripts\python.exe" if target_os == "windows" else ".venv/bin/python"
+        backend_cwd = r"<PRISMGUARD_DIR>\backend" if target_os == "windows" else "<PRISMGUARD_DIR>/backend"
+        claude_desktop_snippet = json.dumps(
+            {
+                "mcpServers": {
+                    "prismguard": {
+                        "command": py_cmd,
+                        "args": ["-m", "app.mcp_server"],
+                        "cwd": backend_cwd,
+                        "env": {
+                            "PYTHONPATH": backend_cwd,
+                            "PYTHONUTF8": "1",
+                        },
+                    }
+                }
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        claude_desktop_name = "Claude Desktop (本地 stdio MCP)"
+        claude_desktop_proto = "MCP stdio（本地隔离直连）"
+        claude_desktop_note = (
+            "将 <PRISMGUARD_DIR> 替换为本机仓库目录即可离线进程直连；"
+            "内置共享 SQLite WAL 保险库与严格文件白名单沙箱（拦截 .env/.git/secrets/私钥）。"
+        )
+    else:
+        # Remote / Docker deployment: guide client to Streamable HTTP MCP bridge (zero server path leak!)
+        remote_args = ["-y", "mcp-remote", f"{base}/mcp"]
+        if settings.client_keys:
+            remote_args.extend(["--header", f"Authorization: Bearer {api_key_placeholder}"])
+        claude_desktop_snippet = json.dumps(
+            {
+                "mcpServers": {
+                    "prismguard-remote": {
+                        "command": "npx",
+                        "args": remote_args,
+                    }
+                }
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        claude_desktop_name = "Claude Desktop (远程 Streamable HTTP MCP)"
+        claude_desktop_proto = "MCP Streamable HTTP（经 mcp-remote 代理接入远端网关）"
+        claude_desktop_note = (
+            "远程/容器部署下使用 Streamable HTTP MCP 接入远端网关，无需在本机克隆仓库；"
+            "非回环访问需配置 PRISM_CLIENT_KEYS 或 X-PrismGuard-Admin-Token 鉴权。"
+        )
+
+    if target_os == "windows":
+        claude_code_env = (
+            f"# 方式 1：挂载原生 MCP 工具（推荐用于安全读文件与脱敏）\n"
+            f"claude mcp add --transport http prismguard {base}/mcp\n\n"
+            f"# 方式 2：PowerShell 配置 Anthropic 透明保形代理\n"
+            f'$env:ANTHROPIC_BASE_URL="{base}"\n'
+            f'$env:ANTHROPIC_API_KEY="{api_key_placeholder}"'
+        )
+    else:
+        claude_code_env = (
+            f"# 方式 1：挂载原生 MCP 工具（推荐用于安全读文件与脱敏）\n"
+            f"claude mcp add --transport http prismguard \\\n"
+            f"  {base}/mcp\n\n"
+            f"# 方式 2：Anthropic 文本对话与 tool_result 透明保形代理\n"
+            f"export ANTHROPIC_BASE_URL={base}\n"
+            f"export ANTHROPIC_API_KEY={api_key_placeholder}"
+        )
+
+    cursor_mcp_obj: dict[str, Any] = {"url": f"{base}/mcp"}
+    if settings.client_keys:
+        cursor_mcp_obj["headers"] = {"Authorization": f"Bearer {api_key_placeholder}"}
+
     return {
         "base_url": base,
+        "os": target_os,
+        "is_remote": not is_local_workstation,
+        "client_key_required": bool(settings.client_keys),
         "mcp_http_url": f"{base}/mcp",
         "openai_base_url": f"{base}/v1",
         "anthropic_base_url": base,
@@ -172,50 +376,27 @@ def integration_snippets(request: Request) -> dict[str, Any]:
                 "protocol": "MCP Streamable HTTP + OpenAI Proxy",
                 "config_file": "~/.cursor/mcp.json",
                 "snippet": json.dumps(
-                    {"mcpServers": {"prismguard": {"url": f"{base}/mcp"}}},
+                    {"mcpServers": {"prismguard": cursor_mcp_obj}},
                     ensure_ascii=False,
                     indent=2,
                 ),
-                "note": f"也可在 Cursor Settings → Models → Override OpenAI Base URL 填入 {base}/v1 透明接管文本对话与历史 tool_calls/tool_result 递归保形。",
+                "note": f"也可在 Cursor Settings → Models → Override OpenAI Base URL 填入 {base}/v1 透明接管对话、Embeddings 与 tool_calls/tool_result 递归保形。",
             },
             {
                 "id": "claude_code",
                 "name": "Claude Code CLI",
                 "protocol": "MCP HTTP + Anthropic /v1/messages",
-                "config_file": "Shell / claude mcp add",
-                "snippet": (
-                    f"# 方式 1：挂载原生 MCP 工具（推荐用于安全读文件与脱敏）\n"
-                    f"claude mcp add --transport http prismguard \\\n"
-                    f"  {base}/mcp\n\n"
-                    f"# 方式 2：Anthropic 文本对话与 tool_result 透明保形代理\n"
-                    f"export ANTHROPIC_BASE_URL={base}\n"
-                    f"export ANTHROPIC_API_KEY=prismguard-local"
-                ),
-                "note": "支持 POST /v1/messages、POST /v1/messages/count_tokens 与多轮历史/tool_use/tool_result 递归保形。",
+                "config_file": "PowerShell / Shell" if target_os == "windows" else "Shell / claude mcp add",
+                "snippet": claude_code_env,
+                "note": "支持 POST /v1/messages、POST /v1/messages/count_tokens、PDF document 块、tool_use/tool_result 与原生 thinking/cache_control 透传。",
             },
             {
                 "id": "claude_desktop",
-                "name": "Claude Desktop (本地 stdio MCP)",
-                "protocol": "MCP stdio（UTF-8 隔离直连）",
-                "config_file": "claude_desktop_config.json",
-                "snippet": json.dumps(
-                    {
-                        "mcpServers": {
-                            "prismguard": {
-                                "command": py_exec,
-                                "args": ["-m", "app.mcp_server"],
-                                "cwd": backend_dir,
-                                "env": {
-                                    "PYTHONPATH": backend_dir,
-                                    "PYTHONUTF8": "1",
-                                },
-                            }
-                        }
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                ),
-                "note": "完全离线本地进程通信，内置共享 SQLite WAL 保险库与严格文件白名单沙箱（拦截 .env/.git/私钥）。",
+                "name": claude_desktop_name,
+                "protocol": claude_desktop_proto,
+                "config_file": claude_desktop_cfg_path,
+                "snippet": claude_desktop_snippet,
+                "note": claude_desktop_note,
             },
             {
                 "id": "cherry_studio",
@@ -226,9 +407,9 @@ def integration_snippets(request: Request) -> dict[str, Any]:
                     f"OpenAI Base URL: {base}/v1\n"
                     f"Anthropic Base URL: {base}\n"
                     f"MCP Streamable HTTP: {base}/mcp\n"
-                    f"API Key: prismguard-local"
+                    f"API Key: {api_key_placeholder}"
                 ),
-                "note": "内置 GET /v1/models 与 POST /v1/messages/count_tokens，主流桌面客户端一键校验通过。",
+                "note": "多人共享网关时请为每位成员分配独立 API Key 以启用多租户 Vault 严格隔离。",
             },
             {
                 "id": "python_sdk",
@@ -238,71 +419,83 @@ def integration_snippets(request: Request) -> dict[str, Any]:
                 "snippet": (
                     f"from openai import OpenAI\n\n"
                     f"client = OpenAI(\n"
-                    f"    base_url=\"{base}/v1\",\n"
-                    f"    api_key=\"prismguard-local\",\n"
+                    f'    base_url="{base}/v1",\n'
+                    f'    api_key="{api_key_placeholder}",\n'
                     f")\n"
                     f"resp = client.chat.completions.create(\n"
-                    f"    model=\"{pol.upstream_model}\",\n"
-                    f"    messages=[{{\"role\": \"user\", \"content\": \"慕尼黑星耀能源营收100亿元、成本80亿元，算毛利\"}}],\n"
+                    f'    model="{pol.upstream_model}",\n'
+                    f'    messages=[{{"role": "user", "content": "慕尼黑星耀能源营收100亿元、成本80亿元，算毛利"}}],\n'
                     f")\n"
                     f"print(resp.choices[0].message.content)"
                 ),
-                "note": "原有业务代码一行不动，全历史多轮消息同保险库自动指纹保形，流式返回毫秒级逆运算还原。",
+                "note": "原有业务代码一行不动，全历史多轮消息同租户保险库自动指纹保形，流式返回毫秒级逆运算还原。",
             },
         ],
     }
 
 
 # ---------------------------------------------------------------------------
-# Knowledge Base Hot-Reload API (Protected by Admin Auth & CSRF Guard)
+# Knowledge Base Hot-Reload API (Protected by Admin Auth, CSRF & Rate Limit)
 # ---------------------------------------------------------------------------
 
 
-@router.get("/api/kb/entries", dependencies=[Depends(verify_admin_request)])
-def list_kb_entries(category: str | None = None) -> dict[str, Any]:
+@router.get(
+    "/api/kb/entries",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def list_kb_entries(category: str | None = None) -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
-    entries = rt.kb.list_entries(category)  # type: ignore[arg-type]
+    entries = await asyncio.to_thread(rt.kb.list_entries, category)  # type: ignore[arg-type]
     return {"total": len(entries), "entries": [e.model_dump() for e in entries]}
 
 
-@router.post("/api/kb/entries", dependencies=[Depends(verify_admin_request)])
-def create_kb_entry(req: KBCreateRequest) -> dict[str, Any]:
+@router.post(
+    "/api/kb/entries",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def create_kb_entry(req: KBCreateRequest) -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
     try:
-        entry = rt.kb.add_entry(req.category, req.text, req.note)
+        entry = await asyncio.to_thread(rt.kb.add_entry, req.category, req.text, req.note)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    reload_stats = rt.decision.reload_all()
+    reload_stats = await asyncio.to_thread(rt.decision.reload_all)
     return {"entry": entry.model_dump(), "reload": reload_stats}
 
 
-@router.delete("/api/kb/entries/{entry_id}", dependencies=[Depends(verify_admin_request)])
-def delete_kb_entry(entry_id: str) -> dict[str, Any]:
+@router.delete(
+    "/api/kb/entries/{entry_id}",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def delete_kb_entry(entry_id: str) -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
-    ok = rt.kb.delete_entry(entry_id)
+    ok = await asyncio.to_thread(rt.kb.delete_entry, entry_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Entry not found")
-    reload_stats = rt.decision.reload_all()
+    reload_stats = await asyncio.to_thread(rt.decision.reload_all)
     return {"deleted": entry_id, "reload": reload_stats}
 
 
-@router.post("/api/kb/upload", dependencies=[Depends(verify_admin_request)])
+@router.post(
+    "/api/kb/upload",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
 async def upload_kb_file(file: UploadFile = File(...)) -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
     raw = await _read_upload_bounded(file, MAX_KB_UPLOAD_BYTES)
     try:
-        items = rt.kb.parse_uploaded_bytes(file.filename or "upload.csv", raw)
+        items = await asyncio.to_thread(rt.kb.parse_uploaded_bytes, file.filename or "upload.csv", raw)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"解析上传文件失败: {exc}") from exc
-    added = rt.kb.add_many(items)
+    added = await asyncio.to_thread(rt.kb.add_many, items)
     reload_stats = await asyncio.to_thread(rt.decision.reload_all)
     return {
         "filename": file.filename,
@@ -313,28 +506,171 @@ async def upload_kb_file(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
-@router.post("/api/kb/reset", dependencies=[Depends(verify_admin_request)])
-def reset_kb() -> dict[str, Any]:
+@router.post(
+    "/api/kb/reset",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def reset_kb() -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
-    rt.kb.reset_defaults()
-    reload_stats = rt.decision.reload_all()
-    return {"total": len(rt.kb.list_entries()), "reload": reload_stats}
+    await asyncio.to_thread(rt.kb.reset_defaults)
+    reload_stats = await asyncio.to_thread(rt.decision.reload_all)
+    entries = await asyncio.to_thread(rt.kb.list_entries)
+    return {"total": len(entries), "reload": reload_stats}
 
 
 # ---------------------------------------------------------------------------
-# Audit, Benchmark & Prometheus Metrics APIs
+# Audit Query, Export, Benchmark & Prometheus Metrics APIs
 # ---------------------------------------------------------------------------
+
+
+def _list_audit_records_compat(
+    audit_store: Any,
+    *,
+    limit: int,
+    action: str | None,
+    q: str | None,
+    risk_category: str | None,
+    offset: int,
+) -> list[Any]:
+    list_recent_fn = getattr(audit_store, "list_recent", None)
+    if callable(list_recent_fn):
+        return list_recent_fn(
+            limit=limit,
+            action=action,
+            q=q,
+            risk_category=risk_category,
+            offset=offset,
+        )
+    # Fallback compatible with legacy AuditStore.list_logs
+    raw_rows = audit_store.list_logs(limit=min(1000, limit + offset + 200), action=action)
+    q_low = (q or "").strip().lower()
+    rc_low = (risk_category or "").strip().lower()
+    filtered = []
+    for r in raw_rows:
+        if rc_low and str(r.risk_category).lower() != rc_low:
+            continue
+        if q_low:
+            hay = f"{r.id} {r.session_id} {r.risk_category} {r.prompt_preview} {r.cloaked_preview} {r.upstream_mode}".lower()
+            if q_low not in hay:
+                continue
+        filtered.append(r)
+    return filtered[offset : offset + limit]
+
+
+def _export_audit_compat(
+    audit_store: Any,
+    *,
+    fmt: str,
+    limit: int,
+    action: str | None,
+    q: str | None,
+    risk_category: str | None,
+) -> str:
+    export_fn = getattr(audit_store, "export_rows", None)
+    if callable(export_fn):
+        return str(
+            export_fn(
+                fmt=fmt,
+                limit=limit,
+                action=action,
+                q=q,
+                risk_category=risk_category,
+            )
+        )
+    rows = _list_audit_records_compat(
+        audit_store, limit=limit, action=action, q=q, risk_category=risk_category, offset=0
+    )
+    dicts = [r.model_dump() for r in rows]
+    if fmt == "json":
+        return json.dumps(dicts, ensure_ascii=False, indent=2)
+    buf = io.StringIO()
+    cols = [
+        "id",
+        "timestamp",
+        "session_id",
+        "mode",
+        "action",
+        "risk_category",
+        "shadow_would_action",
+        "total_detect_ms",
+        "upstream_mode",
+        "hit_count",
+        "restore_count",
+        "prompt_preview",
+        "cloaked_preview",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    writer.writeheader()
+    for d in dicts:
+        writer.writerow(d)
+    return buf.getvalue()
 
 
 @router.get("/api/audit/logs", dependencies=[Depends(verify_admin_request)])
-def get_audit_logs(limit: int = 40, action: str | None = None) -> dict[str, Any]:
+async def get_audit_logs(
+    limit: int = 50,
+    action: str | None = None,
+    q: str | None = None,
+    risk_category: str | None = None,
+    offset: int = 0,
+) -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
-    logs = rt.audit.list_logs(limit=min(limit, 200), action=action)
+    safe_limit = min(max(1, limit), 200)
+    safe_offset = max(0, offset)
+    logs = await asyncio.to_thread(
+        _list_audit_records_compat,
+        rt.audit,
+        limit=safe_limit,
+        action=action,
+        q=q,
+        risk_category=risk_category,
+        offset=safe_offset,
+    )
     return {"logs": [l.model_dump() for l in logs]}
+
+
+@router.get(
+    "/api/audit/export",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def export_audit_logs(
+    format: str = "csv",
+    limit: int = 5000,
+    action: str | None = None,
+    q: str | None = None,
+    risk_category: str | None = None,
+) -> Response:
+    from app.main import get_runtime
+
+    fmt = (format or "csv").strip().lower()
+    if fmt not in {"csv", "json"}:
+        raise HTTPException(status_code=400, detail="Unsupported export format (expected 'csv' or 'json')")
+    rt = get_runtime()
+    safe_limit = min(max(1, limit), 10_000)
+    content = await asyncio.to_thread(
+        _export_audit_compat,
+        rt.audit,
+        fmt=fmt,
+        limit=safe_limit,
+        action=action,
+        q=q,
+        risk_category=risk_category,
+    )
+    if fmt == "json":
+        return Response(
+            content=content,
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="prismguard_audit.json"'},
+        )
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="prismguard_audit.csv"'},
+    )
 
 
 @router.get("/api/audit/metrics")
@@ -386,6 +722,7 @@ def prometheus_metrics() -> PlainTextResponse:
         f'prismguard_requests_total{{action="PASS"}} {int(m.get("pass_count", 0))}',
         f'prismguard_requests_total{{action="CLOAK"}} {int(m.get("cloak_count", 0))}',
         f'prismguard_requests_total{{action="BLOCK"}} {int(m.get("block_count", 0))}',
+        f'prismguard_requests_total{{action="SHADOW"}} {int(m.get("shadow_count", 0))}',
         "# HELP prismguard_requests_all_total Total inspected requests across all actions",
         "# TYPE prismguard_requests_all_total counter",
         f'prismguard_requests_all_total {int(m.get("total_requests", 0))}',

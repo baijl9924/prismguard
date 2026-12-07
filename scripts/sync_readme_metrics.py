@@ -81,14 +81,16 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
     prec = report.get("numeric_precision_audit")
     http_lat = report.get("http_ingress_latency_audit")
     mp_wal = report.get("multiprocess_wal_audit")
-    v34_sec = report.get("v34_security_regression_audit")
+    v35_sec = report.get("v35_security_regression_audit") or report.get("v34_security_regression_audit")
     diff_probe = report.get("differential_probing_analysis", {})
     env = report.get("runtime_environment")
     conc = report["concurrency_stress"]
+    ver_str = str(report.get("version", "3.5.0"))
+    ver_short = f"V{ver_str.rsplit('.', 1)[0]}" if ver_str.count(".") >= 2 else f"V{ver_str}"
 
     lines = [
         "<!-- METRICS_START -->",
-        f"*说明：以下指标全部自动直读 `benchmarks/report_latest.json`（V{report.get('version', '3.4.0')} 运行时间 `{report['generated_at'][:19]}Z`，主集 SHA256 `{report['dataset']['sha256'][:12]}...`）与 `benchmarks/real_web_thirdparty_eval.json`，逐样本预测存证于 `benchmarks/paired_predictions_125.jsonl`。*",
+        f"*说明：以下指标全部自动直读 `benchmarks/report_latest.json`（V{ver_str} 运行时间 `{report['generated_at'][:19]}Z`，主集 SHA256 `{report['dataset']['sha256'][:12]}...`）与 `benchmarks/real_web_thirdparty_eval.json`，逐样本预测存证于 `benchmarks/paired_predictions_125.jsonl`。*",
         "",
     ]
 
@@ -117,7 +119,7 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
             f"| **PrismGuard Strict（二分类 · 纯CPU检测）** | **{st['evaluated_samples']}** | **{_pct(st['f1'])}** | **{_pct(st['recall'])}** | **{_pct(st['false_positive_rate'])}** | **{st['latency_ms']['p50']:.2f} ms** | **{st['latency_ms']['p95']:.2f} ms** | **\\${st['cost_per_1k_requests_usd']:.4f}** |",
             f"| **PrismGuard Smart Cloak（三级保形）** | **{sm['evaluated_samples']}** | 三级准确 **{_pct(sm['three_class_accuracy'])}** | SSE还原 **{_pct(sm['roundtrip_sse_restoration_exact_rate'])}** ({sm['roundtrip_sse_restoration_exact']}/{sm['roundtrip_sse_restoration_checks']}) | 热更新50条 **{sm['hot_reload_50_entries_ms']:.2f}ms** | **{sm['latency_ms']['p50']:.2f} ms** | **{sm['latency_ms']['p95']:.2f} ms** | **\\${sm['cost_per_1k_requests_usd']:.4f}** |",
             "",
-            "### 3. 内部回归集（Gen 3–9 迭代调优）、V3.4 安全回归与差分探测数学边界实测",
+            f"### 3. 内部回归集（Gen 3–9 迭代调优）、{ver_short} 安全回归与差分探测数学边界实测",
             f"- **红队对抗回归集**（`dataset_redteam_frozen.jsonl`，n={rt['total_samples']}，SHA256 `{rt['sha256'][:12]}...`，Gen 3–9 调优回归）：Strict F1 = **{_pct(rt['strict']['f1'])}**、FPR = **{_pct(rt['strict']['false_positive_rate'])}**、Smart 三级 = **{_pct(rt['smart_cloak']['three_class_accuracy'])}**、P95 = **{rt['strict']['latency_ms']['p95']:.2f} ms**",
             f"- **跨场景仿真回归集**（`dataset_blind_generalization.jsonl`，n={bl['total_samples']}，SHA256 `{bl['sha256'][:12]}...`，Gen 3–9 调优回归）：Strict F1 = **{_pct(bl['strict']['f1'])}**（对比正则 {_pct(bl['regex_baseline']['f1'])}、规则/Presidio 基线 {_pct(bl['presidio_baseline']['f1'])}"
             + (f"、中文调优规则/Presidio {_pct(bl['presidio_zh_tuned_baseline']['f1'])}" if bl.get("presidio_zh_tuned_baseline") else "")
@@ -150,8 +152,11 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
                 f"；`same_magnitude` 单次 MAPE = **{_pct(sm_all)}**（边界受限 `48.6亿` 案例仅 **{_pct(sm_48)}**，因子被限制在 `{diff_probe.get('same_magnitude_48_6b_factor_bounds')}`）；"
                 f"**静态数值跨会话重复查询攻破实测**：30 次会话 min/max 估计相对误差 = **{_pct(c30)}**，200 次会话 min/max 误差 = **{_pct(c200_mm)}**、均值估计 $\\bar{{y}}/E[k]$ 误差 = **{_pct(c200_mean)}**（静态高敏账目请强制启用 `tier_symbolic` 或 `strict` 模式）"
             )
+        max_ent = diff_probe.get("max_theoretical_entropy_bits", 4.0)
+        pool_ent = diff_probe.get("pseudonym_pool_theoretical_bits")
+        pool_note = f"（动态 CSPRNG 组合池理论熵 {pool_ent:.2f} bits）" if isinstance(pool_ent, (int, float)) else ""
         lines.append(
-            f"- **防差分探测与线性缩放安全边界量化实测**（200 次跨会话探测）：假名香农熵 = **{diff_probe['pseudonym_shannon_entropy_bits']:.3f} / 4.000 bits**，`wide_anonymous` 单次盲猜 MAPE = **{_pct(diff_probe['blind_single_query_mape'])}**{extra_diff}。"
+            f"- **防差分探测与线性缩放安全边界量化实测**（{diff_probe.get('probes', 200)} 次跨会话探测）：假名香农熵 = **{diff_probe['pseudonym_shannon_entropy_bits']:.3f} / {max_ent:.3f} bits**{pool_note}，`wide_anonymous` 单次盲猜 MAPE = **{_pct(diff_probe['blind_single_query_mape'])}**{extra_diff}。"
         )
     if prec:
         lines.append(
@@ -165,17 +170,29 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
             f"- **专有代号毫秒级热更新收益实测**（n={hr_lift['total_samples']}，含 10 条无零样本线索企业内部代号 + 6 条公开对照）："
             f"热更新前召回 = **{_pct(bh['strict_recall'])}**（F1 {_pct(bh['strict_f1'])}）→ 动态热更新 +{hr_lift['entries_hot_reloaded']} 词条（**{hr_lift['hot_reload_ms']:.2f} ms**，零重启零重训）后召回跃升至 **{_pct(ah['strict_recall'])}**（**+{hr_lift['recall_gain_pp']:.1f}pp**，F1 **{_pct(ah['strict_f1'])}**，FPR **{_pct(ah['strict_fpr'])}**）。"
         )
-    if v34_sec:
-        smug_s = v34_sec["smuggling_bypasses"]
-        l1_s = v34_sec["l1_normalization_and_benign"]
-        fg_s = v34_sec["file_gateway_hardening"]
-        ve_s = v34_sec["vault_encryption_at_rest"]
+    if v35_sec:
+        smug_s = v35_sec["smuggling_bypasses"]
+        l1_s = v35_sec["l1_normalization_and_benign"]
+        fg_s = v35_sec["file_gateway_hardening"]
+        ve_s = v35_sec["vault_encryption_at_rest"]
+        pol_s = v35_sec.get("monotonic_policy_and_tenant_isolation")
+        if isinstance(ve_s.get("passed"), int) and isinstance(ve_s.get("total"), int):
+            n200_ms = ve_s.get("stream_restorer_n200_ms")
+            n200_txt = f"，`StreamRestorer` N=200 耗时 **{n200_ms:.2f} ms**" if isinstance(n200_ms, (int, float)) else ""
+            ve_txt = f"Vault AES-256-GCM v2 AAD/轮换与流式还原 **{ve_s['passed']}/{ve_s['total']}**{n200_txt}"
+        else:
+            ve_txt = f"Vault AES-256-GCM 静态加密零明文落盘 **{'PASS' if ve_s.get('passed') else 'FAIL'}**"
+        pol_txt = (
+            f"、单调策略/Shadow 影子模式/Audit 单调计数与哈希链 **{pol_s['passed']}/{pol_s['total']}**"
+            if pol_s
+            else ""
+        )
         lines.append(
-            f"- **V3.4 安全加固专项回归验收**：总计 **{v34_sec['passed_checks']}/{v34_sec['total_checks']}** 通过 — "
-            f"编码/密文/PDF 防偷渡 **{smug_s['passed']}/{smug_s['total']}**、"
-            f"L1 规范化绕过与无害防误杀 **{l1_s['passed']}/{l1_s['total']}**、"
-            f"办公文档网关（JSON/CSV/XLSX/ZipBomb + 100 行 CSV 耗时 **{fg_s['csv_100rows_ms']:.2f} ms**）**{fg_s['passed']}/{fg_s['total']}**、"
-            f"Vault AES-256-GCM 静态加密零明文落盘 **{'PASS' if ve_s['passed'] else 'FAIL'}**。"
+            f"- **{ver_short} 安全加固与红队专项回归验收**：总计 **{v35_sec['passed_checks']}/{v35_sec['total_checks']}** 通过 — "
+            f"编码/密文/图像/PDF 防偷渡 **{smug_s['passed']}/{smug_s['total']}**、"
+            f"Unicode 7 类规范化/CJK 边界/BGE 小写/英文工艺/OOD 防误杀 **{l1_s['passed']}/{l1_s['total']}**、"
+            f"办公文档网关（PDF/PPTX/Sheet1/UTF-16/JSON-1200/零映射 403 + 100 行 CSV 耗时 **{fg_s['csv_100rows_ms']:.2f} ms**）**{fg_s['passed']}/{fg_s['total']}**、"
+            f"{ve_txt}{pol_txt}。"
         )
     lines.extend(
         [
@@ -216,6 +233,9 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
         lines.append(
             f"| {row['concurrency']} 线程 ({row['total_requests']} req) | {row['throughput_qps']:.1f} QPS | {row['p50_ms']:.2f} ms | {row['p95_ms']:.2f} ms | {row['p99_ms']:.2f} ms | {row['rss_mb']:.1f} MB |"
         )
+    lines.append(
+        "\n> **并发透明说明与生产扩容建议**：单进程 4-vCPU 下 1–4 并发 P95 稳居 `<50 ms`，16 并发超核压测受限于单机 4 核 CPU 排队延迟上升；生产高并发场景建议按 CPU 核数水平扩容多进程（`PRISM_WORKERS` + 容器多副本，借助 SQLite WAL 多进程同步）保持并发 P95 `<50 ms`。"
+    )
     if http_lat:
         tcp_ref = http_lat.get("live_tcp_http_linux_ref")
         tcp_txt = (

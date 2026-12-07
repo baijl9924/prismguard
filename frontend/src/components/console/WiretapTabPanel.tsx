@@ -60,13 +60,20 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
   }
 
   if (inspect?.action === 'PASS') {
+    const isShadow = Boolean(inspect.shadow_mode || inspect.mode === 'shadow')
     return (
       <div className="divide-y divide-[#E4E7EC]">
         <div className="pb-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
-              <h2 className="text-[14px] font-semibold text-[#111827]">公开知识透明放行</h2>
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isShadow ? 'bg-[#D97706]' : 'bg-[#0F766E]'
+                }`}
+              />
+              <h2 className="text-[14px] font-semibold text-[#111827]">
+                {isShadow ? '影子审计透传（Shadow Mode）' : '公开知识透明放行'}
+              </h2>
             </div>
             {cloaked?.upstream_mode && (
               <span className="font-mono text-[12px] text-[#475467] bg-white border border-[#E4E7EC] px-2 py-0.5 rounded">
@@ -75,7 +82,9 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
             )}
           </div>
           <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
-            请求符合公开知识范围，未命中企业敏感资产或核心工艺配方，已原样透传至上游模型。
+            {isShadow
+              ? `当前处于影子审计模式：检测已完成并记入审计日志${inspect.shadow_would_action ? `（策略态预计判决：${inspect.shadow_would_action}）` : ''}，请求已 100% 原样透传至上游模型。`
+              : '请求符合公开知识范围，未命中企业敏感资产或核心工艺配方，已原样透传至上游模型。'}
           </p>
         </div>
 

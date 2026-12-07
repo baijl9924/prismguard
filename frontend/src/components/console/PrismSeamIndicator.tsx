@@ -181,7 +181,7 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
               )}
               {inspect.action === 'PASS' && (
                 <div className="mt-1.5 text-[12px] font-medium text-[#0F766E] leading-none">
-                  透明放行
+                  {inspect.shadow_mode || inspect.mode === 'shadow' ? '影子旁路' : '透明放行'}
                 </div>
               )}
             </>

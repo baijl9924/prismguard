@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { AlertTriangle, Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { BenchmarkReport, fmtPct } from './types'
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react'
+import { BenchmarkReport, fmtPct, formatBaselineLabel } from './types'
 
 const SSE_CASE_LABELS: Record<string, { title: string; isBoundaryNote?: boolean }> = {
   unitless_formula_and_wan_conversion: { title: '无量纲算式与亿/万换算保形' },
@@ -29,6 +29,14 @@ const COVERAGE_MODE_LABELS: Record<string, string> = {
   full_windows: '全窗 100%',
 }
 
+const SECURITY_SUBSUITE_LABELS: Record<string, string> = {
+  smuggling_bypasses: '编码/密文偷渡拦截',
+  l1_normalization_and_benign: 'Unicode 规范化与良性防误伤',
+  file_gateway_hardening: '办公文档网关防绕过',
+  vault_encryption_at_rest: 'AES-256-GCM 静态落盘加密',
+  monotonic_policy_and_tenant_isolation: '单调策略与多租户隔离',
+}
+
 interface Props {
   report: BenchmarkReport
   minZeroCueRecall: number | null
@@ -38,15 +46,24 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   const [expandedCase, setExpandedCase] = useState<string | null>(null)
 
   const smart = report.baselines.prismguard_smart_cloak
+  const zhTuned = report.baselines.presidio_zh_tuned
   const rt = report.frozen_redteam_holdout
   const blind = report.frozen_blind_generalization
   const xind = report.cross_industry_generalization
+  const hotLift = report.hot_reload_lift_experiment
   const diffProbe = report.differential_probing_analysis
   const sseMatrix = report.sse_boundary_matrix
   const longDoc = report.long_doc_position_sweep ?? []
   const nonRep = report.non_repetitive_long_doc_audit
   const conc = report.concurrency_stress ?? []
   const mpWal = report.multiprocess_wal_audit
+  const secAudit = report.v35_security_regression_audit ?? report.v34_security_regression_audit
+  const secAuditVersion = report.v35_security_regression_audit ? 'V3.5' : 'V3.4'
+
+  // Fix field drift: read `genuinely_diverse_prose_audit` + `zero_cue_injections_tested`
+  const diverseProse = nonRep?.genuinely_diverse_prose_audit ?? nonRep?.diverse_prose_stress
+  const diverseParagraphs = diverseProse?.distinct_paragraphs ?? diverseProse?.paragraphs
+  const diverseTested = diverseProse?.zero_cue_injections_tested ?? diverseProse?.zero_cue_tested
 
   const benignLongDocPassCount = longDoc.filter((r) => r.benign_long_doc_pass).length
   const minDocLenK = longDoc.length > 0 ? Math.round(longDoc[0].doc_length_chars / 1000) : null
@@ -59,19 +76,44 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
       ? Math.min(...longDoc.flatMap((r) => [r.process_block_recall, r.finance_cloak_recall]))
       : null
 
+  const secSubSuites: Array<{ key: string; label: string; badge: string; ok: boolean }> = []
+  if (secAudit) {
+    for (const [k, raw] of Object.entries(secAudit)) {
+      if (k === 'total_checks' || k === 'passed_checks' || k === 'all_passed') continue
+      if (!raw || typeof raw !== 'object') continue
+      const sub = raw as Record<string, unknown>
+      const label = SECURITY_SUBSUITE_LABELS[k] ?? k
+      if (typeof sub.passed === 'number' && typeof sub.total === 'number') {
+        secSubSuites.push({
+          key: k,
+          label,
+          badge: `${sub.passed}/${sub.total}`,
+          ok: sub.passed === sub.total,
+        })
+      } else if (typeof sub.passed === 'boolean') {
+        secSubSuites.push({
+          key: k,
+          label,
+          badge: sub.passed ? 'PASS' : 'FAIL',
+          ok: sub.passed,
+        })
+      }
+    }
+  }
+
   return (
     <section
       aria-label="泛化鲁棒性与压力实测"
       className="grid grid-cols-1 lg:grid-cols-3 border-b border-[#E4E7EC] divide-y lg:divide-y-0 lg:divide-x divide-[#E4E7EC] bg-white"
     >
-      {/* Col 1: Regression Suites, Cross-Industry & Differential Probing */}
+      {/* Col 1: Regression Suites, Cross-Industry, Security Regression & Differential Probing */}
       <div className="py-4 lg:pr-5 flex flex-col justify-between gap-4 min-w-0">
         <div>
           <h2 className="text-[14px] font-semibold text-[#111827]">
             内部对抗集与跨行业回归基线
           </h2>
           <p className="text-[12px] text-[#667085] mt-0.5">
-            迭代回归与热更新能力对照，含 Presidio (Regex/Pattern-Only) 基线
+            迭代回归与热更新能力对照（按后端真实基线名动态标注）
           </p>
 
           <div className="mt-3 overflow-x-auto">
@@ -85,6 +127,26 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0F2F5] tabular-nums">
+                {zhTuned && (
+                  <tr data-testid="row-presidio-zh-tuned" className="bg-[#FAFBFD]">
+                    <td
+                      className="py-2 px-2 text-[#344054] font-medium whitespace-nowrap"
+                      title={zhTuned.name}
+                    >
+                      主集对照：{formatBaselineLabel(zhTuned, '中文规则调优代理')}
+                    </td>
+                    <td className="py-2 px-1.5 text-right font-mono text-[#0F766E] font-semibold whitespace-nowrap">
+                      {fmtPct(zhTuned.f1, 1)}
+                    </td>
+                    <td className="py-2 px-1.5 text-right font-mono text-[#344054] whitespace-nowrap">
+                      {fmtPct(zhTuned.recall, 1)}
+                    </td>
+                    <td className="py-2 px-2 text-right font-mono text-[#475467] whitespace-nowrap">
+                      FPR {fmtPct(zhTuned.false_positive_rate, 1)}
+                    </td>
+                  </tr>
+                )}
+
                 {rt && (
                   <>
                     <tr>
@@ -159,8 +221,11 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                     )}
                     {blind.presidio_baseline && (
                       <tr>
-                        <td className="py-2 px-2 text-[#475467] whitespace-nowrap">
-                          对照：Presidio 实测
+                        <td
+                          className="py-2 px-2 text-[#475467] whitespace-nowrap"
+                          title={blind.presidio_baseline.name}
+                        >
+                          对照：{formatBaselineLabel(blind.presidio_baseline, '规则 PII 代理')}
                         </td>
                         <td className="py-2 px-1.5 text-right font-mono text-[#475467] whitespace-nowrap">
                           {fmtPct(blind.presidio_baseline.f1, 1)}
@@ -210,8 +275,11 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                       </td>
                     </tr>
                     <tr>
-                      <td className="py-2 px-2 text-[#475467] whitespace-nowrap">
-                        跨行业对照：正则 / Presidio
+                      <td
+                        className="py-2 px-2 text-[#475467] whitespace-nowrap"
+                        title={xind.presidio_baseline.name}
+                      >
+                        跨行业对照：正则 / {formatBaselineLabel(xind.presidio_baseline, '规则代理')}
                       </td>
                       <td
                         className="py-2 px-1.5 text-right font-mono text-[#475467] whitespace-nowrap"
@@ -226,7 +294,67 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               </tbody>
             </table>
           </div>
+
+          {hotLift && (
+            <div className="mt-2.5 px-2.5 py-1.5 rounded-[4px] bg-[#F0FDF4] border border-[#BBF7D0] text-[11.5px] text-[#14532D] flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums">
+              <span className="font-sans font-medium">
+                热更新增量验证 (+{hotLift.entries_hot_reloaded}词条 · {hotLift.hot_reload_ms}ms)
+              </span>
+              <span>
+                召回 {fmtPct(hotLift.before_hot_reload?.strict_recall, 0)} →{' '}
+                <strong>{fmtPct(hotLift.after_hot_reload?.strict_recall, 0)}</strong>
+                {typeof hotLift.recall_gain_pp === 'number'
+                  ? ` (+${hotLift.recall_gain_pp.toFixed(0)}pp)`
+                  : ''}
+              </span>
+            </div>
+          )}
         </div>
+
+        {/* V3.4 / V3.5 Security Adversarial Regression Card */}
+        {secAudit && (
+          <div
+            data-testid="security-regression-audit-card"
+            className="pt-3.5 border-t border-[#E4E7EC]"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                <h3 className="text-[13px] font-semibold text-[#111827]">
+                  {secAuditVersion} 安全对抗与加密回归审计
+                </h3>
+              </div>
+              <span
+                className={`font-mono tabular-nums text-[12px] font-semibold px-1.5 py-0.5 rounded-[3px] border ${
+                  secAudit.all_passed
+                    ? 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
+                    : 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
+                }`}
+              >
+                {secAudit.passed_checks}/{secAudit.total_checks} 通过
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11.5px]">
+              {secSubSuites.map((sub) => (
+                <div
+                  key={sub.key}
+                  className="px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-[#E4E7EC] flex items-center justify-between gap-2"
+                >
+                  <span className="text-[#344054] truncate" title={sub.label}>
+                    {sub.label}
+                  </span>
+                  <span
+                    className={`font-mono font-semibold tabular-nums shrink-0 ${
+                      sub.ok ? 'text-[#0F766E]' : 'text-[#C81E1E]'
+                    }`}
+                  >
+                    {sub.badge}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Differential Probing Analysis */}
         {diffProbe && (
@@ -360,7 +488,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
 
         <div className="mt-4 pt-3 border-t border-[#E4E7EC] text-[12px] text-[#475467] leading-relaxed space-y-2">
           {nonRep && (
-            <div className="p-2.5 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] space-y-1">
+            <div className="p-2.5 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-[#111827]">
                   非重复 {(nonRep.doc_length_chars / 1000).toFixed(1)}K 多主题长文预筛实测
@@ -378,20 +506,36 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                   P95 {nonRep.p95_ms.toFixed(1)}ms / P99 {nonRep.p99_ms.toFixed(1)}ms
                 </span>
               </div>
-              {nonRep.diverse_prose_stress &&
-                typeof nonRep.diverse_prose_stress.zero_cue_recall === 'number' && (
-                  <div className="pt-1 border-t border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2 font-mono text-[11.5px] text-[#1B4FD8]">
-                    <span>无模板异构长文压测</span>
-                    <span>
-                      {nonRep.diverse_prose_stress.zero_cue_caught}/
-                      {nonRep.diverse_prose_stress.zero_cue_tested} (
-                      {fmtPct(nonRep.diverse_prose_stress.zero_cue_recall, 0)})
-                      {typeof nonRep.diverse_prose_stress.p95_ms === 'number'
-                        ? ` · P95 ${nonRep.diverse_prose_stress.p95_ms.toFixed(1)}ms`
+              {diverseProse && typeof diverseProse.zero_cue_recall === 'number' && (
+                <div
+                  data-testid="diverse-prose-audit-card"
+                  className="pt-1.5 border-t border-[#E4E7EC] space-y-0.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11.5px] text-[#1B4FD8]">
+                    <span className="font-sans font-semibold">
+                      {diverseParagraphs ? `${diverseParagraphs} 段` : ''}无模板异构长文压测
+                    </span>
+                    <span className="font-semibold">
+                      {diverseProse.zero_cue_caught ?? 0}/{diverseTested ?? 0} (
+                      {fmtPct(diverseProse.zero_cue_recall, 0)})
+                      {typeof diverseProse.p95_ms === 'number'
+                        ? ` · P95 ${diverseProse.p95_ms.toFixed(1)}ms`
                         : ''}
                     </span>
                   </div>
-                )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#667085]">
+                    <span>
+                      {typeof diverseProse.doc_length_chars === 'number'
+                        ? `${diverseProse.doc_length_chars} 字 · `
+                        : ''}
+                      无害放行 {diverseProse.benign_pass ? 'PASS' : 'FAIL'}
+                    </span>
+                    {typeof diverseProse.p99_ms === 'number' && (
+                      <span>P99 {diverseProse.p99_ms.toFixed(1)}ms</span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <div className="flex items-center justify-between text-[12px]">

@@ -1,63 +1,73 @@
 {
   "video_file": "demo/PrismGuard_V33_Demo.mp4",
-  "version": "3.3.0 video recording (reconciled with PrismGuard V3.4 delivery — see v34_reconciliation_and_errata)",
-  "v34_reconciliation_and_errata": {
-    "current_delivery_version": "3.4.0",
-    "recording_note": "演示片主体录制于 V3.3（90.88s，1080p@30fps）；V3.4 对工程安全、协议栈与评测口径进行了全面升级与诚实勘误，一切实测数据与安全边界均以 README.md、docs/PrismGuard_V34_作品说明书.pdf 及 benchmarks/report_latest.json 为准。",
+  "version": "3.3.0 video recording (reconciled with PrismGuard V3.5 delivery — see v35_reconciliation_and_errata)",
+  "v35_reconciliation_and_errata": {
+    "current_delivery_version": "3.5.0",
+    "recording_note": "演示片主体录制于 V3.3（90.88s，1080p@30fps）；前端控制台「▶ 90s 宣传片」视频弹窗顶部已置顶醒目的 V3.5 版本与实测口径对账提示条（video-v35-reconciliation-banner），一切现行实测数据与安全边界均以 README.md、docs/PrismGuard_V35_作品说明书.pdf 及 benchmarks/report_latest.json 为准。",
+    "frontend_reconciliation_banner": "Enabled in frontend/src/App.tsx (data-testid='video-v35-reconciliation-banner'): explicitly discloses V3.3 recording origin, retracted S15 zero-shot claim, default multimodal_image_guard=audit vs block, and V3.5 Shadow/PDF/PPTX/AAD/Vitest upgrades.",
     "honesty_errata": [
-      "视频 S15 口播中的「六大行业零样本满分防误伤」已于 V3.4 正式撤回并修正：原 48 条跨行业集在 Gen 6–9 历经多轮针对性规则/白名单迭代，应诚实归类为「内部跨行业迭代回归集」，而非无偏零样本盲测。",
-      "V3.4 在 README、PDF 说明书与前端评测看板中全面补齐 1,043 条第三方真实公网语料留出集（benchmarks/real_web_thirdparty_eval.json），如实披露内置英文 PII 召回 27–60%、中文维基 50% 软保形误报及 Presidio 插件在 arXiv/FinGPT 上的误报权衡。",
-      "V3.4 修正跨会话差分探测数学口径：如实披露静态重复数值在 30–200 次跨会话极值/均值探测下会被还原至 ~1–5% 误差，高敏或已知明文场景必须切换 PAPILLON 符号委派或 Strict 模式。"
+      "视频 S15 口播中的「六大行业零样本满分防误伤」已正式撤回并修正：原 48 条跨行业集在 Gen 6–9 历经多轮针对性规则/白名单迭代，应诚实归类为「内部跨行业迭代回归集」，而非无偏零样本盲测。",
+      "视频 S17 口播中的旧 V3.3 Windows 实测口径（4.4ms / 81 项测试）已升级为 V3.5 4-vCPU Linux 实测全口径（见下表 `v35_current_metrics_reference` 及 `benchmarks/report_latest.json`）：后端自动化测试增至 130/130 pytest，新增前端 18/18 Vitest，安全回归增至 71/71。",
+      "视频 S13 提及截图拦截：现行网关默认 `multimodal_image_guard=audit`（审计记 `multimodal_image_unscanned`），高保密租户切 `block` 实现入口 HTTP 403 拦截；且 V3.5 新增 Pillow 完整解码验伪防伪造 GIF89a/PNG 尾附偷渡。",
+      "全面补齐 1,043 条第三方真实公网语料留出集（benchmarks/real_web_thirdparty_eval.json），如实披露内置英文 PII 召回 27–60%、历史快照中文维基 50% 软保形误报及 Presidio 插件在 arXiv/FinGPT 上的误报权衡。",
+      "修正跨会话差分探测数学口径：即使 V3.5 扩展至 4 位高精度因子池（>15,600 / 2,602）与 30,000+ CSPRNG 假名，静态重复数值在 30–200 次跨会话极值/均值探测下仍会被还原至 ~1–5% 误差，高敏或已知明文场景必须切换 PAPILLON 符号委派或 Strict 模式。"
     ],
-    "v34_major_upgrades_beyond_video": [
-      "SessionVault SQLite WAL 全面升级 AES-256-GCM 静态加密（enc:v1:，磁盘零明文）与多进程冷启动锁重试；审计日志对所有 CLOAK 请求零明文商密落盘。",
-      "KnowledgeBaseStore 真正持久化至 SQLite WAL（kb_entries + 单调版本号），支持多 Worker 自动热同步。",
-      "OpenAI /v1/chat/completions 与 Anthropic /v1/messages 真打通 tools/tool_calls/tool_use/tool_result 与真实 usage，新增多轮对话指纹自动会话绑定。",
-      "封堵 8 类编码/密文偷渡绕过（支持 3 层递归解码与加密 PDF 拦截）、修复 JSON/Excel/CSV 泄露与 Zip Bomb，100 行 CSV 脱敏由 1,934 ms 降至 ~31 ms。",
-      "后端拆分为 backend/app/routes/* 模块化路由（main.py 170 行），前端拆解 4 个千行页面并升级 Markdown 表格/代码块，新增 MIT LICENSE、Dockerfile、docker-compose.yml、GitHub Actions CI 及 98/98 自动化 pytest。"
+    "v35_major_upgrades_beyond_video": [
+      "新增 Shadow 影子审计模式（全量检测并落库 shadow_would_action，返回 PASS 透传）与单调严格度门控（客户端 Header 无法降级全局 strict/block）。",
+      "检测引擎全面加固：5 层递归编码防偷渡（1 字符 . 后缀、Pillow 验伪防伪造 GIF、Base32/85/Gzip/JSON \\uXXXX/HTML/36 诱饵/64B 密文/PDF /En#63rypt）、7 类 Unicode NFKC/同形字规范化（normalizer.py）、0.08ms 离线公开实体 Trie（public_entities.py 压降 OOD 年报/PCR/JD 误杀）、CJK ASCII 边界修复、BGE Tokenizer 小写化 [UNK]=0、英文工艺与口语 42个亿、异步 asyncio.to_thread 单调仲裁与跨轮 LRU 7.9× 加速。",
+      "办公文档网关新增未加密 .pdf（pypdf+zlib）与 .pptx 幻灯片脱敏，覆盖大小写无关 Sheet1.xml + 省略 <row r>、UTF-16/32 BOM、1,200 层迭代栈 JSON、零映射 CLOAK 自动升级 403 与 100 行 CSV <40ms。",
+      "密库密码学与流式还原升级：AES-256-GCM v2 AAD（enc:v2:<kid>: 绑定 session_id 杜绝跨行调包）+ PRISM_VAULT_KEYS_JSON 密钥环平滑轮换 + scrypt；StreamRestorer O(log K) 将 N=200/pct=15 从 5.31s 冻死降至 ~0.5-1.5ms；新增 JsonToolCallRestorer 原生支持 ensure_ascii=True \\uXXXX。",
+      "多租户 96-bit HMAC 会话隔离与 restore_token 一次性签发、PRISM_TRUSTED_PROXIES XFF 防伪、PRISM_CLIENT_KEYS、OpenAI tools/json_schema 入检 & /v1/embeddings、Anthropic document PDF 块、MCP 严格 404 TTL 会话、Audit 持久化单调 Counter + SHA-256 防篡改哈希链与 CSV/JSON 导出。",
+      "前端彻底移除 Apache ECharts 改用零依赖响应式 SVG 柱状图（BenchmarkPage 从 555.7 kB 瘦身 87.1% 至 71.8 kB），新增全局 401 Admin Token 登录弹窗、Shadow 三档切换与 4 套件 18/18 Vitest 自动化契约测试；后端 pytest 达 130/130 全绿。"
     ]
   },
-  "metrics_sync_verification": {
-    "main_125_strict_p95_ms": 4.4,
+  "v35_current_metrics_reference": {
+    "source_of_truth": "benchmarks/report_latest.json (V3.5.0)",
     "main_125_strict_f1": "100.00%",
-    "concurrency_16w_sustained_qps": 1001.3,
-    "non_rep_5doc_p95_ms": 73.62,
-    "cross_industry_48_f1": "100.00%",
-    "hot_reload_lift_pp": 90.0,
-    "automated_tests": "Windows 81/81 pytest + 4-vCPU Linux 81/81 pytest + 15 Playwright assertions"
+    "main_125_strict_p95_ms": 10.75,
+    "long_doc_60k_p95_ms": 94.39,
+    "non_rep_5doc_p95_ms": 87.97,
+    "diverse_32para_zero_cue_recall": "10/10 (100.00%)",
+    "diverse_32para_p95_ms": 64.22,
+    "concurrency_4w_qps": 245.3,
+    "concurrency_4w_p95_ms": 35.99,
+    "backend_pytest": "130/130 passed (98 V3.4 + 32 V3.5 red-team remediation tests)",
+    "frontend_vitest": "18/18 passed (4 suites, BenchmarkPage 71.80 kB zero-ECharts SVG)",
+    "v35_security_regression_audit": "71/71 passed (csv100=27.20 ms, StreamRestorer N=200=1.341 ms)",
+    "note": "Exact live latency/QPS/cost values are dynamically synchronized in README.md and docs/PrismGuard_V35_作品说明书.pdf directly from benchmarks/report_latest.json (zero stale V3.3 4.4ms / 1001.3 QPS / 81/81 claims)."
   },
-  "pdf_manual_verified_outline": [
+  "pdf_manual_v35_verified_outline": [
     {
       "slide": 1,
-      "title": "PrismGuard（棱镜护盾）V3.3 封面 · 全协议企业大模型隐私安全网关"
+      "title": "PrismGuard（棱镜护盾）V3.5 封面 · 纯 CPU <100ms 全协议企业大模型隐私安全网关"
     },
     {
       "slide": 2,
-      "title": "PrismGuard V3.3 · 痛点洞察与五层纵深架构"
+      "title": "PrismGuard V3.5 · 企业痛点洞察、Shadow 影子模式与五层纵深入口架构"
     },
     {
       "slide": 3,
-      "title": "PrismGuard V3.3 · 核心突破 ① 意图自适应同量级台阶守护"
+      "title": "PrismGuard V3.5 · 4 位高精度保形、AES-GCM v2 AAD 密钥环与 0.5ms 异步流式解冻"
     },
     {
       "slide": 4,
-      "title": "PrismGuard V3.3 · 核心突破 ② PAPILLON 粗量级符号委派"
+      "title": "PrismGuard V3.5 · 红队全项攻防实证（编码/Unicode/公开实体 Trie/未加密 PDF & PPTX/边界安全）"
     },
     {
       "slide": 5,
-      "title": "PrismGuard V3.3 · 核心突破 ③ 单调安全骨架仲裁（根治 AI 幻觉漏放）"
+      "title": "PrismGuard V3.5 · 全协议零偷渡生态与去 ECharts 轻量控制台（71.8 kB + Vitest 18/18）"
     },
     {
       "slide": 6,
-      "title": "PrismGuard V3.3 · 全协议生态、文档附件脱敏与多模态图像守卫"
+      "title": "PrismGuard V3.5 · 内部回归基线对照、真 0-Cue 长文压测与 4-vCPU 多进程扩容建议"
     },
     {
       "slide": 7,
-      "title": "PrismGuard V3.3 · 四方同集、跨行业盲测与边界透明披露"
+      "title": "PrismGuard V3.5 · 1,043 条第三方真实公网留出评测与严格数学威胁模型"
     },
     {
       "slide": 8,
-      "title": "PrismGuard V3.3 · 开源合规声明、个人原创贡献与一键验收指南"
+      "title": "PrismGuard V3.5 · 开源合规声明、AI 工具边界与评委 3 步快速验收"
     }
   ],
   "media_metadata": {

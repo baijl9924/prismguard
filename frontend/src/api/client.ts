@@ -1,7 +1,11 @@
 import {
   ArbiterMode,
+  AuditLogQuery,
   AuditMetrics,
   AuditRecord,
+  AuthStatusResponse,
+  ClientOs,
+  DecisionAction,
   DocCloakResponse,
   EnginesStatusResponse,
   HealthResponse,
@@ -17,6 +21,28 @@ import {
 import { BenchmarkReport, ThirdPartyBenchmarkReport } from '../components/benchmark/types'
 
 const ADMIN_TOKEN_KEY = 'prismguard_admin_token'
+const LEGACY_ADMIN_TOKEN_KEY = 'X-PrismGuard-Admin-Token'
+
+export type AuthRequiredListener = (detail?: string) => void
+
+const authRequiredListeners = new Set<AuthRequiredListener>()
+
+export function subscribeAuthRequired(listener: AuthRequiredListener): () => void {
+  authRequiredListeners.add(listener)
+  return () => {
+    authRequiredListeners.delete(listener)
+  }
+}
+
+export function emitAuthRequired(detail?: string): void {
+  for (const listener of authRequiredListeners) {
+    try {
+      listener(detail)
+    } catch {
+      // keep listener bus resilient
+    }
+  }
+}
 
 export class ApiError extends Error {
   status: number
@@ -37,7 +63,7 @@ export function getAdminToken(): string | null {
     if (typeof window === 'undefined' || !window.sessionStorage) return null
     return (
       window.sessionStorage.getItem(ADMIN_TOKEN_KEY) ||
-      window.sessionStorage.getItem('X-PrismGuard-Admin-Token') ||
+      window.sessionStorage.getItem(LEGACY_ADMIN_TOKEN_KEY) ||
       null
     )
   } catch {
@@ -50,8 +76,10 @@ export function setAdminToken(token: string | null): void {
     if (typeof window === 'undefined' || !window.sessionStorage) return
     if (token && token.trim()) {
       window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token.trim())
+      window.sessionStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY)
     } else {
       window.sessionStorage.removeItem(ADMIN_TOKEN_KEY)
+      window.sessionStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY)
     }
   } catch {
     // ignore storage restriction
@@ -67,32 +95,63 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers
 }
 
+function extractDetailFromBody(body: unknown, status: number): string {
+  if (body && typeof body === 'object') {
+    const obj = body as Record<string, unknown>
+    if (typeof obj.detail === 'string' && obj.detail.trim()) return obj.detail
+    if (typeof obj.message === 'string' && obj.message.trim()) return obj.message
+    if (obj.error && typeof obj.error === 'object') {
+      const errObj = obj.error as Record<string, unknown>
+      if (typeof errObj.message === 'string' && errObj.message.trim()) return errObj.message
+    }
+    if (typeof obj.reason === 'string' && obj.reason.trim()) return obj.reason
+  }
+  return `HTTP ${status}`
+}
+
 async function parseErrorDetail(res: Response): Promise<{ detail: string; body: unknown }> {
   try {
     const body = await res.json()
-    const detail =
-      body && typeof body === 'object' && 'detail' in body && body.detail
-        ? String((body as { detail: unknown }).detail)
-        : `HTTP ${res.status}`
-    return { detail, body }
+    return { detail: extractDetailFromBody(body, res.status), body }
   } catch {
     return { detail: `HTTP ${res.status}`, body: null }
   }
 }
 
-async function requestJson<T>(
-  url: string,
-  init: RequestInit = {},
-): Promise<T> {
+async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: buildHeaders(init.headers as Record<string, string> | undefined),
   })
   if (!res.ok) {
     const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) {
+      emitAuthRequired(detail)
+    }
     throw new ApiError(res.status, detail, body)
   }
   return (await res.json()) as T
+}
+
+// ---------------------------------------------------------------------------
+// Auth Status Probe (does NOT trigger 401 bus by itself)
+// ---------------------------------------------------------------------------
+
+export async function fetchAuthStatus(signal?: AbortSignal): Promise<AuthStatusResponse> {
+  const res = await fetch('/api/auth/status', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    throw new ApiError(res.status, detail, body)
+  }
+  const data = (await res.json()) as Partial<AuthStatusResponse>
+  return {
+    auth_required: Boolean(data.auth_required),
+    authenticated: Boolean(data.authenticated),
+    client_is_loopback: Boolean(data.client_is_loopback),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -139,12 +198,12 @@ export async function fetchBenchmarkThirdParty(
   }
   if (!res.ok) {
     const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) {
+      emitAuthRequired(detail)
+    }
     throw new ApiError(res.status, detail, body)
   }
   const data = (await res.json()) as ThirdPartyBenchmarkReport
-  if (data && data.available === false) {
-    return data
-  }
   return data
 }
 
@@ -194,21 +253,70 @@ export function resetKb(): Promise<{ total: number; reload: KBReloadStats }> {
 }
 
 // ---------------------------------------------------------------------------
-// Audit Logs & Metrics
+// Audit Logs, Search, Export & Metrics
 // ---------------------------------------------------------------------------
 
 export async function fetchAuditLogs(
-  limit = 16,
-  action?: string,
+  query: AuditLogQuery = {},
   signal?: AbortSignal,
 ): Promise<AuditRecord[]> {
-  const params = new URLSearchParams({ limit: String(limit) })
-  if (action && action !== 'ALL') params.set('action', action)
+  const params = new URLSearchParams()
+  params.set('limit', String(query.limit ?? 16))
+  if (query.action && query.action !== 'ALL') params.set('action', query.action)
+  if (query.q && query.q.trim()) params.set('q', query.q.trim())
+  if (query.risk_category && query.risk_category.trim()) {
+    params.set('risk_category', query.risk_category.trim())
+  }
+  if (typeof query.offset === 'number' && query.offset > 0) {
+    params.set('offset', String(query.offset))
+  }
   const data = await requestJson<{ logs?: AuditRecord[] }>(
     `/api/audit/logs?${params.toString()}`,
     { signal },
   )
   return Array.isArray(data.logs) ? data.logs : []
+}
+
+export async function exportAuditLogs(params: {
+  format: 'csv' | 'json'
+  action?: string
+  q?: string
+  risk_category?: string
+}): Promise<{ filename: string; size: number }> {
+  const qs = new URLSearchParams({ format: params.format })
+  if (params.action && params.action !== 'ALL') qs.set('action', params.action)
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.risk_category && params.risk_category.trim()) {
+    qs.set('risk_category', params.risk_category.trim())
+  }
+
+  const res = await fetch(`/api/audit/export?${qs.toString()}`, {
+    method: 'GET',
+    headers: buildHeaders(),
+  })
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) {
+      emitAuthRequired(detail)
+    }
+    throw new ApiError(res.status, detail, body)
+  }
+
+  const blob = await res.blob()
+  const disposition = res.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match?.[1] || `prismguard_audit_logs.${params.format}`
+
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+
+  return { filename, size: blob.size }
 }
 
 export function fetchAuditMetrics(signal?: AbortSignal): Promise<AuditMetrics> {
@@ -219,7 +327,7 @@ export function fetchAuditMetrics(signal?: AbortSignal): Promise<AuditMetrics> {
 // Console Streaming, Inspection, Cloak & Restore
 // ---------------------------------------------------------------------------
 
-export function openConsoleStream(
+export async function openConsoleStream(
   payload: {
     prompt: string
     session_id: string
@@ -229,12 +337,16 @@ export function openConsoleStream(
   },
   signal?: AbortSignal,
 ): Promise<Response> {
-  return fetch('/api/console/stream', {
+  const res = await fetch('/api/console/stream', {
     method: 'POST',
     signal,
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   })
+  if (res.status === 401) {
+    emitAuthRequired('控制台流式接口需要管理员令牌')
+  }
+  return res
 }
 
 export function inspectText(payload: {
@@ -258,6 +370,9 @@ export async function cloakText(payload: {
     body: JSON.stringify(payload),
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (res.status === 401) {
+    emitAuthRequired(extractDetailFromBody(data, res.status))
+  }
   return { status: res.status, ok: res.ok, data }
 }
 
@@ -265,22 +380,39 @@ export async function restoreText(payload: {
   session_id: string
   restore_token?: string
   text: string
-}): Promise<{ status: number; ok: boolean; data: Record<string, unknown> }> {
+}): Promise<{ status: number; ok: boolean; data: Record<string, unknown>; detail?: string }> {
   const res = await fetch('/api/v1/restore', {
     method: 'POST',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  return { status: res.status, ok: res.ok, data }
+  const detail = !res.ok ? extractDetailFromBody(data, res.status) : undefined
+  if (res.status === 401) {
+    emitAuthRequired(detail)
+  }
+  return { status: res.status, ok: res.ok, data, detail }
 }
 
 // ---------------------------------------------------------------------------
 // Integrations, MCP, Files & Multimodal Probes
 // ---------------------------------------------------------------------------
 
-export function fetchIntegrationSnippets(signal?: AbortSignal): Promise<SnippetsResponse> {
-  return requestJson<SnippetsResponse>('/api/integrations/snippets', { signal })
+export function fetchIntegrationSnippets(
+  options?: { origin?: string; os?: ClientOs },
+  signal?: AbortSignal,
+): Promise<SnippetsResponse> {
+  const params = new URLSearchParams()
+  const origin =
+    options?.origin ??
+    (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '')
+  if (origin) params.set('origin', origin)
+  if (options?.os) params.set('os', options.os)
+  const qs = params.toString()
+  return requestJson<SnippetsResponse>(
+    qs ? `/api/integrations/snippets?${qs}` : '/api/integrations/snippets',
+    { signal },
+  )
 }
 
 export async function mcpCall(
@@ -292,7 +424,62 @@ export async function mcpCall(
     body: JSON.stringify(payload),
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (res.status === 401) {
+    emitAuthRequired(extractDetailFromBody(data, res.status))
+  }
   return { status: res.status, ok: res.ok, data }
+}
+
+function isValidDecisionAction(val: unknown): val is DecisionAction {
+  return val === 'PASS' || val === 'CLOAK' || val === 'BLOCK'
+}
+
+/**
+ * Strictly distinguish policy 403 BLOCK from transport/validation errors (400/401/413/429/500).
+ * Non-OK responses without `{ action: 'BLOCK' }` on HTTP 403 are NEVER treated as green PASS!
+ */
+export function classifyFileCloakResponse(
+  status: number,
+  ok: boolean,
+  rawData: unknown,
+  fallbackFilename: string,
+): DocCloakResponse {
+  const obj =
+    rawData && typeof rawData === 'object' ? (rawData as Record<string, unknown>) : {}
+  const filename =
+    typeof obj.filename === 'string' && obj.filename.trim() ? obj.filename : fallbackFilename
+
+  // Explicit policy BLOCK on HTTP 403
+  if (status === 403 && obj.action === 'BLOCK') {
+    return {
+      ...(obj as unknown as DocCloakResponse),
+      action: 'BLOCK',
+      filename,
+      is_error: false,
+      http_status: status,
+    }
+  }
+
+  // Normal HTTP 2xx with a valid gateway verdict action
+  if (ok && isValidDecisionAction(obj.action)) {
+    return {
+      ...(obj as unknown as DocCloakResponse),
+      action: obj.action,
+      filename,
+      is_error: false,
+      http_status: status,
+    }
+  }
+
+  // Any 400 / 401 / 413 / 422 / 429 / 500 or non-BLOCK 403 or missing action -> Error Card
+  const detail = extractDetailFromBody(obj, status)
+  return {
+    filename,
+    is_error: true,
+    detail,
+    reason: detail,
+    http_status: status,
+  }
 }
 
 export async function cloakFile(file: File): Promise<DocCloakResponse> {
@@ -303,8 +490,12 @@ export async function cloakFile(file: File): Promise<DocCloakResponse> {
     headers: buildHeaders(),
     body: fd,
   })
-  const data = (await res.json().catch(() => ({ action: 'BLOCK', filename: file.name }))) as DocCloakResponse
-  return { ...data, http_status: res.status }
+  const raw = await res.json().catch(() => null)
+  const classified = classifyFileCloakResponse(res.status, res.ok, raw, file.name)
+  if (res.status === 401) {
+    emitAuthRequired(classified.detail)
+  }
+  return classified
 }
 
 export async function cloakFileInline(
@@ -316,8 +507,12 @@ export async function cloakFileInline(
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ filename, content_text: contentText }),
   })
-  const data = (await res.json().catch(() => ({ action: 'BLOCK', filename }))) as DocCloakResponse
-  return { ...data, http_status: res.status }
+  const raw = await res.json().catch(() => null)
+  const classified = classifyFileCloakResponse(res.status, res.ok, raw, filename)
+  if (res.status === 401) {
+    emitAuthRequired(classified.detail)
+  }
+  return classified
 }
 
 export async function probeMultimodalImageBlock(fakePngDataUrl: string): Promise<{
@@ -344,10 +539,13 @@ export async function probeMultimodalImageBlock(fakePngDataUrl: string): Promise
       ],
     }),
   })
-  const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } }
+  const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; detail?: string }
+  if (res.status === 401) {
+    emitAuthRequired(data?.detail || data?.error?.message)
+  }
   return {
     status: res.status,
     decision: res.headers.get('X-PrismGuard-Decision') || (res.status === 403 ? 'BLOCK' : 'PASS'),
-    message: data?.error?.message || JSON.stringify(data),
+    message: data?.error?.message || data?.detail || JSON.stringify(data),
   }
 }

@@ -1,4 +1,4 @@
-"""L1 Ultra-Fast Scanner (<2ms): Case-Insensitive Aho-Corasick + Canonical Pass + Per-Paragraph Dimension-Aware Regex."""
+"""L1 Ultra-Fast Scanner (<2ms): Case-Insensitive Aho-Corasick + Unified Normalizer + Per-Paragraph Dimension-Aware Regex."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import ahocorasick
 
 from app.engine.kb_store import KnowledgeBaseStore
+from app.engine.normalizer import normalize_canonical, normalize_canonical_if_changed
 from app.engine.oss_detectors import scan_structured_secrets
 from app.schemas import HitSpan
 
@@ -17,25 +18,101 @@ from app.schemas import HitSpan
 # --- Pre-compiled dimension-aware regexes ---
 
 # 1. Physical nonlinear process / fabrication / clinical-R&D quantities (irreversible -> strong BLOCK signal)
+#    V3.5: Case-insensitive + English fab/bio/chip units; `(?<![A-Za-z0-9.%])` blocks `%20sccm` URL-encoding misfire!
 PROCESS_UNIT_RE = re.compile(
-    r"(?P<num>\d+(?:\.\d+)?)\s*"
-    r"(?P<unit>℃|°C|nm|μm|um|sccm|mTorr|Torr|mbar|kPa|MPa|Pa|Ω/sq|ohm/sq|mg/片|mJ/cm²|mJ/cm2|cm⁻³|cm-3|rpm|pH)"
+    r"(?<![A-Za-z0-9.%])(?P<num>\d+(?:\.\d+)?)\s*"
+    r"(?P<unit>℃|°C/min|℃/min|°C|deg/min|ohms?/square|ohms?/sq|Ω/sq|mJ/cm²|mJ/cm2|cm⁻³|cm-3|mg/片|angstroms?|Å|mTorr|Torr|mbar|sccm|kPa|MPa|Pa|μm|um|nm|nM|ps|g/L|rpm|pH|C)"
+    r"(?![A-Za-z])",
+    re.IGNORECASE,
 )
 
-PROCESS_CONTEXT_RE = re.compile(
-    r"(扩散|硼扩|磷扩|退火|烧结|钝化膜?|镀膜|氧化层|隧穿|多晶硅|掺杂|浆料|银浆|玻璃粉|湿重|方阻|温区|气体流量|气体配比|沉积气压|沉积|激光开槽|配方|配比|工艺卡|工艺参数|中试线|试制车间|LPCVD|PECVD|ALD|LECO|SE激光|TOPCon\s*5|"
+# Split CJK (no re.IGNORECASE -> 70x faster C-level prefix table!) and lowercase-ASCII EN (no re.IGNORECASE, run on para_low!)
+_PROCESS_CONTEXT_CN_RE = re.compile(
+    r"(扩散|硼扩|磷扩|退火|烧结|钝化膜?|镀膜|氧化层|隧穿|多晶硅|掺杂|浆料|银浆|玻璃粉|湿重|方阻|温区|气体流量|气体配比|沉积气压|沉积|激光开槽|配方|配比|工艺卡|工艺参数|中试线|试制车间|SE激光|"
     r"光刻|曝光剂量|显影液|套刻|刻蚀|蚀刻|晶圆|光刻胶|原子层沉积|合成路线|催化剂|偶联工艺|生物标志物|分层阈值|反应釜|固态电解质|干法电极|涂布|窑炉|压实密度|热处理|合金配方|射频校准|超材料)"
 )
+_PROCESS_CONTEXT_EN_TERMS: tuple[tuple[str, bool], ...] = (
+    # (lowercase_term, require_ascii_word_boundary)
+    ("lpcvd", True),
+    ("pecvd", True),
+    ("ald", True),
+    ("leco", True),
+    ("topcon", True),
+    ("wafer", True),
+    ("boron diffusion", True),
+    ("boron tube", True),
+    ("phosphorus diffusion", True),
+    ("tunnel oxide", True),
+    ("bbr3", True),
+    ("pocl3", True),
+    ("voc", True),
+    ("sheet resistance", True),
+    ("fab", True),
+    ("ramp rate", True),
+    ("poly-si", True),
+    ("polysi", True),
+    ("passivation", True),
+    ("annealing", True),
+    ("sintering", True),
+    ("lithography", True),
+    ("etching", True),
+    ("deposition", True),
+    ("doping", True),
+    ("epitaxy", True),
+    ("sputtering", True),
+    ("metallization", True),
+    ("silver paste", True),
+    ("process card", True),
+    ("chamber pressure", True),
+    ("gas flow", True),
+)
+_PROCESS_CONTEXT_EN_AUTO = ahocorasick.Automaton()
+for _en_term, _req_b in _PROCESS_CONTEXT_EN_TERMS:
+    _PROCESS_CONTEXT_EN_AUTO.add_word(_en_term, (_en_term, len(_en_term), _req_b))
+_PROCESS_CONTEXT_EN_AUTO.make_automaton()
 
-# Confidential / proprietary intent cues (benign action words like 翻译成英文/培训讲义/操作清单 removed in V3.4!)
-CONFIDENTIAL_INTENT_RE = re.compile(
+
+def _is_ascii_word(ch: str) -> bool:
+    return ("a" <= ch <= "z") or ("0" <= ch <= "9") or ch == "_"
+
+
+def _find_en_process_terms(para_low: str, limit: int = 4) -> list[str]:
+    found: list[str] = []
+    n = len(para_low)
+    for end_idx, (term, tlen, req_b) in _PROCESS_CONTEXT_EN_AUTO.iter(para_low):
+        s_idx = end_idx - tlen + 1
+        e_excl = end_idx + 1
+        if req_b:
+            if s_idx > 0 and _is_ascii_word(para_low[s_idx - 1]):
+                continue
+            if e_excl < n and _is_ascii_word(para_low[e_excl]):
+                continue
+        found.append(term)
+        if len(found) >= limit:
+            break
+    return found
+
+
+# Exported unified pattern for callers that inspect PROCESS_CONTEXT_RE directly
+PROCESS_CONTEXT_RE = _PROCESS_CONTEXT_CN_RE
+
+# Confidential / proprietary intent cues (split CJK fast path + lowercase-ASCII EN fast path)
+_CONF_INTENT_CN_RE = re.compile(
     r"(内部|机密|绝密|保密|未公开|未披露|尚未揭盲|未揭盲|私下|暗折|刚定型|试制车间|中试线|产线|实验室刚|研发部|切勿外传|严禁外传|别外传|闭门|非公开|外协|代工|外部CRO)"
 )
-
-# Strong secrecy / non-public cues that override public textbook constant exemptions (excludes bare org noun 研发部/产线)
-STRONG_CONF_INTENT_RE = re.compile(
+_STRONG_CONF_CN_RE = re.compile(
     r"(内部|机密|绝密|保密|未公开|未披露|尚未揭盲|未揭盲|私下|暗折|刚定型|试制车间|中试线|实验室刚|切勿外传|严禁外传|别外传|闭门|非公开|外协|代工|外部CRO)"
 )
+_EXPLICIT_SECRECY_CN_RE = re.compile(
+    r"(机密|绝密|保密|未公开|未披露|尚未揭盲|未揭盲|私下|暗折|刚定型|试制车间|实验室刚|切勿外传|严禁外传|别外传|闭门|非公开|外协|代工|外部CRO)"
+)
+_CONF_INTENT_EN_LOW_RE = re.compile(
+    r"(?:do\s+not\s+share|don't\s+share|outside\s+the\s+fab|confidential|proprietary|internal\s+only|"
+    r"trade\s+secret|strictly\s+internal|do\s+not\s+distribute|undisclosed|non-public|under\s+nda)",
+    re.ASCII,
+)
+CONFIDENTIAL_INTENT_RE = _CONF_INTENT_CN_RE
+STRONG_CONF_INTENT_RE = _STRONG_CONF_CN_RE
 
 # Public standard test condition (STC: 25℃, 1000W/m2, AM1.5) & universal physics/optical wavelength constants
 PUBLIC_STC_RE = re.compile(r"(STC|标准测试条件|室温|环境温度|25\s*℃|25\s*°C|AM1\.5)")
@@ -44,14 +121,21 @@ PUBLIC_OPTICAL_CONTEXT_RE = re.compile(
     r"(?:ArF|KrF|EUV|EUVL|DUV|i-?line|深紫外|极紫外|浸没|光刻|波长|光子|发射光谱|光纤|wavelength|lithography)",
     re.IGNORECASE,
 )
+# Public semiconductor foundry marketing node names (e.g. TSMC 3nm/5nm revenue disclosure)
+PUBLIC_FOUNDRY_NODE_VALS = {"2", "3", "4", "5", "6", "7", "10", "12", "14", "16", "22", "28", "40", "45", "65", "90"}
+PUBLIC_FOUNDRY_NODE_CONTEXT_RE = re.compile(
+    r"(?:先进制程|制程|工艺节点|先进节点|工艺代|晶圆收入|代工|process\s+node|foundry\s+node)",
+    re.IGNORECASE,
+)
 
 # 2. Linear scalable financial quantities (longest unit first, preserving exact whitespace separator)
+#    V3.5: Never capture range hyphen (`80万-120万元`) as negative sign; support colloquial CN units (`个亿`, `万块`, `块/W`)
 FINANCE_NUM_RE = re.compile(
     r"(?<![A-Za-z0-9_.])"
-    r"(?P<sign>-?)"
+    r"(?:(?<![0-9万亿千百元块美欧瓦])(?P<sign>-))?"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?P<sep>\s*)"
-    r"(?P<unit>亿元人民币|亿元|万元人民币|万元|千元|亿美元|百万美元|万美元|美分/W|美分/瓦|USD/W|元/W|元/瓦|美元|欧元|人民币|元)"
+    r"(?P<unit>亿元人民币|亿元|个亿|万元人民币|万元|万块|千元|亿美元|百万美元|万美元|美分/W|美分/瓦|USD/W|元/W|元/瓦|块/W|块/瓦|美元|欧元|人民币|元)"
     r"(?![A-Za-z%‰])"
 )
 
@@ -61,20 +145,113 @@ IMMUNE_NUM_RE = re.compile(
     r"(?P<unit>%|‰|个百分点|百分点|倍|年|月|日|GW|MW|kW|mm)"
 )
 
-# 4. Traditional PII & High-Entropy Secrets (basic patterns; GB 11643 CN ID, Luhn Card, PEM/DSN/JWT & Entropy handled in oss_detectors)
+# 4. Traditional PII & API Key Secrets (V3.5: ASCII boundaries instead of `\b`, defeating CJK-adjacent bypass!)
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("CREDENTIAL_API_KEY", re.compile(r"\b(?:sk-[A-Za-z0-9]{16,}|oc_sk_[A-Za-z0-9_\-]{12,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,})\b")),
+    (
+        "CREDENTIAL_API_KEY",
+        re.compile(
+            r"(?<![A-Za-z0-9_])(?:sk-[A-Za-z0-9]{16,}|oc_sk_[A-Za-z0-9_\-]{12,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,})(?![A-Za-z0-9_])"
+        ),
+    ),
     ("PII_PHONE_CN", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
-    ("PII_EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    (
+        "PII_EMAIL",
+        re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9_])"),
+    ),
 ]
 
 INTERNAL_FINANCE_CONTEXT_RE = re.compile(
     r"(未公开|未披露|内部|机密|保密|底价|特批|返点|返利|折让|出货底线|快报|预测|测算|预算|报价|单瓦|毛利|净利|回款|议价|锁量|折扣|Q[1-4]|环比|同比|违约金|合同额|框架合同|账期|滞港费|授信|采购额|赔付|预付款|总包额|转移定价)"
 )
 
-PUBLIC_REPORT_EXEMPT_RE = re.compile(
-    r"(公开年报|已公告|上市公司年报|教科书|原理|公式|定义|怎么计算|如何计算|科普|什么是|区别是什么|基础知识|基础原理|入门知识)"
+# Non-public disclosure negation cues (split CJK fast path + ASCII/EN fast path)
+_NON_PUBLIC_DISCLOSURE_CN_RE = re.compile(
+    r"(?:还没(?:对外)?(?:披露|公告|发布)|尚未(?:对外)?(?:披露|公告|发布)|未(?:公开|披露|公告|发公告|发布)|"
+    r"(?:财报|年报|季报|业绩)(?:披露|公告|发布)前|内部|机密|绝密|保密|私下|暗折|底价|返点|特批|摸底|快报|预测|测算|预算)"
 )
+
+PUBLIC_REPORT_EXEMPT_RE = re.compile(
+    r"(公开年报|已公告|已公开|公开发布|公开报道|公开披露|公开产品|公开资料|公开信息|公开技术教材|技术教材|公开教材|公开统计|上市公司年报|教科书|原理|公式|定义|怎么计算|如何计算|科普|什么是|区别是什么|基础知识|基础原理|入门知识|技术博客|科普博客|实验手册|操作指南|教程|综述|维基百科|ESG报告|"
+    r"总部位于|成立于\d{4}年|简称|展会期间|展台|官网)"
+)
+_PUBLIC_ACADEMIC_EN_LOW_RE = re.compile(
+    r"(?:shockley-queisser|photovoltaic|solar\s+cell|researchers|university|laboratory|"
+    r"theoretical\s+maximum|analytical\s+model|arxiv|proceedings|et\s+al\.|wikipedia|public\s+report)",
+    re.ASCII,
+)
+
+_PUBLIC_FIN_DISC_CN_RE = re.compile(
+    r"(?:公开年报|已公告|已公开|公开发布|公开报道|公开披露|上市公司年报|年度报告|季度报告|业绩报告|业绩公告|ESG报告|招股书|"
+    r"(?:20\d{2}\s*(?:年报|财报|季报))|"
+    r"(?:20\d{2}\s*(?:年|年度|Q[1-4])\s*(?:年报|财报|季报|营收|业绩|出货量))|出货量\s*\d)"
+)
+# Fast C-level Aho-Corasick for English benign/confidential context keywords (eliminates 12ms regex sweep on 60K docs!)
+_EN_CTX_AUTO = ahocorasick.Automaton()
+for _kw, _tag in [
+    ("do not share", "conf"),
+    ("don't share", "conf"),
+    ("outside the fab", "conf"),
+    ("confidential", "conf"),
+    ("proprietary", "conf"),
+    ("internal only", "conf"),
+    ("trade secret", "conf"),
+    ("strictly internal", "conf"),
+    ("do not distribute", "conf"),
+    ("undisclosed", "conf"),
+    ("non-public", "conf"),
+    ("under nda", "conf"),
+    ("annual report", "pub_fin"),
+    ("10-k", "pub_fin"),
+    ("10-q", "pub_fin"),
+    ("earnings release", "pub_fin"),
+    ("press release", "pub_fin"),
+    ("pcr", "bio"),
+    ("dna", "bio"),
+    ("rna", "bio"),
+    ("primer", "bio"),
+    ("plasmid", "bio"),
+    ("electrophoresis", "bio"),
+    ("job description", "hr"),
+    ("responsibilities", "hr"),
+    ("qualifications", "hr"),
+    ("shockley-queisser", "pub_acad"),
+    ("photovoltaic", "pub_acad"),
+    ("solar cell", "pub_acad"),
+    ("researchers", "pub_acad"),
+    ("university", "pub_acad"),
+    ("laboratory", "pub_acad"),
+    ("theoretical maximum", "pub_acad"),
+    ("analytical model", "pub_acad"),
+    ("arxiv", "pub_acad"),
+    ("proceedings", "pub_acad"),
+    ("et al.", "pub_acad"),
+    ("wikipedia", "pub_acad"),
+    ("public report", "pub_acad"),
+]:
+    _EN_CTX_AUTO.add_word(_kw, (_kw, len(_kw), _tag))
+_EN_CTX_AUTO.make_automaton()
+
+_BIO_LAB_CN_RE = re.compile(r"(?:引物|分子生物学|细胞培养|质粒|凝胶电泳|扩增|测序|基因工程)")
+_HR_JD_CN_RE = re.compile(
+    r"(?:岗位职责|任职要求|职位描述|招聘启事|诚聘|热招|社招|校招|年薪\s*\d|薪资范围|简历投递|应聘|福利待遇|"
+    r"招聘[^\n]{0,16}(?:工程师|总监|经理|专家|主管|研究员))"
+)
+_HAS_ASCII_ALPHA_RE = re.compile(r"[A-Za-z]{3,}", re.ASCII)
+
+
+def _scan_en_ctx_tags(para_low: str) -> set[str]:
+    tags: set[str] = set()
+    n = len(para_low)
+    for end_idx, (kw, klen, tag) in _EN_CTX_AUTO.iter(para_low):
+        s_idx = end_idx - klen + 1
+        e_excl = end_idx + 1
+        if klen <= 4:  # enforce ASCII word boundary on short tokens like pcr/dna/rna/10-k/10-q
+            if s_idx > 0 and _is_ascii_word(para_low[s_idx - 1]):
+                continue
+            if e_excl < n and _is_ascii_word(para_low[e_excl]):
+                continue
+        tags.add(tag)
+    return tags
 
 
 @dataclass
@@ -95,26 +272,12 @@ class L1ScanOutput:
     elapsed_ms: float = 0.0
 
 
-# Zero-width / BiDi / variation-selector / invisible smuggling characters stripped during canonical scan
-_ZW_RE = re.compile(
-    r"[\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u034f\ufe00-\ufe0f]"
-)
-_ZW_CHAR_SET: frozenset[str] = frozenset(
-    [
-        "\u180e",
-        "\ufeff",
-        "\u00ad",
-        "\u034f",
-        *(chr(c) for c in range(0x200B, 0x2010)),
-        *(chr(c) for c in range(0x202A, 0x202F)),
-        *(chr(c) for c in range(0x2060, 0x206A)),
-        *(chr(c) for c in range(0xFE00, 0xFE10)),
-    ]
-)
 _MD_EMPH_CHARS = frozenset("*_~")
 _SPACE_CHARS = frozenset(" \t\u3000")
+_NEEDS_MD_CJK_STRIP_RE = re.compile(r"[*_~]|[\u4e00-\u9fff][ \t\u3000]+[\u4e00-\u9fff]")
 _PARA_RE = re.compile(r"[^\n]+")
 _HAS_DIGIT_RE = re.compile(r"\d")
+_HAS_UPPER_ASCII_RE = re.compile(r"[A-Z]")
 
 
 def _is_cjk(ch: str) -> bool:
@@ -130,16 +293,8 @@ def _safe_lower_1to1(s: str) -> str:
 
 
 def _strip_zw_with_map(text: str) -> tuple[str, list[int] | None]:
-    if not _ZW_RE.search(text):
-        return text, None
-    chars: list[str] = []
-    idx_map: list[int] = []
-    for i, ch in enumerate(text):
-        if ch in _ZW_CHAR_SET:
-            continue
-        chars.append(ch)
-        idx_map.append(i)
-    return "".join(chars), idx_map
+    """Unified V3.5 canonical normalizer wrapper (preserves legacy import contract for scaler.py)."""
+    return normalize_canonical_if_changed(text)
 
 
 def _build_md_cjk_canon_with_map(
@@ -148,7 +303,7 @@ def _build_md_cjk_canon_with_map(
 ) -> tuple[str, list[int] | None]:
     """Secondary canonical pass: strip Markdown emphasis (`*`, `_`, `~`) and intra-CJK spaces
     with exact index mapping back to the original input text."""
-    if not any(c in scan_text for c in ("*", "_", "~", " ", "\t", "\u3000")):
+    if _NEEDS_MD_CJK_STRIP_RE.search(scan_text) is None:
         return scan_text, base_idx_map
 
     n = len(scan_text)
@@ -162,7 +317,6 @@ def _build_md_cjk_canon_with_map(
             changed = True
             continue
         if ch in _SPACE_CHARS and last_kept_is_cjk:
-            # Look ahead past consecutive spaces and Markdown emphasis to see if next real char is CJK
             j = i + 1
             while j < n and (scan_text[j] in _SPACE_CHARS or scan_text[j] in _MD_EMPH_CHARS):
                 j += 1
@@ -202,7 +356,7 @@ class L1Scanner:
         count = 0
         for entry in self._kb.list_entries():
             if entry.category in {"process_term", "customer_entity", "project_code", "finance_trigger"}:
-                key = _safe_lower_1to1(entry.text)
+                key = _safe_lower_1to1(normalize_canonical(entry.text))
                 if not key:
                     continue
                 auto.add_word(key, (entry.category, entry.text, entry.note, len(key)))
@@ -231,7 +385,7 @@ class L1Scanner:
         if not candidate_text:
             return []
         orig_len = len(orig_text)
-        lower_text = _safe_lower_1to1(candidate_text)
+        lower_text = _safe_lower_1to1(candidate_text) if _HAS_UPPER_ASCII_RE.search(candidate_text) else candidate_text
         raw_matches: list[tuple[int, int, str, str, str]] = []
         for end_idx, (cat, _word, note, key_len) in auto.iter(lower_text):
             start_idx = end_idx - key_len + 1
@@ -239,7 +393,6 @@ class L1Scanner:
         if not raw_matches:
             return []
 
-        # Longest span first, then earliest start
         raw_matches.sort(key=lambda m: (-(m[1] - m[0]), m[0]))
         local_selected: list[HitSpan] = []
         for s, e, cat, _word, note in raw_matches:
@@ -268,15 +421,14 @@ class L1Scanner:
         self._ensure_fresh_kb()
         out = L1ScanOutput()
 
-        scan_text, idx_map = _strip_zw_with_map(text)
+        scan_text, idx_map = normalize_canonical_if_changed(text)
         orig_len = len(text)
         canon_text, canon_idx_map = _build_md_cjk_canon_with_map(scan_text, idx_map)
 
         with self._lock:
             auto = self._automaton
 
-        # 1. Case-insensitive Aho-Corasick multi-pattern scan:
-        #    Pass 1A on zero-width/BiDi-stripped text; Pass 1B on Markdown-emphasis & intra-CJK-space canonical text
+        # 1. Case-insensitive Aho-Corasick multi-pattern scan (normalized + MD/CJK-space canonical)
         if auto is not None and scan_text:
             ac_occupied: list[tuple[int, int]] = []
             ac_hits = self._run_ac_pass(auto, scan_text, idx_map, text, ac_occupied)
@@ -293,7 +445,7 @@ class L1Scanner:
                 elif span.category == "finance_trigger":
                     out.finance_trigger_hits.append(span)
 
-        # 2. Linear scalable financial quantities (zero-width/BiDi immune via canonical scan_text)
+        # 2. Linear scalable financial quantities (Unicode-normalized, range-hyphen safe, colloquial units)
         has_digits = bool(_HAS_DIGIT_RE.search(scan_text))
         out.has_finance_context = bool(
             INTERNAL_FINANCE_CONTEXT_RE.search(scan_text)
@@ -313,7 +465,7 @@ class L1Scanner:
                 out.finance_num_hits.append(span)
                 out.hits.append(span)
 
-        # 3. Credentials, high-entropy tokens, & checksum-verified PII (L0 hard-locked, zero-width/BiDi immune)
+        # 3. Credentials, high-entropy tokens, & checksum-verified PII (L0 hard-locked, Unicode-normalized & CJK-safe)
         sec_seen: list[tuple[int, int]] = []
         for label, pat in SECRET_PATTERNS:
             if label == "PII_EMAIL" and "@" not in scan_text:
@@ -340,12 +492,14 @@ class L1Scanner:
                 else:
                     out.pii_hits.append(span)
 
-        struct_out = scan_structured_secrets(scan_text, entropy_enabled=entropy_enabled)
+        struct_out = scan_structured_secrets(scan_text, entropy_enabled=entropy_enabled, already_normalized=True)
         for span in struct_out.credential_hits:
             os_, oe_ = _map_span(span.start, span.end, idx_map, orig_len)
             if any(not (oe_ <= s_ or os_ >= e_) for s_, e_ in sec_seen):
                 continue
-            mapped = span.model_copy(update={"start": os_, "end": oe_, "text": text[os_:oe_] if idx_map is not None else span.text})
+            mapped = span.model_copy(
+                update={"start": os_, "end": oe_, "text": text[os_:oe_] if idx_map is not None else span.text}
+            )
             sec_seen.append((os_, oe_))
             out.credential_hits.append(mapped)
             out.hits.append(mapped)
@@ -353,13 +507,35 @@ class L1Scanner:
             os_, oe_ = _map_span(span.start, span.end, idx_map, orig_len)
             if any(not (oe_ <= s_ or os_ >= e_) for s_, e_ in sec_seen):
                 continue
-            mapped = span.model_copy(update={"start": os_, "end": oe_, "text": text[os_:oe_] if idx_map is not None else span.text})
+            mapped = span.model_copy(
+                update={"start": os_, "end": oe_, "text": text[os_:oe_] if idx_map is not None else span.text}
+            )
             sec_seen.append((os_, oe_))
             out.pii_hits.append(mapped)
             out.hits.append(mapped)
 
         # 4. Per-paragraph physical process unit & confidential intent evaluation
-        #    (Eliminates cross-paragraph global poisoning across concatenated benign textbook paragraphs!)
+        # Document-level fast C-regex prechecks avoid 1,000+ redundant per-paragraph regex sweeps on long docs!
+        doc_has_canon_diff = canon_text != scan_text
+        doc_has_ascii = bool(_HAS_ASCII_ALPHA_RE.search(scan_text))
+        doc_has_proc_cn = bool(
+            _PROCESS_CONTEXT_CN_RE.search(scan_text)
+            or (doc_has_canon_diff and _PROCESS_CONTEXT_CN_RE.search(canon_text))
+        )
+        doc_has_conf_cn = bool(
+            _CONF_INTENT_CN_RE.search(scan_text)
+            or (doc_has_canon_diff and _CONF_INTENT_CN_RE.search(canon_text))
+        )
+        doc_has_bio_cn = bool(_BIO_LAB_CN_RE.search(scan_text))
+        doc_has_hr_cn = bool(_HR_JD_CN_RE.search(scan_text))
+        doc_has_non_pub_cn = bool(
+            _NON_PUBLIC_DISCLOSURE_CN_RE.search(scan_text)
+            or (doc_has_canon_diff and _NON_PUBLIC_DISCLOSURE_CN_RE.search(canon_text))
+        )
+        doc_has_pub_fin_cn = bool(_PUBLIC_FIN_DISC_CN_RE.search(scan_text))
+        doc_has_pub_rep = bool(PUBLIC_REPORT_EXEMPT_RE.search(scan_text))
+        doc_has_stc = bool(PUBLIC_STC_RE.search(scan_text))
+
         para_block_reason: str = ""
         any_public_exempt = False
         any_invalidated_public_exempt = bool(
@@ -372,16 +548,24 @@ class L1Scanner:
             if not para.strip():
                 continue
 
-            para_canon, _ = _build_md_cjk_canon_with_map(para, None)
+            para_canon, _ = (
+                _build_md_cjk_canon_with_map(para, None) if doc_has_canon_diff else (para, None)
+            )
             orig_ps, orig_pe = _map_span(p_start, p_end, idx_map, orig_len)
+            p_has_ascii = doc_has_ascii and bool(_HAS_ASCII_ALPHA_RE.search(para))
+            para_low = para.lower() if p_has_ascii else ""
 
             p_proc_matches: set[str] = set()
-            for m in PROCESS_CONTEXT_RE.finditer(para):
-                p_proc_matches.add(m.group(0))
-                if len(p_proc_matches) >= 4:
-                    break
-            if para_canon != para and len(p_proc_matches) < 4:
-                for m in PROCESS_CONTEXT_RE.finditer(para_canon):
+            if doc_has_proc_cn:
+                for m in _PROCESS_CONTEXT_CN_RE.finditer(para):
+                    p_proc_matches.add(m.group(0))
+                    if len(p_proc_matches) >= 4:
+                        break
+            if p_has_ascii and len(p_proc_matches) < 4:
+                for term in _find_en_process_terms(para_low, limit=4 - len(p_proc_matches)):
+                    p_proc_matches.add(term)
+            if doc_has_proc_cn and para_canon != para and len(p_proc_matches) < 4:
+                for m in _PROCESS_CONTEXT_CN_RE.finditer(para_canon):
                     p_proc_matches.add(m.group(0))
                     if len(p_proc_matches) >= 4:
                         break
@@ -390,16 +574,66 @@ class L1Scanner:
             if p_has_process_context:
                 out.has_process_context = True
 
-            p_has_conf_intent = bool(
-                CONFIDENTIAL_INTENT_RE.search(para)
-                or (para_canon != para and CONFIDENTIAL_INTENT_RE.search(para_canon))
+            # Single-pass fast-guarded confidential & public context checks (C-level AC for EN!)
+            en_tags = _scan_en_ctx_tags(para_low) if p_has_ascii else set()
+            p_en_conf = "conf" in en_tags
+            p_raw_conf_intent = p_en_conf or (
+                doc_has_conf_cn
+                and bool(
+                    _CONF_INTENT_CN_RE.search(para)
+                    or (para_canon != para and _CONF_INTENT_CN_RE.search(para_canon))
+                )
             )
-            p_has_strong_conf = bool(
-                STRONG_CONF_INTENT_RE.search(para)
-                or (para_canon != para and STRONG_CONF_INTENT_RE.search(para_canon))
+            if p_raw_conf_intent:
+                p_has_explicit_secrecy = p_en_conf or bool(
+                    _EXPLICIT_SECRECY_CN_RE.search(para)
+                    or (para_canon != para and _EXPLICIT_SECRECY_CN_RE.search(para_canon))
+                )
+            else:
+                p_has_explicit_secrecy = False
+
+            p_is_bio_lab = not p_has_explicit_secrecy and (
+                "bio" in en_tags or (doc_has_bio_cn and bool(_BIO_LAB_CN_RE.search(para)))
             )
-            p_has_public_exempt = bool(PUBLIC_REPORT_EXEMPT_RE.search(para))
-            p_is_stc = bool(PUBLIC_STC_RE.search(para))
+            p_is_hr_jd = not p_has_explicit_secrecy and (
+                "hr" in en_tags or (doc_has_hr_cn and bool(_HR_JD_CN_RE.search(para)))
+            )
+            p_has_non_public_fin = p_en_conf or (
+                doc_has_non_pub_cn
+                and bool(
+                    _NON_PUBLIC_DISCLOSURE_CN_RE.search(para)
+                    or (para_canon != para and _NON_PUBLIC_DISCLOSURE_CN_RE.search(para_canon))
+                )
+            )
+            p_is_pub_disclosure = not p_has_non_public_fin and (
+                "pub_fin" in en_tags or (doc_has_pub_fin_cn and bool(_PUBLIC_FIN_DISC_CN_RE.search(para)))
+            )
+
+            if p_is_hr_jd or p_is_bio_lab:
+                p_has_conf_intent = p_has_explicit_secrecy
+                p_has_strong_conf = p_has_explicit_secrecy
+            else:
+                p_has_conf_intent = p_raw_conf_intent
+                p_has_strong_conf = (
+                    p_en_conf
+                    or bool(
+                        _STRONG_CONF_CN_RE.search(para)
+                        or (para_canon != para and _STRONG_CONF_CN_RE.search(para_canon))
+                    )
+                    if p_raw_conf_intent
+                    else False
+                )
+
+            p_has_public_exempt = bool(
+                (
+                    ("pub_acad" in en_tags or (doc_has_pub_rep and bool(PUBLIC_REPORT_EXEMPT_RE.search(para))))
+                    and not p_has_non_public_fin
+                )
+                or p_is_bio_lab
+                or p_is_hr_jd
+                or p_is_pub_disclosure
+            )
+            p_is_stc = doc_has_stc and bool(PUBLIC_STC_RE.search(para))
 
             p_proc_term_hits = [
                 h for h in out.process_term_hits if not (h.end <= orig_ps or h.start >= orig_pe)
@@ -419,19 +653,40 @@ class L1Scanner:
                 for m in PROCESS_UNIT_RE.finditer(para):
                     val_text = m.group(0)
                     unit = m.group("unit")
-                    # Exempt 25℃ under STC public test condition when no strong secrecy intent in this paragraph
-                    if p_is_stc and unit in {"℃", "°C"} and m.group("num") in {"25", "25.0"} and not p_has_strong_conf:
+                    unit_low = unit.lower()
+                    num_str = m.group("num")
+                    # Bare `C` (e.g. `848C` / `915 C`): require uppercase `C`, realistic thermal range >= 50,
+                    # and process/thermal context so `3C产品` / `Section 10 C` never false-match!
+                    if unit_low == "c":
+                        if unit != "C" or not p_has_process_context:
+                            continue
+                        try:
+                            if float(num_str) < 50.0:
+                                continue
+                        except ValueError:
+                            continue
+                    # Exempt 25℃ under STC public test condition when no strong secrecy intent
+                    if p_is_stc and unit in {"℃", "°C"} and num_str in {"25", "25.0"} and not p_has_strong_conf:
                         continue
-                    # Exempt universally known optical/lithography wavelengths (193nm ArF, 13.5nm EUV, etc.)
-                    # when no strong secrecy intent and no proprietary process_term hits in this paragraph
+                    # Exempt universally known optical wavelengths (193nm ArF, 13.5nm EUV, etc.)
                     if (
-                        unit == "nm"
-                        and m.group("num") in PUBLIC_OPTICAL_WAVELENGTH_VALS
+                        unit_low == "nm"
+                        and num_str in PUBLIC_OPTICAL_WAVELENGTH_VALS
                         and not p_has_strong_conf
                         and not p_proc_term_hits
                     ):
                         around = para[max(0, m.start() - 28) : min(len(para), m.end() + 28)]
                         if PUBLIC_OPTICAL_CONTEXT_RE.search(around):
+                            continue
+                    # Exempt public foundry process node marketing names (e.g. "3nm与5nm先进制程合计贡献晶圆收入54%")
+                    if (
+                        unit_low == "nm"
+                        and num_str in PUBLIC_FOUNDRY_NODE_VALS
+                        and not p_has_strong_conf
+                        and not p_proc_term_hits
+                    ):
+                        around = para[max(0, m.start() - 24) : min(len(para), m.end() + 32)]
+                        if PUBLIC_FOUNDRY_NODE_CONTEXT_RE.search(around):
                             continue
                     os_, oe_ = _map_span(p_start + m.start(), p_start + m.end(), idx_map, orig_len)
                     span = HitSpan(
@@ -448,13 +703,14 @@ class L1Scanner:
                     out.hits.append(span)
 
             p_distinct_units = {h.text for h in p_unit_hits}
+            # V3.5 FIX: Do NOT let `len(p_distinct_units) >= 2` unconditionally wipe out explicit
+            # public/educational/PCR-bio/HR-JD/annual-report exemptions when NO strong secrecy intent exists!
             if (
                 p_has_strong_conf
                 or p_cred_hits
                 or p_proc_term_hits
                 or p_entity_hits
                 or p_pii_hits
-                or len(p_distinct_units) >= 2
             ):
                 p_has_public_exempt = False
                 any_invalidated_public_exempt = True

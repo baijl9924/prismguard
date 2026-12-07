@@ -1,4 +1,4 @@
-import { BenchmarkReport, fmtPct, fmtUsd } from './types'
+import { BenchmarkReport, fmtPct, fmtUsd, formatBaselineLabel } from './types'
 
 interface Props {
   report: BenchmarkReport
@@ -12,6 +12,7 @@ export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }
   const smart = b.prismguard_smart_cloak
   const regex = b.regex_pii
   const presidio = b.rule_pii_org_proxy ?? b.presidio_style
+  const zhTuned = b.presidio_zh_tuned
   const llm = b.pure_llm_guard
   const rt = report.frozen_redteam_holdout
   const blind = report.frozen_blind_generalization
@@ -54,8 +55,18 @@ export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }
             {presidio && (
               <>
                 <span className="text-[#D0D5DD]">|</span>
-                <span>
-                  Presidio 实测 <strong className="text-[#C81E1E]">{presidio.error_count}</strong>
+                <span title={presidio.name}>
+                  {formatBaselineLabel(presidio, '规则代理')}{' '}
+                  <strong className="text-[#C81E1E]">{presidio.error_count}</strong>
+                </span>
+              </>
+            )}
+            {zhTuned && (
+              <>
+                <span className="text-[#D0D5DD]">|</span>
+                <span title={zhTuned.name}>
+                  {formatBaselineLabel(zhTuned, '中文规则调优代理')}{' '}
+                  <strong className="text-[#B45309]">{zhTuned.error_count}</strong>
                 </span>
               </>
             )}
@@ -141,8 +152,8 @@ export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }
             {presidio && (
               <div className="border-l-2 border-[#94A3B8] pl-3">
                 <dt className="font-medium text-[#111827] flex items-center justify-between gap-2">
-                  <span>Microsoft Presidio (Regex/Pattern-Only)</span>
-                  <span className="font-mono tabular-nums font-semibold text-[#344054]">
+                  <span title={presidio.name}>{presidio.name}</span>
+                  <span className="font-mono tabular-nums font-semibold text-[#344054] shrink-0">
                     {fmtUsd(presidio.cost_per_1k_requests_usd)} / 1K
                   </span>
                 </dt>

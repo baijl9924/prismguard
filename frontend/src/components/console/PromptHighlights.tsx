@@ -77,11 +77,23 @@ export const PromptWithInlineHighlights = React.memo(function PromptWithInlineHi
       <span
         key={`h-${idx}`}
         title={`${sp.source} (${sp.category}): ${sp.detail}`}
+        tabIndex={isInteractive ? 0 : undefined}
+        role={isInteractive ? 'button' : undefined}
         onMouseEnter={isInteractive ? () => onHoverOriginal(slice) : undefined}
         onMouseLeave={isInteractive ? () => onHoverOriginal(null) : undefined}
         onClick={isInteractive ? () => onToggleOriginal(slice) : undefined}
+        onKeyDown={
+          isInteractive
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onToggleOriginal(slice)
+                }
+              }
+            : undefined
+        }
         className={`inline-flex items-baseline whitespace-nowrap transition-colors ${
-          isInteractive ? 'cursor-pointer' : 'cursor-help'
+          isInteractive ? 'cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/40' : 'cursor-help'
         } ${cls}`}
       >
         <span className={isNumeric ? 'font-mono tabular-nums' : ''}>{slice}</span>

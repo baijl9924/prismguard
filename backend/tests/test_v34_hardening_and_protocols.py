@@ -405,7 +405,7 @@ def test_v34_vault_aes256_gcm_encryption_at_rest_and_roundtrip(tmp_path: Path):
         v1.user_pct_hints.append(0.135)
     vm1.persist(v1)
 
-    # 1. Direct SQLite column check: MUST carry "enc:v1:" prefix!
+    # 1. Direct SQLite column check: MUST carry "enc:v2:" (or legacy "enc:v1:") prefix!
     conn = sqlite3.connect(str(db_file))
     try:
         row = conn.execute(
@@ -416,7 +416,7 @@ def test_v34_vault_aes256_gcm_encryption_at_rest_and_roundtrip(tmp_path: Path):
         conn.close()
     assert row is not None, "Persisted vault row not found in shared_vaults"
     payload_str = str(row[0])
-    assert payload_str.startswith("enc:v1:"), f"Vault payload_json is NOT AES-GCM encrypted: {payload_str[:60]}"
+    assert payload_str.startswith(("enc:v2:", "enc:v1:")), f"Vault payload_json is NOT AES-GCM encrypted: {payload_str[:60]}"
 
     # 2. Raw disk bytes check across .db and any -wal/-shm sidecar files: ZERO plaintext secret bytes!
     disk_bytes = bytearray()

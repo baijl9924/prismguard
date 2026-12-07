@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FileSpreadsheet, ShieldCheck, Terminal } from 'lucide-react'
 import { fetchEnginesStatus, fetchIntegrationSnippets } from '../api/client'
-import { EnginesStatusResponse, SnippetsResponse } from '../types'
+import { ClientOs, EnginesStatusResponse, SnippetsResponse } from '../types'
 import { ArbiterPlayground } from '../components/integrations/ArbiterPlayground'
 import { FileCloakPanel } from '../components/integrations/FileCloakPanel'
 import { McpCallMeta, McpWorkbench } from '../components/integrations/McpWorkbench'
@@ -9,33 +9,51 @@ import { ProtocolSnippetsCard } from '../components/integrations/ProtocolSnippet
 
 type PlaygroundTab = 'mcp' | 'arbiter' | 'files'
 
+function detectDefaultOs(): ClientOs {
+  if (typeof navigator === 'undefined') return 'macos'
+  const ua = navigator.userAgent.toLowerCase()
+  if (ua.includes('win')) return 'windows'
+  if (ua.includes('linux') && !ua.includes('android')) return 'linux'
+  return 'macos'
+}
+
 export function IntegrationsPage() {
+  const [clientOs, setClientOs] = useState<ClientOs>(() => detectDefaultOs())
   const [snippets, setSnippets] = useState<SnippetsResponse | null>(null)
   const [snippetsError, setSnippetsError] = useState(false)
   const [engines, setEngines] = useState<EnginesStatusResponse | null>(null)
   const [playTab, setPlayTab] = useState<PlaygroundTab>('mcp')
   const [mcpMeta, setMcpMeta] = useState<McpCallMeta | null>(null)
 
-  const fetchMeta = useCallback(() => {
+  const fetchSnippetsForOs = useCallback((os: ClientOs) => {
     setSnippetsError(false)
-    fetchIntegrationSnippets()
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''
+    fetchIntegrationSnippets({ origin, os })
       .then((data) => setSnippets(data))
       .catch(() => setSnippetsError(true))
+  }, [])
 
+  const fetchMeta = useCallback(() => {
+    fetchSnippetsForOs(clientOs)
     fetchEnginesStatus()
       .then((data) => setEngines(data))
       .catch(() => {
         // non-fatal
       })
-  }, [])
+  }, [clientOs, fetchSnippetsForOs])
 
   useEffect(() => {
     fetchMeta()
   }, [fetchMeta])
 
+  const handleOsChange = useCallback((nextOs: ClientOs) => {
+    setClientOs(nextOs)
+  }, [])
+
   return (
     <div className="bg-white text-[#111827] lg:h-[calc(100vh-52px)] lg:overflow-hidden">
-      <div className="h-full flex flex-col max-w-[1360px] mx-auto px-6 lg:px-8 py-4 lg:overflow-hidden">
+      <div className="h-full flex flex-col max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:overflow-hidden">
         {/* Top Cleanroom Header */}
         <header className="shrink-0 pb-3 border-b border-[#E4E7EC] flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-3xl">
@@ -44,13 +62,14 @@ export function IntegrationsPage() {
             </h1>
             <p className="text-[12.5px] text-[#475467] mt-1 leading-snug">
               原生支持 <span className="font-mono text-[#111827]">MCP (stdio + HTTP)</span>、
-              <span className="font-mono text-[#111827]">OpenAI /v1/chat/completions</span> 与{' '}
+              <span className="font-mono text-[#111827]">OpenAI /v1/chat/completions</span>、
+              <span className="font-mono text-[#111827]">/v1/embeddings</span> 与{' '}
               <span className="font-mono text-[#111827]">Anthropic /v1/messages</span>{' '}
-              双通道协议，并内置可插拔开源 NER 与单调安全骨架仲裁防幻觉验证。
+              多通道协议，并支持未加密 PDF/PPTX/Office 脱敏与单调安全骨架仲裁。
             </p>
           </div>
 
-          <div className="flex items-center gap-4 text-[12px] text-[#475467] shrink-0 font-mono">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#475467] shrink-0 font-mono">
             <span>MCP {engines?.mcp.protocol_version ?? '2025-03-26'}</span>
             <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
             <span>NER: {engines?.oss_ner.active_backend ?? 'builtin_zero_shot'}</span>
@@ -74,19 +93,21 @@ export function IntegrationsPage() {
             snippets={snippets}
             snippetsError={snippetsError}
             engines={engines}
+            clientOs={clientOs}
+            onOsChange={handleOsChange}
             onRetry={fetchMeta}
           />
 
           {/* RIGHT: Interactive MCP, Arbiter & Document Cloak Verification Lab */}
           <section className="lg:col-span-7 flex flex-col min-h-0 border border-[#E4E7EC] rounded-[6px] bg-white overflow-hidden">
             {/* Sub-Tab Bar */}
-            <div className="shrink-0 h-10 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-4 h-full">
+            <div className="shrink-0 h-10 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3 overflow-x-auto">
+              <div className="flex items-center gap-4 h-full shrink-0">
                 <button
                   type="button"
                   data-testid="playground-tab-mcp"
                   onClick={() => setPlayTab('mcp')}
-                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors ${
+                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
                     playTab === 'mcp' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
                   }`}
                 >
@@ -100,7 +121,7 @@ export function IntegrationsPage() {
                   type="button"
                   data-testid="playground-tab-arbiter"
                   onClick={() => setPlayTab('arbiter')}
-                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors ${
+                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
                     playTab === 'arbiter' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
                   }`}
                 >
@@ -114,7 +135,7 @@ export function IntegrationsPage() {
                   type="button"
                   data-testid="playground-tab-files"
                   onClick={() => setPlayTab('files')}
-                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors ${
+                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
                     playTab === 'files' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
                   }`}
                 >
@@ -126,7 +147,7 @@ export function IntegrationsPage() {
                 </button>
               </div>
               {playTab === 'mcp' && mcpMeta && (
-                <span className="font-mono text-[12px] text-[#475467] tabular-nums">
+                <span className="font-mono text-[12px] text-[#475467] tabular-nums whitespace-nowrap shrink-0">
                   HTTP {mcpMeta.status} · {mcpMeta.ms} ms
                 </span>
               )}

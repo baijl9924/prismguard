@@ -61,9 +61,6 @@ export const EMPTY_STARTERS = [
   PRESET_SCENARIOS[4],
 ]
 
-export const SAFE_REWRITE_TEMPLATE =
-  '请从公开光伏学术机理角度解释：N型TOPCon电池中，硼扩散温度梯度与超薄隧穿氧化层厚度一般如何从物理机制上影响方阻与钝化质量？（不含内部工艺参数）'
-
 export const FACTOR_TOOLTIP =
   '本次会话随机缩放系数，同币种金额统一乘以该因子外发，返回时流式逆除还原'
 export const SAME_MAG_TOOLTIP =

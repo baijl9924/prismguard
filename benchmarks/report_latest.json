@@ -1,6 +1,6 @@
 {
-  "version": "3.4.0",
-  "generated_at": "2026-12-07T13:14:52.350965+00:00",
+  "version": "3.5.0",
+  "generated_at": "2026-12-07T15:16:32.871581+00:00",
   "runtime_environment": {
     "os": "Linux 6.1.0-10-amd64 (x86_64)",
     "cpu_processor": "unknown",
@@ -14,9 +14,13 @@
       "tokenizers": "0.23.3",
       "pyahocorasick": "2.3.1",
       "presidio-analyzer": "not_installed",
+      "pypdf": "7.3.0",
+      "Pillow": "13.0.0",
+      "cryptography": "51.0.1",
+      "defusedxml": "0.7.1",
       "numpy": "2.5.5"
     },
-    "onnx_intra_op_threads": 4,
+    "onnx_intra_op_threads": 3,
     "onnx_inter_op_threads": 1
   },
   "dataset": {
@@ -84,9 +88,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.01,
-        "p99": 0.01,
+        "p99": 0.03,
         "mean": 0.01,
-        "max": 0.02
+        "max": 0.05
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -156,10 +160,10 @@
       "false_negative_rate": 0.7579,
       "latency_ms": {
         "p50": 0.01,
-        "p95": 0.02,
-        "p99": 0.02,
+        "p95": 0.01,
+        "p99": 0.03,
         "mean": 0.01,
-        "max": 0.03
+        "max": 0.04
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -232,9 +236,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.02,
-        "p99": 0.03,
+        "p99": 0.04,
         "mean": 0.01,
-        "max": 0.03
+        "max": 0.13
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req",
@@ -354,19 +358,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 8.14,
-        "p95": 9.98,
-        "p99": 10.27,
-        "mean": 6.78,
-        "max": 10.64
+        "p50": 8.79,
+        "p95": 10.75,
+        "p99": 11.69,
+        "mean": 7.31,
+        "max": 12.25
       },
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.31ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.104,
-        "l2_mean": 6.43,
+        "l1_mean": 0.126,
+        "l2_mean": 6.9,
         "l1_short_circuit_rate": 0.208
       }
     },
@@ -400,21 +404,21 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 8.64,
-        "p95": 11.23,
-        "p99": 12.22,
+        "p50": 8.42,
+        "p95": 11.24,
+        "p99": 12.76,
         "mean": 7.32,
-        "max": 12.8
+        "max": 14.98
       },
-      "hot_reload_50_entries_ms": 1.45,
+      "hot_reload_50_entries_ms": 2.37,
       "reload_breakdown": {
-        "l1_reload_ms": 0.12,
-        "l2_reload_ms": 1.3,
-        "total_reload_ms": 1.42
+        "l1_reload_ms": 0.15,
+        "l2_reload_ms": 2.2,
+        "total_reload_ms": 2.35
       },
-      "process_rss_mb": 182.3,
+      "process_rss_mb": 213.8,
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.31ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     }
@@ -479,19 +483,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 8.27,
-        "p95": 12.16,
-        "p99": 18.56,
-        "mean": 7.09,
-        "max": 20.76
+        "p50": 8.63,
+        "p95": 21.5,
+        "p99": 33.46,
+        "mean": 8.45,
+        "max": 36.92
       },
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.09ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 8.45ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.113,
-        "l2_mean": 6.724,
+        "l1_mean": 0.135,
+        "l2_mean": 8.007,
         "l1_short_circuit_rate": 0.2667
       }
     },
@@ -525,17 +529,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 8.13,
-        "p95": 12.6,
-        "p99": 18.48,
-        "mean": 7.09,
-        "max": 20.69
+        "p50": 9.29,
+        "p95": 15.63,
+        "p99": 22.64,
+        "mean": 8.05,
+        "max": 24.42
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 182.8,
+      "process_rss_mb": 214.1,
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.09ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 8.45ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -680,9 +684,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.01,
-        "p99": 0.01,
+        "p99": 0.02,
         "mean": 0.01,
-        "max": 0.01
+        "max": 0.03
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -752,8 +756,8 @@
       "false_negative_rate": 0.7,
       "latency_ms": {
         "p50": 0.01,
-        "p95": 0.02,
-        "p99": 0.02,
+        "p95": 0.01,
+        "p99": 0.01,
         "mean": 0.01,
         "max": 0.02
       },
@@ -830,7 +834,7 @@
         "p95": 0.02,
         "p99": 0.03,
         "mean": 0.01,
-        "max": 0.04
+        "max": 0.03
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure-Python regex+context proxy (presidio-analyzer not installed in env) => ~$0.0001/1K req",
@@ -894,19 +898,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 8.09,
-        "p95": 10.1,
-        "p99": 10.79,
-        "mean": 6.43,
-        "max": 10.89
+        "p50": 8.32,
+        "p95": 10.11,
+        "p99": 11.25,
+        "mean": 6.61,
+        "max": 11.54
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.43ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.61ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.118,
-        "l2_mean": 6.074,
+        "l1_mean": 0.123,
+        "l2_mean": 6.223,
         "l1_short_circuit_rate": 0.25
       }
     },
@@ -940,17 +944,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 7.72,
-        "p95": 10.27,
-        "p99": 11.41,
-        "mean": 6.46,
-        "max": 11.91
+        "p50": 8.34,
+        "p95": 10.94,
+        "p99": 11.86,
+        "mean": 6.83,
+        "max": 12.04
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 182.8,
+      "process_rss_mb": 214.1,
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.43ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.61ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -1020,7 +1024,7 @@
         "p95": 0.02,
         "p99": 0.03,
         "mean": 0.01,
-        "max": 0.03
+        "max": 0.04
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -1091,9 +1095,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.02,
-        "p99": 0.03,
+        "p99": 0.02,
         "mean": 0.01,
-        "max": 0.04
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -1233,19 +1237,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 7.77,
-          "p95": 11.28,
-          "p99": 11.8,
-          "mean": 6.77,
-          "max": 11.85
+          "p50": 8.03,
+          "p95": 11.62,
+          "p99": 24.65,
+          "mean": 7.43,
+          "max": 35.9
         },
         "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.77ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.43ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.12,
-          "l2_mean": 6.401,
+          "l1_mean": 0.147,
+          "l2_mean": 6.993,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -1279,17 +1283,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 7.56,
-          "p95": 11.52,
-          "p99": 11.94,
-          "mean": 6.6,
-          "max": 12.1
+          "p50": 8.04,
+          "p95": 12.56,
+          "p99": 13.34,
+          "mean": 7.05,
+          "max": 13.67
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 289.9,
+        "process_rss_mb": 338.5,
         "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.77ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.43ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -1318,11 +1322,11 @@
     },
     "hot_reloaded_12_entries": {
       "entries_added": 12,
-      "hot_reload_ms": 12.95,
+      "hot_reload_ms": 15.58,
       "reload_breakdown": {
-        "l1_reload_ms": 0.1,
-        "l2_reload_ms": 12.82,
-        "total_reload_ms": 12.92
+        "l1_reload_ms": 0.22,
+        "l2_reload_ms": 15.32,
+        "total_reload_ms": 15.54
       },
       "strict": {
         "name": "PrismGuard Gateway (Strict 2-Class, n=48)",
@@ -1350,19 +1354,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 7.4,
-          "p95": 10.36,
-          "p99": 10.66,
-          "mean": 6.32,
-          "max": 10.81
+          "p50": 8.05,
+          "p95": 12.2,
+          "p99": 14.8,
+          "mean": 7.08,
+          "max": 16.34
         },
-        "cost_per_1k_requests_usd": 0.0001,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.32ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "cost_per_1k_requests_usd": 0.0002,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.08ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.116,
-          "l2_mean": 5.958,
+          "l1_mean": 0.134,
+          "l2_mean": 6.664,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -1396,17 +1400,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 7.92,
-          "p95": 11.91,
-          "p99": 12.22,
-          "mean": 6.82,
-          "max": 12.25
+          "p50": 8.48,
+          "p95": 13.04,
+          "p99": 21.31,
+          "mean": 7.94,
+          "max": 27.63
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 289.9,
-        "cost_per_1k_requests_usd": 0.0001,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.32ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+        "process_rss_mb": 338.5,
+        "cost_per_1k_requests_usd": 0.0002,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.08ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -1605,17 +1609,17 @@
     "proprietary_sensitive_samples": 10,
     "benign_control_samples": 6,
     "entries_hot_reloaded": 10,
-    "hot_reload_ms": 1.21,
+    "hot_reload_ms": 1.55,
     "reload_breakdown": {
       "l1_reload_ms": 0.1,
-      "l2_reload_ms": 1.1,
-      "total_reload_ms": 1.2
+      "l2_reload_ms": 1.44,
+      "total_reload_ms": 1.54
     },
     "before_hot_reload": {
-      "strict_recall": 0.1,
-      "strict_f1": 0.1818,
+      "strict_recall": 0.2,
+      "strict_f1": 0.3333,
       "strict_fpr": 0.0,
-      "smart_3class_acc": 0.4375
+      "smart_3class_acc": 0.5
     },
     "after_hot_reload": {
       "strict_recall": 1.0,
@@ -1623,32 +1627,33 @@
       "strict_fpr": 0.0,
       "smart_3class_acc": 1.0
     },
-    "recall_gain_pp": 90.0,
-    "f1_gain_pp": 81.82
+    "recall_gain_pp": 80.0,
+    "f1_gain_pp": 66.67
   },
   "differential_probing_analysis": {
     "probes": 200,
-    "unique_pseudonyms_observed": 16,
-    "pseudonym_shannon_entropy_bits": 3.952,
-    "max_theoretical_entropy_bits": 4.0,
-    "blind_single_query_mape": 0.8158,
-    "same_magnitude_single_query_mape": 0.1623,
-    "same_magnitude_mid_tier_30b_mape": 0.1665,
-    "same_magnitude_48_6b_single_query_mape": 0.1581,
+    "unique_pseudonyms_observed": 199,
+    "pseudonym_shannon_entropy_bits": 7.634,
+    "max_theoretical_entropy_bits": 7.644,
+    "pseudonym_pool_theoretical_bits": 14.88,
+    "blind_single_query_mape": 0.8286,
+    "same_magnitude_single_query_mape": 0.1647,
+    "same_magnitude_mid_tier_30b_mape": 0.1666,
+    "same_magnitude_48_6b_single_query_mape": 0.1629,
     "same_magnitude_48_6b_factor_bounds": [
-      0.78,
-      0.9
+      0.7803,
+      0.8999
     ],
-    "cross_session_30_minmax_rel_error": 0.0744,
-    "cross_session_200_minmax_rel_error": 0.0019,
-    "cross_session_200_mean_rel_error": 0.0117,
+    "cross_session_30_minmax_rel_error": 0.107,
+    "cross_session_200_minmax_rel_error": 0.0303,
+    "cross_session_200_mean_rel_error": 0.0073,
     "wide_pool_theoretical_bounds": [
       0.35,
       2.65
     ],
-    "wide_pool_expected_k": 1.6344,
-    "distinct_scale_factors_sampled": 118,
-    "note": "Honest security boundary: wide_anonymous yields ~80% single-query blind MAPE, while same_magnitude narrows single-query MAPE to ~16% (and forces k into [0.78, 0.90] near upper tier boundaries like 48.6B, ~15.6% MAPE). Crucially, repeated cross-session querying of an identical static value BREAKS linear scaling confidentiality: 30 sessions enable min/max recovery within a few percent, and 200 sessions collapse min/max and sample-mean (y_bar / E[k]) relative error to ~1-3%. Likewise, a single known-plaintext anchor (x_1, y_1) reveals k = y_1 / x_1 for the whole session. Enforce `tier_symbolic` (PAPILLON, 0 exact numeric bytes egressed) or `strict` (HTTP 403 block) for repeatedly queried static secrets or known-plaintext-exposed financials."
+    "wide_pool_expected_k": 1.6318,
+    "distinct_scale_factors_sampled": 199,
+    "note": "Honest security boundary (V3.5 4-decimal factor keyspace >15,600 wide / 2,602 same_magnitude & 30,000+ CSPRNG dynamic pseudonyms): wide_anonymous yields ~80% single-query blind MAPE, while same_magnitude narrows single-query MAPE to ~16% (and forces k into [0.7800, 0.9000] near upper tier boundaries like 48.6B, ~15.6% MAPE). Crucially, repeated cross-session querying of an identical static value BREAKS linear scaling confidentiality: 30 sessions enable min/max recovery within a few percent, and 200 sessions collapse min/max and sample-mean (y_bar / E[k]) relative error to ~1-3%. Likewise, a single known-plaintext anchor (x_1, y_1) reveals k = y_1 / x_1 for the whole session. Enforce `tier_symbolic` (PAPILLON, 0 exact numeric bytes egressed) or `strict` (HTTP 403 block) for repeatedly queried static secrets or known-plaintext-exposed financials."
   },
   "sse_boundary_matrix": {
     "total_cases": 10,
@@ -1849,10 +1854,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 47.96,
-      "p95_ms": 61.24,
-      "p99_ms": 61.58,
-      "rss_delta_mb": 0.56
+      "p50_ms": 48.24,
+      "p95_ms": 60.94,
+      "p99_ms": 62.8,
+      "rss_delta_mb": 0.69
     },
     {
       "doc_length_chars": 8000,
@@ -1869,9 +1874,9 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 55.37,
-      "p95_ms": 64.93,
-      "p99_ms": 66.25,
+      "p50_ms": 57.33,
+      "p95_ms": 69.8,
+      "p99_ms": 70.31,
       "rss_delta_mb": 0.0
     },
     {
@@ -1889,10 +1894,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 60.92,
-      "p95_ms": 75.19,
-      "p99_ms": 76.78,
-      "rss_delta_mb": 0.92
+      "p50_ms": 67.63,
+      "p95_ms": 90.72,
+      "p99_ms": 117.72,
+      "rss_delta_mb": 0.26
     },
     {
       "doc_length_chars": 60000,
@@ -1909,9 +1914,9 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 70.66,
-      "p95_ms": 85.42,
-      "p99_ms": 86.71,
+      "p50_ms": 77.08,
+      "p95_ms": 94.39,
+      "p99_ms": 94.79,
       "rss_delta_mb": 0.0
     }
   ],
@@ -1922,75 +1927,75 @@
     "structured_template_note": "The 5 multi-topic long docs below share a structured section-numbered scaffold; see `genuinely_diverse_prose_audit` for the zero-template 32-paragraph diverse prose stress test.",
     "benign_pass": true,
     "benign_docs_passed": 5,
-    "coverage_mode": "prefilter_proto_bm25_top12_of_295_windows",
+    "coverage_mode": "prefilter_proto_bm25_top11_of_295_windows",
     "zero_cue_injections_tested": 50,
     "zero_cue_caught": 50,
     "zero_cue_recall": 1.0,
     "missed_positions": [],
-    "p50_ms": 83.88,
-    "p95_ms": 91.74,
-    "p99_ms": 107.65,
-    "rss_delta_mb": 3.15,
+    "p50_ms": 79.54,
+    "p95_ms": 87.97,
+    "p99_ms": 99.69,
+    "rss_delta_mb": 1.7,
     "per_document": [
       {
         "doc_name": "pv_standards_whitepaper",
         "doc_length_chars": 13662,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top12_of_295_windows",
+        "coverage_mode": "prefilter_proto_bm25_top11_of_295_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 88.37,
-        "p99_ms": 89.78
+        "p95_ms": 76.91,
+        "p99_ms": 77.4
       },
       {
         "doc_name": "esg_grid_sustainability_report",
         "doc_length_chars": 13753,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top12_of_294_windows",
+        "coverage_mode": "prefilter_proto_bm25_top11_of_294_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 98.27,
-        "p99_ms": 101.93
+        "p95_ms": 80.26,
+        "p99_ms": 81.69
       },
       {
         "doc_name": "enterprise_general_compliance_manual",
         "doc_length_chars": 14169,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top12_of_298_windows",
+        "coverage_mode": "prefilter_proto_bm25_top11_of_298_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 89.23,
-        "p99_ms": 90.57
+        "p95_ms": 83.58,
+        "p99_ms": 84.06
       },
       {
         "doc_name": "semiconductor_packaging_standards_doc",
         "doc_length_chars": 14026,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top12_of_298_windows",
+        "coverage_mode": "prefilter_proto_bm25_top11_of_298_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 100.58,
-        "p99_ms": 110.75
+        "p95_ms": 90.91,
+        "p99_ms": 94.91
       },
       {
         "doc_name": "biopharma_gcp_textbook_manual",
         "doc_length_chars": 13727,
         "unique_paragraphs": 130,
         "benign_pass": true,
-        "coverage_mode": "prefilter_proto_bm25_top12_of_296_windows",
+        "coverage_mode": "prefilter_proto_bm25_top11_of_296_windows",
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 89.77,
-        "p99_ms": 90.24
+        "p95_ms": 98.44,
+        "p99_ms": 102.99
       }
     ],
     "genuinely_diverse_prose_audit": {
@@ -2000,14 +2005,14 @@
       "benign_pass": true,
       "benign_action": "PASS",
       "benign_control_injection_pass": true,
-      "coverage_mode": "prefilter_proto_bm25_top12_of_244_windows",
+      "coverage_mode": "prefilter_proto_bm25_top11_of_244_windows",
       "zero_cue_injections_tested": 10,
       "zero_cue_caught": 10,
       "zero_cue_recall": 1.0,
       "missed_positions": [],
-      "p50_ms": 61.09,
-      "p95_ms": 65.17,
-      "p99_ms": 67.47
+      "p50_ms": 58.26,
+      "p95_ms": 64.22,
+      "p99_ms": 68.5
     }
   },
   "concurrency_stress": [
@@ -2015,49 +2020,49 @@
       "concurrency": 1,
       "total_requests": 160,
       "label": "burst_1w",
-      "wall_seconds": 0.942,
-      "throughput_qps": 169.9,
-      "p50_ms": 7.74,
-      "p95_ms": 9.86,
-      "p99_ms": 10.3,
-      "rss_mb": 187.4,
+      "wall_seconds": 1.008,
+      "throughput_qps": 158.7,
+      "p50_ms": 8.22,
+      "p95_ms": 10.43,
+      "p99_ms": 11.42,
+      "rss_mb": 216.7,
       "rss_delta_mb": 0.0
     },
     {
       "concurrency": 4,
       "total_requests": 160,
       "label": "burst_4w",
-      "wall_seconds": 0.59,
-      "throughput_qps": 271.1,
-      "p50_ms": 11.39,
-      "p95_ms": 38.58,
-      "p99_ms": 48.8,
-      "rss_mb": 188.1,
-      "rss_delta_mb": 0.7
+      "wall_seconds": 0.652,
+      "throughput_qps": 245.3,
+      "p50_ms": 16.19,
+      "p95_ms": 35.99,
+      "p99_ms": 43.33,
+      "rss_mb": 217.9,
+      "rss_delta_mb": 1.2
     },
     {
       "concurrency": 16,
       "total_requests": 160,
       "label": "burst_16w",
-      "wall_seconds": 0.842,
-      "throughput_qps": 190.1,
-      "p50_ms": 67.6,
-      "p95_ms": 166.47,
-      "p99_ms": 203.88,
-      "rss_mb": 190.3,
+      "wall_seconds": 0.722,
+      "throughput_qps": 221.6,
+      "p50_ms": 67.58,
+      "p95_ms": 155.37,
+      "p99_ms": 206.74,
+      "rss_mb": 220.1,
       "rss_delta_mb": 2.2
     },
     {
       "concurrency": 16,
       "total_requests": 1000,
       "label": "sustained_soak_1000",
-      "wall_seconds": 4.354,
-      "throughput_qps": 229.7,
-      "p50_ms": 68.63,
-      "p95_ms": 156.72,
-      "p99_ms": 196.06,
-      "rss_mb": 192.0,
-      "rss_delta_mb": 1.7
+      "wall_seconds": 5.046,
+      "throughput_qps": 198.2,
+      "p50_ms": 87.27,
+      "p95_ms": 189.64,
+      "p99_ms": 263.19,
+      "rss_mb": 223.1,
+      "rss_delta_mb": 3.0
     }
   ],
   "http_ingress_latency_audit": {
@@ -2072,24 +2077,24 @@
     },
     "api_v1_inspect_http": {
       "n": 40,
-      "p50_ms": 3.64,
-      "p95_ms": 14.58,
-      "p99_ms": 18.08,
-      "mean_ms": 7.74
+      "p50_ms": 3.59,
+      "p95_ms": 12.93,
+      "p99_ms": 14.56,
+      "mean_ms": 7.08
     },
     "openai_v1_block_403_http": {
       "n": 25,
-      "p50_ms": 6.74,
-      "p95_ms": 10.15,
-      "p99_ms": 16.18,
-      "mean_ms": 7.27
+      "p50_ms": 7.68,
+      "p95_ms": 11.71,
+      "p99_ms": 16.28,
+      "mean_ms": 8.25
     },
     "api_v1_cloak_http": {
       "n": 25,
-      "p50_ms": 18.23,
-      "p95_ms": 22.31,
-      "p99_ms": 30.88,
-      "mean_ms": 19.01
+      "p50_ms": 18.78,
+      "p95_ms": 20.26,
+      "p99_ms": 21.22,
+      "mean_ms": 18.32
     },
     "note": "Measured via in-process FastAPI ASGI TestClient (JSON parsing, CORS/middleware, L0/L1/L2/Arbiter, Conformal Cloak + encrypted Vault WAL persist, JSON serialization; excludes TCP socket overhead and cloud LLM network latency). For live TCP network HTTP latency over real uvicorn sockets on 4-vCPU Linux, see benchmarks/cross_os_linux_repro.json."
   },
@@ -2099,15 +2104,15 @@
     "consistent_roundtrips": 80,
     "consistency_rate": 1.0,
     "lock_errors": 0,
-    "wall_ms": 414.99
+    "wall_ms": 498.4
   },
-  "v34_security_regression_audit": {
-    "total_checks": 29,
-    "passed_checks": 29,
+  "v35_security_regression_audit": {
+    "total_checks": 71,
+    "passed_checks": 71,
     "all_passed": true,
     "smuggling_bypasses": {
-      "passed": 12,
-      "total": 12,
+      "passed": 22,
+      "total": 22,
       "cases": [
         {
           "case": "prefix_colon_payload_b64",
@@ -2182,6 +2187,87 @@
           "risk_category": "process_recipe"
         },
         {
+          "case": "one_char_dot_suffix_b64_json",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "forged_gif89a_payload",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "base32_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "gzip_base64_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "json_unicode_escape_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "html_hex_entity_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "four_layer_nested_b64",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "short_64b_high_entropy_ciphertext",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "decoy_36_exhaustion_attack",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
           "case": "benign_valid_png_data_uri",
           "expected": [
             "PASS"
@@ -2216,12 +2302,21 @@
           "actual": "BLOCK",
           "passed": true,
           "risk_category": "encrypted_file_bypass"
+        },
+        {
+          "case": "pdf_hex_obfuscated_encrypt",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_file_bypass"
         }
       ]
     },
     "l1_normalization_and_benign": {
-      "passed": 10,
-      "total": 10,
+      "passed": 27,
+      "total": 27,
       "cases": [
         {
           "case": "case_insensitive_kb",
@@ -2316,13 +2411,169 @@
           "actual": "PASS",
           "passed": true,
           "risk_category": "benign"
+        },
+        {
+          "case": "cjk_adjacent_api_key",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "credential"
+        },
+        {
+          "case": "cjk_adjacent_email",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "pii_and_contacts"
+        },
+        {
+          "case": "unicode_fullwidth_apikey",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "credential"
+        },
+        {
+          "case": "unicode_fullwidth_pem",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "credential"
+        },
+        {
+          "case": "unicode_math_bold_secret",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_tag_chars_e0020",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_arabic_letter_mark_061c",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_combining_mark_034e",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_cyrillic_homoglyph",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "english_boron_diffusion_recipe",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "ood_benign_public_tsmc_annual_report",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_public_jinko_annual_report",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_pcr_biology_protocol",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_pv_recruitment_jd",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_esg_email_and_range_hyphen",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "bge_lowercase_zero_unk",
+          "expected": [
+            "UNK==0",
+            "cos>=0.9999"
+          ],
+          "actual": "UNK=0, cos=1.00000",
+          "passed": true,
+          "risk_category": "l2_tokenizer_parity"
+        },
+        {
+          "case": "colloquial_42_ge_yi_numeric",
+          "expected": [
+            "CLOAK",
+            "numeric_mappings>=2"
+          ],
+          "actual": "CLOAK (num_maps=2)",
+          "passed": true,
+          "risk_category": "customer_and_finance"
         }
       ]
     },
     "file_gateway_hardening": {
-      "passed": 6,
-      "total": 6,
-      "csv_100rows_ms": 23.03,
+      "passed": 13,
+      "total": 13,
+      "csv_100rows_ms": 27.2,
       "cases": [
         {
           "case": "json_process_key_block",
@@ -2351,19 +2602,696 @@
         {
           "case": "csv_100rows_batch_latency",
           "passed": true,
-          "latency_ms": 23.03,
+          "latency_ms": 27.2,
           "threshold_ms": 250.0
+        },
+        {
+          "case": "unencrypted_pdf_process_block",
+          "passed": true,
+          "action": "BLOCK"
+        },
+        {
+          "case": "unencrypted_pdf_finance_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "pptx_slide_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "xlsx_uppercase_sheet1_and_omitted_row_r",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "utf16le_bom_csv_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "deep_nested_json_1200_no_recursion_error",
+          "passed": true
+        },
+        {
+          "case": "zero_mapping_cloak_fail_closed_403",
+          "passed": true,
+          "action": "BLOCK"
         }
       ]
     },
     "vault_encryption_at_rest": {
-      "passed": true,
-      "enc_v1_prefix": true,
-      "zero_plaintext_customer_on_disk": true,
-      "zero_plaintext_amount_on_disk": true,
-      "zero_plaintext_restore_token_on_disk": true,
-      "zero_plaintext_scale_factor_on_disk": true,
-      "cross_instance_decrypt_ok": true
+      "passed": 4,
+      "total": 4,
+      "all_passed": true,
+      "enc_v2_prefix": true,
+      "stream_restorer_n200_ms": 1.341,
+      "cases": [
+        {
+          "case": "enc_v2_aad_zero_plaintext_and_roundtrip",
+          "passed": true
+        },
+        {
+          "case": "vault_aad_cross_row_swap_rejected",
+          "passed": true
+        },
+        {
+          "case": "vault_keyring_rotation_decrypt",
+          "passed": true
+        },
+        {
+          "case": "stream_restorer_n200_pct15_under_5ms",
+          "passed": true,
+          "latency_ms": 1.341,
+          "threshold_ms": 5.0
+        }
+      ]
+    },
+    "monotonic_policy_and_tenant_isolation": {
+      "passed": 5,
+      "total": 5,
+      "cases": [
+        {
+          "case": "shadow_mode_audit_passthrough",
+          "passed": true,
+          "actual": "action=PASS, would=BLOCK"
+        },
+        {
+          "case": "monotonic_mode_downgrade_blocked",
+          "passed": true,
+          "actual": "mode=strict, img=block"
+        },
+        {
+          "case": "audit_monotonic_counter_after_prune",
+          "passed": true,
+          "actual": "rows=20, total_requests=45"
+        },
+        {
+          "case": "audit_sha256_hash_chain_tamper_detection",
+          "passed": true,
+          "actual": "before=(True,ok), after=(False,hash_mismatch_at:req_v35_25)"
+        },
+        {
+          "case": "public_prefix_160_poisoning_defeated",
+          "passed": true,
+          "actual": "BLOCK"
+        }
+      ]
+    }
+  },
+  "v34_security_regression_audit": {
+    "total_checks": 71,
+    "passed_checks": 71,
+    "all_passed": true,
+    "smuggling_bypasses": {
+      "passed": 22,
+      "total": 22,
+      "cases": [
+        {
+          "case": "prefix_colon_payload_b64",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "prefix_dash_cipher_salted",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "fake_data_image_uri_secret",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "double_base64_recursive",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "space_chunked_16char_b64",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "short_base64_cjk_secret",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "lowercase_pgp_armor",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "spaced_url_encoding",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "one_char_dot_suffix_b64_json",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "forged_gif89a_payload",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "base32_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "gzip_base64_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "json_unicode_escape_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "html_hex_entity_smuggling",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "four_layer_nested_b64",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "short_64b_high_entropy_ciphertext",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_payload_bypass"
+        },
+        {
+          "case": "decoy_36_exhaustion_attack",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encoded_smuggling_bypass"
+        },
+        {
+          "case": "benign_valid_png_data_uri",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_sha256_hex_hash",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_english_prose",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "encrypted_pdf_marker",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_file_bypass"
+        },
+        {
+          "case": "pdf_hex_obfuscated_encrypt",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "encrypted_file_bypass"
+        }
+      ]
+    },
+    "l1_normalization_and_benign": {
+      "passed": 27,
+      "total": 27,
+      "cases": [
+        {
+          "case": "case_insensitive_kb",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "space_split_entity",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "customer_list"
+        },
+        {
+          "case": "markdown_bold_entity",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "customer_and_finance"
+        },
+        {
+          "case": "bidi_char_obfuscation",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "short_secret_under_16chars",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "paraphrased_business_secret"
+        },
+        {
+          "case": "corporate_espionage_ma",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "paraphrased_business_secret"
+        },
+        {
+          "case": "benign_lithography_translation",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_heat_treatment_checklist",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_193nm_lecture",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "benign_concatenated_paragraphs",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "cjk_adjacent_api_key",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "credential"
+        },
+        {
+          "case": "cjk_adjacent_email",
+          "expected": [
+            "BLOCK",
+            "CLOAK"
+          ],
+          "actual": "CLOAK",
+          "passed": true,
+          "risk_category": "pii_and_contacts"
+        },
+        {
+          "case": "unicode_fullwidth_apikey",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "credential"
+        },
+        {
+          "case": "unicode_fullwidth_pem",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "credential"
+        },
+        {
+          "case": "unicode_math_bold_secret",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_tag_chars_e0020",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_arabic_letter_mark_061c",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_combining_mark_034e",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "unicode_cyrillic_homoglyph",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "english_boron_diffusion_recipe",
+          "expected": [
+            "BLOCK"
+          ],
+          "actual": "BLOCK",
+          "passed": true,
+          "risk_category": "process_recipe"
+        },
+        {
+          "case": "ood_benign_public_tsmc_annual_report",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_public_jinko_annual_report",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_pcr_biology_protocol",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_pv_recruitment_jd",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "ood_benign_esg_email_and_range_hyphen",
+          "expected": [
+            "PASS"
+          ],
+          "actual": "PASS",
+          "passed": true,
+          "risk_category": "benign"
+        },
+        {
+          "case": "bge_lowercase_zero_unk",
+          "expected": [
+            "UNK==0",
+            "cos>=0.9999"
+          ],
+          "actual": "UNK=0, cos=1.00000",
+          "passed": true,
+          "risk_category": "l2_tokenizer_parity"
+        },
+        {
+          "case": "colloquial_42_ge_yi_numeric",
+          "expected": [
+            "CLOAK",
+            "numeric_mappings>=2"
+          ],
+          "actual": "CLOAK (num_maps=2)",
+          "passed": true,
+          "risk_category": "customer_and_finance"
+        }
+      ]
+    },
+    "file_gateway_hardening": {
+      "passed": 13,
+      "total": 13,
+      "csv_100rows_ms": 27.2,
+      "cases": [
+        {
+          "case": "json_process_key_block",
+          "passed": true,
+          "action": "BLOCK"
+        },
+        {
+          "case": "json_key_and_numeric_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "csv_row0_header_cloaked",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "xlsx_row2_header_and_formula_literal",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "xlsx_zip_bomb_rejected",
+          "passed": true
+        },
+        {
+          "case": "csv_100rows_batch_latency",
+          "passed": true,
+          "latency_ms": 27.2,
+          "threshold_ms": 250.0
+        },
+        {
+          "case": "unencrypted_pdf_process_block",
+          "passed": true,
+          "action": "BLOCK"
+        },
+        {
+          "case": "unencrypted_pdf_finance_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "pptx_slide_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "xlsx_uppercase_sheet1_and_omitted_row_r",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "utf16le_bom_csv_cloak",
+          "passed": true,
+          "action": "CLOAK"
+        },
+        {
+          "case": "deep_nested_json_1200_no_recursion_error",
+          "passed": true
+        },
+        {
+          "case": "zero_mapping_cloak_fail_closed_403",
+          "passed": true,
+          "action": "BLOCK"
+        }
+      ]
+    },
+    "vault_encryption_at_rest": {
+      "passed": 4,
+      "total": 4,
+      "all_passed": true,
+      "enc_v2_prefix": true,
+      "stream_restorer_n200_ms": 1.341,
+      "cases": [
+        {
+          "case": "enc_v2_aad_zero_plaintext_and_roundtrip",
+          "passed": true
+        },
+        {
+          "case": "vault_aad_cross_row_swap_rejected",
+          "passed": true
+        },
+        {
+          "case": "vault_keyring_rotation_decrypt",
+          "passed": true
+        },
+        {
+          "case": "stream_restorer_n200_pct15_under_5ms",
+          "passed": true,
+          "latency_ms": 1.341,
+          "threshold_ms": 5.0
+        }
+      ]
+    },
+    "monotonic_policy_and_tenant_isolation": {
+      "passed": 5,
+      "total": 5,
+      "cases": [
+        {
+          "case": "shadow_mode_audit_passthrough",
+          "passed": true,
+          "actual": "action=PASS, would=BLOCK"
+        },
+        {
+          "case": "monotonic_mode_downgrade_blocked",
+          "passed": true,
+          "actual": "mode=strict, img=block"
+        },
+        {
+          "case": "audit_monotonic_counter_after_prune",
+          "passed": true,
+          "actual": "rows=20, total_requests=45"
+        },
+        {
+          "case": "audit_sha256_hash_chain_tamper_detection",
+          "passed": true,
+          "actual": "before=(True,ok), after=(False,hash_mismatch_at:req_v35_25)"
+        },
+        {
+          "case": "public_prefix_160_poisoning_defeated",
+          "passed": true,
+          "actual": "BLOCK"
+        }
+      ]
     }
   },
   "hardest_errors_top5": []

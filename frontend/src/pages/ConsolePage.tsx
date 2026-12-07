@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { fetchAuditLogs, openConsoleStream } from '../api/client'
+import { ApiError, fetchAuditLogs, openConsoleStream } from '../api/client'
 import {
   AuditRecord,
   CloakedRequestPayload,
+  ConsoleDonePayload,
   InspectResult,
   NumericCloakProfile,
   PolicyConfig,
@@ -17,21 +18,30 @@ import { getMappingKey, InspectorTab } from '../components/console/presets'
 
 interface Props {
   policy: PolicyConfig | null
+  authEpoch?: number
 }
 
-export function ConsolePage({ policy }: Props) {
+export function ConsolePage({ policy, authEpoch = 0 }: Props) {
   const [composerText, setComposerText] = useState('')
   const [activePrompt, setActivePrompt] = useState('')
   const [activePresetId, setActivePresetId] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const [stoppedByUser, setStoppedByUser] = useState(false)
   const [beamSeq, setBeamSeq] = useState(0)
   const [inspect, setInspect] = useState<InspectResult | null>(null)
   const [cloaked, setCloaked] = useState<CloakedRequestPayload | null>(null)
   const [blockedReason, setBlockedReason] = useState<string | null>(null)
+  const [streamError, setStreamError] = useState<string | null>(null)
+  const [upstreamError, setUpstreamError] = useState<{ code?: string; message: string } | null>(
+    null,
+  )
+  const [doneInfo, setDoneInfo] = useState<ConsoleDonePayload | null>(null)
   const [upstreamReply, setUpstreamReply] = useState('')
   const [restoredReply, setRestoredReply] = useState('')
   const [traces, setTraces] = useState<RestoreTrace[]>([])
   const [logs, setLogs] = useState<AuditRecord[]>([])
+  const [logsAuthRequired, setLogsAuthRequired] = useState(false)
+  const [logSearchQuery, setLogSearchQuery] = useState('')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('wiretap')
   const [selectedMappingKey, setSelectedMappingKey] = useState<string | null>(null)
   const [hoveredMappingKey, setHoveredMappingKey] = useState<string | null>(null)
@@ -39,6 +49,8 @@ export function ConsolePage({ policy }: Props) {
   const [numericProfile, setNumericProfile] = useState<NumericCloakProfile>(
     policy?.numeric_cloak_profile ?? 'auto_intent',
   )
+
+  const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (policy?.numeric_cloak_profile) {
@@ -68,21 +80,48 @@ export function ConsolePage({ policy }: Props) {
     return () => window.removeEventListener('resize', updateIndicator)
   }, [inspectorTab, logs.length])
 
-  const loadLogs = useCallback(async () => {
-    try {
-      const items = await fetchAuditLogs(16)
-      setLogs(items)
-    } catch {
-      // ignore audit fetch errors when admin token is required
+  const loadLogs = useCallback(
+    async (qOverride?: string) => {
+      try {
+        const items = await fetchAuditLogs({
+          limit: 20,
+          q: qOverride ?? logSearchQuery,
+        })
+        setLogs(items)
+        setLogsAuthRequired(false)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setLogsAuthRequired(true)
+        }
+      }
+    },
+    [logSearchQuery],
+  )
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadLogs()
+    }, logSearchQuery ? 200 : 0)
+    return () => window.clearTimeout(timer)
+  }, [loadLogs, authEpoch, logSearchQuery])
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
     }
   }, [])
 
-  useEffect(() => {
-    void loadLogs()
-  }, [loadLogs])
+  const handleStopStream = useCallback(() => {
+    if (abortRef.current) {
+      setStoppedByUser(true)
+      abortRef.current.abort()
+      abortRef.current = null
+    }
+  }, [])
 
   const runInspection = useCallback(
     async (overridePrompt?: string, presetId?: string | null) => {
+      const fromComposer = overridePrompt === undefined
       const textToSend = (overridePrompt ?? composerText).trim()
       if (!textToSend || running) return
 
@@ -93,10 +132,15 @@ export function ConsolePage({ policy }: Props) {
         setSessionId(effectiveSessionId)
       }
 
+      const controller = new AbortController()
+      abortRef.current = controller
+
       setActivePrompt(textToSend)
       setActivePresetId(presetId ?? null)
-      setComposerText('')
-
+      setStoppedByUser(false)
+      setStreamError(null)
+      setUpstreamError(null)
+      setDoneInfo(null)
       setRunning(true)
       setBeamSeq((s) => s + 1)
       setInspect(null)
@@ -109,18 +153,113 @@ export function ConsolePage({ policy }: Props) {
       setHoveredMappingKey(null)
       setInspectorTab('wiretap')
 
+      let receivedContentOrInspect = false
+
       try {
-        const resp = await openConsoleStream({
-          prompt: textToSend,
-          session_id: effectiveSessionId,
-          mode: policy?.mode,
-          upstream_mode: policy?.upstream_mode,
-          numeric_profile: numericProfile,
-        })
-        if (!resp.body) return
+        const resp = await openConsoleStream(
+          {
+            prompt: textToSend,
+            session_id: effectiveSessionId,
+            mode: policy?.mode,
+            upstream_mode: policy?.upstream_mode,
+            numeric_profile: numericProfile,
+          },
+          controller.signal,
+        )
+
+        if (!resp.ok) {
+          let detail = `HTTP ${resp.status}`
+          try {
+            const errJson = (await resp.json()) as {
+              detail?: string
+              error?: { message?: string }
+              reason?: string
+            }
+            detail =
+              errJson?.detail || errJson?.error?.message || errJson?.reason || `HTTP ${resp.status}`
+          } catch {
+            // keep status text
+          }
+          setStreamError(`HTTP ${resp.status} · ${detail}`)
+          // Restore user's input so it is never lost on error
+          if (fromComposer) {
+            setComposerText((prev) => (prev.trim() ? prev : textToSend))
+          }
+          return
+        }
+
+        // Only clear composer once gateway accepts the SSE stream
+        if (fromComposer) {
+          setComposerText('')
+        }
+
+        if (!resp.body) {
+          setStreamError('网关未返回可读事件流（Response body 为空）。')
+          if (fromComposer) setComposerText((prev) => (prev.trim() ? prev : textToSend))
+          return
+        }
+
         const reader = resp.body.getReader()
         const decoder = new TextDecoder('utf-8')
         let buffer = ''
+
+        const processEventBlock = (rawEv: string) => {
+          let evName = 'message'
+          let dataLine = ''
+          for (const line of rawEv.split('\n')) {
+            if (line.startsWith('event:')) evName = line.slice(6).trim()
+            else if (line.startsWith('data:')) dataLine += line.slice(5).trim()
+          }
+          if (!dataLine) return
+          let payload: Record<string, unknown>
+          try {
+            payload = JSON.parse(dataLine) as Record<string, unknown>
+          } catch {
+            return
+          }
+
+          if (evName === 'inspect') {
+            receivedContentOrInspect = true
+            setInspect(payload as unknown as InspectResult)
+          } else if (evName === 'cloaked_request') {
+            receivedContentOrInspect = true
+            const cloakPayload = payload as unknown as CloakedRequestPayload
+            setCloaked(cloakPayload)
+            if (Array.isArray(cloakPayload.mappings) && cloakPayload.mappings.length > 0) {
+              setSelectedMappingKey(getMappingKey(cloakPayload.mappings[0]))
+            } else {
+              setSelectedMappingKey(null)
+            }
+          } else if (evName === 'blocked') {
+            receivedContentOrInspect = true
+            setBlockedReason(String(payload.reason || '请求触发安全阻断策略'))
+          } else if (evName === 'upstream_chunk') {
+            receivedContentOrInspect = true
+            setUpstreamReply((prev) => prev + String(payload.delta || ''))
+          } else if (evName === 'restored_chunk') {
+            receivedContentOrInspect = true
+            setRestoredReply((prev) => prev + String(payload.delta || ''))
+          } else if (evName === 'restore_traces') {
+            const nextTraces = Array.isArray(payload.traces)
+              ? (payload.traces as RestoreTrace[])
+              : []
+            if (nextTraces.length > 0) {
+              setTraces((prev) => [...prev, ...nextTraces])
+            }
+          } else if (evName === 'upstream_error') {
+            receivedContentOrInspect = true
+            setUpstreamError({
+              code: typeof payload.code === 'string' ? payload.code : undefined,
+              message: String(payload.message || '上游模型调用失败'),
+            })
+          } else if (evName === 'done') {
+            const donePayload = payload as unknown as ConsoleDonePayload
+            setDoneInfo(donePayload)
+            if (donePayload.upstream_status === 'error' && donePayload.upstream_error) {
+              setUpstreamError((prev) => prev ?? { message: String(donePayload.upstream_error) })
+            }
+          }
+        }
 
         while (true) {
           const { value, done } = await reader.read()
@@ -128,37 +267,28 @@ export function ConsolePage({ policy }: Props) {
           buffer += decoder.decode(value, { stream: true })
           const events = buffer.split('\n\n')
           buffer = events.pop() || ''
-
           for (const rawEv of events) {
-            let evName = 'message'
-            let dataLine = ''
-            for (const line of rawEv.split('\n')) {
-              if (line.startsWith('event:')) evName = line.slice(6).trim()
-              else if (line.startsWith('data:')) dataLine += line.slice(5).trim()
-            }
-            if (!dataLine) continue
-            const payload = JSON.parse(dataLine)
-            if (evName === 'inspect') {
-              setInspect(payload)
-            } else if (evName === 'cloaked_request') {
-              setCloaked(payload)
-              if (Array.isArray(payload.mappings) && payload.mappings.length > 0) {
-                setSelectedMappingKey(getMappingKey(payload.mappings[0]))
-              } else {
-                setSelectedMappingKey(null)
-              }
-            } else if (evName === 'blocked') {
-              setBlockedReason(payload.reason)
-            } else if (evName === 'upstream_chunk') {
-              setUpstreamReply((prev) => prev + (payload.delta || ''))
-            } else if (evName === 'restored_chunk') {
-              setRestoredReply((prev) => prev + (payload.delta || ''))
-            } else if (evName === 'restore_traces') {
-              setTraces((prev) => [...prev, ...(payload.traces || [])])
-            }
+            processEventBlock(rawEv)
+          }
+        }
+        if (buffer.trim()) {
+          processEventBlock(buffer)
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setStoppedByUser(true)
+        } else {
+          setStreamError(
+            err instanceof Error ? err.message : '与网关流式连接中断，请检查后端服务状态。',
+          )
+          if (fromComposer && !receivedContentOrInspect) {
+            setComposerText((prev) => (prev.trim() ? prev : textToSend))
           }
         }
       } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null
+        }
         setRunning(false)
         void loadLogs()
       }
@@ -172,6 +302,10 @@ export function ConsolePage({ policy }: Props) {
     setActivePrompt('')
     setActivePresetId(null)
     setComposerText('')
+    setStoppedByUser(false)
+    setStreamError(null)
+    setUpstreamError(null)
+    setDoneInfo(null)
     setInspect(null)
     setCloaked(null)
     setBlockedReason(null)
@@ -268,16 +402,20 @@ export function ConsolePage({ policy }: Props) {
   const totalMs = inspect?.latency.total_detect_ms ?? 0
 
   return (
-    <div className="flex h-[calc(100vh-52px)] min-h-0 w-full bg-white overflow-hidden">
+    <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-52px)] min-h-[calc(100vh-52px)] w-full bg-white lg:overflow-hidden">
       {/* LEFT PANE (~58%): Cleanroom Intranet Employee Workspace */}
       <ConsoleLeftStreamPane
         activePrompt={activePrompt}
         activePresetId={activePresetId}
         composerText={composerText}
         running={running}
+        stoppedByUser={stoppedByUser}
         inspect={inspect}
         mappings={mappings}
         blockedReason={blockedReason}
+        streamError={streamError}
+        upstreamError={upstreamError}
+        doneInfo={doneInfo}
         restoredReply={restoredReply}
         traces={traces}
         activeOriginal={activeMapping?.original ?? null}
@@ -286,22 +424,25 @@ export function ConsolePage({ policy }: Props) {
         sessionId={sessionId}
         onComposerChange={setComposerText}
         onRunInspection={(p, id) => void runInspection(p, id)}
+        onStopStream={handleStopStream}
         onResetSession={handleResetSession}
         onNumericProfileChange={handleNumericProfileChange}
         onHoverOriginal={handleHoverOriginal}
         onToggleOriginal={handleToggleOriginal}
       />
 
-      {/* CENTER VERTICAL BOUNDARY — THE PRISM REFRACTION SEAM */}
-      <PrismSeamIndicator
-        inspect={inspect}
-        cloaked={cloaked}
-        running={running}
-        beamSeq={beamSeq}
-      />
+      {/* CENTER VERTICAL BOUNDARY — THE PRISM REFRACTION SEAM (desktop split view) */}
+      <div className="hidden lg:flex">
+        <PrismSeamIndicator
+          inspect={inspect}
+          cloaked={cloaked}
+          running={running}
+          beamSeq={beamSeq}
+        />
+      </div>
 
       {/* RIGHT PANE (~42%): Cloud Wiretap & Telemetry Inspector */}
-      <aside className="w-[42%] min-w-0 flex flex-col bg-[#F6F8FA] min-h-0">
+      <aside className="w-full lg:w-[42%] min-w-0 flex flex-col bg-[#F6F8FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E4E7EC]">
         <div className="h-12 border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-2 shrink-0">
           <div
             ref={tabContainerRef}
@@ -331,7 +472,7 @@ export function ConsolePage({ policy }: Props) {
                 <span>{t.label}</span>
                 {t.id === 'logs' && (
                   <span className="font-mono text-[12px] text-[#475467] tabular-nums">
-                    {logs.length}
+                    {logsAuthRequired ? '🔒' : logs.length}
                   </span>
                 )}
               </button>
@@ -362,7 +503,7 @@ export function ConsolePage({ policy }: Props) {
           <span className="text-[12px] text-[#475467] truncate">外部大模型仅见假名与假数</span>
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-0 pl-[76px] pr-4 xl:pl-[86px] xl:pr-6 py-5">
+        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[76px] lg:pr-4 xl:pl-[86px] xl:pr-6 py-5">
           {inspectorTab === 'wiretap' ? (
             <WiretapTabPanel
               inspect={inspect}
@@ -382,7 +523,13 @@ export function ConsolePage({ policy }: Props) {
           ) : inspectorTab === 'telemetry' ? (
             <TelemetryTabPanel inspect={inspect} />
           ) : (
-            <AuditLogsTabPanel logs={logs} onLoadPrompt={handleLoadPromptFromLog} />
+            <AuditLogsTabPanel
+              logs={logs}
+              authRequired={logsAuthRequired}
+              searchQuery={logSearchQuery}
+              onSearchChange={setLogSearchQuery}
+              onLoadPrompt={handleLoadPromptFromLog}
+            />
           )}
         </div>
       </aside>

@@ -1,62 +1,63 @@
-﻿# PrismGuard（棱镜护盾）V3.4 生产架构与运维交接手册
+﻿# PrismGuard（棱镜护盾）V3.5 生产架构与运维交接手册
 
-> **文档状态**：V3.4 生产加固与开源交付版交接手册（覆盖 AES-256-GCM 静态加密 Vault、SQLite WAL 持久化 KB、零明文审计日志、OpenAI/Anthropic `tools` 与 `tool_calls`/`tool_use` 协议合规、自动多轮会话绑定、8 类编码/密文/PDF 防偷渡、硬化办公文档网关、诚实基准与安全威胁模型、Docker/CI/MIT 开源基建）  
+> **文档状态**：V3.5 红队纵深加固与竞赛发布版交接手册（覆盖 Shadow 影子审计模式、单调严格度防降级门控、AES-256-GCM v2 AAD 密钥环密库、O(log K) 0.5ms 流式还原、`JsonToolCallRestorer`、5 层防偷渡 + 7 类 Unicode NFKC + 0.08ms 公开实体 Trie + 小写 BGE `[UNK]=0`、未加密 PDF/PPTX 文档网关、多租户 HMAC 隔离与 `PRISM_TRUSTED_PROXIES`、OpenAI `/v1/embeddings` & `tools`/`json_schema` 入检、Anthropic `document`/`thinking`、MCP 严格 404 会话、Audit 单调 Counter + SHA-256 哈希链、去 ECharts 71.8 kB SVG 前端与 Vitest 18/18 契约测试）  
 > **默认本地访问地址**：`http://127.0.0.1:8080`（生产部署替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）  
 > **开源许可**：[MIT License](LICENSE)
 
 ---
 
-## 1. 项目总览与 V3.4 核心变更验收
+## 1. 项目总览与 V3.5 核心变更验收
 
-| 维度 | V3.4 实际架构与验收状态 | 佐证文件 |
+| 维度 | V3.5 实际架构与验收状态 | 佐证文件 |
 | :--- | :--- | :--- |
-| **安全存储与持久化** | **AES-256-GCM 静态加密 SQLite WAL Vault**（`enc:v1:`，`PRISM_VAULT_KEY` 或 `0o600` 自动密钥文件，磁盘零明文）+ **SQLite WAL 持久化知识库**（`prismguard_kb.db` + 原子版本跨 Worker 自动同步）+ **零明文 `CLOAK` 审计库**（精确全局 `COUNT(*)` + 50K 滞留清理） | `backend/app/cloak/vault.py`、`backend/app/engine/kb_store.py`、`backend/app/proxy/audit.py` |
-| **编码/密文/文档安全加固** | 封堵全部 **8 类编码/密文偷渡绕过**（前缀定界符、伪造 `data:image` URI、3 层递归解包、16 字符分块/短 Base64、小写 PGP、空格交错 URL 编码、加密 PDF `/Encrypt`）；文档网关升级 `defusedxml` + Zip Bomb 防护 + JSON 键/值、CSV Row 0、XLSX Rows 1–10 表头与公式字面量脱敏 + **100 行 CSV `<100ms` 批量缩放** | `backend/app/engine/smuggling_guard.py`、`backend/app/cloak/file_gateway.py` |
-| **全协议与多轮会话合规** | OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` 原生支持 `tools`、`tool_choice`、`response_format`、`tool_calls` / `tool_use` / `tool_result` 与工具参数自动逆还原；自动对话指纹多轮 Vault 绑定；非回环管理路由 Fail-Closed `HTTP 401` 鉴权；流式分块限容 `HTTP 413`；Prometheus `GET /metrics` | `backend/app/routes/`、`backend/app/proxy/upstream.py`、`backend/app/main.py` |
-| **第三方真实公网评测（1,043 条）** | 7 大公网数据源严格拆分 Dev vs Round 3 未见留出集：中文 PII（`wan9yu`）留出召回 **`100.0%` (`P95=5.71 ms`)**；arXiv 放行 **`93.3%`**（0 误 403）；WebQA/FinGPT 放行 **`96.0%`**；**同步坦诚披露短板**：Wikipedia 虽 `0` 误 403 但软脱敏误报 **`50.0%`（3/6 PASS）**，Builtin 英文自由文本 PII 召回 **`27%–60%`**，开启 Presidio 插件可拉升英文至 `78%–96%` 但会显著拉低 arXiv (`6.7%`) 与 FinGPT (`52.0%`) 放行率 | `benchmarks/real_web_thirdparty_eval.json`、`GET /api/benchmark/thirdparty` |
-| **内部回归基准与跨 OS 复证** | 4 套仿真回归集（明确标注为 Gen 3–9 迭代调优回归集）+ 真正无模板 32 段自然中文长文压测 + 跨会话 30/200 次差分攻破实测 + V3.4 安全回归审计 + 独立 4-vCPU Linux 真实 TCP HTTP 延迟复跑 | `benchmarks/report_latest.json`、`benchmarks/cross_os_linux_repro.json` |
-| **生产开源基础设施** | 标准 `MIT License`、多阶段非 root `Dockerfile`（Node 22 + Python 3.12-slim + `/health` 探针）、`docker-compose.yml`、GitHub Actions CI（Python 3.11/3.12 `pytest` + 前端 `npm run build`）、去硬编码跨版本 `start.sh`/`start.ps1` | `LICENSE`、`Dockerfile`、`docker-compose.yml`、`.github/workflows/ci.yml` |
+| **安全存储、密码学与流式还原** | **AES-256-GCM v2 AAD 静态加密 SQLite WAL Vault**（`enc:v2:<kid>:<b64>` 绑定 `session_id` AAD 杜绝跨行调包，支持 `PRISM_VAULT_KEYS_JSON` 密钥环平滑轮换与 `scrypt` 派生，4 位小数高精度因子 >15,600 / 2,602，CGNAT 假 IP，30,000+ 动态 CSPRNG 假名）+ **O(log K) `StreamRestorer`**（N=200/pct=15 `<1 ms` 消灭 5.31s 冻死）+ `JsonToolCallRestorer`（兼容 `\uXXXX`）+ **SQLite WAL 持久化知识库 & 策略** + **Audit 单调 Counter & SHA-256 防篡改哈希链** | `backend/app/cloak/vault.py`、`backend/app/cloak/scaler.py`、`backend/app/cloak/sse_restorer.py`、`backend/app/engine/kb_store.py`、`backend/app/proxy/audit.py` |
+| **检测引擎、防偷渡与多格式文档** | 封堵 1 字符 `.` 后缀、Pillow 完整验伪防伪造 GIF/PNG 尾附、Base32/Base85/Gzip/JSON `\uXXXX`/HTML/空格 Hex/5 层嵌套/36 诱饵耗尽/64B 短高熵密文/PDF `/En#63rypt`；新增 **`normalizer.py`**（7 类 Unicode NFKC/BiDi/Tags/同形字）+ **`public_entities.py`**（0.08ms 公开实体 Trie 压降 OOD 误杀）+ CJK ASCII `\b` 修复 + **BGE 小写 `[UNK]=0`** + 英文工艺/口语 `42个亿` + 异步 `asyncio.to_thread` 单调仲裁；文档网关新增**未加密 `.pdf`/`.pptx`**、大小写无关 `Sheet1.xml` + 省略 `<row r>`、UTF-16/32 BOM、迭代栈 JSON（深度 64）与零映射 403 | `backend/app/engine/normalizer.py`、`backend/app/engine/public_entities.py`、`backend/app/engine/smuggling_guard.py`、`backend/app/engine/l1_scanner.py`、`backend/app/engine/l2_semantic.py`、`backend/app/cloak/file_gateway.py` |
+| **全协议、Shadow 与多租户边界** | 新增 **`shadow` 影子审计模式** + **单调严格度门控**（客户端 Header 禁降级全局 `strict`/`block`）；96-bit HMAC 多租户会话隔离 + `restore_token` 一次性签发；`PRISM_TRUSTED_PROXIES`（防 XFF 绕过）+ `PRISM_CLIENT_KEYS` + 非回环 `/mcp` 401；OpenAI `tools`/`response_format.json_schema` 入检 + `/v1/embeddings`；Anthropic `document` PDF 块 + 原生 `thinking`/`cache_control`；MCP 严格 404 TTL 会话 + Batch ≤ 20 + 全路径段沙箱；上游 4xx 零重试；`/api/auth/status`、`/api/audit/export`、`/healthz`、`/readyz` | `backend/app/routes/`、`backend/app/proxy/upstream.py`、`backend/app/mcp_server.py`、`backend/app/main.py` |
+| **轻量化前端与双端自动化测试** | 彻底卸载 ECharts 改用零依赖响应式 SVG 柱状图（`BenchmarkPage` `555.7 kB → 71.8 kB`，瘦身 **87.1%**，仅 `.woff2` 字体）；顶栏全局 401 Admin Token 登录弹窗 + Shadow 三档模式 + 视频弹窗 V3.5 口径对账条 + URL Hash 路由 + CSV RFC 4180 解析 + **Vitest 4 套件 18/18 契约测试** | `frontend/src/`、`frontend/src/__tests__/`、`frontend/vitest.config.ts` |
+| **第三方真实公网评测（1,043 条）** | 7 大公网数据源严格拆分 Dev vs Round 3 未见留出集：中文 PII（`wan9yu`）留出召回 **`100.0%` (`P95=5.71 ms`)**；arXiv 放行 **`93.3%`**（0 误 403）；WebQA/FinGPT 放行 **`96.0%`**；**同步坦诚披露短板**：Wikipedia 历史快照虽 `0` 误 403 但软脱敏误报 **`50.0%`（3/6 PASS）**，Builtin 英文自由文本 PII 召回 **`27%–60%`**，开启 Presidio 插件可拉升英文至 `78%–96%` 但会显著拉低 arXiv (`6.7%`) 与 FinGPT (`52.0%`) 放行率 | `benchmarks/real_web_thirdparty_eval.json`、`GET /api/benchmark/thirdparty` |
+| **内部回归基准与生产运维基建** | 4 套内部回归集（明示 Gen 3–9 迭代调优）+ 真正 0 词库线索 32 段自然中文长文 + 跨会话 30/200 次差分攻破 + V3.5 全项红队安全回归审计；非 root 只读容器安全基线（`read_only`/`cap_drop: ALL`/`/readyz`）+ GitHub Actions CI（后端 `pytest` + 前端 `npm test` & `npm run build`）+ 4-vCPU 16 并发建议按核水平扩容 `PRISM_WORKERS` 多进程 | `benchmarks/report_latest.json`、`benchmarks/cross_os_linux_repro.json`、`Dockerfile`、`docker-compose.yml`、`.github/workflows/ci.yml` |
 
 ---
 
-## 2. V3.4 系统架构图
+## 2. V3.5 系统架构图
 
 ```text
-员工 / Cursor / Claude Code / OpenAI & Anthropic SDK / 办公文档 (.csv/.xlsx/.docx/.txt/.md/.json)
-        │  OpenAI /v1/chat/completions (+tools/tool_calls) | Anthropic /v1/messages (+tool_use/tool_result)
-        │  MCP 2025-03-26 /mcp (+stdio)                    | File Cloak /api/v1/files/cloak (bounded 8MB)
+员工 / Cursor / Claude Code / OpenAI & Anthropic SDK / 办公文档 (.pdf/.pptx/.xlsx/.docx/.csv/.json/.txt/.md)
+        │  OpenAI /v1/chat/completions (+tools/json_schema) & /v1/embeddings
+        │  Anthropic /v1/messages (+tool_use/tool_result/document/thinking)
+        │  MCP 2025-03-26 /mcp (TTL 404 + stdio) | File Cloak /api/v1/files/cloak (bounded 8MB)
         ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                     PrismGuard Gateway V3.4 (FastAPI Modular Routes)                   │
+│                     PrismGuard Gateway V3.5 (FastAPI Modular Routes)                   │
 │                                                                                        │
-│  [0. 入口安全层]      非回环 Admin Token Fail-Closed (401) / CSRF Origin / 流式限容 (413)│
-│                      + 自动多轮会话指纹绑定 + 可选令牌桶限流 + Prometheus /metrics       │
-│  [1. L0 确定性硬锁]   PEM 多行私钥 / 高熵密钥(Shannon) / 身份证 MOD11-2 / Luhn 银行卡    │
-│  [2. 递归防偷渡防线]  最高 3 层递归 Base64/Hex/URL 解包 + 伪造 data:image 魔数校验 +     │
-│                      OpenSSL Salted__/PGP(不区分大小写)/加密 PDF(/Encrypt)/加密 Office  │
-│  [3. 多模态图像守卫]  OpenAI image_url & Anthropic image (audit / block 403 / allow)   │
-│  [4. L1 规范化与量纲] 零宽/BiDi 清洗 + 大小写无关 AC 自动机 + Markdown/插空次级规范化    │
-│                      + 按段隔离公开光学波长豁免 + 跨行业物理制造量纲 Fail-Closed         │
-│  [5. 可插拔 OSS NER]  builtin_zero_shot (AC 后缀锚定 + 中英结构化 PII) / Presidio /     │
-│                      GLiNER ONNX                                                       │
-│  [6. L2 语义指纹]     22.9 MB bge-small-zh-v1.5 int8 ONNX + 原型引导二元组预筛 +         │
-│                      Self-IDF 联合 24 窗批量推理 + 短秘密(<16字)与 M&A 机密增强          │
-│  [7. 持久化词库 KB]   SQLite WAL prismguard_kb.db + 原子版本号递增 + 多 Worker 自动同步 │
-│  [8. 单调骨架仲裁]    零真值骨架 [LOCKED_*]/[GRAY_*] + 单调锁 final = max(L0, Arbiter) │
-│                      （未骨架化长文本禁止裸发云端）                                     │
+│  [0. 入口安全层]      单调严格度门控(禁降级) / 非回环 Admin 401 / PRISM_CLIENT_KEYS    │
+│                      + PRISM_TRUSTED_PROXIES XFF 防伪 + 96-bit HMAC 多租户会话隔离     │
+│  [1. L0 确定性硬锁]   PEM / DB DSN / JWT / 高熵密钥 / 身份证 / 银行卡 (CJK ASCII 边界) │
+│  [2. 5层防偷渡防线]   Base64/Base32/Base85/Gzip/Hex/URL/JSON \uXXXX/HTML 5层递归解包 + │
+│                      Pillow 图像完整验伪(防伪造GIF/尾附) + 36诱饵防耗尽 + PDF /En#63rypt│
+│  [3. Unicode & Trie]  normalizer.py (7类NFKC/BiDi/Tags/同形字) + public_entities.py    │
+│                      (0.08ms 公开实体 Trie 压降 OOD 年报/PCR/JD 误杀)                  │
+│  [4. L1 & OSS NER]    大小写无关 AC + 英文硼扩工艺 + 口语 42个亿 + 区间非负守卫 +      │
+│                      builtin_zero_shot / Presidio / GLiNER ONNX                        │
+│  [5. L2 语义指纹]     22.9 MB bge-small-zh int8 (小写 [UNK]=0, intra_op=3 + 信号量) +  │
+│                      扣除公开白名单惩罚的原型 BM25 Top-11 预筛 + 消除<=160跳分句漏洞   │
+│  [6. 持久化 KB/策略]  SQLite WAL prismguard_kb.db & policy_meta 原子版本跨Worker同步   │
+│  [7. 异步单调仲裁]    asyncio.to_thread 零真值骨架 + 单调锁 final = max(L0, Arbiter)   │
+│                      + 多轮 LRU 缓存 (7.9×) + 跨块/跨 3 轮分片快检 + >65KB Fail-Closed │
 │                                                                                        │
-│  三级处置引擎（Strict 二分类 / Smart Cloak 三级策略）：                                 │
-│   ├── BLOCK ──▶ 入口 HTTP 403（上游 0 字节外发，零明文写入 SQLite WAL 审计库）          │
-│   ├── PASS  ──▶ 公开科普、已公告年报、arXiv 学术论文等直接透传                          │
-│   └── CLOAK ──▶ AES-256-GCM 静态加密 SQLite WAL Vault (enc:v1:) + 四档策略：            │
+│  三档运行模式（Shadow 影子审计 / Smart Cloak 智能保形 / Strict 严格阻断）：             │
+│   ├── SHADOW ─▶ 全量检测并落盘 shadow_would_action 哈希链审计，返回 PASS 零阻断透传    │
+│   ├── BLOCK  ─▶ 入口 HTTP 403（上游 0 字节外发，零明文写入 SHA-256 哈希链审计库）      │
+│   ├── PASS   ─▶ 公开科普、公开名企年报、PCR/JD、arXiv 学术论文等直接透传               │
+│   └── CLOAK  ─▶ AES-256-GCM v2 AAD 加密密库 (enc:v2:<kid>: + 密钥环 + 4位精度因子)     │
 │                 • auto_intent / wide_anonymous / same_magnitude / tier_symbolic        │
-│                 • 角色感知 PAPILLON（区分营收/成本/同类指标，动态提取用户百分比）        │
+│                 • 角色感知 PAPILLON（跨主体/逗号隔离 + 跨单位配对，零捏造毛利率）      │
 │                                      │                                                 │
 │                                      ▼ (SSE Token Stream & tool_calls / tool_use JSON) │
-│                 [StreamRestorer V3.4 流式逆运算状态机]                                  │
-│                  • 精确输入锚点 -> 比较价差联动 -> 外部宏观/行业基准防误除               │
-│                  • 同句内部分句主语恢复 + 前向舍入精度传播吸附                           │
-│                  • JSON/数据内联代码还原（保留编程语言字面量豁免）+ 反引号换行复位        │
+│                 [StreamRestorer & JsonToolCallRestorer V3.5 (<1ms O(log K))]           │
+│                  • 有界派生表 + bisect O(log K)（N=200/pct=15 从 5.31s -> <1ms）       │
+│                  • Pass 1-4 单遍区间保护 + URL 精准还原 + 内联代码非赋值公式还原       │
+│                  • JsonToolCallRestorer 原生支持 ensure_ascii=True (\uXXXX) 合法 JSON  │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -67,54 +68,58 @@
 ```text
 <repo-root>/
 ├── LICENSE                                     # MIT License (Copyright 2026 PrismGuard Contributors)
-├── Dockerfile                                  # Multi-stage Node 22 + Python 3.12-slim 非 root 生产镜像
-├── docker-compose.yml                          # 生产编排（持久化 /app/backend/data 卷 + 健康探针）
-├── .github/workflows/ci.yml                    # GitHub Actions CI（Python 3.11/3.12 pytest + 前端构建）
-├── .env.example                                # 完整生产环境变量模板（Admin Token / Vault Key 等）
-├── start.sh / start.ps1                        # Linux/macOS & Windows 一键启动（Python >=3.11 + 自动构建前端）
+├── Dockerfile                                  # Multi-stage Node 22 + Python 3.12-slim 非 root 生产镜像 (/readyz)
+├── docker-compose.yml                          # 生产编排（read_only + cap_drop:ALL + 持久化 /app/backend/data 卷）
+├── .github/workflows/ci.yml                    # GitHub Actions CI（Python pytest + 前端 Vitest & 构建）
+├── .env.example                                # 完整生产环境变量模板（Admin Token / Vault Keyring / Trusted Proxies / Client Keys）
+├── start.sh / start.ps1                        # Linux/macOS & Windows 一键启动（Python >=3.11 + .env 加载 + 自动构建前端）
 ├── README.md / HANDOFF.md / EVOLUTION_LOG.md / NOTICE.md
 ├── backend/
-│   ├── pyproject.toml                          # V3.4.0 依赖声明（含 cryptography, defusedxml）
+│   ├── pyproject.toml                          # 依赖声明（含 cryptography, defusedxml, pypdf, Pillow）
 │   ├── app/
 │   │   ├── main.py                             # 精简 FastAPI 入口（GatewayRuntime, lifespan, 路由装配, SPA 托管）
-│   │   ├── config.py / schemas.py              # 运行时策略、鉴权/限流配置与 Pydantic 契约
-│   │   ├── mcp_server.py                       # MCP 2025-03-26 Streamable HTTP + stdio 工具服务 (v3.4.0)
-│   │   ├── routes/                             # V3.4 模块化路由包
-│   │   │   ├── security.py                     # Fail-Closed 非回环 Admin 鉴权、CSRF/Host、流式限容、限流器
-│   │   │   ├── proxy_helpers.py                # 递归消息提取/保形、自动对话指纹会话绑定、多模态计数
-│   │   │   ├── openai_proxy.py                 # /v1/models, /v1/chat/completions (tools & tool_calls)
-│   │   │   ├── anthropic_proxy.py              # /v1/messages, /v1/messages/count_tokens (tool_use & tool_result)
-│   │   │   ├── files_api.py                    # /api/v1/files/cloak, /api/v1/files/cloak-inline
+│   │   ├── config.py / schemas.py              # SQLite WAL 持久化策略 (含 shadow)、鉴权/限流配置与 Pydantic 契约
+│   │   ├── mcp_server.py                       # MCP 2025-03-26 Streamable HTTP + stdio 工具服务
+│   │   ├── routes/                             # 模块化路由包
+│   │   │   ├── security.py                     # 单调策略门控、可信反代 XFF、Client Keys、Fail-Closed 401、/api/auth/status
+│   │   │   ├── proxy_helpers.py                # 递归提取(含 tools/json_schema)、HMAC 多租户会话隔离、Pillow 图像验伪
+│   │   │   ├── openai_proxy.py                 # /v1/models, /v1/chat/completions, /v1/embeddings
+│   │   │   ├── anthropic_proxy.py              # /v1/messages (+document/thinking/cache_control), /v1/messages/count_tokens
+│   │   │   ├── files_api.py                    # /api/v1/files/cloak, /api/v1/files/cloak-inline (.pdf/.pptx/OOXML)
 │   │   │   ├── console_api.py                  # /api/console/stream, /api/v1/inspect, /cloak, /restore
-│   │   │   ├── admin_api.py                    # /health, /metrics, /api/policy, /api/kb/*, /api/audit/*, /api/benchmark/*
-│   │   │   └── mcp_http.py                     # /mcp GET/POST/DELETE
+│   │   │   ├── admin_api.py                    # /health, /healthz, /readyz, /metrics, /api/policy, /api/kb/*, /api/audit/* (含 export)
+│   │   │   └── mcp_http.py                     # /mcp GET/POST/DELETE (TTL 404 会话 + Batch <= 20)
 │   │   ├── engine/
+│   │   │   ├── normalizer.py                   # V3.5 全量 Unicode NFKC/Cf/Mn/Tags/同形字规范化与 span 映射
+│   │   │   ├── public_entities.py              # V3.5 0.08ms 离线公开实体 Aho-Corasick Trie（压降 OOD 误报）
 │   │   │   ├── kb_store.py                     # SQLite WAL 持久化知识库 + 原子版本号多 Worker 同步
-│   │   │   ├── l1_scanner.py                   # 零宽/BiDi 清洗 + 大小写无关 AC + 按段隔离量纲/波长豁免
-│   │   │   ├── l2_semantic.py                  # bge-small-zh-v1.5 int8 ONNX + 原型引导二元组 + Self-IDF Top-12/20 窗
-│   │   │   ├── oss_detectors.py                # L0 校验和/高熵 + AC 后缀锚定零样本 NER + Presidio/GLiNER 适配
-│   │   │   ├── smuggling_guard.py              # 3 层递归 Base64/Hex/URL 解包 + 强密文/加密 PDF/Office 403
-│   │   │   ├── skeleton_arbiter.py             # 零真值骨架 + 单调防幻觉仲裁锁
-│   │   │   └── decision.py                     # Strict / Smart Cloak 分层决策状态机
+│   │   │   ├── l1_scanner.py                   # CJK ASCII 边界 + 英文工艺 + 口语 42个亿 + 按段隔离豁免
+│   │   │   ├── l2_semantic.py                  # bge-small-zh int8 (小写 [UNK]=0, intra_op=min(3,cpu-1)) + 公开惩罚 BM25 Top-11 (MAX=16)
+│   │   │   ├── oss_detectors.py                # L0 校验和/高熵 + 公开实体标注 + Presidio/GLiNER 适配
+│   │   │   ├── smuggling_guard.py              # 5 层递归 Base64/Base32/Base85/Gzip/JSON/HTML + Pillow 验伪 + PDF /En#63rypt
+│   │   │   ├── skeleton_arbiter.py             # O(M log M) 零真值骨架 + asyncio.to_thread 异步单调仲裁锁
+│   │   │   └── decision.py                     # Shadow / Strict / Smart Cloak + 跨轮 LRU 缓存 + 跨块分片快检
 │   │   ├── cloak/
-│   │   │   ├── vault.py                        # AES-256-GCM 静态加密 SQLite WAL Vault + 动态百分比提示
-│   │   │   ├── scaler.py                       # 四档保形缩放 + 角色感知 PAPILLON 符号委派
-│   │   │   ├── sse_restorer.py                 # 流式状态机逆还原（外部宏观守卫 + JSON 内联代码 + 换行复位）
-│   │   │   └── file_gateway.py                 # defusedxml + Zip Bomb 防护 + 全格式/公式/O(1) 批量表格脱敏
+│   │   │   ├── vault.py                        # AES-256-GCM v2 AAD + 密钥环轮换 + scrypt + 4位精度因子 + O(log K) 派生
+│   │   │   ├── scaler.py                       # 四档保形缩放 + 角色感知 PAPILLON（跨逗号/跨主体隔离 + 跨单位配对）
+│   │   │   ├── sse_restorer.py                 # 0.5ms 流式逆还原 + Pass 1-4 单遍保护 + JsonToolCallRestorer (\uXXXX)
+│   │   │   └── file_gateway.py                 # 未加密 .pdf/.pptx + 大小写无关 OOXML + UTF-16/32 + 迭代栈 JSON + 零映射 403
 │   │   └── proxy/
-│   │       ├── upstream.py                     # 复连池 httpx + 完整 OpenAI 参数透传 + 结构化 tool_calls 流
-│   │       └── audit.py                        # SQLite WAL 零明文审计库（精确全局 COUNT + 50K 清理）
-│   └── tests/                                  # 全量自动化 pytest（含 test_v34_hardening_and_protocols.py）
+│   │       ├── upstream.py                     # 复连池 httpx + 4xx 零重试 + 结构化 tool_calls/reasoning_content 流
+│   │       └── audit.py                        # SQLite WAL 持久化单调 Counter + SHA-256 防篡改哈希链 + CSV/JSON 导出
+│   └── tests/                                  # 全量自动化 pytest（含 test_v35_redteam_remediation.py）
 ├── frontend/
+│   ├── vitest.config.ts                        # Vitest + Testing Library 前端测试配置
 │   ├── src/
-│   │   ├── api/client.ts                       # 统一类型化 API 客户端（含 X-PrismGuard-Admin-Token 支持）
-│   │   ├── components/                         # 模块化子组件（RichTraceMarkdown, console/, benchmark/, integrations/, policy/）
-│   │   └── pages/                              # 精简页面编排器（ConsolePage, BenchmarkPage, IntegrationsPage, PolicyHubPage）
-│   └── dist/                                   # Vite 生产构建产物
+│   │   ├── api/client.ts                       # 统一类型化 API 客户端（含全局 401 认证总线与 Admin Token）
+│   │   ├── components/                         # 模块化子组件（含零依赖 SVG 柱状图、AdminAuthModal、ConfirmModal）
+│   │   ├── __tests__/                          # 4 套件 18 项 Vitest 单元与真实 JSON 防漂移契约测试
+│   │   └── pages/                              # 页面编排器（ConsolePage, BenchmarkPage 71.8kB, IntegrationsPage, PolicyHubPage）
+│   └── dist/                                   # Vite 生产构建产物（仅 .woff2 离线字体，无 ECharts）
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
 ├── benchmarks/                                 # 4 套内部回归集 + run_eval.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json
-├── docs/PrismGuard_V34_作品说明书.pdf           # V3.4 架构与竞赛作品说明书 PDF
-├── demo/PrismGuard_V33_Demo.mp4                # 91s 官方功能演示片
+├── docs/PrismGuard_V35_作品说明书.pdf           # V3.5 8 页 16:9 竞赛作品说明书 PDF
+├── demo/PrismGuard_V33_Demo.mp4                # 91s 官方功能演示片（附 V3.5 口径对账单）
 └── scripts/sync_readme_metrics.py              # 基准报告 -> README 自动同步脚本
 ```
 
@@ -142,7 +147,8 @@
 ### 4.2 内部仿真回归集与跨 OS 复跑说明
 - `dataset_sim_jinko.jsonl` (n=125)、`dataset_redteam_frozen.jsonl` (n=30)、`dataset_blind_generalization.jsonl` (n=40)、`dataset_cross_industry_frozen.jsonl` (n=48) 在 **Gen 3–9** 演进期间经历过阈值与规则调优，**仅作为内部回归基线与横向对照集使用**。
 - `benchmarks/run_eval.py` 中的 `http_ingress_latency_audit` 使用的是**进程内 FastAPI ASGI `TestClient`**（不含 TCP 套接字开销）；独立 4-vCPU Linux 宿主机上通过真实 TCP 网络套接字实测的 `POST /api/v1/inspect` P95 延迟（`23.42 ms`）记录在 `benchmarks/cross_os_linux_repro.json`。
-- V3.4 新增 **32 段真正无模板自然中文长文压测**、**跨会话 30/200 次差分攻破量化**与 **V3.4 安全加固回归审计**，运行 `benchmarks/run_eval.py` 后全部写入 `benchmarks/report_latest.json`。
+- V3.5 升级 **真正 0 词库线索（运行时 `assert` 校验）的 32 段无模板自然中文长文压测**、**跨会话 30/200 次差分攻破量化**与 **V3.5 全量红队安全加固回归审计**，运行 `benchmarks/run_eval.py` 后全部写入 `benchmarks/report_latest.json`（同时保留 `v34_security_regression_audit` 兼容别名）。
+- **高并发扩容建议**：单进程 4-vCPU 环境下 1–4 并发 P95 `<50 ms`，16 并发超核压测受限于单机 4 核 CPU 排队延迟上升；生产环境推荐通过 `PRISM_WORKERS` 按核水平扩容多进程或多副本容器（SQLite WAL 支持多进程并发一致读写），使高并发 P95 稳定在 `<50 ms`。
 
 ---
 
@@ -185,15 +191,15 @@ cd <repo-root>
 # 一键离线启动（Linux / macOS）
 ./start.sh
 
-# 运行全量自动化测试
+# 运行全量自动化测试（130/130 后端 pytest 全绿）
 .venv/bin/python -m pytest -v backend/tests
 
-# 复跑多基线基准与 V3.4 安全审计，并自动同步 README 指标
+# 复跑多基线基准与 V3.5 安全审计，并自动同步 README 指标
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 .venv/bin/python scripts/sync_readme_metrics.py
 
-# 前端类型检查与生产构建
-cd frontend && npm ci && npm run build
+# 前端类型检查、Vitest 18/18 契约测试与生产构建
+cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
 ```
 
 ---
