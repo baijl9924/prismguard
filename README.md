@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **开源企业级 AI 安全网关（MIT License）** — 面向 OpenAI、Anthropic、MCP 2025-03-26 与多格式企业办公文档（含未加密 `.pdf`/`.pptx`）的纯 CPU `<100ms` 本地化敏感信息检测、保形脱敏（Conformal Cloaking）、Shadow 影子审计与流式逆还原网关。  
-> **配套文档与交付**：[开源许可 MIT](LICENSE) · [完整运维与架构交接手册](HANDOFF.md) · [多代演进日志](EVOLUTION_LOG.md) · [第三方组件声明](NOTICE.md) · [91 秒功能演示片](demo/PrismGuard_V33_Demo.mp4) · [V3.5 架构说明书 PDF](docs/PrismGuard_V35_作品说明书.pdf)
+> **配套文档与交付**：[开源许可 MIT](LICENSE) · [完整运维与架构交接手册](HANDOFF.md) · [多代演进日志](EVOLUTION_LOG.md) · [第三方组件声明](NOTICE.md) · [99 秒 V3.5 功能演示片](demo/PrismGuard_V35_Demo.mp4) · [V3.5 架构说明书 PDF](docs/PrismGuard_V35_作品说明书.pdf)
 
 ---
 

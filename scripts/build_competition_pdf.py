@@ -746,7 +746,7 @@ def build_html(r: dict, tp: dict, *, pytest_summary: str) -> str:
         <ul class="blist" style="margin-top:5px;">
           <li>个人主导架构设计、安全不变量定义、隐私数学建模与评测方法设计；合理使用 AI 编程助手辅助模块重构、红队测试扩写与文档排版；</li>
           <li><b>零虚构数据</b>：所有延迟、成本、{v35['total_checks']} 项红队回归与 1,043 条第三方公网指标均由本地脚本实测落盘，随包保留完整测试与演进留痕以供核查；</li>
-          <li><b>宣传片版本对账</b>：<span class="mono">demo/PrismGuard_V33_Demo.mp4</span> 录制于 V3.3（91s），前端弹窗与 <span class="mono">demo/PrismGuard_V33_Demo_Transcript.json</span> 均已置顶 <b>V3.5 口径勘误与已撤回声明</b>。</li>
+          <li><b>宣传片全面同步 V3.5</b>：<span class="mono">demo/PrismGuard_V35_Demo.mp4</span>（98.7s · 1080p@30fps）已按 V3.5 真实界面与实测口径重制，移除全部过期 V3.3 口径与旧指标，附完整字幕脚本 <span class="mono">demo/PrismGuard_V35_Demo_Transcript.json</span>。</li>
         </ul>
       </div>
     </div>
@@ -755,7 +755,7 @@ def build_html(r: dict, tp: dict, *, pytest_summary: str) -> str:
       <div class="card" style="background:#F6F8FA;">
         <b style="font-size:13px;">3. 评委 3 步快速验收路径（完全离线可复现）</b>
         <ul class="blist" style="margin-top:5px;">
-          <li><b>第 1 步（91 秒演示片速览）</b>：播放 <span class="mono">demo/PrismGuard_V33_Demo.mp4</span>（1080p 配音字幕），或启动控制台后点击右上角「▶ 90s 宣传片」（附 V3.5 对账提示条）；</li>
+          <li><b>第 1 步（99 秒 V3.5 演示片速览）</b>：播放 <span class="mono">demo/PrismGuard_V35_Demo.mp4</span>（1080p 配音字幕全同步），或启动控制台后点击右上角「▶ 90s 宣传片」直接观看；</li>
           <li><b>第 2 步（一键离线启动）</b>：运行 <span class="mono">./start.sh</span>（Windows <span class="mono">.\\start.ps1</span> 或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验 Shadow 影子审计、三栏实时透视、PDF/PPTX 脱敏与 71.8 kB SVG 基准看板；</li>
           <li><b>第 3 步（双端全量测试 + 基准复现）</b>：运行 <span class="mono">pytest -v backend/tests</span> 验证 <b>{pytest_summary}</b> 后端测试、在 <span class="mono">frontend/</span> 运行 <span class="mono">npm test</span> 验证 <b>18/18 Vitest</b>、运行 <span class="mono">python benchmarks/run_eval.py</span> 复跑 {v35['total_checks']} 项红队与全量基准。</li>
         </ul>
@@ -767,7 +767,7 @@ def build_html(r: dict, tp: dict, *, pytest_summary: str) -> str:
           • <span class="mono">backend/</span> &amp; <span class="mono">frontend/</span>（V3.5 加固网关 + 71.8 kB 无 ECharts 控制台 + 双端测试）<br/>
           • <span class="mono">models/bge-small-zh-v1.5-int8/</span>（22.9 MB 离线 INT8 ONNX 模型）<br/>
           • <span class="mono">benchmarks/</span>（4 套内部回归集 + 1,043 条第三方公网实测 + V3.5 report_latest.json）<br/>
-          • <span class="mono">demo/PrismGuard_V33_Demo.mp4</span> &amp; <span class="mono">PrismGuard_V33_Demo_Transcript.json</span>（含 V3.5 对账单）<br/>
+          • <span class="mono">demo/PrismGuard_V35_Demo.mp4</span> &amp; <span class="mono">PrismGuard_V35_Demo_Transcript.json</span>（V3.5 实拍终版）<br/>
           • <span class="mono">docs/PrismGuard_V35_作品说明书.pdf</span>、<span class="mono">README.md</span>、<span class="mono">HANDOFF.md</span>、<span class="mono">NOTICE.md</span>、<span class="mono">LICENSE</span>、<span class="mono">Dockerfile</span>
         </div>
       </div>

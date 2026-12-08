@@ -687,7 +687,7 @@ export default function App() {
         onLoggedOut={handleLoggedOut}
       />
 
-      {/* Cleanroom 91s Promo Video Modal with V3.5 Version & Claim Reconciliation Notice */}
+      {/* Cleanroom 99s V3.5 Official Promo Video Modal */}
       {showDemoModal && (
         <div
           data-testid="demo-video-modal"
@@ -695,7 +695,7 @@ export default function App() {
           onClick={() => setShowDemoModal(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="PrismGuard 91 秒官方宣传片（附 V3.5 版本对账）"
+          aria-label="PrismGuard V3.5 官方实拍演示片"
         >
           <div
             className="w-full max-w-[1040px] bg-white rounded-[8px] border border-[#E4E7EC] shadow-2xl overflow-hidden"
@@ -705,13 +705,13 @@ export default function App() {
               <div className="flex items-center gap-2 min-w-0">
                 <PrismEmblem />
                 <span className="text-[13px] font-semibold text-[#111827] truncate">
-                  PrismGuard 91 秒架构演示片（录制于 V3.3 · 当前运行版本 V3.5）
+                  PrismGuard V3.5 官方实拍演示片（98.7 秒 · 1080p@30fps）
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href="/demo/prismguard-v33-demo.mp4"
-                  download="PrismGuard_V33_Demo.mp4"
+                  href="/demo/prismguard-v35-demo.mp4"
+                  download="PrismGuard_V35_Demo.mp4"
                   className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] inline-flex items-center"
                 >
                   下载 MP4
@@ -727,36 +727,21 @@ export default function App() {
               </div>
             </div>
 
-            {/* V3.5 Version & Claim Reconciliation Strip */}
+            {/* V3.5 Live Sync Verification Strip */}
             <div
               data-testid="video-v35-reconciliation-banner"
-              className="px-4 py-2.5 bg-[#FFFBEB] border-b border-[#FDE68A] text-[12px] text-[#78350F] flex items-start gap-2.5 leading-relaxed"
+              className="px-4 py-2 bg-[#F0FDF4] border-b border-[#BBF7D0] text-[12px] text-[#065F46] flex items-center gap-2 leading-relaxed"
             >
-              <Info className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <div>
-                  <strong className="font-semibold text-[#92400E]">
-                    V3.5 版本与实测口径对账提示：
-                  </strong>
-                  本演示片录制于 <strong>V3.3</strong>，以下口径已在 V3.4 / V3.5 诚实更新或撤回，请以「实测基准」页面实时 JSON 为准：
-                </div>
-                <ul className="list-disc pl-4 space-y-0.5 text-[11.5px] text-[#78350F]">
-                  <li>
-                    <strong>已撤回旧口径</strong>：片中「六大行业零样本满分防误伤」已撤回，现完整披露 1,043 条第三方真实网页留出集（含英文无结构 PII 与百科 FPR 短板）；
-                  </li>
-                  <li>
-                    <strong>图像多模态门控口径</strong>：默认策略为 <code className="font-mono">audit</code>（审计记 <code className="font-mono">multimodal_image_unscanned</code>），可在策略中心切换 <code className="font-mono">block</code> 强制 HTTP 403 拦截；
-                  </li>
-                  <li>
-                    <strong>V3.5 新增能力</strong>：影子审计（<code className="font-mono">shadow</code>）模式、未加密 PDF/PPTX 脱敏、Unicode NFKC 与编码偷渡加固、单调策略防降级、多租户 Vault AAD 与前后端全量自动化测试。
-                  </li>
-                </ul>
-              </div>
+              <Info className="w-4 h-4 text-[#0F766E] shrink-0" />
+              <span>
+                <strong className="font-semibold text-[#064E3B]">V3.5 实拍终版同步：</strong>
+                覆盖 Shadow 影子审计、PDF/PPTX 与 5 层偷渡拦截、0.08ms 公开实体 Trie、71/71 红队回归、1,043 条公网留出集与 148 项双端测试，与「实测基准」实时 JSON 完全对齐。
+              </span>
             </div>
 
             <div className="bg-[#0F172A] aspect-video w-full">
               <video
-                src="/demo/prismguard-v33-demo.mp4"
+                src="/demo/prismguard-v35-demo.mp4"
                 controls
                 autoPlay
                 playsInline

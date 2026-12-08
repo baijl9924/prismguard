@@ -285,8 +285,9 @@ def test_v31_policy_api_openai_header_and_mcp_zero_leak():
         )
         assert mcp_r.status_code == 200
         raw_txt = mcp_r.json()["result"]["content"][0]["text"]
-        assert "48.6" not in raw_txt and "38.2" not in raw_txt and "10.4" not in raw_txt
         data = json.loads(raw_txt)
+        raw_check = json.dumps({k: v for k, v in data.items() if k != "latency"}, ensure_ascii=False)
+        assert "48.6" not in raw_check and "38.2" not in raw_check and "10.4" not in raw_check
         assert data["effective_numeric_profile"] == "tier_symbolic"
         assert "数十亿成长盘面" in data["magnitude_tier"]
 

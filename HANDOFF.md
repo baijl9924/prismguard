@@ -119,7 +119,7 @@
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
 ├── benchmarks/                                 # 4 套内部回归集 + run_eval.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json
 ├── docs/PrismGuard_V35_作品说明书.pdf           # V3.5 8 页 16:9 竞赛作品说明书 PDF
-├── demo/PrismGuard_V33_Demo.mp4                # 91s 官方功能演示片（附 V3.5 口径对账单）
+├── demo/PrismGuard_V35_Demo.mp4                # 99s V3.5 官方实拍功能演示片（1080p@30fps 同步配音字幕）
 └── scripts/sync_readme_metrics.py              # 基准报告 -> README 自动同步脚本
 ```
 

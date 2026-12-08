@@ -291,7 +291,7 @@ def main() -> None:
         "README.md": read_if_exists("README.md", 22000),
         "NOTICE.md": read_if_exists("NOTICE.md", 8000),
         "EVOLUTION_LOG.md": read_if_exists("EVOLUTION_LOG.md", 12000),
-        "demo/PrismGuard_V33_Demo_Transcript.json": read_if_exists("demo/PrismGuard_V33_Demo_Transcript.json", 12000),
+        "demo/PrismGuard_V35_Demo_Transcript.json": read_if_exists("demo/PrismGuard_V35_Demo_Transcript.json", 12000),
     }
 
     linux_section = ""

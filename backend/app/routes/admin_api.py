@@ -31,10 +31,11 @@ router = APIRouter()
 
 
 def _resolve_demo_video() -> Path:
-    v33 = DEMO_DIR / "PrismGuard_V33_Demo.mp4"
-    if v33.is_file():
-        return v33
-    return DEMO_DIR / "PrismGuard_V31_Demo.mp4"
+    for name in ("PrismGuard_V35_Demo.mp4", "PrismGuard_V33_Demo.mp4", "PrismGuard_V31_Demo.mp4"):
+        cand = DEMO_DIR / name
+        if cand.is_file():
+            return cand
+    return DEMO_DIR / "PrismGuard_V35_Demo.mp4"
 
 
 def _prom_escape(val: str) -> str:
@@ -157,6 +158,7 @@ def health() -> dict[str, Any]:
     }
 
 
+@router.get("/demo/prismguard-v35-demo.mp4")
 @router.get("/demo/prismguard-v33-demo.mp4")
 @router.get("/demo/prismguard-v31-demo.mp4")
 def serve_demo_video():
@@ -166,7 +168,7 @@ def serve_demo_video():
     return FileResponse(
         path=str(demo_file),
         media_type="video/mp4",
-        filename="PrismGuard_V33_Demo.mp4",
+        filename=demo_file.name,
         headers={"Cache-Control": "public, max-age=3600"},
     )
 

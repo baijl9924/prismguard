@@ -124,10 +124,10 @@ describe('App global auth modal, 3-mode selector, video V3.5 reconciliation & ha
     })
     expect(screen.getByTestId('btn-auth-badge')).toHaveTextContent('已解锁')
 
-    // Open 90s demo video modal and verify V3.5 reconciliation banner
+    // Open V3.5 demo video modal and verify V3.5 sync banner
     fireEvent.click(screen.getByTestId('btn-demo-video'))
     expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('V3.5')
-    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('V3.3')
+    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('71/71')
 
     // Programmatic emitAuthRequired opens modal cleanly
     fireEvent.click(screen.getByTestId('btn-close-demo-modal'))
