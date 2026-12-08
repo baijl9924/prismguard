@@ -216,6 +216,17 @@ export function PolicyControlsPanel({ draft, isDirty, engineStatus, onChange }: 
             </option>
             <option value="off">关闭开源零样本 NER</option>
           </select>
+          {engineStatus &&
+            draft.ossNer !== 'off' &&
+            engineStatus.oss_ner.backends[draft.ossNer] &&
+            !engineStatus.oss_ner.backends[draft.ossNer].available && (
+              <div className="mt-1.5 px-2.5 py-1.5 rounded-[4px] bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E] leading-relaxed">
+                当前服务器未安装该插件权重，保存后将自动回退到「内置零样本 NER」。
+                {draft.ossNer === 'presidio'
+                  ? ' 启用命令：pip install presidio-analyzer spacy && python -m spacy download en_core_web_sm'
+                  : ' 启用命令：python scripts/download_gliner_onnx.py'}
+              </div>
+            )}
         </div>
 
         {/* Monotonic Skeleton Arbiter Selector */}

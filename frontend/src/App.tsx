@@ -123,7 +123,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '影子审计',
     shortLabel: '影子',
     testId: 'mode-shadow',
-    activeClass: 'bg-white text-[#B45309] border border-[#FCD34D]',
+    activeClass: 'bg-[#D97706] text-white border border-[#D97706] shadow-sm',
     title: '影子旁路模式：全量执行检测并写入审计日志，但 100% 透传不拦截不改写',
   },
   {
@@ -131,7 +131,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '智能保形',
     shortLabel: '保形',
     testId: 'mode-smart',
-    activeClass: 'bg-white text-[#111827] border border-[#D0D5DD]',
+    activeClass: 'bg-[#1B4FD8] text-white border border-[#1B4FD8] shadow-sm',
     title: '智能保形模式：商密/财务自动等比缩放与符号委派，核心工艺与密钥 403 硬阻断',
   },
   {
@@ -139,7 +139,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '严格阻断',
     shortLabel: '严格',
     testId: 'mode-strict',
-    activeClass: 'bg-white text-[#C81E1E] border border-[#FECACA]',
+    activeClass: 'bg-[#C81E1E] text-white border border-[#C81E1E] shadow-sm',
     title: '严格阻断模式：所有敏感商密、工艺与高危凭据一律在入口 HTTP 403 拦截',
   },
 ]
@@ -337,40 +337,22 @@ export default function App() {
   const renderUpstreamGroup = (compact = false) =>
     policy ? (
       <div
-        className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-md p-0.5"
-        role="group"
-        aria-label="上游推理通道"
+        data-testid={compact ? 'upstream-status-mobile' : 'upstream-status'}
+        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[#F6F8FA] border border-[#E4E7EC] text-[12px] text-[#344054] whitespace-nowrap"
+        title={
+          policy.upstream_mode === 'live'
+            ? `当前直连云端大模型：${policy.upstream_model}`
+            : '未配置云端 API Key，当前使用本地仿真上游'
+        }
       >
-        <button
-          type="button"
-          data-testid={compact ? 'upstream-mock-mobile' : 'upstream-mock'}
-          onClick={() => void handleHeaderPolicyPatch({ upstream_mode: 'mock' })}
-          className={`h-7 px-2 rounded-[4px] text-[12.5px] font-medium transition-colors whitespace-nowrap ${
-            policy.upstream_mode === 'mock'
-              ? 'bg-white text-[#111827] border border-[#D0D5DD]'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+            policy.upstream_mode === 'live' ? 'bg-[#0F766E]' : 'bg-[#D97706]'
           }`}
-        >
-          离线 Mock
-        </button>
-        <button
-          type="button"
-          data-testid={compact ? 'upstream-live-mobile' : 'upstream-live'}
-          onClick={() => void handleHeaderPolicyPatch({ upstream_mode: 'live' })}
-          disabled={!policy.has_live_api_key}
-          title={
-            policy.has_live_api_key
-              ? `直连云端模型 ${policy.upstream_model}`
-              : '未配置 UPSTREAM_API_KEY，当前仅可使用离线 Mock'
-          }
-          className={`h-7 px-2 rounded-[4px] text-[12.5px] font-medium transition-colors whitespace-nowrap ${
-            policy.upstream_mode === 'live'
-              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent disabled:opacity-55 disabled:cursor-not-allowed'
-          }`}
-        >
-          云端 Live
-        </button>
+        />
+        <span className="font-mono text-[11.5px]">
+          {policy.upstream_mode === 'live' ? `云端 · ${policy.upstream_model}` : '本地仿真'}
+        </span>
       </div>
     ) : null
 
