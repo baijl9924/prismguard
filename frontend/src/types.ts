@@ -109,9 +109,17 @@ export interface RestoreTrace {
   formula: string
 }
 
+export interface RestoreVerification {
+  verified: boolean
+  residual_tokens: string[]
+  checked_anchors: number
+}
+
 export interface ConsoleDonePayload {
   request_id?: string
   restore_count?: number
+  unique_restore_count?: number
+  restore_verification?: RestoreVerification
   upstream_mode?: string
   upstream_status?: 'ok' | 'error' | 'symbolic_slot_ignored' | string
   upstream_error?: string | null

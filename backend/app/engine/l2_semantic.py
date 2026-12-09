@@ -206,8 +206,14 @@ class L2SemanticEngine:
         self._input_names = [i.name for i in self._session.get_inputs()]
         self._bank: _PrototypeBank | None = None
 
-        # Warmup to eliminate first-request ONNX JIT jitter
-        self.encode(["光伏电池片钝化工艺预热", "企业财务预测测试"])
+        # Warmup realistic multi-window batch shapes to eliminate first-request ONNX CPU JIT spikes (>400ms -> <40ms)
+        self.encode(
+            [
+                "光伏电池片钝化工艺预热",
+                "企业财务预测测试",
+                "根据2026年Q3内部经营快报，某海外光伏大客户在182mm高效组件上的预计营收、营业成本、单瓦报价与毛利率测算分析预热样本。",
+            ]
+        )
         self.reload()
 
     def encode(self, texts: list[str]) -> np.ndarray:

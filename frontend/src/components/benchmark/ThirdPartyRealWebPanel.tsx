@@ -434,7 +434,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                   <strong className="font-mono text-[#0F766E]">{fmtPct(r3Wan9yu?.rate, 1)}</strong>
                   {data.wan9yu_post_plate_fix_verification?.heldout_200_399 && (
                     <>
-                      （车牌规则修复后复验{' '}
+                      （历史快照 198/200，车牌规则修复后复验{' '}
                       <span className="font-mono font-semibold text-[#0F766E]">
                         {data.wan9yu_post_plate_fix_verification.heldout_200_399.caught}/
                         {data.wan9yu_post_plate_fix_verification.heldout_200_399.total} ={' '}

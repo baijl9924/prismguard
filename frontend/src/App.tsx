@@ -498,7 +498,7 @@ export default function App() {
             </span>
           </button>
 
-          {/* Global Admin Auth Lock Status Badge (Always visible at right) */}
+          {/* Global Admin Auth Lock Status Badge */}
           <button
             type="button"
             data-testid="btn-auth-badge"
@@ -511,12 +511,14 @@ export default function App() {
                 ? '需要输入 PRISM_ADMIN_TOKEN 解锁管理接口'
                 : authStatus?.auth_required
                   ? '管理员令牌已认证（点击查看或退出）'
-                  : '当前管理会话已解锁（点击配置或切换管理员令牌）'
+                  : '演示环境开放管理访问（点击可配置 PRISM_ADMIN_TOKEN）'
             }
             className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               needsAdminUnlock
                 ? 'bg-[#FEF2F2] hover:bg-[#FEE2E2] border-[#FECACA] text-[#C81E1E]'
-                : 'bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
+                : authStatus?.auth_required
+                  ? 'bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
+                  : 'bg-white hover:bg-[#F6F8FA] border-[#E4E7EC] text-[#475467]'
             }`}
           >
             {needsAdminUnlock ? (
@@ -524,10 +526,15 @@ export default function App() {
                 <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>需管理令牌</span>
               </>
-            ) : (
+            ) : authStatus?.auth_required ? (
               <>
                 <Unlock className="w-3.5 h-3.5 shrink-0" />
                 <span>已解锁</span>
+              </>
+            ) : (
+              <>
+                <Unlock className="w-3.5 h-3.5 shrink-0 text-[#667085]" />
+                <span className="hidden 2xl:inline">演示开放</span>
               </>
             )}
           </button>
@@ -582,6 +589,30 @@ export default function App() {
           </div>
         )}
       </header>
+
+      {/* Prominent Global Safety Strip whenever Shadow (monitor-only bypass) mode is active */}
+      {policy?.mode === 'shadow' && (
+        <div
+          role="status"
+          data-testid="global-shadow-warning-strip"
+          className="bg-[#FFFBEB] border-b border-[#FDE68A] px-4 lg:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#92400E] shrink-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+            <span>
+              <strong>影子审计模式（仅留痕不阻断）：</strong>
+              当前请求仅执行检测与审计落盘，将 100% 原样透传上游，生产防护请切换至智能保形或严格阻断。
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleHeaderPolicyPatch({ mode: 'smart_cloak' })}
+            className="h-6 px-2.5 rounded bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+          >
+            切回智能保形
+          </button>
+        </div>
+      )}
 
       {/* Global Toast Notification */}
       {toast && (

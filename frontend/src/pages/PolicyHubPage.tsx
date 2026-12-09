@@ -382,10 +382,11 @@ export function PolicyHubPage({
               data-testid="btn-demo-import"
               disabled={isMutatingKB}
               onClick={() => void handleDemoBatchImport()}
-              className="h-7 px-2.5 rounded-[4px] bg-[#1B4FD8] hover:bg-[#1641B3] disabled:opacity-50 text-white text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30"
+              title="导入 3 条演示仿真词条，验证毫秒级零重训热更新"
+              className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] disabled:opacity-50 border border-[#D0D5DD] text-[#344054] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/25"
             >
-              <Zap className="w-3.5 h-3.5 shrink-0" />
-              <span>一键导入仿真词条</span>
+              <Zap className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+              <span>导入演示样例</span>
             </button>
           </div>
         </header>

@@ -410,6 +410,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
         all_traces: list[RestoreTrace] = []
         raw_chars = 0
         restored_chars = 0
+        restored_parts: list[str] = []
         upstream_t0 = time.perf_counter()
         upstream_status = "ok"
         upstream_error_msg: str | None = None
@@ -430,9 +431,11 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                         yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
                     if restored_delta:
                         restored_chars += len(restored_delta)
+                        restored_parts.append(restored_delta)
                         yield _sse_event("restored_chunk", {"delta": restored_delta})
                 else:
                     restored_chars += len(raw_delta)
+                    restored_parts.append(raw_delta)
                     yield _sse_event("restored_chunk", {"delta": raw_delta})
         except UpstreamStreamError as uerr:
             upstream_status = "error"
@@ -454,6 +457,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                 yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
             if rem:
                 restored_chars += len(rem)
+                restored_parts.append(rem)
                 yield _sse_event("restored_chunk", {"delta": rem})
 
         if all_traces:
@@ -470,11 +474,20 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
         if upstream_status == "ok" and expected_sym and not sym_restored:
             upstream_status = "symbolic_slot_ignored"
 
+        restore_verification = (
+            restorer.verify_restoration_integrity("".join(restored_parts))
+            if (restorer is not None and upstream_status == "ok")
+            else {"verified": True, "residual_tokens": [], "checked_anchors": 0}
+        )
+        unique_restore_count = len({(t.cloaked_text, t.restored_text) for t in all_traces})
+
         yield _sse_event(
             "done",
             {
                 "request_id": inspect_res.request_id,
                 "restore_count": len(all_traces),
+                "unique_restore_count": unique_restore_count,
+                "restore_verification": restore_verification,
                 "upstream_mode": eff_upstream,
                 "upstream_status": upstream_status,
                 "upstream_error": upstream_error_msg,

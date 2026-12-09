@@ -37,11 +37,45 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
 }) {
   if (!inspect && !running) {
     return (
-      <div className="py-10 text-left">
-        <p className="text-[14px] font-medium text-[#111827]">公网抓包探针待命</p>
-        <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
-          发送任意提问后，此处实时展示发往公网模型的实际报文、会话保形映射表与云端原始返回流，便于直接核验内网真值是否离境。
-        </p>
+      <div className="py-4 space-y-4 text-left">
+        <div className="bg-white border border-[#E4E7EC] rounded-md p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[#0F766E]" />
+              <p className="text-[13.5px] font-semibold text-[#111827]">公网抓包探针就绪</p>
+            </div>
+            <span className="font-mono text-[11px] text-[#0F766E] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded">
+              LIVE WIRETAP
+            </span>
+          </div>
+          <p className="text-[12.5px] text-[#475467] leading-[1.65] mt-2">
+            发送任意提问后，此处实时镜像展示实际出域报文、会话保形映射表与云端原始流，便于逐字核对敏感信息是否离境。
+          </p>
+        </div>
+
+        <div className="bg-white border border-[#E4E7EC] rounded-md p-4 space-y-2.5">
+          <div className="text-[12px] font-semibold text-[#344054]">网关入站处理流水线</div>
+          <ol className="space-y-2 text-[12px] text-[#475467]">
+            <li className="flex items-start gap-2.5">
+              <span className="font-mono text-[11px] font-semibold text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded shrink-0">
+                L0/L1
+              </span>
+              <span>Unicode 规范化、5 层编码防偷渡、高熵凭据与 AC 自动机工艺/客户硬检测（&lt;3 ms）</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="font-mono text-[11px] font-semibold text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded shrink-0">
+                L2
+              </span>
+              <span>本地 22.9 MB int8 ONNX 中文语义双库边距判决 + 公开实体白名单防误杀</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="font-mono text-[11px] font-semibold text-[#0F766E] bg-[#F0FDF4] border border-[#BBF7D0] px-1.5 py-0.5 rounded shrink-0">
+                SSE
+              </span>
+              <span>AES-256-GCM 隔离密库保形转发，流式逆运算还原并执行 0 残留锚点自检</span>
+            </li>
+          </ol>
+        </div>
       </div>
     )
   }
@@ -155,7 +189,7 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
       <div className="pt-5">
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <h2 className="text-[13px] font-semibold text-[#111827]">云端模型原始返回</h2>
-          <span className="text-[12px] text-[#667085]">仅见假数与假名</span>
+          <span className="text-[12px] text-[#667085]">敏感项已替换为假名/缩放值</span>
         </div>
         <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
           {upstreamReply ? (

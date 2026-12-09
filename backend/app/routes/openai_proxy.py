@@ -55,9 +55,7 @@ def openai_list_models() -> dict[str, Any]:
     model_ids = [
         pol.upstream_model,
         "prismguard-auto",
-        "gpt-4o",
-        "deepseek-chat",
-        "claude-sonnet-4-5",
+        "prismguard-strict",
     ]
     seen: set[str] = set()
     data = []
@@ -266,6 +264,7 @@ async def openai_chat_completions(request: Request):
             content={
                 "error": {
                     "type": "prismguard_blocked",
+                    "code": "content_filter_blocked",
                     "message": inspect_res.safe_reason,
                     "request_id": inspect_res.request_id,
                     "risk_category": inspect_res.risk_category,

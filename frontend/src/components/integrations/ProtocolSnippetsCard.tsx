@@ -14,7 +14,9 @@ interface Props {
   snippetsError: boolean
   engines: EnginesStatusResponse | null
   clientOs: ClientOs
+  endpointTarget: 'local' | 'live'
   onOsChange: (os: ClientOs) => void
+  onEndpointTargetChange: (next: 'local' | 'live') => void
   onRetry: () => void
 }
 
@@ -23,7 +25,9 @@ export function ProtocolSnippetsCard({
   snippetsError,
   engines,
   clientOs,
+  endpointTarget,
   onOsChange,
+  onEndpointTargetChange,
   onRetry,
 }: Props) {
   const [selectedToolId, setSelectedToolId] = useState<string>('cursor')
@@ -52,26 +56,56 @@ export function ProtocolSnippetsCard({
         <div className="p-4 bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[13.5px] font-semibold text-[#111827]">主流 AI 工具一键配置</h2>
-            <div
-              role="group"
-              aria-label="选择客户端操作系统"
-              className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[11px]"
-            >
-              {OS_OPTIONS.map((opt) => (
+            <div className="flex items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="选择网关地址模板"
+                className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[11px]"
+              >
                 <button
-                  key={opt.id}
                   type="button"
-                  data-testid={`os-tab-${opt.id}`}
-                  onClick={() => onOsChange(opt.id)}
-                  className={`h-6 px-2 rounded-[3px] font-mono transition-colors ${
-                    clientOs === opt.id
+                  onClick={() => onEndpointTargetChange('local')}
+                  className={`h-6 px-2 rounded-[3px] transition-colors ${
+                    endpointTarget === 'local'
                       ? 'bg-white text-[#1B4FD8] font-semibold border border-[#D0D5DD]'
                       : 'text-[#475467] hover:text-[#111827] border border-transparent'
                   }`}
                 >
-                  {opt.label}
+                  本机模板
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => onEndpointTargetChange('live')}
+                  className={`h-6 px-2 rounded-[3px] transition-colors ${
+                    endpointTarget === 'live'
+                      ? 'bg-white text-[#1B4FD8] font-semibold border border-[#D0D5DD]'
+                      : 'text-[#475467] hover:text-[#111827] border border-transparent'
+                  }`}
+                >
+                  演示地址
+                </button>
+              </div>
+              <div
+                role="group"
+                aria-label="选择客户端操作系统"
+                className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[11px]"
+              >
+                {OS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`os-tab-${opt.id}`}
+                    onClick={() => onOsChange(opt.id)}
+                    className={`h-6 px-2 rounded-[3px] font-mono transition-colors ${
+                      clientOs === opt.id
+                        ? 'bg-white text-[#1B4FD8] font-semibold border border-[#D0D5DD]'
+                        : 'text-[#475467] hover:text-[#111827] border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

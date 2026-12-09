@@ -199,6 +199,25 @@ export function parseMcpDisplayPayload(rawData: unknown): ParsedMcpDisplay {
   return { kind: 'raw', prettyJson: prettyInner }
 }
 
+const MCP_TOOL_ZH: Record<string, { badge: string; summary: string }> = {
+  prism_inspect: {
+    badge: '只读检测',
+    summary: '本地执行 L0/L1/L2 + 单调骨架仲裁，返回 PASS/CLOAK/BLOCK 判决与脱敏遥测，绝不回显原始机密或发起外网调用。',
+  },
+  prism_cloak: {
+    badge: '保形脱敏',
+    summary: '对敏感客户实体与线性财务值执行会话级保形替换；命中不可逆工艺或密钥时 0 字节硬阻断，原值仅存于本地加密密库。',
+  },
+  prism_safe_read_file: {
+    badge: '沙箱读文件',
+    summary: '在授权目录白名单内安全读取文本文件（自动封堵 .env / .git / 私钥 / 软链穿越），经网关检测脱敏后再返回安全片段。',
+  },
+  prism_safe_ask: {
+    badge: '脱敏问答代理',
+    summary: '入口检测并保形脱敏后再调用上游大模型，默认仅返回脱敏答案与 session_id / restore_token，需经本地受信任端点显式还原。',
+  },
+}
+
 interface Props {
   onMetaChange: (meta: McpCallMeta | null) => void
 }
@@ -476,26 +495,36 @@ export function McpWorkbench({ onMetaChange }: Props) {
 
           <div className="flex flex-col flex-1 min-h-[240px] border border-[#E4E7EC] rounded-[5px] overflow-hidden">
             <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] text-[12px] font-medium text-[#475467] flex items-center justify-between gap-2">
-              <span className="truncate">结构化工具载荷（零原值外泄商用视图）</span>
+              <span className="truncate">结构化工具载荷（脱敏商用视图）</span>
               <span className="font-mono text-[11px] text-[#0F766E] shrink-0">Structured View</span>
             </div>
             <div data-testid="mcp-response-pre" className="flex-1 p-3.5 bg-white overflow-auto">
               {parsedView?.kind === 'tools' && parsedView.tools ? (
                 <div
                   data-testid="mcp-tools-grid"
-                  className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]"
+                  className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[12px]"
                 >
-                  {parsedView.tools.map((tool, idx) => (
-                    <div
-                      key={`${tool.name}-${idx}`}
-                      className="p-2.5 rounded-[4px] border border-[#E4E7EC] bg-[#FAFBFD]"
-                    >
-                      <div className="font-mono font-semibold text-[#1B4FD8]">{tool.name}</div>
-                      <div className="text-[#475467] text-[11.5px] mt-0.5 leading-snug">
-                        {tool.description || '—'}
+                  {parsedView.tools.map((tool, idx) => {
+                    const zh = MCP_TOOL_ZH[tool.name]
+                    return (
+                      <div
+                        key={`${tool.name}-${idx}`}
+                        className="p-3 rounded-[5px] border border-[#E4E7EC] bg-[#FAFBFD]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-[#1B4FD8]">{tool.name}</span>
+                          {zh && (
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] text-[10.5px] font-medium text-[#344054] shrink-0">
+                              {zh.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[#475467] text-[11.5px] mt-1.5 leading-relaxed">
+                          {zh?.summary || tool.description || '—'}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : parsedView?.kind === 'restore' ? (
                 <div className="space-y-3 text-[13px]">

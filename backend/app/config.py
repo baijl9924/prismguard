@@ -15,7 +15,26 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
-APP_VERSION = "3.4.0"
+APP_VERSION = "3.5.0"
+
+
+def _resolve_build_sha(repo_root: Path) -> str:
+    env_sha = os.environ.get("PRISM_BUILD_SHA", "").strip()
+    if env_sha:
+        return env_sha[:12]
+    try:
+        head_file = repo_root / ".git" / "HEAD"
+        if head_file.is_file():
+            head = head_file.read_text(encoding="utf-8").strip()
+            if head.startswith("ref: "):
+                ref_file = repo_root / ".git" / head[5:].strip()
+                if ref_file.is_file():
+                    return ref_file.read_text(encoding="utf-8").strip()[:12]
+            elif len(head) >= 7:
+                return head[:12]
+    except OSError:
+        pass
+    return f"v{APP_VERSION}"
 
 
 def _resolve_repo_root() -> Path:
@@ -32,6 +51,7 @@ def _resolve_repo_root() -> Path:
 
 
 REPO_ROOT = _resolve_repo_root()
+BUILD_SHA = _resolve_build_sha(REPO_ROOT)
 MODEL_DIR = REPO_ROOT / "models" / "bge-small-zh-v1.5-int8"
 GLINER_MODEL_DIR = REPO_ROOT / "models" / "gliner-multi-pii-onnx"
 DATA_DIR = REPO_ROOT / "backend" / "data"

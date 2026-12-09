@@ -19,29 +19,35 @@ function detectDefaultOs(): ClientOs {
 
 export function IntegrationsPage() {
   const [clientOs, setClientOs] = useState<ClientOs>(() => detectDefaultOs())
+  const [endpointTarget, setEndpointTarget] = useState<'local' | 'live'>('local')
   const [snippets, setSnippets] = useState<SnippetsResponse | null>(null)
   const [snippetsError, setSnippetsError] = useState(false)
   const [engines, setEngines] = useState<EnginesStatusResponse | null>(null)
   const [playTab, setPlayTab] = useState<PlaygroundTab>('mcp')
   const [mcpMeta, setMcpMeta] = useState<McpCallMeta | null>(null)
 
-  const fetchSnippetsForOs = useCallback((os: ClientOs) => {
-    setSnippetsError(false)
-    const origin =
-      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''
-    fetchIntegrationSnippets({ origin, os })
-      .then((data) => setSnippets(data))
-      .catch(() => setSnippetsError(true))
-  }, [])
+  const fetchSnippetsForOs = useCallback(
+    (os: ClientOs, target: 'local' | 'live') => {
+      setSnippetsError(false)
+      const origin =
+        target === 'live' && typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : 'http://127.0.0.1:8080'
+      fetchIntegrationSnippets({ origin, os })
+        .then((data) => setSnippets(data))
+        .catch(() => setSnippetsError(true))
+    },
+    [],
+  )
 
   const fetchMeta = useCallback(() => {
-    fetchSnippetsForOs(clientOs)
+    fetchSnippetsForOs(clientOs, endpointTarget)
     fetchEnginesStatus()
       .then((data) => setEngines(data))
       .catch(() => {
         // non-fatal
       })
-  }, [clientOs, fetchSnippetsForOs])
+  }, [clientOs, endpointTarget, fetchSnippetsForOs])
 
   useEffect(() => {
     fetchMeta()
@@ -94,7 +100,9 @@ export function IntegrationsPage() {
             snippetsError={snippetsError}
             engines={engines}
             clientOs={clientOs}
+            endpointTarget={endpointTarget}
             onOsChange={handleOsChange}
+            onEndpointTargetChange={setEndpointTarget}
             onRetry={fetchMeta}
           />
 
@@ -147,8 +155,11 @@ export function IntegrationsPage() {
                 </button>
               </div>
               {playTab === 'mcp' && mcpMeta && (
-                <span className="font-mono text-[12px] text-[#475467] tabular-nums whitespace-nowrap shrink-0">
-                  HTTP {mcpMeta.status} · {mcpMeta.ms} ms
+                <span
+                  title="浏览器至远端服务器的完整网络往返耗时（含网络 RTT，非本地网关检测耗时）"
+                  className="font-mono text-[12px] text-[#475467] tabular-nums whitespace-nowrap shrink-0"
+                >
+                  HTTP {mcpMeta.status} · 往返 RTT {mcpMeta.ms} ms
                 </span>
               )}
             </div>

@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from app.config import APP_VERSION, BENCHMARKS_DIR, DEMO_DIR, REPO_ROOT, settings
+from app.config import APP_VERSION, BENCHMARKS_DIR, BUILD_SHA, DEMO_DIR, REPO_ROOT, settings
 from app.mcp_server import MCP_PROTOCOL_VERSION, MCP_RESOURCES, MCP_TOOLS
 from app.routes.security import (
     MAX_KB_UPLOAD_BYTES,
@@ -90,6 +90,7 @@ def healthz() -> dict[str, Any]:
         "status": "ok",
         "service": "PrismGuard Gateway",
         "version": APP_VERSION,
+        "build_sha": BUILD_SHA,
     }
 
 
@@ -115,7 +116,7 @@ async def readyz():
         all_ok = bool(checks["kb_loaded"] and checks["vault_ready"] and checks["audit_ready"] and checks["l2_onnx_ready"])
         if not all_ok:
             return JSONResponse(status_code=503, content={"status": "not_ready", "checks": checks})
-        return {"status": "ready", "version": APP_VERSION, "mode": pol.mode, "checks": checks}
+        return {"status": "ready", "version": APP_VERSION, "build_sha": BUILD_SHA, "mode": pol.mode, "checks": checks}
     except Exception as exc:
         return JSONResponse(
             status_code=503,
@@ -136,6 +137,7 @@ def health() -> dict[str, Any]:
         "status": "ok",
         "service": "PrismGuard Gateway",
         "version": APP_VERSION,
+        "build_sha": BUILD_SHA,
         "mode": pol.mode,
         "upstream_effective_mode": rt.upstream.effective_mode(),
         "kb_entries": len(rt.kb.list_entries()),
@@ -376,7 +378,7 @@ def integration_snippets(
                 "id": "cursor",
                 "name": "Cursor / Windsurf",
                 "protocol": "MCP Streamable HTTP + OpenAI Proxy",
-                "config_file": "~/.cursor/mcp.json",
+                "config_file": r"%USERPROFILE%\.cursor\mcp.json" if target_os == "windows" else "~/.cursor/mcp.json",
                 "snippet": json.dumps(
                     {"mcpServers": {"prismguard": cursor_mcp_obj}},
                     ensure_ascii=False,

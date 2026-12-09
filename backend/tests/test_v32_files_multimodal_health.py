@@ -53,7 +53,7 @@ def test_v32_health_aliases_and_demo_video_stream():
         assert res.status_code == 200, f"{ep} failed: {res.text}"
         data = res.json()
         assert data["status"] == "ok"
-        assert data["version"] == "3.4.0"
+        assert data["version"] == "3.5.0"
         assert data["file_gateway"] is True
         assert data["smuggling_encryption_guard"] is True
         assert data["multimodal_image_guard"] in {"audit", "block", "allow"}

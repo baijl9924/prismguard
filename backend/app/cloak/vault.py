@@ -854,7 +854,9 @@ def _load_or_create_vault_key(db_path: Path) -> bytes:
     key_path.parent.mkdir(parents=True, exist_ok=True)
     new_key = os.urandom(32)
     try:
-        fd = os.open(str(key_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        # Include O_BINARY on Windows so 0x0A bytes in random 32-byte keys are NEVER CRLF-expanded!
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(key_path), flags, 0o600)
         try:
             written = 0
             while written < len(new_key):

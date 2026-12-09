@@ -490,17 +490,22 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
           </div>
 
           <span
+            title="入口检测延迟（仅含本地 L0/L1/L2 扫描与保形，不含外部大模型网络往返）"
             className={`font-mono text-[12px] tabular-nums px-2 py-1 rounded bg-white border border-[#E4E7EC] whitespace-nowrap shrink-0 ${
-              totalMs >= 100 ? 'text-[#C81E1E] font-medium' : 'text-[#344054]'
+              inspect && totalMs >= 100
+                ? 'text-[#C81E1E] font-medium'
+                : inspect
+                  ? 'text-[#0F766E] font-medium'
+                  : 'text-[#667085]'
             }`}
           >
-            {totalMs.toFixed(2)} ms / 100 ms
+            {inspect ? `入口检测 ${totalMs.toFixed(1)} ms / 100 ms` : '待检测 · SLA <100 ms'}
           </span>
         </div>
 
         <div className="h-9 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-3 shrink-0">
           <span className="text-[13px] font-semibold text-[#111827]">公网抓包域</span>
-          <span className="text-[12px] text-[#475467] truncate">外部大模型仅见假名与假数</span>
+          <span className="text-[12px] text-[#475467] truncate">敏感实体与财务值已替换 · 公开参数透传</span>
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[76px] lg:pr-4 xl:pl-[86px] xl:pr-6 py-5">

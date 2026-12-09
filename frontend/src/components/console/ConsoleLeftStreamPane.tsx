@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Eye,
+  Play,
   RotateCcw,
   Send,
+  ShieldAlert,
   Square,
   XCircle,
 } from 'lucide-react'
@@ -19,7 +22,7 @@ import {
 import { RichTraceMarkdown } from '../RichTraceMarkdown'
 import { BlockIncidentCard } from './BlockEvidenceCard'
 import { PromptWithInlineHighlights } from './PromptHighlights'
-import { EMPTY_STARTERS, PRESET_SCENARIOS } from './presets'
+import { PRESET_SCENARIOS } from './presets'
 
 interface Props {
   activePrompt: string
@@ -145,37 +148,77 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
           {!activePrompt ? (
             <div className="pt-4 pb-6">
               <h1 className="text-[22px] font-semibold text-[#111827] tracking-[-0.02em] leading-snug">
-                数据不出内网，推理直连云端
+                原始敏感值不出内网，模型推理直连云端
               </h1>
               <p className="text-[14px] text-[#475467] leading-[1.65] mt-2.5 max-w-[62ch]">
-                提示词在本地网关 100 毫秒内完成分层检测：公开知识透明放行，商业机密自动等比保形并在流式返回时无损逆还原，核心工艺参数在入口零字节熔断。
+                在 LLM 请求入口执行本地纯 CPU 分层检测（常规 P95 &lt;15 ms，红线 100 ms），按风险自动分流为阻断、保形脱敏或透明放行。
               </p>
 
-              <div className="mt-7 border-t border-[#E4E7EC] divide-y divide-[#E4E7EC]">
-                {EMPTY_STARTERS.map((sc) => (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    onClick={() => {
+              {/* Concise 3-Action Decision Matrix (replaces duplicate preset list) */}
+              <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-md border border-[#FECACA] bg-[#FEF2F2]/60">
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#C81E1E]">
+                    <span className="w-2 h-2 rounded-full bg-[#C81E1E]" />
+                    <span>BLOCK · 入口熔断</span>
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-[#475467] leading-relaxed">
+                    工艺配方、物理极限与高熵密钥在入口 HTTP 403 拦截，上游 0 字节外发。
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-md border border-[#BFDBFE] bg-[#EFF4FF]/60">
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#1B4FD8]">
+                    <span className="w-2 h-2 rounded-full bg-[#1B4FD8]" />
+                    <span>CLOAK · 保形还原</span>
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-[#475467] leading-relaxed">
+                    客户实体与线性财务值会话级等比缩放或符号委派，流式返回自动逆还原并自检。
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-md border border-[#BBF7D0] bg-[#F0FDF4]/60">
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0F766E]">
+                    <span className="w-2 h-2 rounded-full bg-[#0F766E]" />
+                    <span>PASS · 公开透传</span>
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-[#475467] leading-relaxed">
+                    公开学术论文、行业科普与公开实体白名单直接透传，避免一刀切误杀。
+                  </p>
+                </div>
+              </div>
+
+              {/* Single Unmistakable Primary Action CTA */}
+              <div className="mt-6 pt-5 border-t border-[#E4E7EC] flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  data-testid="btn-run-default-demo"
+                  onClick={() => {
+                    const sc = PRESET_SCENARIOS[0]
+                    if (sc) {
                       setProofExpanded(false)
                       onRunInspection(sc.prompt, sc.id)
-                    }}
-                    className="group w-full text-left py-4 px-2.5 -mx-2.5 rounded-md hover:bg-[#F9FAFB] transition-colors flex items-center justify-between gap-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
-                        <span className="text-[14px] font-medium text-[#111827] group-hover:text-[#1B4FD8] transition-colors">
-                          {sc.label}
-                        </span>
-                      </div>
-                      <p className="text-[13px] text-[#475467] leading-[1.6] mt-1 pl-3.5">
-                        {sc.summary}
-                      </p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-[#667085] group-hover:text-[#1B4FD8] shrink-0 transition-colors" />
-                  </button>
-                ))}
+                    }
+                  }}
+                  className="h-9 px-4 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>一键运行典型财务脱敏与还原</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sc = PRESET_SCENARIOS[1]
+                    if (sc) {
+                      setProofExpanded(false)
+                      onRunInspection(sc.prompt, sc.id)
+                    }
+                  }}
+                  className="h-9 px-3.5 rounded-md bg-white hover:bg-[#FEF2F2] border border-[#FECACA] text-[#C81E1E] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>测试核心工艺 403 熔断</span>
+                </button>
+                <span className="text-[12px] text-[#667085]">
+                  或直接点击上方 5 个场景标签 / 在下方输入任意提示词
+                </span>
               </div>
             </div>
           ) : (
@@ -332,8 +375,11 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                               </span>
                             )}
                             {doneInfo?.upstream_ms != null && !running && (
-                              <span className="text-[11.5px] font-mono text-[#667085] tabular-nums">
-                                上游 {doneInfo.upstream_ms.toFixed(0)} ms
+                              <span
+                                title="外部云端大模型推理往返耗时（独立于本地 <100 ms 入口检测延迟）"
+                                className="text-[11.5px] font-mono text-[#667085] tabular-nums"
+                              >
+                                上游生成 {(doneInfo.upstream_ms / 1000).toFixed(1)} s
                               </span>
                             )}
                             {traces.length > 0 && (
@@ -344,6 +390,39 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                                 已逆还原 {traces.length} 处
                               </span>
                             )}
+                            {!running &&
+                              inspect?.action === 'CLOAK' &&
+                              doneInfo?.restore_verification && (
+                                <span
+                                  data-testid="restore-verification-badge"
+                                  className={`inline-flex items-center gap-1 text-[11.5px] font-medium px-2 py-0.5 rounded border ${
+                                    doneInfo.restore_verification.verified
+                                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0F766E]'
+                                      : 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                                  }`}
+                                  title={
+                                    doneInfo.restore_verification.verified
+                                      ? `已核验 ${doneInfo.restore_verification.checked_anchors} 个会话锚点，输出正文 0 残留密值`
+                                      : `检测到未还原残留：${doneInfo.restore_verification.residual_tokens.join(', ')}`
+                                  }
+                                >
+                                  {doneInfo.restore_verification.verified ? (
+                                    <>
+                                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                      <span>还原校验通过 · 0 残留</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                                      <span>
+                                        残留未还原（
+                                        {doneInfo.restore_verification.residual_tokens.slice(0, 2).join(', ')}
+                                        ）
+                                      </span>
+                                    </>
+                                  )}
+                                </span>
+                              )}
                           </div>
                         </div>
 

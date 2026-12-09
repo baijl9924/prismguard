@@ -54,7 +54,7 @@ BARE_NUM_RE = re.compile(
 )
 
 # Arithmetic operators that indicate an equation / derivation expression
-MATH_OP_RE = re.compile(r"[=+\-−×*÷/]")
+MATH_OP_RE = re.compile(r"[=≈+\-−×*÷/]")
 IMMUNE_AFTER_RE = re.compile(r"^\s*(?:%|‰|个百分点|百分点|倍|年|月|日|Q[1-4]|mm|cm|m\b|℃|°C|nm|μm|um|sccm|Pa|GW|MW|kW|W\b)")
 
 # Constants that are standard unit conversion, percentage, or calendar/temporal multipliers
@@ -728,6 +728,12 @@ class StreamRestorer:
             has_temporal_cue = bool(_TEMPORAL_CUE_RE.search(line))
 
             # Pre-check line-level anchor evidence so bare unrelated math (`50 + 12 = 62`, `月均值 × 12`) is NEVER touched!
+            # For exact input anchors, allow same-currency linked families (e.g., `cny` <-> `cny_per_watt` in `195.064 ÷ 147.064 ≈ 0.544元/W`).
+            currency_roots = {f.split("_", 1)[0] for f in allowed_fams}
+            exact_anchor_fams = {
+                f for f in self.vault.active_families if f.split("_", 1)[0] in currency_roots
+            } or set(allowed_fams)
+
             matched_by_fam: dict[str, int] = {}
             total_matched_operands = 0
             for bm in BARE_NUM_RE.finditer(line):
@@ -739,8 +745,8 @@ class StreamRestorer:
                 if IMMUNE_AFTER_RE.match(b_after):
                     continue
                 if not (
-                    re.search(r"[=+\-−×*÷/(（]\s*$", b_before)
-                    or re.search(r"^\s*[=+\-−×*÷/)）]", b_after)
+                    re.search(r"[=≈+\-−×*÷/(（]\s*$", b_before)
+                    or re.search(r"^\s*[=≈+\-−×*÷/)）]", b_after)
                 ):
                     continue
                 bval = float(f"{bm.group('sign') or ''}{bm.group('num').replace(',', '')}")
@@ -752,7 +758,7 @@ class StreamRestorer:
                     and has_temporal_cue
                 ):
                     continue
-                anc_probe = self._match_anchor_in_families(bval, allowed_fams, tolerance=0.005)
+                anc_probe = self._match_anchor_in_families(bval, exact_anchor_fams, tolerance=0.005)
                 if anc_probe is not None:
                     matched_by_fam[anc_probe.family] = matched_by_fam.get(anc_probe.family, 0) + 1
                     total_matched_operands += 1
@@ -790,8 +796,8 @@ class StreamRestorer:
                     return match.group(0), False
 
                 # Require genuine arithmetic operator adjacency before OR after the number
-                has_op_before = bool(re.search(r"[=+\-−×*÷/(（]\s*$", before))
-                has_op_after = bool(re.search(r"^\s*[=+\-−×*÷/)）]", after))
+                has_op_before = bool(re.search(r"[=≈+\-−×*÷/(（]\s*$", before))
+                has_op_after = bool(re.search(r"^\s*[=≈+\-−×*÷/)）]", after))
                 if not (has_op_before or has_op_after):
                     return match.group(0), False
 
@@ -813,8 +819,8 @@ class StreamRestorer:
                 ):
                     return match.group(0), False
 
-                # 1. Exact match against input scaled surface anchors in allowed_fams
-                anc = self._match_anchor_in_families(val, allowed_fams, tolerance=0.005)
+                # 1. Exact match against input scaled surface anchors in same-currency families
+                anc = self._match_anchor_in_families(val, exact_anchor_fams, tolerance=0.005)
                 if anc is not None:
                     restored = _format_clean(anc.orig_display, anc.orig_decimals, use_commas)
                     traces.append(
@@ -1382,6 +1388,62 @@ class StreamRestorer:
         if not self._buf and not self._url_buf:
             return "", []
         return self._process_stateful(final=True)
+
+    def verify_restoration_integrity(self, restored_text: str) -> dict[str, Any]:
+        """Post-stream integrity verifier: ensures zero cloaked entity aliases, symbolic slots,
+        or distinct scaled input anchors remain un-restored in the final output."""
+        residual: list[str] = []
+        checked = 0
+        if not restored_text:
+            return {"verified": True, "residual_tokens": [], "checked_anchors": 0}
+
+        # 1. Entity aliases must never linger in restored text
+        for alias, real in self.vault.alias_to_entity.items():
+            if not alias or alias == real:
+                continue
+            checked += 1
+            if alias in restored_text:
+                residual.append(alias)
+
+        # 2. Symbolic slots must never linger in restored text
+        for slot in self.vault.symbolic_slots:
+            checked += 1
+            if slot in restored_text:
+                residual.append(slot)
+
+        # 3. Distinct scaled numeric anchors (both full surface with unit AND bare high-precision decimal)
+        seen_surfaces: set[str] = set()
+        for anc in self.vault.numeric_anchors:
+            sd = anc.scaled_display
+            if abs(sd - anc.orig_display) < 1e-4:
+                continue
+            cand_nums = []
+            for fmt in (f"{sd:.4f}".rstrip("0").rstrip("."), f"{sd:.3f}".rstrip("0").rstrip("."), f"{sd:.2f}"):
+                if fmt and fmt not in cand_nums:
+                    cand_nums.append(fmt)
+            primary_surf = f"{cand_nums[0]}{anc.unit}"
+            if primary_surf in seen_surfaces:
+                continue
+            seen_surfaces.add(primary_surf)
+            checked += 1
+            hit_tok: str | None = None
+            for num_s in cand_nums:
+                if anc.unit and f"{num_s}{anc.unit}" in restored_text:
+                    hit_tok = f"{num_s}{anc.unit}"
+                    break
+                if "." in num_s and len(num_s) >= 4:
+                    orig_s = f"{anc.orig_display:.{anc.orig_decimals}f}"
+                    if num_s != orig_s and re.search(rf"(?<![0-9.]){re.escape(num_s)}(?![0-9.])", restored_text):
+                        hit_tok = num_s
+                        break
+            if hit_tok is not None:
+                residual.append(hit_tok)
+
+        return {
+            "verified": len(residual) == 0,
+            "residual_tokens": residual[:10],
+            "checked_anchors": checked,
+        }
 
 
 _JSON_SIMPLE_ESCAPES: dict[str, str] = {

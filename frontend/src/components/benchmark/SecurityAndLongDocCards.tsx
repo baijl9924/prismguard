@@ -104,11 +104,11 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   return (
     <section
       aria-label="泛化鲁棒性与压力实测"
-      className="grid grid-cols-1 lg:grid-cols-3 border-b border-[#E4E7EC] divide-y lg:divide-y-0 lg:divide-x divide-[#E4E7EC] bg-white"
+      className="grid grid-cols-1 lg:grid-cols-2 border-b border-[#E4E7EC] bg-white"
     >
-      {/* Col 1: Regression Suites, Cross-Industry, Security Regression & Differential Probing */}
-      <div className="py-4 lg:pr-5 flex flex-col justify-between gap-4 min-w-0">
-        <div>
+      {/* Row 1 (Full Width): Regression Suites, Cross-Industry, Security Regression & Differential Probing */}
+      <div className="lg:col-span-2 py-5 border-b border-[#E4E7EC] grid grid-cols-1 lg:grid-cols-12 gap-6 min-w-0">
+        <div className="lg:col-span-7 min-w-0">
           <h2 className="text-[14px] font-semibold text-[#111827]">
             内部对抗集与跨行业回归基线
           </h2>
@@ -311,11 +311,12 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
           )}
         </div>
 
-        {/* V3.4 / V3.5 Security Adversarial Regression Card */}
+        {/* Right side of Row 1: V3.5 Security Adversarial Regression + Differential Probing */}
+        <div className="lg:col-span-5 flex flex-col justify-between gap-4 min-w-0 lg:pl-6 lg:border-l lg:border-[#E4E7EC]">
         {secAudit && (
           <div
             data-testid="security-regression-audit-card"
-            className="pt-3.5 border-t border-[#E4E7EC]"
+            className="pt-0"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-1.5">
@@ -413,12 +414,13 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
             </p>
           </div>
         )}
+        </div>
       </div>
 
-      {/* Col 2: Long-Doc Sweep & Honest Zero-Cue Disclosure */}
+      {/* Row 2 Left: Long-Doc Sweep & Honest Zero-Cue Disclosure */}
       <div
         id="long-doc-section"
-        className="py-4 lg:px-5 flex flex-col justify-between min-w-0 scroll-mt-4"
+        className="py-4 lg:pr-6 flex flex-col justify-between min-w-0 scroll-mt-4 border-b lg:border-b-0 lg:border-r border-[#E4E7EC]"
       >
         <div>
           <div className="flex items-baseline justify-between gap-2">
@@ -593,7 +595,16 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                     <td className="py-2 px-1.5 text-right font-semibold text-[#1B4FD8] whitespace-nowrap">
                       {row.throughput_qps.toFixed(1)}
                     </td>
-                    <td className="py-2 px-1.5 text-right text-[#344054] whitespace-nowrap">
+                    <td
+                      className={`py-2 px-1.5 text-right whitespace-nowrap ${
+                        row.p95_ms > 100 ? 'text-[#B45309] font-semibold' : 'text-[#344054]'
+                      }`}
+                      title={
+                        row.p95_ms > 100
+                          ? '超核单进程压测超 100ms 红线，生产请按核扩容 PRISM_WORKERS'
+                          : '满足 <100ms 入口检测红线'
+                      }
+                    >
                       {row.p50_ms.toFixed(1)}/{row.p95_ms.toFixed(1)}/{row.p99_ms.toFixed(1)}ms
                     </td>
                     <td className="py-2 px-1.5 text-right text-[#667085] whitespace-nowrap">

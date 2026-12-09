@@ -203,25 +203,25 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
   const redLineX = logScaleX(100)
   const logTicks = Array.from({ length: maxLogTick + 1 }, (_, i) => i)
   const tickLabels: Record<number, string> = {
-    0: '0 ms',
+    0: '<1 ms',
     1: '10 ms',
     2: '100 ms',
     3: '1 s',
     4: '10 s',
   }
 
-  // Chart 2 SVG Geometry (Grouped Vertical Accuracy Bars)
-  const accW = 580
+  // Chart 2 SVG Geometry (Grouped Vertical Accuracy Bars — wide spacing to guarantee 0 label collisions)
+  const accW = 640
   const accPadLeft = 42
-  const accPadRight = 14
-  const accPadTop = 24
-  const accPadBottom = 46
+  const accPadRight = 16
+  const accPadTop = 28
+  const accPadBottom = 42
   const accPlotW = accW - accPadLeft - accPadRight
-  const accPlotH = 186
+  const accPlotH = 184
   const accH = accPadTop + accPlotH + accPadBottom
   const accGroupW = accPlotW / Math.max(accGroups.length, 1)
-  const barW = Math.min(18, Math.max(11, Math.floor((accGroupW - 22) / 3)))
-  const barGap = 4
+  const barW = Math.min(20, Math.max(12, Math.floor((accGroupW - 30) / 3)))
+  const barGap = 7
 
   const pctY = (pct: number) =>
     accPadTop + accPlotH - (Math.max(0, Math.min(100, pct)) / 100) * accPlotH
@@ -492,13 +492,18 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
                 },
               ]
 
-              // Split long label across 2 lines neatly if > 9 chars
-              const labelLines =
-                g.label.length > 10 && g.label.includes(' ')
-                  ? g.label.split(' ')
-                  : g.label.length > 10
-                    ? [g.label.slice(0, Math.ceil(g.label.length / 2)), g.label.slice(Math.ceil(g.label.length / 2))]
-                    : [g.label]
+              // Concise 2-line max axis labels (eliminates awkward 4-line wrapped parentheses)
+              const shortAxisLines: Record<string, string[]> = {
+                regex: ['纯正则基线'],
+                proxy: ['规则 PII 代理', '(未装 Presidio)'],
+                zh_tuned: ['中文规则调优', '(无神经模型)'],
+                strict: ['PrismGuard', 'Strict'],
+                llm: ['纯云端 LLM'],
+              }
+              const labelLines = shortAxisLines[g.id] ?? [g.label]
+
+              // Detect adjacent bars with near-identical top heights (e.g. 100% / 100%, 99.5% / 99.0%)
+              const f1RecallClose = Math.abs(g.f1 - g.recall) < 8 && g.f1 > 60
 
               return (
                 <g
@@ -524,6 +529,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
                     const bx = startX + mIdx * (barW + barGap)
                     const by = pctY(m.val)
                     const bh = Math.max(m.val > 0 ? 2 : 0, accPadTop + accPlotH - by)
+                    const labelY = f1RecallClose && m.key === 'recall' ? by - 14 : by - 4
                     return (
                       <g key={m.key}>
                         <rect
@@ -537,10 +543,10 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
                         />
                         <text
                           x={bx + barW / 2}
-                          y={by - 4}
+                          y={labelY}
                           textAnchor="middle"
                           fill={m.textColor}
-                          fontSize="9.5"
+                          fontSize="9"
                           fontWeight={m.key === 'f1' || (m.key === 'fpr' && m.val > 0) ? 600 : 500}
                           fontFamily="IBM Plex Mono, ui-monospace, monospace"
                         >

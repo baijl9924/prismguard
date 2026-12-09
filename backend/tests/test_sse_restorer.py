@@ -370,3 +370,41 @@ def test_gen9_live_spread_delta_linkage_and_comma_format_anchor():
     r2 = StreamRestorer(v2)
     res2, _ = _run_chunks(r2, [c_text2[i : i + 3] for i in range(0, len(c_text2), 3)])
     assert "1,850万元" in res2, res2
+
+
+def test_cross_family_same_currency_formula_anchor_and_integrity_verifier():
+    """Round 1 blind-audit P0 regression:
+    When an equation combines a CNY total cost anchor (`195.064` = `80亿元 * 2.4383`) with a
+    dimensionless/volume divisor (`147.064`) to yield a `元/W` unit cost (`1.326元/W`),
+    Pass 3 MUST restore the exact same-currency anchor `195.064` -> `80`, AND
+    `verify_restoration_integrity()` must report 0 residual cloaked anchors."""
+    vault, _ = _make_cloaked_session(
+        "慕尼黑星耀能源预计营收100亿元、成本80亿元，单瓦报价0.68元/W，请计算毛利额、单位成本和单瓦毛利。",
+        factor=2.4383,
+    )
+    cloud_reply = (
+        "1. **毛利额**\n"
+        "- 毛利额 = 营收 − 成本 = 243.83 − 195.064 = **48.766亿元**\n"
+        "- 折合万元：**487,660万元**\n"
+        "2. **隐含规模与单瓦毛利**\n"
+        "- 按单瓦报价1.658元/W反推销量：243.83 ÷ 1.658 ≈ **147.064亿W，即14.706GW**\n"
+        "- 单位成本 ≈ 195.064 ÷ 147.064 ≈ **1.326元/W**\n"
+        "- 单瓦毛利 ≈ 1.658 − 1.326 = **约0.332元/W**\n"
+        "3. **规模增长10%的增量利润**\n"
+        "- 增量营收 = 243.83 × 10% = **24.383亿元**\n"
+        "- 增量成本 = 195.064 × 10% = **19.5064亿元**\n"
+        "- 增量毛利 = 24.383 − 19.5064 = **4.8766亿元**（**48,766万元**）\n"
+    )
+    restorer = StreamRestorer(vault)
+    chunks = [cloud_reply[i : i + 5] for i in range(0, len(cloud_reply), 5)]
+    restored, _ = _run_chunks(restorer, chunks)
+    assert "80 ÷ 147.064" in restored, f"Unrestored cost anchor in unit-cost formula:\n{restored}"
+    assert "195.064" not in restored, f"Residual cloaked anchor 195.064 leaked:\n{restored}"
+    assert "243.83" not in restored, f"Residual cloaked anchor 243.83 leaked:\n{restored}"
+    assert "1.658" not in restored, f"Residual cloaked anchor 1.658 leaked:\n{restored}"
+    assert "0.544元/W" in restored and "0.136元/W" in restored, restored
+    ver = restorer.verify_restoration_integrity(restored)
+    assert ver["verified"] is True and ver["residual_tokens"] == [], ver
+    # Negative check: verifier MUST catch an artificially injected residual cloaked anchor
+    bad_ver = restorer.verify_restoration_integrity(restored + " 残留195.064")
+    assert bad_ver["verified"] is False and "195.064" in bad_ver["residual_tokens"], bad_ver
