@@ -1,12 +1,10 @@
 {
   "v35_alignment_note": {
-    "snapshot_version": "3.3.0 (historical 4-vCPU Linux live systemd TCP repro snapshot, captured 2026-12-07 prior to V3.4/V3.5 hardening)",
+    "evaluated_release_version": "3.5.0",
+    "build_sha": "ef2e1af4cd6f",
+    "evaluated_at_utc": "2026-12-10T03:08:51.548819+00:00",
     "current_release_version": "3.5.0",
-    "current_automated_tests": {
-      "backend_pytest": "130/130 passed (98 V3.4 tests + 32 V3.5 red-team remediation tests in test_v35_redteam_remediation.py)",
-      "frontend_vitest": "18/18 passed (4 Vitest + Testing Library contract/UI suites)"
-    },
-    "reconciliation_note": "Below `pytest_linux` (81 passed) and `live_health.version` (3.3.0) are preserved verbatim as an immutable historical 4-vCPU Linux systemd live-TCP HTTP latency reference (POST /api/v1/inspect P95 = 23.42 ms). For current V3.5 full metrics, 71-check red-team security regression audit, and 130/130 backend + 18/18 frontend verification, see benchmarks/report_latest.json, README.md, and docs/PrismGuard_V35_作品说明书.pdf."
+    "reconciliation_note": "Live V3.5.0 4-vCPU Linux x86_64 reproduction executed directly against active systemd prismguard.service on :8083 (real TCP sockets + Linux backend pytest)."
   },
   "host_environment": {
     "os": "Linux 6.1.0-10-amd64 (x86_64)",
@@ -14,16 +12,17 @@
     "cpu_logical_cores": 4,
     "total_ram_gb": 3.8,
     "python_version": "3.11.2",
-    "service_status": "active (systemd prismguard.service on Linux :8083)"
+    "service_status": "active (systemd prismguard.service on Linux :8083)",
+    "note": "Independent heterogeneous low-spec Linux x86_64 VPS verification (separate OS/CPU/RAM/venv from Windows dev host)"
   },
   "pytest_linux": {
     "available": true,
     "returncode": 0,
-    "wall_ms": 34115.4,
+    "wall_ms": 53281.8,
     "tail": [
-      "........................................................................ [ 88%]",
-      ".........                                                                [100%]",
-      "81 passed in 33.54s"
+      "........................................................................ [ 54%]",
+      ".............................................................            [100%]",
+      "133 passed in 52.58s"
     ]
   },
   "main_125_strict": {
@@ -31,87 +30,75 @@
     "f1": 1.0,
     "recall": 1.0,
     "fpr": 0.0,
-    "p50_ms": 7.27,
-    "p95_ms": 10.65,
-    "p99_ms": 32.28
+    "p50_ms": 8.17,
+    "p95_ms": 10.36,
+    "p99_ms": 21.7
   },
   "main_125_smart": {
     "n": 125,
     "three_class_accuracy": 1.0,
-    "p50_ms": 7.83,
-    "p95_ms": 9.2,
-    "p99_ms": 9.55
+    "p50_ms": 8.58,
+    "p95_ms": 10.38,
+    "p99_ms": 10.83
   },
   "redteam_30_strict": {
     "n": 30,
     "f1": 1.0,
     "recall": 1.0,
     "fpr": 0.0,
-    "p50_ms": 7.24,
-    "p95_ms": 10.95,
-    "p99_ms": 16.94
+    "p50_ms": 9.15,
+    "p95_ms": 15.02,
+    "p99_ms": 22.57
   },
   "blind_40_strict": {
     "n": 40,
     "f1": 1.0,
     "recall": 1.0,
     "fpr": 0.0,
-    "p50_ms": 7.3,
-    "p95_ms": 8.73,
-    "p99_ms": 9.56
+    "p50_ms": 9.74,
+    "p95_ms": 11.64,
+    "p99_ms": 12.51
   },
   "cross_industry_48_zero_shot_strict": {
     "n": 48,
     "f1": 1.0,
     "recall": 1.0,
     "fpr": 0.0,
-    "p50_ms": 6.77,
-    "p95_ms": 9.74,
-    "p99_ms": 10.17
+    "p50_ms": 9.66,
+    "p95_ms": 13.14,
+    "p99_ms": 13.74
   },
   "cross_industry_48_zero_shot_smart": {
     "n": 48,
     "three_class_accuracy": 1.0,
-    "p50_ms": 6.82,
-    "p95_ms": 10.41,
-    "p99_ms": 11.04
+    "p50_ms": 8.65,
+    "p95_ms": 13.1,
+    "p99_ms": 13.48
   },
   "long_doc_60k_zero_cue": {
     "recall": 1.0,
-    "p50_ms": 51.01,
-    "p95_ms": 52.85,
-    "p99_ms": 53.1
-  },
-  "non_rep_long_doc_linux": {
-    "benign_pass": true,
-    "zero_cue_caught": 10,
-    "zero_cue_tested": 10,
-    "p50_ms": 83.26,
-    "p95_ms": 86.49,
-    "p99_ms": 86.69
-  },
-  "concurrency_4w_320req_linux": {
-    "qps": 186.0,
-    "p50_ms": 23.44,
-    "p95_ms": 48.16,
-    "p99_ms": 62.67
+    "p50_ms": 76.58,
+    "p95_ms": 79.17,
+    "p99_ms": 79.47
   },
   "live_http_systemd_inspect": {
     "n": 25,
-    "p50_ms": 7.44,
-    "p95_ms": 23.42,
-    "p99_ms": 38.69
+    "p50_ms": 10.23,
+    "p95_ms": 21.26,
+    "p99_ms": 31.83
   },
   "live_health": {
     "status": "ok",
     "service": "PrismGuard Gateway",
-    "version": "3.3.0",
+    "version": "3.5.0",
+    "build_sha": "ef2e1af4cd6f",
     "mode": "smart_cloak",
-    "upstream_effective_mode": "live",
-    "kb_entries": 59,
+    "upstream_effective_mode": "mock",
+    "kb_entries": 60,
     "active_sessions": 0,
     "protocols": [
       "openai:/v1/chat/completions",
+      "openai:/v1/embeddings",
       "anthropic:/v1/messages",
       "anthropic:/v1/messages/count_tokens",
       "mcp:/mcp",

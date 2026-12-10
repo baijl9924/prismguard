@@ -161,7 +161,7 @@ PrismGuard 明确区分**密码学级保密**与**可计算保形混淆**，以�
 
 > **并发透明说明与生产扩容建议**：单进程 4-vCPU 下 1–4 并发 P95 稳居 `<50 ms`，16 并发超核压测受限于单机 4 核 CPU 排队延迟上升；生产高并发场景建议按 CPU 核数水平扩容多进程（`PRISM_WORKERS` + 容器多副本，借助 SQLite WAL 多进程同步）保持并发 P95 `<50 ms`。
 
-- **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；含 JSON 解析、中间件、引擎与加密 WAL 持久化，不含云端模型往返）：`POST /api/v1/inspect` P95 = **12.93 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **11.71 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **20.26 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **23.42 ms**（详见 `benchmarks/cross_os_linux_repro.json`）。
+- **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；含 JSON 解析、中间件、引擎与加密 WAL 持久化，不含云端模型往返）：`POST /api/v1/inspect` P95 = **12.93 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **11.71 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **20.26 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **21.26 ms**（详见 `benchmarks/cross_os_linux_repro.json`）。
 - **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `498.4 ms`）。
 - **本次复测硬件与依赖元数据**：`Linux 6.1.0-10-amd64 (x86_64)` · `4C/4T` · `3.8 GB RAM` · `Python 3.13.18` · `onnxruntime 1.32.0`（`intra_op=3`）· `presidio-analyzer not_installed`。
 

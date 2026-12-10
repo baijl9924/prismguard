@@ -2071,9 +2071,9 @@
     "live_tcp_http_reference": "benchmarks/cross_os_linux_repro.json",
     "live_tcp_http_linux_ref": {
       "n": 25,
-      "p50_ms": 7.44,
-      "p95_ms": 23.42,
-      "p99_ms": 38.69
+      "p50_ms": 10.23,
+      "p95_ms": 21.26,
+      "p99_ms": 31.83
     },
     "api_v1_inspect_http": {
       "n": 40,
