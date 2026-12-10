@@ -25,7 +25,7 @@ const realThirdParty = JSON.parse(
 ) as ThirdPartyBenchmarkReport
 
 describe('Real benchmark JSON contract tests (prevent field-name drift forever)', () => {
-  it('renders 32-paragraph genuinely_diverse_prose_audit, security regression audit, and presidio_zh_tuned from real report_latest.json', () => {
+  it('renders 32-paragraph genuinely_diverse_prose_audit, security regression audit, and zh_context_proxy from real report_latest.json', () => {
     const diverse = realReport.non_repetitive_long_doc_audit?.genuinely_diverse_prose_audit
     expect(diverse).toBeDefined()
     expect(diverse?.distinct_paragraphs).toBe(32)
@@ -46,8 +46,11 @@ describe('Real benchmark JSON contract tests (prevent field-name drift forever)'
     const secCard = screen.getByTestId('security-regression-audit-card')
     expect(secCard).toHaveTextContent(`${secAudit!.passed_checks}/${secAudit!.total_checks} 通过`)
 
-    if (realReport.baselines.presidio_zh_tuned) {
-      expect(screen.getByTestId('row-presidio-zh-tuned')).toBeInTheDocument()
+    // Never ship misleading legacy presidio_zh_tuned key in report_latest.json
+    expect(realReport.baselines.presidio_zh_tuned).toBeUndefined()
+    const zhProxy = realReport.baselines.zh_context_proxy
+    if (zhProxy) {
+      expect(screen.getByTestId('row-zh-context-proxy')).toBeInTheDocument()
     }
   })
 

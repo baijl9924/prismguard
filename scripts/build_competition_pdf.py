@@ -74,7 +74,7 @@ def build_html(r: dict, tp: dict, *, pytest_summary: str) -> str:
     b = r["baselines"]
     rx = b["regex_pii"]
     pr = b["rule_pii_org_proxy"]
-    pzh = b["presidio_zh_tuned"]
+    pzh = b.get("zh_context_proxy") or b["presidio_zh_tuned"]
     lm = b["pure_llm_guard"]
     st = b["prismguard_strict"]
     sm = b["prismguard_smart_cloak"]
@@ -833,7 +833,7 @@ def render_pdf(html_path: Path, out_pdf: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pytest-summary", type=str, default="130/130")
+    parser.add_argument("--pytest-summary", type=str, default="132/132")
     args = parser.parse_args()
 
     report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))

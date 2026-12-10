@@ -108,3 +108,52 @@ def test_differential_probing_resistance_and_entropy():
     mape = sum(errors) / len(errors)
     assert entropy >= 3.3, f"Pseudonym entropy too low: {entropy:.2f} bits"
     assert mape >= 0.45, f"Blind single-query estimation error too low: {mape:.2%}"
+
+
+def test_locked_finance_triggers_neutralized_and_restored():
+    """Every locked finance_trigger span (e.g. '内部经营快报', '内部底价') MUST be neutralized
+    in cloaked_text (0 verbatim leak), recorded in mappings, and restored cleanly via SSE restorer."""
+    from app.cloak.sse_restorer import StreamRestorer
+
+    kb = KnowledgeBaseStore()
+    l1 = L1Scanner(kb)
+    scaler = ConformalScaler()
+    vm = VaultManager()
+
+    prompt = (
+        "根据2026年Q3内部经营快报，慕尼黑星耀能源的内部底价为0.68元/W，"
+        "预计营收100亿元、成本80亿元（转化效率26.8%，良率98.5%）。"
+    )
+    l1_out = l1.scan(prompt)
+    vault = vm.get_or_create("fin_trig_sess", force_new_factor=True)
+    cr = scaler.cloak_text(prompt, l1_out, vault)
+
+    # 1. Zero verbatim leak of locked finance triggers
+    assert "内部经营快报" not in cr.cloaked_text
+    assert "内部底价" not in cr.cloaked_text
+    assert "经营数据摘要" in cr.cloaked_text
+    assert "基准报价口径" in cr.cloaked_text
+
+    # 2. Non-sensitive technical context remains intact
+    assert "2026年Q3" in cr.cloaked_text
+    assert "26.8%" in cr.cloaked_text
+    assert "98.5%" in cr.cloaked_text
+
+    # 3. Mappings record both triggers with exact category
+    trig_maps = {m.original: m for m in cr.mappings if m.category == "finance_trigger"}
+    assert trig_maps["内部经营快报"].cloaked == "经营数据摘要"
+    assert trig_maps["内部底价"].cloaked == "基准报价口径"
+
+    # 4. Round-trip restoration restores echoed neutral phrases cleanly with 0 residual
+    restorer = StreamRestorer(vault)
+    llm_reply = f"结合这份经营数据摘要与基准报价口径，{vault.entity_to_alias['慕尼黑星耀能源']}毛利表现稳健。"
+    out1, _ = restorer.feed(llm_reply)
+    out2, _ = restorer.flush()
+    restored = out1 + out2
+    assert "内部经营快报" in restored
+    assert "内部底价" in restored
+    assert "经营数据摘要" not in restored
+    assert "基准报价口径" not in restored
+    ver = restorer.verify_restoration_integrity(restored)
+    assert ver["verified"] is True
+    assert ver["residual_tokens"] == []

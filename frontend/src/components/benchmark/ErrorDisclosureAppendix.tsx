@@ -12,7 +12,7 @@ export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }
   const smart = b.prismguard_smart_cloak
   const regex = b.regex_pii
   const presidio = b.rule_pii_org_proxy ?? b.presidio_style
-  const zhTuned = b.presidio_zh_tuned
+  const zhTuned = b.zh_context_proxy ?? b.presidio_zh_tuned
   const llm = b.pure_llm_guard
   const rt = report.frozen_redteam_holdout
   const blind = report.frozen_blind_generalization

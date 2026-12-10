@@ -171,6 +171,11 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
             <p className="text-[13px] text-[#475467]">等待生成保形密文报文...</p>
           )}
         </div>
+        {cloaked && (
+          <p className="mt-2 text-[11.5px] text-[#667085] leading-relaxed">
+            所有锁定命中项（含密级触发词、客户实体与财务量纲）均已替换为公网替身；未命中项（如季度、公开尺寸规格、无量纲比率）按策略保留原语境以保障模型推演准确。
+          </p>
+        )}
       </div>
 
       {/* 2. Session Conformal Mapping Table */}

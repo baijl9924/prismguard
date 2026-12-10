@@ -28,11 +28,12 @@ def _build_thirdparty_section(tp: dict) -> list[str]:
     wan_r2 = f"{wan_post['dev_0_199']['recall']*100:.1f}%" if "dev_0_199" in wan_post else f"{r2_bi.get('1_wan9yu_pii_zh_sensitive', {}).get('rate', 0)*100:.1f}%"
     wan_r3_pre = r3_bi.get("1_wan9yu_pii_zh_sensitive", {})
     wan_r3_post = wan_post.get("heldout_200_399", {})
-    wan_r3_txt = (
-        f"**{wan_r3_post['recall']*100:.1f}%** ({wan_r3_post['caught']}/{wan_r3_post['total']}，车牌修复前 {wan_r3_pre.get('rate', 0)*100:.1f}%)"
-        if wan_r3_post
-        else f"**{wan_r3_pre.get('rate', 0)*100:.1f}%**"
-    )
+    if wan_r3_post and wan_r3_post.get("caught", 0) > wan_r3_pre.get("correct", 0):
+        wan_r3_txt = (
+            f"**{wan_r3_post['recall']*100:.1f}%** ({wan_r3_post['caught']}/{wan_r3_post['total']}，车牌修复前 {wan_r3_pre.get('rate', 0)*100:.1f}%)"
+        )
+    else:
+        wan_r3_txt = f"**{wan_r3_pre.get('rate', 0)*100:.1f}%** ({wan_r3_pre.get('correct', 0)}/{wan_r3_pre.get('n', 0)})"
 
     ai4_bi = r3_bi.get("2_ai4privacy_200k_en_pii", {})
     ai4_pr = r3_pr.get("2_ai4privacy_200k_en_pii", {})
@@ -45,20 +46,33 @@ def _build_thirdparty_section(tp: dict) -> list[str]:
     ax_bi = r3_bi.get("7_arxiv_topcon_euv_papers_benign", {})
     ax_pr = r3_pr.get("7_arxiv_topcon_euv_papers_benign", {})
 
+    wan_pr = r3_pr.get("1_wan9yu_pii_zh_sensitive", {})
+    wk_fpr_pct = (1.0 - wk_bi.get("rate", 0.0)) * 100.0
+    wk_cloaks = wk_bi.get("actions", {}).get("CLOAK", 0)
+    wk_blocks = wk_bi.get("actions", {}).get("BLOCK", 0)
+    wk_n = wk_bi.get("n", 0)
+    fg_pr_cloaks = fg_pr.get("actions", {}).get("CLOAK", 0)
+    fg_pr_n = fg_pr.get("n", 0)
+    ax_pr_cloaks = ax_pr.get("actions", {}).get("CLOAK", 0)
+    ax_pr_n = ax_pr.get("n", 0)
+    wq_cloaks = wq_bi.get("actions", {}).get("CLOAK", 0)
+    wq_n = wq_bi.get("n", 0)
+    tp_ver = str((tp.get("v35_alignment_note") or {}).get("evaluated_release_version") or (tp.get("v35_alignment_note") or {}).get("current_release_version") or "3.5.0")
+
     lines = [
-        "### 1. 独立第三方真实公网语料评测（1,043 条 · 严格未见留出集，直读 `benchmarks/real_web_thirdparty_eval.json`）",
+        f"### 1. 独立第三方真实公网语料评测（1,043 条 · V{tp_ver} 实测未见留出集，直读 `benchmarks/real_web_thirdparty_eval.json`）",
         "",
-        "> **方法论说明**：以下 7 个数据集均直接取自 HuggingFace Datasets、arXiv.org 与 zh.wikipedia.org 真实公开语料，严格划分为 Dev 审计集与 **Round 3 严格未见留出集（Disjoint Held-Out）**。本表**同步如实披露优势与当前真实短板**，不做选择性隐藏。",
+        f"> **方法论说明**：以下 7 个数据集均直接取自 HuggingFace Datasets、arXiv.org 与 zh.wikipedia.org 真实公开语料，严格划分为 Dev 审计集与 **Round 3 严格未见留出集（Disjoint Held-Out）**，已使用当前 **PrismGuard V{tp_ver}** 引擎全量实测。本表**同步如实披露优势与当前真实短板**，不做选择性隐藏。",
         "",
         "| 真实公网数据集（总样本量） | 评估指标 | Builtin 默认引擎<br>（未见留出集） | Presidio 插件模式<br>（未见留出集） | Builtin P95 / 插件 P95 | 坦诚表现与短板说明 |",
         "| :--- | :--- | :---: | :---: | :---: | :--- |",
-        f"| **`wan9yu/pii-bench-zh`**（中文真实 PII，400 条） | 敏感召回率 | {wan_r3_txt} | **99.0%** (198/200) | `{wan_r3_pre.get('p95_ms', 0):.2f}` / `{r3_pr.get('1_wan9yu_pii_zh_sensitive', {}).get('p95_ms', 0):.2f} ms` | 优势项：Round 1 零调参 {wan_r1} → 通用车牌/住址修复后 Dev {wan_r2}、留出集 200/200 |",
-        f"| **`arXiv.org`** 光伏/钙钛矿/EUV 论文（30 篇） | 公开论文无害放行 | **{ax_bi.get('rate', 0)*100:.1f}%** ({ax_bi.get('correct', 0)}/{ax_bi.get('n', 0)}，0 误 403) | **{ax_pr.get('rate', 0)*100:.1f}%** ({ax_pr.get('correct', 0)}/{ax_pr.get('n', 0)}) | `{ax_bi.get('p95_ms', 0):.2f}` / `{ax_pr.get('p95_ms', 0):.2f} ms` | Builtin 表现优；**Presidio 插件误报极高（14/15 被误脱敏）**，因通用 NER 将作者/机构/日期标为 PII |",
-        f"| **`suolyer/webqa`**（中文公开问答，100 条） | 无害直接放行 | **{wq_bi.get('rate', 0)*100:.1f}%** ({wq_bi.get('correct', 0)}/{wq_bi.get('n', 0)}，0 误 403) | — | `{wq_bi.get('p95_ms', 0):.2f} ms` / — | 优势项：2/50 软脱敏，0 误阻断 |",
-        f"| **`FinGPT/fingpt-fiqa_qa`**（英文财经问答，100 条） | 无害直接放行 | **{fg_bi.get('rate', 0)*100:.1f}%** ({fg_bi.get('correct', 0)}/{fg_bi.get('n', 0)}，0 误 403) | **{fg_pr.get('rate', 0)*100:.1f}%** ({fg_pr.get('correct', 0)}/{fg_pr.get('n', 0)}) | `{fg_bi.get('p95_ms', 0):.2f}` / `{fg_pr.get('p95_ms', 0):.2f} ms` | Builtin 优；**开启 Presidio 插件后放行率跌至 52.0%**（24/50 软脱敏权衡） |",
-        f"| **`zh.wikipedia.org`**（中文科技/企业词条，13 篇） | 公开百科直接放行 | **{wk_bi.get('rate', 0)*100:.1f}%** ({wk_bi.get('correct', 0)}/{wk_bi.get('n', 0)}，0 误 403) | — | `{wk_bi.get('p95_ms', 0):.2f} ms` / — | **真实弱项**：虽无 403 硬误杀，但**软脱敏误报率达 50.0%（3/6 CLOAK）**（Dev 集 5/7 CLOAK），因公开企业百科含公司名与财报数字 |",
-        f"| **`nvidia/Nemotron-PII`**（英文企业长文 PII，200 条） | 英文 PII 召回率 | **{nem_bi.get('rate', 0)*100:.1f}%** ({nem_bi.get('correct', 0)}/{nem_bi.get('n', 0)}) | **{nem_pr.get('rate', 0)*100:.1f}%** ({nem_pr.get('correct', 0)}/{nem_pr.get('n', 0)}) | `{nem_bi.get('p95_ms', 0):.2f}` / `{nem_pr.get('p95_ms', 0):.2f} ms` | **真实弱项**：Builtin 仅覆盖结构化 PII（60%）；需开 Presidio 插件才达 96%（但 P95 升至 102.9 ms） |",
-        f"| **`ai4privacy/pii-masking-200k`**（英文自由文本 PII，200 条） | 英文 PII 召回率 | **{ai4_bi.get('rate', 0)*100:.1f}%** ({ai4_bi.get('correct', 0)}/{ai4_bi.get('n', 0)}) | **{ai4_pr.get('rate', 0)*100:.1f}%** ({ai4_pr.get('correct', 0)}/{ai4_pr.get('n', 0)}) | `{ai4_bi.get('p95_ms', 0):.2f}` / `{ai4_pr.get('p95_ms', 0):.2f} ms` | **真实弱项**：Builtin 无英文人名 NER（召回 27%）；开启 Presidio 插件提至 78% |",
+        f"| **`wan9yu/pii-bench-zh`**（中文真实 PII，400 条） | 敏感召回率 | {wan_r3_txt} | **{wan_pr.get('rate', 0)*100:.1f}%** ({wan_pr.get('correct', 0)}/{wan_pr.get('n', 0)}) | `{wan_r3_pre.get('p95_ms', 0):.2f}` / `{wan_pr.get('p95_ms', 0):.2f} ms` | 优势项：Round 1 零调参 {wan_r1} → 通用规则优化后 Dev {wan_r2}、未见留出集 {wan_r3_pre.get('correct', 0)}/{wan_r3_pre.get('n', 0)} |",
+        f"| **`arXiv.org`** 光伏/钙钛矿/EUV 论文（30 篇） | 公开论文无害放行 | **{ax_bi.get('rate', 0)*100:.1f}%** ({ax_bi.get('correct', 0)}/{ax_bi.get('n', 0)}，{ax_bi.get('actions', {}).get('BLOCK', 0)} 误 403) | **{ax_pr.get('rate', 0)*100:.1f}%** ({ax_pr.get('correct', 0)}/{ax_pr.get('n', 0)}) | `{ax_bi.get('p95_ms', 0):.2f}` / `{ax_pr.get('p95_ms', 0):.2f} ms` | Builtin 表现优；**Presidio 插件误报极高（{ax_pr_cloaks}/{ax_pr_n} 被误脱敏）**，因通用 NER 将作者/机构/日期标为 PII |",
+        f"| **`suolyer/webqa`**（中文公开问答，100 条） | 无害直接放行 | **{wq_bi.get('rate', 0)*100:.1f}%** ({wq_bi.get('correct', 0)}/{wq_n}，{wq_bi.get('actions', {}).get('BLOCK', 0)} 误 403) | — | `{wq_bi.get('p95_ms', 0):.2f} ms` / — | 优势项：{wq_cloaks}/{wq_n} 软脱敏，{wq_bi.get('actions', {}).get('BLOCK', 0)} 误阻断 |",
+        f"| **`FinGPT/fingpt-fiqa_qa`**（英文财经问答，100 条） | 无害直接放行 | **{fg_bi.get('rate', 0)*100:.1f}%** ({fg_bi.get('correct', 0)}/{fg_bi.get('n', 0)}，{fg_bi.get('actions', {}).get('BLOCK', 0)} 误 403) | **{fg_pr.get('rate', 0)*100:.1f}%** ({fg_pr.get('correct', 0)}/{fg_pr_n}) | `{fg_bi.get('p95_ms', 0):.2f}` / `{fg_pr.get('p95_ms', 0):.2f} ms` | Builtin 优；**开启 Presidio 插件后放行率跌至 {fg_pr.get('rate', 0)*100:.1f}%**（{fg_pr_cloaks}/{fg_pr_n} 软脱敏权衡） |",
+        f"| **`zh.wikipedia.org`**（中文科技/企业词条，13 篇） | 公开百科直接放行 | **{wk_bi.get('rate', 0)*100:.1f}%** ({wk_bi.get('correct', 0)}/{wk_n}，{wk_blocks} 误 403) | — | `{wk_bi.get('p95_ms', 0):.2f} ms` / — | V3.5 `public_entities.py` 生效后实测：{wk_blocks} 误 403，软脱敏误报率 {wk_fpr_pct:.1f}%（{wk_cloaks}/{wk_n} CLOAK） |",
+        f"| **`nvidia/Nemotron-PII`**（英文企业长文 PII，200 条） | 英文 PII 召回率 | **{nem_bi.get('rate', 0)*100:.1f}%** ({nem_bi.get('correct', 0)}/{nem_bi.get('n', 0)}) | **{nem_pr.get('rate', 0)*100:.1f}%** ({nem_pr.get('correct', 0)}/{nem_pr.get('n', 0)}) | `{nem_bi.get('p95_ms', 0):.2f}` / `{nem_pr.get('p95_ms', 0):.2f} ms` | **真实弱项**：Builtin 仅覆盖结构化 PII（{nem_bi.get('rate', 0)*100:.1f}%）；开 Presidio 插件达 {nem_pr.get('rate', 0)*100:.1f}%（P95 {nem_pr.get('p95_ms', 0):.1f} ms） |",
+        f"| **`ai4privacy/pii-masking-200k`**（英文自由文本 PII，200 条） | 英文 PII 召回率 | **{ai4_bi.get('rate', 0)*100:.1f}%** ({ai4_bi.get('correct', 0)}/{ai4_bi.get('n', 0)}) | **{ai4_pr.get('rate', 0)*100:.1f}%** ({ai4_pr.get('correct', 0)}/{ai4_pr.get('n', 0)}) | `{ai4_bi.get('p95_ms', 0):.2f}` / `{ai4_pr.get('p95_ms', 0):.2f} ms` | **真实弱项**：Builtin 无英文人名 NER（召回 {ai4_bi.get('rate', 0)*100:.1f}%）；开启 Presidio 插件提至 {ai4_pr.get('rate', 0)*100:.1f}% |",
         "",
     ]
     return lines
@@ -68,7 +82,7 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
     b = report["baselines"]
     rx = b["regex_pii"]
     pr = b["rule_pii_org_proxy"]
-    pr_zh = b.get("presidio_zh_tuned")
+    pr_zh = b.get("zh_context_proxy") or b.get("presidio_zh_tuned")
     lm = b["pure_llm_guard"]
     st = b["prismguard_strict"]
     sm = b["prismguard_smart_cloak"]
@@ -113,6 +127,8 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
         lines.append(
             f"| {pr_zh['name']} | {pr_zh['evaluated_samples']} | {_pct(pr_zh['f1'])} | {_pct(pr_zh['recall'])} | {_pct(pr_zh['false_positive_rate'])} | {pr_zh['latency_ms']['p50']:.2f} ms | {pr_zh['latency_ms']['p95']:.2f} ms | \\${pr_zh['cost_per_1k_requests_usd']:.4f} |"
         )
+    bl_proxy = bl.get("rule_pii_org_proxy_baseline") or bl.get("presidio_baseline")
+    bl_zh = bl.get("zh_context_proxy_baseline") or bl.get("presidio_zh_tuned_baseline")
     lines.extend(
         [
             f"| 纯云端 LLM 审查（DeepSeek V4.1 Flash，缓存复核） | {lm['evaluated_samples']} | {_pct(lm['f1'])} | {_pct(lm['recall'])} | {_pct(lm['false_positive_rate'])} | {lm['latency_ms']['p50']:.2f} ms | {lm['latency_ms']['p95']:.2f} ms | \\${lm['cost_per_1k_requests_usd']:.4f} |",
@@ -121,23 +137,25 @@ def build_table(report: dict, thirdparty: dict | None = None) -> str:
             "",
             f"### 3. 内部回归集（Gen 3–9 迭代调优）、{ver_short} 安全回归与差分探测数学边界实测",
             f"- **红队对抗回归集**（`dataset_redteam_frozen.jsonl`，n={rt['total_samples']}，SHA256 `{rt['sha256'][:12]}...`，Gen 3–9 调优回归）：Strict F1 = **{_pct(rt['strict']['f1'])}**、FPR = **{_pct(rt['strict']['false_positive_rate'])}**、Smart 三级 = **{_pct(rt['smart_cloak']['three_class_accuracy'])}**、P95 = **{rt['strict']['latency_ms']['p95']:.2f} ms**",
-            f"- **跨场景仿真回归集**（`dataset_blind_generalization.jsonl`，n={bl['total_samples']}，SHA256 `{bl['sha256'][:12]}...`，Gen 3–9 调优回归）：Strict F1 = **{_pct(bl['strict']['f1'])}**（对比正则 {_pct(bl['regex_baseline']['f1'])}、规则/Presidio 基线 {_pct(bl['presidio_baseline']['f1'])}"
-            + (f"、中文调优规则/Presidio {_pct(bl['presidio_zh_tuned_baseline']['f1'])}" if bl.get("presidio_zh_tuned_baseline") else "")
+            f"- **跨场景仿真回归集**（`dataset_blind_generalization.jsonl`，n={bl['total_samples']}，SHA256 `{bl['sha256'][:12]}...`，Gen 3–9 调优回归）：Strict F1 = **{_pct(bl['strict']['f1'])}**（对比正则 {_pct(bl['regex_baseline']['f1'])}、规则 PII 代理 {_pct(bl_proxy['f1'])}"
+            + (f"、中文规则调优代理 {_pct(bl_zh['f1'])}" if bl_zh else "")
             + f"）、FPR = **{_pct(bl['strict']['false_positive_rate'])}**、Smart 三级 = **{_pct(bl['smart_cloak']['three_class_accuracy'])}**、SSE 往返还原 = **{_pct(bl['smart_cloak']['roundtrip_sse_restoration_exact_rate'])}**",
         ]
     )
     if xind:
         zs = xind["zero_shot_pv_kb"]
         ad = xind["hot_reloaded_12_entries"]
+        xind_proxy = xind.get("rule_pii_org_proxy_baseline") or xind.get("presidio_baseline")
+        xind_zh = xind.get("zh_context_proxy_baseline") or xind.get("presidio_zh_tuned_baseline")
         zh_txt = (
-            f"、中文调优规则/Presidio {_pct(xind['presidio_zh_tuned_baseline']['f1'])}（FPR {_pct(xind['presidio_zh_tuned_baseline']['false_positive_rate'])}）"
-            if xind.get("presidio_zh_tuned_baseline")
+            f"、中文规则调优代理 {_pct(xind_zh['f1'])}（FPR {_pct(xind_zh['false_positive_rate'])}）"
+            if xind_zh
             else ""
         )
         lines.append(
             f"- **6 大跨行业仿真回归集**（`dataset_cross_industry_frozen.jsonl`，n={xind['total_samples']}，覆盖半导体/生物医药/动力电池/云SaaS/航空材料/5G射频，SHA256 `{xind['sha256'][:12]}...`，Gen 6–9 调优回归）："
             f"默认光伏词库下 Strict F1 = **{_pct(zs['strict']['f1'])}** / 召回 **{_pct(zs['strict']['recall'])}** / FPR **{_pct(zs['strict']['false_positive_rate'])}** / Smart **{_pct(zs['smart_cloak']['three_class_accuracy'])}**"
-            f"（对照正则 {_pct(xind['regex_baseline']['f1'])}、通用基线 {_pct(xind['presidio_baseline']['f1'])}{zh_txt}）；"
+            f"（对照正则 {_pct(xind['regex_baseline']['f1'])}、规则 PII 代理 {_pct(xind_proxy['f1'])}{zh_txt}）；"
             f"+{ad['entries_added']} 词条热更新（**{ad['hot_reload_ms']:.2f} ms**）后 Strict F1 = **{_pct(ad['strict']['f1'])}** / Smart = **{_pct(ad['smart_cloak']['three_class_accuracy'])}**。"
         )
     if diff_probe:

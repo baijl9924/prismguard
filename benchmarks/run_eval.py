@@ -2584,8 +2584,8 @@ def run_cross_industry_generalization(
             "属于内部跨行业回归基线，非无偏零调参外部盲测集；独立第三方真实公网评测见 benchmarks/real_web_thirdparty_eval.json）"
         ),
         "regex_baseline": x_regex,
-        "presidio_baseline": x_presidio,
-        "presidio_zh_tuned_baseline": x_presidio_zh,
+        "rule_pii_org_proxy_baseline": x_presidio,
+        "zh_context_proxy_baseline": x_presidio_zh,
         "zero_shot_pv_kb": {
             "strict": zs_strict,
             "smart_cloak": zs_smart,
@@ -2960,8 +2960,8 @@ def main() -> None:
     )
     print(
         f"[Cross-Industry n={cross_industry['total_samples']}] "
-        f"Regex F1={cross_industry['regex_baseline']['f1']:.4f} | Presidio F1={cross_industry['presidio_baseline']['f1']:.4f} | "
-        f"Presidio-ZH F1={cross_industry['presidio_zh_tuned_baseline']['f1']:.4f} FPR={cross_industry['presidio_zh_tuned_baseline']['false_positive_rate']:.4f} | "
+        f"Regex F1={cross_industry['regex_baseline']['f1']:.4f} | Proxy F1={cross_industry['rule_pii_org_proxy_baseline']['f1']:.4f} | "
+        f"ZH-Context-Proxy F1={cross_industry['zh_context_proxy_baseline']['f1']:.4f} FPR={cross_industry['zh_context_proxy_baseline']['false_positive_rate']:.4f} | "
         f"PrismZeroShot Strict F1={cross_industry['zero_shot_pv_kb']['strict']['f1']:.4f} FPR={cross_industry['zero_shot_pv_kb']['strict']['false_positive_rate']:.4f} Smart={cross_industry['zero_shot_pv_kb']['smart_cloak']['three_class_accuracy']:.4f} | "
         f"Prism+12HotReload({cross_industry['hot_reloaded_12_entries']['hot_reload_ms']}ms) Strict F1={cross_industry['hot_reloaded_12_entries']['strict']['f1']:.4f} Smart={cross_industry['hot_reloaded_12_entries']['smart_cloak']['three_class_accuracy']:.4f}"
     )
@@ -3049,7 +3049,7 @@ def main() -> None:
         "baselines": {
             "regex_pii": regex_res,
             "rule_pii_org_proxy": proxy_res,
-            "presidio_zh_tuned": presidio_zh_res,
+            "zh_context_proxy": presidio_zh_res,
             "pure_llm_guard": llm_res,
             "prismguard_strict": strict_res,
             "prismguard_smart_cloak": smart_res,
@@ -3070,8 +3070,8 @@ def main() -> None:
             "disclaimer": "内部跨场景仿真回归集（Gen 3–9 迭代调优回归验证，非无偏零调参外部集）",
             "total_samples": len(blind),
             "regex_baseline": blind_regex,
-            "presidio_baseline": blind_presidio,
-            "presidio_zh_tuned_baseline": blind_presidio_zh,
+            "rule_pii_org_proxy_baseline": blind_presidio,
+            "zh_context_proxy_baseline": blind_presidio_zh,
             "strict": bl_strict,
             "smart_cloak": bl_smart,
             "group_breakdown": bl_groups,

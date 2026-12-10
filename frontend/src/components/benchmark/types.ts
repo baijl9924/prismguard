@@ -207,7 +207,9 @@ export interface CrossIndustryGeneralization {
   industries: string[]
   disclaimer: string
   regex_baseline: BinaryBaselineReport
-  presidio_baseline: BinaryBaselineReport
+  rule_pii_org_proxy_baseline?: BinaryBaselineReport
+  presidio_baseline?: BinaryBaselineReport
+  zh_context_proxy_baseline?: BinaryBaselineReport
   zero_shot_pv_kb: {
     strict: BinaryBaselineReport
     smart_cloak: SmartCloakReport
@@ -236,6 +238,7 @@ export interface BenchmarkReport {
     regex_pii: BinaryBaselineReport
     rule_pii_org_proxy?: BinaryBaselineReport
     presidio_style?: BinaryBaselineReport
+    zh_context_proxy?: BinaryBaselineReport
     presidio_zh_tuned?: BinaryBaselineReport
     pure_llm_guard?: BinaryBaselineReport
     prismguard_strict: BinaryBaselineReport
@@ -258,7 +261,9 @@ export interface BenchmarkReport {
     sha256: string
     total_samples: number
     regex_baseline?: BinaryBaselineReport
+    rule_pii_org_proxy_baseline?: BinaryBaselineReport
     presidio_baseline?: BinaryBaselineReport
+    zh_context_proxy_baseline?: BinaryBaselineReport
     strict: BinaryBaselineReport
     smart_cloak: SmartCloakReport
   }
@@ -308,6 +313,12 @@ export interface ThirdPartyBenchmarkReport {
   message?: string
   disclaimer?: string
   sources?: string[]
+  v35_alignment_note?: {
+    evaluated_release_version?: string
+    evaluated_at_utc?: string
+    current_release_version?: string
+    reconciliation_note?: string
+  }
   round1_zero_tuning_dev_baseline?: Record<string, ThirdPartyRound1Entry>
   round2_dev_after_generalizable_fixes?: {
     builtin?: Record<string, ThirdPartyDatasetResult>

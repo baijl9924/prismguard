@@ -165,6 +165,15 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
   const presidioP95Min = presidioEnP95Vals.length > 0 ? Math.min(...presidioEnP95Vals) : null
   const presidioP95Max = presidioEnP95Vals.length > 0 ? Math.max(...presidioEnP95Vals) : null
 
+  const evalVersion =
+    data?.v35_alignment_note?.evaluated_release_version ??
+    data?.v35_alignment_note?.current_release_version
+  const showWan9yuHistoricalDiff = Boolean(
+    data?.wan9yu_post_plate_fix_verification?.heldout_200_399 &&
+      r3Wan9yu &&
+      r3Wan9yu.correct < data.wan9yu_post_plate_fix_verification.heldout_200_399.caught,
+  )
+
   return (
     <section
       id="thirdparty-real-web-section"
@@ -183,7 +192,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
               {sourceCount} 大外部数据源）
             </h2>
             <span className="px-2 py-0.5 rounded-[3px] bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[11px] font-medium text-[#1B4FD8]">
-              Unfiltered Real Web
+              {evalVersion ? `V${evalVersion} 实测 · ` : ''}Unfiltered Real Web
             </span>
           </div>
           <p className="mt-1 text-[12px] text-[#475467] leading-relaxed">
@@ -431,23 +440,33 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                 <li>
                   <span className="font-mono font-medium text-[#111827]">wan9yu/pii-bench-zh</span>{' '}
                   未见留出集召回{' '}
-                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Wan9yu?.rate, 1)}</strong>
-                  {data.wan9yu_post_plate_fix_verification?.heldout_200_399 && (
+                  <strong className="font-mono text-[#0F766E]">
+                    {fmtPct(r3Wan9yu?.rate, 1)}
+                  </strong>
+                  {r3Wan9yu && (
                     <>
-                      （历史快照 198/200，车牌规则修复后复验{' '}
-                      <span className="font-mono font-semibold text-[#0F766E]">
-                        {data.wan9yu_post_plate_fix_verification.heldout_200_399.caught}/
-                        {data.wan9yu_post_plate_fix_verification.heldout_200_399.total} ={' '}
-                        {fmtPct(
-                          data.wan9yu_post_plate_fix_verification.heldout_200_399.recall,
-                          1,
-                        )}
+                      {' '}
+                      <span className="font-mono text-[#475467]">
+                        ({r3Wan9yu.correct}/{r3Wan9yu.n})
                       </span>
-                      ，
                     </>
                   )}
-                  P95 <span className="font-mono">{fmtMs(r3Wan9yu?.p95_ms, 2)}</span>
-                  {data.wan9yu_post_plate_fix_verification?.heldout_200_399 ? '）。' : '。'}
+                  {showWan9yuHistoricalDiff &&
+                    data.wan9yu_post_plate_fix_verification?.heldout_200_399 && (
+                      <>
+                        （历史快照 {r3Wan9yu?.correct}/{r3Wan9yu?.n}，车牌规则修复后复验{' '}
+                        <span className="font-mono font-semibold text-[#0F766E]">
+                          {data.wan9yu_post_plate_fix_verification.heldout_200_399.caught}/
+                          {data.wan9yu_post_plate_fix_verification.heldout_200_399.total} ={' '}
+                          {fmtPct(
+                            data.wan9yu_post_plate_fix_verification.heldout_200_399.recall,
+                            1,
+                          )}
+                        </span>
+                        ）
+                      </>
+                    )}
+                  ，P95 <span className="font-mono">{fmtMs(r3Wan9yu?.p95_ms, 2)}</span>。
                 </li>
                 <li data-testid="thirdparty-dynamic-benign-summary">
                   <span className="font-mono font-medium text-[#111827]">arXiv.org</span>{' '}

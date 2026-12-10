@@ -46,10 +46,12 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   const [expandedCase, setExpandedCase] = useState<string | null>(null)
 
   const smart = report.baselines.prismguard_smart_cloak
-  const zhTuned = report.baselines.presidio_zh_tuned
+  const zhTuned = report.baselines.zh_context_proxy ?? report.baselines.presidio_zh_tuned
   const rt = report.frozen_redteam_holdout
   const blind = report.frozen_blind_generalization
   const xind = report.cross_industry_generalization
+  const blindProxy = blind?.rule_pii_org_proxy_baseline ?? blind?.presidio_baseline
+  const xindProxy = xind?.rule_pii_org_proxy_baseline ?? xind?.presidio_baseline
   const hotLift = report.hot_reload_lift_experiment
   const diffProbe = report.differential_probing_analysis
   const sseMatrix = report.sse_boundary_matrix
@@ -128,7 +130,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               </thead>
               <tbody className="divide-y divide-[#F0F2F5] tabular-nums">
                 {zhTuned && (
-                  <tr data-testid="row-presidio-zh-tuned" className="bg-[#FAFBFD]">
+                  <tr data-testid="row-zh-context-proxy" className="bg-[#FAFBFD]">
                     <td
                       className="py-2 px-2 text-[#344054] font-medium whitespace-nowrap"
                       title={zhTuned.name}
@@ -219,22 +221,22 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                         </td>
                       </tr>
                     )}
-                    {blind.presidio_baseline && (
+                    {blindProxy && (
                       <tr>
                         <td
                           className="py-2 px-2 text-[#475467] whitespace-nowrap"
-                          title={blind.presidio_baseline.name}
+                          title={blindProxy.name}
                         >
-                          对照：{formatBaselineLabel(blind.presidio_baseline, '规则 PII 代理')}
+                          对照：{formatBaselineLabel(blindProxy, '规则 PII 代理')}
                         </td>
                         <td className="py-2 px-1.5 text-right font-mono text-[#475467] whitespace-nowrap">
-                          {fmtPct(blind.presidio_baseline.f1, 1)}
+                          {fmtPct(blindProxy.f1, 1)}
                         </td>
                         <td className="py-2 px-1.5 text-right font-mono text-[#475467] whitespace-nowrap">
-                          {fmtPct(blind.presidio_baseline.recall, 1)}
+                          {fmtPct(blindProxy.recall, 1)}
                         </td>
                         <td className="py-2 px-2 text-right font-mono text-[#C81E1E] whitespace-nowrap">
-                          {fmtPct(blind.presidio_baseline.false_positive_rate, 1)}
+                          {fmtPct(blindProxy.false_positive_rate, 1)}
                         </td>
                       </tr>
                     )}
@@ -274,21 +276,22 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                         {xind.hot_reloaded_12_entries.hot_reload_ms.toFixed(1)}ms
                       </td>
                     </tr>
-                    <tr>
-                      <td
-                        className="py-2 px-2 text-[#475467] whitespace-nowrap"
-                        title={xind.presidio_baseline.name}
-                      >
-                        跨行业对照：正则 / {formatBaselineLabel(xind.presidio_baseline, '规则代理')}
-                      </td>
-                      <td
-                        className="py-2 px-1.5 text-right font-mono text-[#475467] whitespace-nowrap"
-                        colSpan={3}
-                      >
-                        F1 {fmtPct(xind.regex_baseline.f1, 1)} /{' '}
-                        {fmtPct(xind.presidio_baseline.f1, 1)}
-                      </td>
-                    </tr>
+                    {xindProxy && (
+                      <tr>
+                        <td
+                          className="py-2 px-2 text-[#475467] whitespace-nowrap"
+                          title={xindProxy.name}
+                        >
+                          跨行业对照：正则 / {formatBaselineLabel(xindProxy, '规则代理')}
+                        </td>
+                        <td
+                          className="py-2 px-1.5 text-right font-mono text-[#475467] whitespace-nowrap"
+                          colSpan={3}
+                        >
+                          F1 {fmtPct(xind.regex_baseline.f1, 1)} / {fmtPct(xindProxy.f1, 1)}
+                        </td>
+                      </tr>
+                    )}
                   </>
                 )}
               </tbody>

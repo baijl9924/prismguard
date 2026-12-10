@@ -191,7 +191,7 @@ cd <repo-root>
 # 一键离线启动（Linux / macOS）
 ./start.sh
 
-# 运行全量自动化测试（130/130 后端 pytest 全绿）
+# 运行全量自动化测试（132/132 后端 pytest 全绿）
 .venv/bin/python -m pytest -v backend/tests
 
 # 复跑多基线基准与 V3.5 安全审计，并自动同步 README 指标

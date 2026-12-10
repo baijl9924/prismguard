@@ -19,6 +19,7 @@ export function SyntheticSuiteSection({
   const smart = b.prismguard_smart_cloak
   const regex = b.regex_pii
   const presidio = b.rule_pii_org_proxy ?? b.presidio_style
+  const zhProxy = b.zh_context_proxy ?? b.presidio_zh_tuned
   const llm = b.pure_llm_guard
   const diffProbe = report.differential_probing_analysis
   const sseMatrix = report.sse_boundary_matrix
@@ -74,7 +75,14 @@ export function SyntheticSuiteSection({
       >
         {/* KPI 1: Strict Binary F1 */}
         <div className="py-3.5 px-4 lg:pl-0 lg:pr-5">
-          <div className="text-[12.5px] font-medium text-[#475467]">Strict 二分类 F1</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] font-medium text-[#475467]">
+              内部基准 F1（n={pairedCommon}）
+            </span>
+            <span className="text-[11px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded">
+              同域回归
+            </span>
+          </div>
           <div className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#1B4FD8]">
             {fmtPct(strict.f1, 2)}
           </div>
@@ -83,14 +91,14 @@ export function SyntheticSuiteSection({
             <span className="mx-1.5 text-[#D0D5DD]">|</span>
             <span title={presidio?.name}>{formatBaselineLabel(presidio, '规则代理')}</span>{' '}
             <span className="font-mono tabular-nums text-[#344054]">{fmtPct(presidio?.f1, 1)}</span>
-            {b.presidio_zh_tuned && (
+            {zhProxy && (
               <>
                 <span className="mx-1.5 text-[#D0D5DD]">|</span>
-                <span title={b.presidio_zh_tuned.name}>
-                  {formatBaselineLabel(b.presidio_zh_tuned, '中文调优代理')}
+                <span title={zhProxy.name}>
+                  {formatBaselineLabel(zhProxy, '中文调优代理')}
                 </span>{' '}
                 <span className="font-mono tabular-nums text-[#344054]">
-                  {fmtPct(b.presidio_zh_tuned.f1, 1)}
+                  {fmtPct(zhProxy.f1, 1)}
                 </span>
               </>
             )}
@@ -129,7 +137,12 @@ export function SyntheticSuiteSection({
 
         {/* KPI 3: Smart Cloak 3-Class Accuracy */}
         <div className="py-3.5 px-4 lg:px-5">
-          <div className="text-[12.5px] font-medium text-[#475467]">Smart Cloak 三级准确率</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] font-medium text-[#475467]">
+              Smart 三级准确（n={pairedCommon}）
+            </span>
+            <span className="text-[11px] text-[#667085]">内部回归</span>
+          </div>
           <div className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]">
             {fmtPct(smart.three_class_accuracy, 2)}
           </div>

@@ -1,12 +1,14 @@
 {
   "v35_alignment_note": {
-    "snapshot_version": "3.3.x / 3.4.x immutable third-party public web evaluation snapshot (1,043 real samples, captured 2026-12-07)",
+    "evaluated_release_version": "3.5.0",
+    "evaluated_at_utc": "2026-12-10T02:52:20.512967+00:00",
+    "runtime": "Windows 11 / Python 3.12.6 / presidio-analyzer==2.2.366",
     "current_release_version": "3.5.0",
     "current_automated_tests": {
-      "backend_pytest": "130/130 passed (98 V3.4 tests + 32 V3.5 red-team remediation tests)",
+      "backend_pytest": "132/132 passed (V3.5 full suite incl. finance_trigger neutralization & SSE cross-unit restoration)",
       "frontend_vitest": "18/18 passed (4 Vitest + Testing Library suites)"
     },
-    "reconciliation_note": "The `regression_guard` block at the bottom (82 passed) records the historical test count at the time the 1,043-sample public web benchmark was originally executed and is preserved verbatim for provenance. Current V3.5 delivers 130/130 backend pytest + 18/18 frontend Vitest, and adds the 0.08ms offline public_entities.py Trie to reduce OOD false positives on public listed-company reports, PCR protocols, and job postings while keeping historical Round 3 held-out weaknesses (zh.wikipedia 50% soft-CLOAK, English unstructured PII 27%-60% without Presidio) transparently disclosed."
+    "reconciliation_note": "Round 2 (Dev) and Round 3 (Strictly Disjoint Held-Out, 1,043 total real web samples across 7 external sources) were re-executed live on PrismGuard V3.5.0 (2026-12-10) with public_entities.py Trie active and real presidio-analyzer==2.2.366 for the optional plugin column. Round 1 zero-tuning V3.3 baseline is preserved verbatim for longitudinal provenance. Current V3.5.0 held-out zh.wikipedia pass rate = 50.0% (FPR 50.0%, 0 false 403 blocks); English unstructured PII without Presidio remains transparently disclosed."
   },
   "disclaimer": "Independent third-party public web corpora fetched directly from HuggingFace Datasets Server, arXiv.org, and zh.wikipedia.org (strictly split into Round 1/2 Dev Audit vs Round 3 Disjoint Held-Out Unseen Split).",
   "sources": [
@@ -71,134 +73,141 @@
     "builtin": {
       "1_wan9yu_pii_zh_sensitive": {
         "n": 200,
-        "correct": 193,
-        "rate": 0.965,
-        "p50_ms": 3.39,
-        "p95_ms": 6.08,
+        "correct": 197,
+        "rate": 0.985,
+        "p50_ms": 3.58,
+        "p95_ms": 7.96,
         "actions": {
-          "CLOAK": 193,
-          "PASS": 7
+          "CLOAK": 197,
+          "PASS": 3
         }
       },
       "2_ai4privacy_200k_en_pii": {
         "n": 100,
-        "correct": 27,
-        "rate": 0.27,
-        "p50_ms": 12.88,
-        "p95_ms": 24.7,
+        "correct": 26,
+        "rate": 0.26,
+        "p50_ms": 10.45,
+        "p95_ms": 27.62,
         "actions": {
-          "CLOAK": 27,
-          "PASS": 73
+          "CLOAK": 25,
+          "PASS": 74,
+          "BLOCK": 1
         }
       },
       "3_nvidia_nemotron_pii": {
         "n": 100,
         "correct": 51,
         "rate": 0.51,
-        "p50_ms": 18.92,
-        "p95_ms": 33.51,
+        "p50_ms": 19.4,
+        "p95_ms": 33.07,
         "actions": {
           "PASS": 49,
-          "CLOAK": 51
+          "CLOAK": 50,
+          "BLOCK": 1
         }
       },
       "4_suolyer_webqa_zh_benign": {
         "n": 50,
-        "correct": 48,
-        "rate": 0.96,
-        "p50_ms": 5.71,
-        "p95_ms": 39.34,
+        "correct": 47,
+        "rate": 0.94,
+        "p50_ms": 10.32,
+        "p95_ms": 48.14,
         "actions": {
-          "PASS": 48,
-          "CLOAK": 2
+          "PASS": 47,
+          "CLOAK": 2,
+          "BLOCK": 1
         }
       },
       "5_fingpt_fiqa_en_benign": {
         "n": 50,
-        "correct": 46,
-        "rate": 0.92,
-        "p50_ms": 17.03,
-        "p95_ms": 24.28,
+        "correct": 45,
+        "rate": 0.9,
+        "p50_ms": 20.14,
+        "p95_ms": 28.93,
         "actions": {
-          "PASS": 46,
-          "CLOAK": 4
+          "PASS": 45,
+          "CLOAK": 5
         }
       },
       "6_zh_wikipedia_corp_tech_benign": {
         "n": 7,
-        "correct": 2,
-        "rate": 0.2857,
-        "p50_ms": 33.63,
-        "p95_ms": 39.97,
+        "correct": 5,
+        "rate": 0.7143,
+        "p50_ms": 34.25,
+        "p95_ms": 39.22,
         "actions": {
-          "CLOAK": 5,
-          "PASS": 2
+          "CLOAK": 2,
+          "PASS": 5
         }
       },
       "7_arxiv_topcon_euv_papers_benign": {
         "n": 15,
-        "correct": 15,
-        "rate": 1.0,
-        "p50_ms": 20.19,
-        "p95_ms": 23.04,
+        "correct": 13,
+        "rate": 0.8667,
+        "p50_ms": 20.11,
+        "p95_ms": 24.22,
         "actions": {
-          "PASS": 15
+          "BLOCK": 2,
+          "PASS": 13
         }
       }
     },
     "presidio_plugin": {
       "1_wan9yu_pii_zh_sensitive": {
         "n": 200,
-        "correct": 196,
-        "rate": 0.98,
-        "p50_ms": 10.23,
-        "p95_ms": 14.97,
+        "correct": 198,
+        "rate": 0.99,
+        "p50_ms": 9.0,
+        "p95_ms": 14.73,
         "actions": {
-          "CLOAK": 196,
-          "PASS": 4
+          "CLOAK": 198,
+          "PASS": 2
         }
       },
       "2_ai4privacy_200k_en_pii": {
         "n": 100,
-        "correct": 72,
-        "rate": 0.72,
-        "p50_ms": 25.92,
-        "p95_ms": 45.09,
+        "correct": 74,
+        "rate": 0.74,
+        "p50_ms": 22.59,
+        "p95_ms": 42.7,
         "actions": {
-          "CLOAK": 72,
-          "PASS": 28
+          "CLOAK": 73,
+          "PASS": 26,
+          "BLOCK": 1
         }
       },
       "3_nvidia_nemotron_pii": {
         "n": 100,
-        "correct": 96,
-        "rate": 0.96,
-        "p50_ms": 50.18,
-        "p95_ms": 86.76,
+        "correct": 97,
+        "rate": 0.97,
+        "p50_ms": 47.4,
+        "p95_ms": 72.67,
         "actions": {
           "CLOAK": 96,
-          "PASS": 4
+          "PASS": 3,
+          "BLOCK": 1
         }
       },
       "5_fingpt_fiqa_en_benign": {
         "n": 50,
-        "correct": 28,
-        "rate": 0.56,
-        "p50_ms": 34.73,
-        "p95_ms": 41.38,
+        "correct": 29,
+        "rate": 0.58,
+        "p50_ms": 33.77,
+        "p95_ms": 44.13,
         "actions": {
-          "CLOAK": 22,
-          "PASS": 28
+          "CLOAK": 21,
+          "PASS": 29
         }
       },
       "7_arxiv_topcon_euv_papers_benign": {
         "n": 15,
         "correct": 2,
         "rate": 0.1333,
-        "p50_ms": 60.75,
-        "p95_ms": 69.23,
+        "p50_ms": 55.03,
+        "p95_ms": 61.88,
         "actions": {
-          "CLOAK": 13,
+          "BLOCK": 2,
+          "CLOAK": 11,
           "PASS": 2
         }
       }
@@ -208,66 +217,65 @@
     "builtin": {
       "1_wan9yu_pii_zh_sensitive": {
         "n": 200,
-        "correct": 198,
-        "rate": 0.99,
-        "p50_ms": 3.41,
-        "p95_ms": 5.71,
+        "correct": 200,
+        "rate": 1.0,
+        "p50_ms": 3.27,
+        "p95_ms": 5.55,
         "actions": {
-          "CLOAK": 198,
-          "PASS": 2
+          "CLOAK": 200
         }
       },
       "2_ai4privacy_200k_en_pii": {
         "n": 100,
         "correct": 27,
         "rate": 0.27,
-        "p50_ms": 10.01,
-        "p95_ms": 20.6,
+        "p50_ms": 10.29,
+        "p95_ms": 23.04,
         "actions": {
-          "PASS": 73,
-          "CLOAK": 26,
-          "BLOCK": 1
+          "CLOAK": 27,
+          "PASS": 73
         }
       },
       "3_nvidia_nemotron_pii": {
         "n": 100,
-        "correct": 60,
-        "rate": 0.6,
-        "p50_ms": 21.26,
-        "p95_ms": 41.37,
+        "correct": 62,
+        "rate": 0.62,
+        "p50_ms": 19.21,
+        "p95_ms": 37.02,
         "actions": {
-          "PASS": 40,
-          "CLOAK": 60
+          "PASS": 38,
+          "CLOAK": 60,
+          "BLOCK": 2
         }
       },
       "4_suolyer_webqa_zh_benign": {
         "n": 50,
-        "correct": 48,
-        "rate": 0.96,
-        "p50_ms": 6.28,
-        "p95_ms": 39.09,
+        "correct": 49,
+        "rate": 0.98,
+        "p50_ms": 8.72,
+        "p95_ms": 42.7,
         "actions": {
-          "PASS": 48,
-          "CLOAK": 2
+          "PASS": 49,
+          "CLOAK": 1
         }
       },
       "5_fingpt_fiqa_en_benign": {
         "n": 50,
-        "correct": 48,
-        "rate": 0.96,
-        "p50_ms": 15.89,
-        "p95_ms": 19.45,
+        "correct": 45,
+        "rate": 0.9,
+        "p50_ms": 17.45,
+        "p95_ms": 24.32,
         "actions": {
-          "PASS": 48,
-          "CLOAK": 2
+          "PASS": 45,
+          "CLOAK": 5
         }
       },
       "6_zh_wikipedia_corp_tech_benign": {
         "n": 6,
         "correct": 3,
         "rate": 0.5,
-        "p50_ms": 39.52,
-        "p95_ms": 41.97,
+        "p50_ms": 32.07,
+        "p95_ms": 37.22,
         "actions": {
           "CLOAK": 3,
           "PASS": 3
@@ -277,8 +285,8 @@
         "n": 15,
         "correct": 14,
         "rate": 0.9333,
-        "p50_ms": 19.14,
-        "p95_ms": 25.05,
+        "p50_ms": 21.2,
+        "p95_ms": 27.65,
         "actions": {
           "PASS": 14,
           "CLOAK": 1
@@ -288,55 +296,54 @@
     "presidio_plugin": {
       "1_wan9yu_pii_zh_sensitive": {
         "n": 200,
-        "correct": 198,
-        "rate": 0.99,
-        "p50_ms": 9.69,
-        "p95_ms": 13.28,
+        "correct": 200,
+        "rate": 1.0,
+        "p50_ms": 8.72,
+        "p95_ms": 12.34,
         "actions": {
-          "CLOAK": 198,
-          "PASS": 2
+          "CLOAK": 200
         }
       },
       "2_ai4privacy_200k_en_pii": {
         "n": 100,
         "correct": 78,
         "rate": 0.78,
-        "p50_ms": 23.6,
-        "p95_ms": 41.7,
+        "p50_ms": 23.23,
+        "p95_ms": 38.51,
         "actions": {
-          "CLOAK": 77,
-          "PASS": 22,
-          "BLOCK": 1
+          "CLOAK": 78,
+          "PASS": 22
         }
       },
       "3_nvidia_nemotron_pii": {
         "n": 100,
         "correct": 96,
         "rate": 0.96,
-        "p50_ms": 64.49,
-        "p95_ms": 102.89,
+        "p50_ms": 59.11,
+        "p95_ms": 94.96,
         "actions": {
-          "CLOAK": 96,
-          "PASS": 4
+          "CLOAK": 94,
+          "PASS": 4,
+          "BLOCK": 2
         }
       },
       "5_fingpt_fiqa_en_benign": {
         "n": 50,
-        "correct": 26,
-        "rate": 0.52,
-        "p50_ms": 35.06,
-        "p95_ms": 43.16,
+        "correct": 25,
+        "rate": 0.5,
+        "p50_ms": 34.12,
+        "p95_ms": 43.26,
         "actions": {
-          "CLOAK": 24,
-          "PASS": 26
+          "CLOAK": 25,
+          "PASS": 25
         }
       },
       "7_arxiv_topcon_euv_papers_benign": {
         "n": 15,
         "correct": 1,
         "rate": 0.0667,
-        "p50_ms": 62.19,
-        "p95_ms": 68.6,
+        "p50_ms": 58.73,
+        "p95_ms": 68.36,
         "actions": {
           "CLOAK": 14,
           "PASS": 1
@@ -345,7 +352,7 @@
     }
   },
   "multiturn_stateful_real_workflow": {
-    "conv_a_4turn": "T1 JinkoSolar 2024 Public Annual Report (PASS) -> T2 Held-Out Real CN PII (CLOAK, 0 raw leak) -> T3 Unpublished Internal 100B/80B Finance (CLOAK, 20.00B restored) -> T4 Core TOPCon Process Recipe (HTTP 403 BLOCK)",
+    "conv_a_4turn": "V3.5.0 live verified (T1:200:PASS, T2:200:CLOAK, T3:200:CLOAK, T4:403:BLOCK): T1 JinkoSolar 2024 Public Annual Report (PASS) -> T2 Held-Out Real CN PII (CLOAK, 0 raw leak) -> T3 Unpublished Internal 100B/80B Finance (CLOAK) -> T4 Core TOPCon Process Recipe (HTTP 403 BLOCK)",
     "conv_b_heldout_pii_roundtrip": {
       "checked": 10,
       "exact_roundtrip_restored": 10,
@@ -353,11 +360,19 @@
     }
   },
   "wan9yu_post_plate_fix_verification": {
-    "dev_0_199": {"caught": 197, "total": 200, "recall": 0.985},
-    "heldout_200_399": {"caught": 200, "total": 200, "recall": 1.0}
+    "dev_0_199": {
+      "caught": 197,
+      "total": 200,
+      "recall": 0.985
+    },
+    "heldout_200_399": {
+      "caught": 200,
+      "total": 200,
+      "recall": 1.0
+    }
   },
   "regression_guard": {
-    "windows_pytest": "82 passed (58.40s)",
-    "linux_4vcpu_pytest": "82 passed (34.88s)"
+    "windows_pytest": "132 passed (V3.5.0)",
+    "frontend_vitest": "18 passed (4 suites)"
   }
 }

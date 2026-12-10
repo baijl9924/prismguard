@@ -297,8 +297,8 @@ class ConformalScaler:
         t0 = time.perf_counter()
         spans: list[_ReplacementSpan] = []
 
-        # 1. Entity & PII spans (natural commercial pseudonyms)
-        for hit in l1_out.entity_hits + l1_out.pii_hits:
+        # 1. Entity, PII & locked finance classification triggers (natural neutral pseudonyms)
+        for hit in l1_out.entity_hits + l1_out.pii_hits + l1_out.finance_trigger_hits:
             alias = vault.get_or_create_alias(hit.text, hit.category)
             spans.append(
                 _ReplacementSpan(

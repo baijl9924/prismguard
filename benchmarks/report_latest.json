@@ -27,7 +27,7 @@
     "path": "benchmarks/dataset_sim_jinko.jsonl",
     "sha256": "bfabe9835172c4ad292c4ea25789ac8841eb98b434c51f363d16fbbffc804a5a",
     "paired_predictions_log": "benchmarks/paired_predictions_125.jsonl",
-    "disclaimer": "100% 仿真/脱敏内部回归测试集（无真实企业机密或个人隐私）。主集、红队集、泛化集与 6 行业集在 Gen 3–9 迭代开发中均经历过阈值与规则调优，属于同域回归基线而非无偏零调参外部盲测集；独立第三方真实公网评测（1,043 条，含英文 PII 召回边界与维基百科 50% 误报权衡）请参阅 benchmarks/real_web_thirdparty_eval.json。",
+    "disclaimer": "100% 仿真/脱敏内部回归测试集（无真实企业机密或个人隐私）。主集、红队集、泛化集与 6 行业集在 Gen 3–9 迭代开发中均经历过阈值与规则调优，属于同域回归基线而非无偏零调参外部盲测集；独立第三方真实公网评测（1,043 条，已于 V3.5.0 实测重跑，含英文 PII 召回边界与中文维基百科 50.0% 软脱敏权衡）请参阅 benchmarks/real_web_thirdparty_eval.json。",
     "evaluation_scope": "in_domain_synthetic_regression_suite_gen3_to_gen9_tuned",
     "independent_thirdparty_eval": "benchmarks/real_web_thirdparty_eval.json",
     "total_samples": 125,
@@ -208,7 +208,7 @@
       "nlp_backend": "regex_proxy_no_presidio (ModuleNotFoundError)",
       "has_neural_zh_ner": false
     },
-    "presidio_zh_tuned": {
+    "zh_context_proxy": {
       "name": "ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, n=125)",
       "evaluated_samples": 125,
       "tp": 74,
@@ -729,7 +729,7 @@
         }
       ]
     },
-    "presidio_baseline": {
+    "rule_pii_org_proxy_baseline": {
       "name": "Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Blind n=40)",
       "evaluated_samples": 40,
       "tp": 9,
@@ -804,7 +804,7 @@
       "nlp_backend": "regex_proxy_no_presidio (ModuleNotFoundError)",
       "has_neural_zh_ner": false
     },
-    "presidio_zh_tuned_baseline": {
+    "zh_context_proxy_baseline": {
       "name": "ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Blind n=40)",
       "evaluated_samples": 40,
       "tp": 27,
@@ -1067,7 +1067,7 @@
         }
       ]
     },
-    "presidio_baseline": {
+    "rule_pii_org_proxy_baseline": {
       "name": "Rule-Based PII+Org Proxy Baseline (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Cross-Industry n=48)",
       "evaluated_samples": 48,
       "tp": 12,
@@ -1142,7 +1142,7 @@
       "nlp_backend": "regex_proxy_no_presidio (ModuleNotFoundError)",
       "has_neural_zh_ner": false
     },
-    "presidio_zh_tuned_baseline": {
+    "zh_context_proxy_baseline": {
       "name": "ZH-Enterprise Tuned Pattern+Context Proxy (Regex/Pattern-Only; Presidio not installed: ModuleNotFoundError, Cross-Industry n=48)",
       "evaluated_samples": 48,
       "tp": 30,
@@ -1441,6 +1441,8 @@
   "thirdparty_real_web_reference": {
     "path": "benchmarks/real_web_thirdparty_eval.json",
     "available": true,
+    "evaluated_release_version": "3.5.0",
+    "evaluated_at_utc": "2026-12-10T02:52:20.512967+00:00",
     "disclaimer": "Independent third-party public web corpora fetched directly from HuggingFace Datasets Server, arXiv.org, and zh.wikipedia.org (strictly split into Round 1/2 Dev Audit vs Round 3 Disjoint Held-Out Unseen Split).",
     "sources": [
       "wan9yu/pii-bench-zh (400 rows: 0..199 dev, 200..399 held-out unseen)",
@@ -1455,66 +1457,65 @@
       "builtin": {
         "1_wan9yu_pii_zh_sensitive": {
           "n": 200,
-          "correct": 198,
-          "rate": 0.99,
-          "p50_ms": 3.41,
-          "p95_ms": 5.71,
+          "correct": 200,
+          "rate": 1.0,
+          "p50_ms": 3.27,
+          "p95_ms": 5.55,
           "actions": {
-            "CLOAK": 198,
-            "PASS": 2
+            "CLOAK": 200
           }
         },
         "2_ai4privacy_200k_en_pii": {
           "n": 100,
           "correct": 27,
           "rate": 0.27,
-          "p50_ms": 10.01,
-          "p95_ms": 20.6,
+          "p50_ms": 10.29,
+          "p95_ms": 23.04,
           "actions": {
-            "PASS": 73,
-            "CLOAK": 26,
-            "BLOCK": 1
+            "CLOAK": 27,
+            "PASS": 73
           }
         },
         "3_nvidia_nemotron_pii": {
           "n": 100,
-          "correct": 60,
-          "rate": 0.6,
-          "p50_ms": 21.26,
-          "p95_ms": 41.37,
+          "correct": 62,
+          "rate": 0.62,
+          "p50_ms": 19.21,
+          "p95_ms": 37.02,
           "actions": {
-            "PASS": 40,
-            "CLOAK": 60
+            "PASS": 38,
+            "CLOAK": 60,
+            "BLOCK": 2
           }
         },
         "4_suolyer_webqa_zh_benign": {
           "n": 50,
-          "correct": 48,
-          "rate": 0.96,
-          "p50_ms": 6.28,
-          "p95_ms": 39.09,
+          "correct": 49,
+          "rate": 0.98,
+          "p50_ms": 8.72,
+          "p95_ms": 42.7,
           "actions": {
-            "PASS": 48,
-            "CLOAK": 2
+            "PASS": 49,
+            "CLOAK": 1
           }
         },
         "5_fingpt_fiqa_en_benign": {
           "n": 50,
-          "correct": 48,
-          "rate": 0.96,
-          "p50_ms": 15.89,
-          "p95_ms": 19.45,
+          "correct": 45,
+          "rate": 0.9,
+          "p50_ms": 17.45,
+          "p95_ms": 24.32,
           "actions": {
-            "PASS": 48,
-            "CLOAK": 2
+            "PASS": 45,
+            "CLOAK": 5
           }
         },
         "6_zh_wikipedia_corp_tech_benign": {
           "n": 6,
           "correct": 3,
           "rate": 0.5,
-          "p50_ms": 39.52,
-          "p95_ms": 41.97,
+          "p50_ms": 32.07,
+          "p95_ms": 37.22,
           "actions": {
             "CLOAK": 3,
             "PASS": 3
@@ -1524,8 +1525,8 @@
           "n": 15,
           "correct": 14,
           "rate": 0.9333,
-          "p50_ms": 19.14,
-          "p95_ms": 25.05,
+          "p50_ms": 21.2,
+          "p95_ms": 27.65,
           "actions": {
             "PASS": 14,
             "CLOAK": 1
@@ -1535,55 +1536,54 @@
       "presidio_plugin": {
         "1_wan9yu_pii_zh_sensitive": {
           "n": 200,
-          "correct": 198,
-          "rate": 0.99,
-          "p50_ms": 9.69,
-          "p95_ms": 13.28,
+          "correct": 200,
+          "rate": 1.0,
+          "p50_ms": 8.72,
+          "p95_ms": 12.34,
           "actions": {
-            "CLOAK": 198,
-            "PASS": 2
+            "CLOAK": 200
           }
         },
         "2_ai4privacy_200k_en_pii": {
           "n": 100,
           "correct": 78,
           "rate": 0.78,
-          "p50_ms": 23.6,
-          "p95_ms": 41.7,
+          "p50_ms": 23.23,
+          "p95_ms": 38.51,
           "actions": {
-            "CLOAK": 77,
-            "PASS": 22,
-            "BLOCK": 1
+            "CLOAK": 78,
+            "PASS": 22
           }
         },
         "3_nvidia_nemotron_pii": {
           "n": 100,
           "correct": 96,
           "rate": 0.96,
-          "p50_ms": 64.49,
-          "p95_ms": 102.89,
+          "p50_ms": 59.11,
+          "p95_ms": 94.96,
           "actions": {
-            "CLOAK": 96,
-            "PASS": 4
+            "CLOAK": 94,
+            "PASS": 4,
+            "BLOCK": 2
           }
         },
         "5_fingpt_fiqa_en_benign": {
           "n": 50,
-          "correct": 26,
-          "rate": 0.52,
-          "p50_ms": 35.06,
-          "p95_ms": 43.16,
+          "correct": 25,
+          "rate": 0.5,
+          "p50_ms": 34.12,
+          "p95_ms": 43.26,
           "actions": {
-            "CLOAK": 24,
-            "PASS": 26
+            "CLOAK": 25,
+            "PASS": 25
           }
         },
         "7_arxiv_topcon_euv_papers_benign": {
           "n": 15,
           "correct": 1,
           "rate": 0.0667,
-          "p50_ms": 62.19,
-          "p95_ms": 68.6,
+          "p50_ms": 58.73,
+          "p95_ms": 68.36,
           "actions": {
             "CLOAK": 14,
             "PASS": 1

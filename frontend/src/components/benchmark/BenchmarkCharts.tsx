@@ -42,7 +42,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
     const b = report.baselines
     const regex = b.regex_pii
     const proxy = b.rule_pii_org_proxy ?? b.presidio_style
-    const zhTuned = b.presidio_zh_tuned
+    const zhTuned = b.zh_context_proxy ?? b.presidio_zh_tuned
     const llm = b.pure_llm_guard
     const strict = b.prismguard_strict
     const smart = b.prismguard_smart_cloak

@@ -220,6 +220,21 @@ USD_MAGNITUDE_TIERS: tuple[tuple[float, float, str, str], ...] = (
 
 UNIT_PRICE_FAMILIES = {"CNY_PER_W", "USD_PER_W"}
 
+# Neutral commercial replacements for locked finance classification trigger phrases
+# so confidential framing cues (e.g. "内部经营快报", "未公开财务预测", "内部底价")
+# NEVER egress verbatim while preserving downstream LLM financial reasoning quality.
+_FINANCE_TRIGGER_NEUTRAL_MAP: dict[str, str] = {
+    "内部经营快报": "经营数据摘要",
+    "未公开财务预测": "财务测算口径",
+    "单瓦净利测算": "单瓦盈利分析",
+    "内部底价": "基准报价口径",
+    "渠道返点协议": "渠道商务条款",
+    "保底结算价": "标准结算口径",
+    "未披露营收目标": "预期营收口径",
+    "内部毛利测算": "经营毛利分析",
+    "大客户特批折扣": "协议商务折扣",
+}
+
 _ZW_STRIP_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\u00ad]")
 REPORTING_INTENT_RE = re.compile(
     r"(汇报要点|汇报|上报|大区总|总裁|董事长|高管|董事会|管理层|领导|"
@@ -424,6 +439,13 @@ class SessionVault:
             if category == "project_code":
                 alias = _generate_project_pseudonym(self.alias_to_entity, original)
                 self._proj_idx += 1
+            elif category == "finance_trigger":
+                base_alias = _FINANCE_TRIGGER_NEUTRAL_MAP.get(original.strip(), "业务测算口径")
+                alias = base_alias
+                suffix = 2
+                while alias in self.alias_to_entity or alias == original:
+                    alias = f"{base_alias}{suffix}"
+                    suffix += 1
             elif category.startswith("pii_"):
                 self._pii_idx += 1
                 if "phone" in category:
