@@ -226,7 +226,7 @@ export function SyntheticSuiteSection({
           <div className="text-[12px] font-medium text-[#92400E]">真实边界与弱项透明披露</div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className="text-[13px] font-semibold text-[#92400E] tabular-nums">
-              英文自由 PII 27–60% · 16并发 P95 {maxConc ? `${maxConc.p95_ms.toFixed(0)}ms` : '155ms+'}
+              英文自由 PII 27–62% · 16并发 P95 {maxConc ? `${maxConc.p95_ms.toFixed(0)}ms` : '155ms+'}
             </span>
             <button
               type="button"

@@ -5,7 +5,7 @@
     "runtime": "Windows 11 / Python 3.12.6 / presidio-analyzer==2.2.366",
     "current_release_version": "3.5.0",
     "current_automated_tests": {
-      "backend_pytest": "132/132 passed (V3.5 full suite incl. finance_trigger neutralization & SSE cross-unit restoration)",
+      "backend_pytest": "133/133 passed (V3.5 full suite incl. finance_trigger neutralization, LLM abbreviated pseudonym & SSE cross-unit restoration)",
       "frontend_vitest": "18/18 passed (4 Vitest + Testing Library suites)"
     },
     "reconciliation_note": "Round 2 (Dev) and Round 3 (Strictly Disjoint Held-Out, 1,043 total real web samples across 7 external sources) were re-executed live on PrismGuard V3.5.0 (2026-12-10) with public_entities.py Trie active and real presidio-analyzer==2.2.366 for the optional plugin column. Round 1 zero-tuning V3.3 baseline is preserved verbatim for longitudinal provenance. Current V3.5.0 held-out zh.wikipedia pass rate = 50.0% (FPR 50.0%, 0 false 403 blocks); English unstructured PII without Presidio remains transparently disclosed."
@@ -372,7 +372,7 @@
     }
   },
   "regression_guard": {
-    "windows_pytest": "132 passed (V3.5.0)",
+    "windows_pytest": "133 passed (V3.5.0)",
     "frontend_vitest": "18 passed (4 suites)"
   }
 }

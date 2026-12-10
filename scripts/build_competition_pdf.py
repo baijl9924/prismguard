@@ -833,7 +833,7 @@ def render_pdf(html_path: Path, out_pdf: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pytest-summary", type=str, default="132/132")
+    parser.add_argument("--pytest-summary", type=str, default="133/133")
     args = parser.parse_args()
 
     report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))

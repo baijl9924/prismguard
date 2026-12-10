@@ -408,3 +408,36 @@ def test_cross_family_same_currency_formula_anchor_and_integrity_verifier():
     # Negative check: verifier MUST catch an artificially injected residual cloaked anchor
     bad_ver = restorer.verify_restoration_integrity(restored + " 残留195.064")
     assert bad_ver["verified"] is False and "195.064" in bad_ver["residual_tokens"], bad_ver
+
+
+def test_llm_abbreviated_pseudonym_restored_and_checked_by_integrity_verifier():
+    """Round 3 blind-audit P0 regression:
+    When an upstream LLM naturally abbreviates a cloaked corporate pseudonym
+    (e.g. '宇星物流股份' -> '宇星物流' or '宇星公司'), StreamRestorer MUST still restore
+    it to the real entity AND verify_restoration_integrity MUST catch any leaked stem."""
+    from app.cloak.vault import SessionVault
+
+    vault = SessionVault(session_id="abbrev_sess", scale_factor=1.885)
+    vault.entity_to_alias["慕尼黑星耀能源"] = "宇星物流股份"
+    vault.alias_to_entity["宇星物流股份"] = "慕尼黑星耀能源"
+    vault.entity_to_alias["内部经营快报"] = "经营数据摘要"
+    vault.alias_to_entity["经营数据摘要"] = "内部经营快报"
+
+    cloud_reply = (
+        "结合经营数据摘要，宇星物流股份毛利稳健。\n"
+        "**结论**：宇星物流182mm组件业务预计毛利额为20亿元，宇星公司盈利能力良好。"
+    )
+    restorer = StreamRestorer(vault)
+    chunks = [cloud_reply[i : i + 3] for i in range(0, len(cloud_reply), 3)]
+    restored, _ = _run_chunks(restorer, chunks)
+    assert restored.count("慕尼黑星耀能源") == 3, restored
+    assert "内部经营快报" in restored, restored
+    assert "宇星物流" not in restored and "宇星公司" not in restored, restored
+    assert "经营公司" not in restorer._alias_lookup
+
+    ver = restorer.verify_restoration_integrity(restored)
+    assert ver["verified"] is True and ver["residual_tokens"] == [], ver
+
+    # Negative check: verifier MUST flag abbreviated pseudonym stem leak
+    bad_ver = restorer.verify_restoration_integrity("结论：宇星物流182mm组件毛利20亿元")
+    assert bad_ver["verified"] is False and "宇星物流" in bad_ver["residual_tokens"], bad_ver

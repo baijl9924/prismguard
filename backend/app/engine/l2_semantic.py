@@ -356,8 +356,9 @@ class L2SemanticEngine:
                 seen_s.add(sent)
                 unique_sents.append(sent)
 
-        # Single short/medium sentence with no sentence boundaries: keep whole sentence intact if <=100 chars
-        if len(unique_sents) == 1 and len(unique_sents[0]) <= 100:
+        # Single short/medium sentence with no sentence boundaries: keep whole sentence intact if <=140 chars
+        # (safely fits inside bge-small-zh-v1.5 max_length=160 tokens without truncation, avoiding 3x redundant windows)
+        if len(unique_sents) == 1 and len(unique_sents[0]) <= 140:
             return unique_sents, 1, "full_100pct_windows"
 
         # Compact 28-char windows for long documents (>1200 chars) keep B=12 ONNX batch P95 ~75ms (<100ms)

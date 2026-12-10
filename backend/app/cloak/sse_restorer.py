@@ -217,6 +217,60 @@ def _sub_guarded(
     return "".join(out_parts), new_protected
 
 
+_ALIAS_ABBREV_SUFFIXES: tuple[str, ...] = (
+    "股份有限公司",
+    "有限公司",
+    "供应链股份",
+    "股份",
+    "集团",
+    "控股",
+    "科技",
+    "实业",
+    "制造",
+    "贸易",
+    "管理",
+    "服务",
+    "装备",
+    "工程",
+    "项目",
+    "计划",
+    "方案",
+    "专案",
+    "专班",
+    "公司",
+)
+_ALL_CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
+
+
+def _derive_alias_abbreviations(
+    alias_to_entity: dict[str, str], entity_to_alias: dict[str, str]
+) -> dict[str, str]:
+    """Derive collision-free Chinese corporate/project abbreviation stems for pseudonyms
+    (e.g. '宇星物流股份' -> '宇星物流', '宇星公司') so when an upstream LLM naturally shortens
+    a cloaked enterprise pseudonym in its summary, StreamRestorer still restores it cleanly and
+    verify_restoration_integrity catches any leaked stem."""
+    candidates: dict[str, list[str]] = {}
+    forbidden = set(alias_to_entity.keys()) | set(entity_to_alias.keys())
+    for alias, real in alias_to_entity.items():
+        if not alias or alias == real or len(alias) < 5 or not _ALL_CJK_RE.match(alias):
+            continue
+        derived: set[str] = set()
+        matched_suffix = False
+        for suf in _ALIAS_ABBREV_SUFFIXES:
+            if alias.endswith(suf) and len(alias) - len(suf) >= 4:
+                derived.add(alias[: -len(suf)])
+                matched_suffix = True
+        if matched_suffix and len(alias) >= 6:
+            head2 = alias[:2]
+            derived.add(f"{head2}公司")
+            derived.add(f"{head2}集团")
+        for stem in derived:
+            if stem and stem not in forbidden and stem != real:
+                candidates.setdefault(stem, []).append(real)
+    # Keep only unambiguous stems (mapped uniquely to one real entity)
+    return {stem: reals[0] for stem, reals in candidates.items() if len(set(reals)) == 1}
+
+
 class StreamRestorer:
     def __init__(self, vault: SessionVault) -> None:
         self.vault = vault
@@ -235,8 +289,15 @@ class StreamRestorer:
         # Rolling emitted-text tail (64 chars) so cross-chunk external-benchmark cues stay visible
         self._recent_context: str = ""
 
+        self._abbrev_aliases: dict[str, str] = _derive_alias_abbreviations(
+            vault.alias_to_entity, vault.entity_to_alias
+        )
+        self._alias_lookup: dict[str, str] = {
+            **self._abbrev_aliases,
+            **vault.alias_to_entity,
+        }
         self._aliases: list[str] = sorted(
-            vault.alias_to_entity.keys(), key=len, reverse=True
+            self._alias_lookup.keys(), key=len, reverse=True
         )
         self._alias_prefixes: set[str] = set()
         self._max_alias_len = 0
@@ -477,7 +538,7 @@ class StreamRestorer:
         if rest and self._alias_re is not None:
             def _rep_url_alias(match: re.Match[str]) -> tuple[str, bool]:
                 alias = match.group(0)
-                real = self.vault.alias_to_entity[alias]
+                real = self._alias_lookup[alias]
                 traces.append(
                     RestoreTrace(
                         kind="entity",
@@ -531,7 +592,7 @@ class StreamRestorer:
         if self._alias_re is not None:
             def _rep_alias(match: re.Match[str]) -> tuple[str, bool]:
                 alias = match.group(0)
-                real = self.vault.alias_to_entity[alias]
+                real = self._alias_lookup[alias]
                 traces.append(
                     RestoreTrace(
                         kind="entity",
@@ -899,7 +960,7 @@ class StreamRestorer:
         if self._alias_re is not None:
             def _rep_alias(match: re.Match[str]) -> tuple[str, bool]:
                 alias = match.group(0)
-                real = self.vault.alias_to_entity[alias]
+                real = self._alias_lookup[alias]
                 traces.append(
                     RestoreTrace(
                         kind="entity",
@@ -1397,12 +1458,12 @@ class StreamRestorer:
         if not restored_text:
             return {"verified": True, "residual_tokens": [], "checked_anchors": 0}
 
-        # 1. Entity aliases must never linger in restored text
-        for alias, real in self.vault.alias_to_entity.items():
+        # 1. Entity aliases AND unambiguous LLM abbreviation stems must never linger in restored text
+        for alias, real in self._alias_lookup.items():
             if not alias or alias == real:
                 continue
             checked += 1
-            if alias in restored_text:
+            if alias in restored_text and alias not in residual:
                 residual.append(alias)
 
         # 2. Symbolic slots must never linger in restored text

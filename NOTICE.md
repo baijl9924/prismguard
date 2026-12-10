@@ -30,7 +30,7 @@
 
 | 组件 / 语料 | 用途 | 许可证 | 来源 |
 | :--- | :--- | :--- | :--- |
-| `pytest` / `pytest-asyncio` | 130 项后端单元测试、全协议集成与 V3.5 红队对抗安全回归测试（原 98 项 + V3.5 新增 32 项） | MIT / Apache-2.0 | pytest-dev |
+| `pytest` / `pytest-asyncio` | 133 项后端单元测试、全协议集成与 V3.5 红队对抗安全回归测试（含 V3.5 密级触发词脱敏、跨币种公式与缩写假名流式还原验证） | MIT / Apache-2.0 | pytest-dev |
 | **`Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom`** | **V3.5 前端 4 套件 18 项自动化单元与防漂移 JSON 契约测试** | **MIT** | **Vitest & Testing Library Contributors** |
 | **`psutil`** | **评测脚本 CPU/内存 RSS 采集与硬件环境元数据记录** | **BSD-3-Clause** | **Giampaolo Rodola (`giampaolo/psutil`)** |
 | Microsoft Presidio Analyzer (`presidio-analyzer==2.2.366`) & spaCy | 评测脚本真实开源 DLP 对照基线与可选 NER 插件 | MIT | Microsoft / Explosion AI |
@@ -47,7 +47,7 @@
 ## 二、AI 工具辅助范围披露与真实性承诺（对齐大赛说明第 06 节）
 
 1. **AI 工具辅助范围**：本项目在个人主导架构设计、安全不变量定义、数学建模与评测方案的前提下，合理使用了 AI 编程助手进行部分模块代码重构（如 `main.py` 拆分为 `backend/app/routes/*`、前端页面组件拆解）、测试用例扩写、文档校对以及宣传片配音字幕合成。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V35_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的每一项延迟、准确率、安全回归与第三方公网评测数字，均由本地自动化测试（后端 `pytest` 130/130 + 前端 Vitest 18/18）与评测脚本（`benchmarks/run_eval.py`）真实运行生成并可一键复现，**绝不将未经核实的 AI 生成内容当作实测结果**。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V35_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的每一项延迟、准确率、安全回归与第三方公网评测数字，均由本地自动化测试（后端 `pytest` 133/133 + 前端 Vitest 18/18）与评测脚本（`benchmarks/run_eval.py`）真实运行生成并可一键复现，**绝不将未经核实的 AI 生成内容当作实测结果**。
 3. **过程留痕可核查**：完整测试套件（`backend/tests/`）、逐样本配对预测（`benchmarks/paired_predictions_125.jsonl`）、第三方公网验证留痕（`benchmarks/real_web_thirdparty_eval.json`）及跨代迭代记录（`EVOLUTION_LOG.md`）均随包保留以备复核。
 
 ---
