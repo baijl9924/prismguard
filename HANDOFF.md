@@ -82,9 +82,9 @@
 │   │   ├── mcp_server.py                       # MCP 2025-03-26 Streamable HTTP + stdio 工具服务
 │   │   ├── routes/                             # 模块化路由包
 │   │   │   ├── security.py                     # 单调策略门控、可信反代 XFF、Client Keys、Fail-Closed 401、/api/auth/status
-│   │   │   ├── proxy_helpers.py                # 递归提取(含 tools/json_schema)、HMAC 多租户会话隔离、Pillow 图像验伪
+│   │   │   ├── proxy_helpers/                  # 分层包：media_guard（图像/PDF 验伪）、message_cloak（递归脱敏）、session_restore（多租户与工具还原）
 │   │   │   ├── openai_proxy.py                 # /v1/models, /v1/chat/completions, /v1/embeddings
-│   │   │   ├── anthropic_proxy.py              # /v1/messages (+document/thinking/cache_control), /v1/messages/count_tokens
+│   │   │   ├── anthropic_proxy.py / anthropic_translate.py # /v1/messages (+document/thinking/cache_control) 与纯协议翻译层
 │   │   │   ├── files_api.py                    # /api/v1/files/cloak, /api/v1/files/cloak-inline (.pdf/.pptx/OOXML)
 │   │   │   ├── console_api.py                  # /api/console/stream, /api/v1/inspect, /cloak, /restore
 │   │   │   ├── admin_api.py                    # /health, /healthz, /readyz, /metrics, /api/policy, /api/kb/*, /api/audit/* (含 export)
@@ -96,16 +96,16 @@
 │   │   │   ├── l1_scanner.py                   # CJK ASCII 边界 + 英文工艺 + 口语 42个亿 + 按段隔离豁免
 │   │   │   ├── l2_semantic.py                  # bge-small-zh int8 (小写 [UNK]=0, intra_op=min(3,cpu-1)) + 公开惩罚 BM25 Top-11 (MAX=16)
 │   │   │   ├── oss_detectors.py                # L0 校验和/高熵 + 公开实体标注 + Presidio/GLiNER 适配
-│   │   │   ├── smuggling_guard.py              # 5 层递归 Base64/Base32/Base85/Gzip/JSON/HTML + Pillow 验伪 + PDF /En#63rypt
+│   │   │   ├── smuggling_guard/                # 分层包：models、decoders（Pillow 验伪/PDF /En#63rypt）、inspector、scanner（5 层递归）
 │   │   │   ├── skeleton_arbiter.py             # O(M log M) 零真值骨架 + asyncio.to_thread 异步单调仲裁锁
 │   │   │   └── decision.py                     # Shadow / Strict / Smart Cloak + 跨轮 LRU 缓存 + 跨块分片快检
 │   │   ├── cloak/
-│   │   │   ├── vault.py                        # AES-256-GCM v2 AAD + 密钥环轮换 + scrypt + 4位精度因子 + O(log K) 派生
+│   │   │   ├── vault/                          # 分层包：scales（4位因子/量级）、session（O(log K) 派生）、crypto（AES-GCM v2/scrypt）、manager（WAL）
 │   │   │   ├── scaler.py                       # 四档保形缩放 + 角色感知 PAPILLON（跨逗号/跨主体隔离 + 跨单位配对）
-│   │   │   ├── sse_restorer.py                 # 0.5ms 流式逆还原 + Pass 1-4 单遍保护 + JsonToolCallRestorer (\uXXXX)
-│   │   │   └── file_gateway.py                 # 未加密 .pdf/.pptx + 大小写无关 OOXML + UTF-16/32 + 迭代栈 JSON + 零映射 403
+│   │   │   ├── sse_restorer/                   # 分层包：patterns、surface（URL/代码）、numeric（公式逆算）、stream（滑窗+完整性校验）、json_tool
+│   │   │   └── file_gateway/                   # 分层包：common、pdf_handler、ooxml_common、docx_pptx、xlsx_extract/rebuild、tabular_json、inspector、dispatcher
 │   │   └── proxy/
-│   │       ├── upstream.py                     # 复连池 httpx + 4xx 零重试 + 结构化 tool_calls/reasoning_content 流
+│   │       ├── upstream/                       # 分层包：protocol、mock_simulator（离线双适配器）、client（Live OpenAI/Anthropic 流）
 │   │       └── audit.py                        # SQLite WAL 持久化单调 Counter + SHA-256 防篡改哈希链 + CSV/JSON 导出
 │   └── tests/                                  # 全量自动化 pytest（含 test_v35_redteam_remediation.py）
 ├── frontend/
@@ -117,7 +117,7 @@
 │   │   └── pages/                              # 页面编排器（ConsolePage, BenchmarkPage 71.8kB, IntegrationsPage, PolicyHubPage）
 │   └── dist/                                   # Vite 生产构建产物（仅 .woff2 离线字体，无 ECharts）
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
-├── benchmarks/                                 # 4 套内部回归集 + run_eval.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json
+├── benchmarks/                                 # 4 套内部回归集 + run_eval.py + suites/{baselines,long_doc_audits,boundary_audits,security_audit}.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json
 ├── docs/PrismGuard_V35_作品说明书.pdf           # V3.5 8 页 16:9 竞赛作品说明书 PDF
 ├── demo/PrismGuard_V35_Demo.mp4                # 99s V3.5 官方实拍功能演示片（1080p@30fps 同步配音字幕）
 └── scripts/sync_readme_metrics.py              # 基准报告 -> README 自动同步脚本
