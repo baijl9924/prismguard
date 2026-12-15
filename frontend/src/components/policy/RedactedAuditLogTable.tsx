@@ -1,13 +1,30 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Download, Lock, RefreshCw, Search, Shield, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Download,
+  Eye,
+  Lock,
+  RefreshCw,
+  Search,
+  Shield,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
 import {
   ApiError,
   emitAuthRequired,
   exportAuditLogs,
   fetchAuditLogs,
   fetchAuditMetrics,
+  fetchAuditShadowSummary,
+  verifyAuditHashChain,
 } from '../../api/client'
-import { AuditMetrics, AuditRecord } from '../../types'
+import {
+  AuditHashChainVerifyResponse,
+  AuditMetrics,
+  AuditRecord,
+  ShadowSummaryResponse,
+} from '../../types'
 import { shouldShowSecondaryCloakedPreview } from '../console/AuditLogsTabPanel'
 
 interface Props {
@@ -23,6 +40,9 @@ function formatAuditTimestamp(ts: string): string {
 export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
   const [logs, setLogs] = useState<AuditRecord[]>([])
   const [metrics, setMetrics] = useState<AuditMetrics | null>(null)
+  const [shadowSummary, setShadowSummary] = useState<ShadowSummaryResponse | null>(null)
+  const [hashVerify, setHashVerify] = useState<AuditHashChainVerifyResponse | null>(null)
+  const [verifyingChain, setVerifyingChain] = useState(false)
   const [actionFilter, setActionFilter] = useState<string>('ALL')
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -35,17 +55,19 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
     setLoading(true)
     setError(null)
     try {
-      const [items, stat] = await Promise.all([
+      const [items, stat, shadow] = await Promise.all([
         fetchAuditLogs({
           limit: 80,
           action: actionFilter === 'ALL' ? undefined : actionFilter,
           q: searchQuery || undefined,
         }),
         fetchAuditMetrics().catch(() => null),
+        fetchAuditShadowSummary().catch(() => null),
       ])
       setLogs(items)
       setAuthRequired(false)
       if (stat) setMetrics(stat)
+      if (shadow) setShadowSummary(shadow)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthRequired(true)
@@ -58,6 +80,24 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
       setLoading(false)
     }
   }, [actionFilter, searchQuery])
+
+  const handleVerifyHashChain = useCallback(async () => {
+    setVerifyingChain(true)
+    setError(null)
+    try {
+      const res = await verifyAuditHashChain()
+      setHashVerify(res)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthRequired(true)
+        setError('校验 SHA-256 审计哈希链需要管理员令牌认证（HTTP 401）。')
+      } else {
+        setError(err instanceof Error ? err.message : '哈希链校验失败。')
+      }
+    } finally {
+      setVerifyingChain(false)
+    }
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -126,14 +166,17 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
             </div>
 
             <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px]">
-              {(['ALL', 'PASS', 'CLOAK', 'BLOCK'] as const).map((act) => (
+              {(['ALL', 'PASS', 'CLOAK', 'BLOCK', 'SHADOW'] as const).map((act) => (
                 <button
                   key={act}
                   type="button"
+                  data-testid={`audit-filter-${act}`}
                   onClick={() => setActionFilter(act)}
                   className={`h-6 px-2 rounded-[3px] font-mono transition-colors ${
                     actionFilter === act
-                      ? 'bg-white text-[#1B4FD8] font-semibold border border-[#D0D5DD]'
+                      ? act === 'SHADOW'
+                        ? 'bg-[#FFFBEB] text-[#92400E] font-semibold border border-[#FDE68A]'
+                        : 'bg-white text-[#1B4FD8] font-semibold border border-[#D0D5DD]'
                       : 'text-[#475467] hover:text-[#111827] border border-transparent'
                   }`}
                 >
@@ -141,6 +184,17 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              disabled={verifyingChain}
+              data-testid="btn-verify-hash-chain"
+              onClick={() => void handleVerifyHashChain()}
+              className="h-7 px-2.5 rounded-[4px] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] text-[12px] font-medium text-[#0F766E] inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>{verifyingChain ? '校验中...' : '校验 SHA-256 哈希链'}</span>
+            </button>
 
             <button
               type="button"
@@ -193,6 +247,84 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
                 {metrics.p50_detect_ms.toFixed(1)} / {metrics.p95_detect_ms.toFixed(1)} ms
               </strong>
             </span>
+          </div>
+        )}
+
+        {/* Shadow Mode Dry-Run Impact Dashboard */}
+        {shadowSummary && (
+          <div
+            data-testid="shadow-summary-bar"
+            className="px-5 py-2 bg-[#FFFBEB]/70 border-t border-[#FDE68A] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#92400E]"
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1.5 font-sans font-semibold text-[#92400E]">
+                <Eye className="w-3.5 h-3.5 text-[#D97706]" />
+                <span>Shadow 影子试运行影响面</span>
+              </span>
+              <span>
+                Shadow 总计 <strong>{shadowSummary.shadow_total}</strong>
+              </span>
+              <span>
+                模拟阻断 <strong className="text-[#C81E1E]">{shadowSummary.would_block}</strong>
+              </span>
+              <span>
+                模拟保形 <strong className="text-[#1B4FD8]">{shadowSummary.would_cloak}</strong>
+              </span>
+              <span>
+                模拟放行 <strong className="text-[#0F766E]">{shadowSummary.would_pass}</strong>
+              </span>
+            </div>
+            <span className="font-mono tabular-nums text-[#B45309]">
+              近期占比 {(shadowSummary.recent_shadow_rate * 100).toFixed(1)}%
+            </span>
+          </div>
+        )}
+
+        {/* Cryptographic SHA-256 Audit Hash Chain Verification Seal */}
+        {hashVerify && (
+          <div
+            data-testid="audit-hash-chain-seal"
+            role="status"
+            className={`px-5 py-2 border-t flex flex-wrap items-center justify-between gap-2 text-[12px] ${
+              hashVerify.valid
+                ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#065F46]'
+                : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {hashVerify.valid ? (
+                <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-[#C81E1E] shrink-0" />
+              )}
+              <span className="font-semibold">
+                {hashVerify.valid
+                  ? 'SHA-256 审计哈希链核验通过（完整防篡改）'
+                  : `告警：审计哈希链断裂（疑似篡改行 ${hashVerify.broken_row_id ?? '未知'}）`}
+              </span>
+              <span className="font-mono tabular-nums">
+                共 {hashVerify.total_rows} 条链上记录
+              </span>
+              {hashVerify.head_hash && (
+                <span
+                  title={`Head SHA-256: ${hashVerify.head_hash}`}
+                  className="px-1.5 py-0.5 rounded bg-white border border-current/20 font-mono"
+                >
+                  head: {hashVerify.head_hash.slice(0, 16)}…
+                </span>
+              )}
+              {hashVerify.detail && (
+                <span className="text-[#475467]">({hashVerify.detail})</span>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="收起校验印章"
+              onClick={() => setHashVerify(null)}
+              className="p-0.5 opacity-70 hover:opacity-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
       </div>
@@ -289,7 +421,7 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
                             {lg.action}
                           </span>
                           {lg.shadow_would_action && (
-                            <div className="mt-1 font-mono text-[10.5px] text-[#B45309]">
+                            <div className="mt-1 font-mono text-[12px] text-[#B45309]">
                               shadow→{lg.shadow_would_action}
                             </div>
                           )}
@@ -327,13 +459,18 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
                               {lg.restore_count > 0 && (
                                 <span className="text-[#1B4FD8]">还原 {lg.restore_count} 处</span>
                               )}
+                              {lg.row_hash && (
+                                <span title={`row_hash: ${lg.row_hash}`} className="text-[#0F766E]">
+                                  sha256: {lg.row_hash.slice(0, 12)}…
+                                </span>
+                              )}
                             </div>
                             {hits.length > 0 ? (
                               <div className="flex flex-wrap gap-1.5">
                                 {hits.map((h, idx) => (
                                   <span
                                     key={idx}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[11px] text-[#344054]"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#344054]"
                                   >
                                     {h.source ? (
                                       <span className="text-[#1B4FD8] font-semibold">

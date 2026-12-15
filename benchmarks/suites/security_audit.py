@@ -641,7 +641,7 @@ def run_v35_security_regression_audit(
     # --- (d) Vault AES-256-GCM v2 AAD + Keyring Rotation + StreamRestorer N=200 <5ms (4 checks) ---
     vault_cases: list[dict[str, Any]] = []
     enc_v2_prefix = False
-    with tempfile.TemporaryDirectory() as tmpd:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpd:
         vdb = Path(tmpd) / "vault_enc_v35_audit.db"
         vm_enc = VaultManager(shared_db_path=vdb)
         v = vm_enc.get_or_create("v35_enc_audit_sess", force_new_factor=True)
@@ -809,7 +809,7 @@ def run_v35_security_regression_audit(
     )
 
     # 3 & 4. AuditStore monotonic counter after prune + SHA-256 hash chain tamper detection
-    with tempfile.TemporaryDirectory() as tmpd:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpd:
         adb = Path(tmpd) / "audit_v35_check.db"
         astore = AuditStore(db_path=adb, max_rows=20)
         for i in range(45):
@@ -829,12 +829,15 @@ def run_v35_security_regression_audit(
                 hits_summary=[],
             )
         # Force prune check (normal pruning triggers every 256 writes; run an explicit trim check via SQLite or direct verify)
-        with sqlite3.connect(str(adb)) as conn:
+        conn = sqlite3.connect(str(adb))
+        try:
             conn.execute(
                 "DELETE FROM audit_logs WHERE rowid NOT IN (SELECT rowid FROM audit_logs ORDER BY timestamp DESC, rowid DESC LIMIT 20)"
             )
             conn.commit()
             remaining_rows = int(conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0])
+        finally:
+            conn.close()
         metrics_after_prune = astore.get_metrics()
         pol_cases.append(
             {
@@ -845,11 +848,14 @@ def run_v35_security_regression_audit(
         )
 
         chain_ok_before, chain_n, chain_msg_before = astore.verify_hash_chain()
-        with sqlite3.connect(str(adb)) as conn:
+        conn = sqlite3.connect(str(adb))
+        try:
             conn.execute(
                 "UPDATE audit_logs SET action = 'TAMPERED_BLOCK' WHERE rowid = (SELECT MIN(rowid) FROM audit_logs)"
             )
             conn.commit()
+        finally:
+            conn.close()
         chain_ok_after, _, chain_msg_after = astore.verify_hash_chain()
         pol_cases.append(
             {

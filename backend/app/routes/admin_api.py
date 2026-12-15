@@ -1,4 +1,4 @@
-"""Admin, Auth Status, Health/Readiness, Policy, Engine Status, Integrations, KB, Audit Export & Metrics APIs."""
+"""Admin, Auth Status, Health/Readiness, Policy-as-Code, Public Entities, V4.0 Observability, KB, Audit & Metrics APIs."""
 
 from __future__ import annotations
 
@@ -6,15 +6,19 @@ import asyncio
 import csv
 import io
 import json
+import sqlite3
 import sys
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field
 
-from app.config import APP_VERSION, BENCHMARKS_DIR, BUILD_SHA, DEMO_DIR, REPO_ROOT, settings
+from app.config import APP_VERSION, BENCHMARKS_DIR, BUILD_SHA, DEMO_DIR, REPO_ROOT, RuntimePolicy, settings
 from app.mcp_server import MCP_PROTOCOL_VERSION, MCP_RESOURCES, MCP_TOOLS
 from app.routes.security import (
     MAX_KB_UPLOAD_BYTES,
@@ -24,10 +28,31 @@ from app.routes.security import (
     is_loopback_client,
     is_valid_admin_token,
     verify_admin_request,
+    verify_non_loopback_read_auth,
 )
 from app.schemas import KBCreateRequest, PolicyUpdateRequest
 
 router = APIRouter()
+
+
+class PublicEntityCreateRequest(BaseModel):
+    entity: str = Field(..., min_length=1, max_length=160)
+
+
+def _probe_sqlite_writable(db_path: Path | None, table_query: str) -> bool:
+    if db_path is None:
+        return True
+    with closing(sqlite3.connect(str(db_path), timeout=3.0, isolation_level=None)) as conn:
+        conn.execute("PRAGMA busy_timeout=3000;")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(table_query).fetchone()
+            conn.execute("COMMIT")
+            return True
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
 
 
 def _resolve_demo_video() -> Path:
@@ -96,7 +121,7 @@ def healthz() -> dict[str, Any]:
 
 @router.get("/readyz")
 async def readyz():
-    """Kubernetes/Docker readiness probe verifying runtime, KB, Audit, Vault, and L2 engine."""
+    """Kubernetes/Docker readiness probe verifying runtime, SQLite readability/writability, KB, Vault, Audit, and L2."""
     from app.main import get_runtime
 
     checks: dict[str, Any] = {}
@@ -106,14 +131,45 @@ async def readyz():
         kb_count = len(await asyncio.to_thread(rt.kb.list_entries))
         checks["kb_loaded"] = kb_count > 0
         checks["kb_entries"] = kb_count
-        checks["vault_ready"] = rt.vaults is not None
-        checks["audit_ready"] = rt.audit is not None
+
+        # Probe actual SQLite readability & writability across Audit, Vault, and Policy databases!
+        audit_probe_fn = getattr(rt.audit, "probe_writable", None)
+        if callable(audit_probe_fn):
+            checks["audit_sqlite_writable"] = bool(await asyncio.to_thread(audit_probe_fn))
+        else:
+            checks["audit_sqlite_writable"] = bool(
+                await asyncio.to_thread(
+                    _probe_sqlite_writable,
+                    getattr(rt.audit, "db_path", None),
+                    "SELECT COUNT(*) FROM audit_logs",
+                )
+            )
+        checks["audit_ready"] = bool(rt.audit is not None and checks["audit_sqlite_writable"])
+
+        vault_db = getattr(rt.vaults, "_shared_db", None)
+        checks["vault_sqlite_writable"] = bool(
+            await asyncio.to_thread(_probe_sqlite_writable, vault_db, "SELECT COUNT(*) FROM shared_vaults")
+        )
+        checks["vault_ready"] = bool(rt.vaults is not None and checks["vault_sqlite_writable"])
+
+        policy_db = getattr(settings, "_policy_db_path", None)
+        checks["policy_sqlite_writable"] = bool(
+            await asyncio.to_thread(_probe_sqlite_writable, policy_db, "SELECT version FROM policy_meta WHERE id = 1")
+        )
+
         if pol.l2_enabled:
             l2_session = getattr(rt.l2, "_session", None)
             checks["l2_onnx_ready"] = l2_session is not None
         else:
             checks["l2_onnx_ready"] = True
-        all_ok = bool(checks["kb_loaded"] and checks["vault_ready"] and checks["audit_ready"] and checks["l2_onnx_ready"])
+
+        all_ok = bool(
+            checks["kb_loaded"]
+            and checks["vault_ready"]
+            and checks["audit_ready"]
+            and checks["policy_sqlite_writable"]
+            and checks["l2_onnx_ready"]
+        )
         if not all_ok:
             return JSONResponse(status_code=503, content={"status": "not_ready", "checks": checks})
         return {"status": "ready", "version": APP_VERSION, "build_sha": BUILD_SHA, "mode": pol.mode, "checks": checks}
@@ -144,6 +200,7 @@ def health() -> dict[str, Any]:
         "active_sessions": rt.vaults.active_count(),
         "protocols": [
             "openai:/v1/chat/completions",
+            "openai:/v1/responses",
             "openai:/v1/embeddings",
             "anthropic:/v1/messages",
             "anthropic:/v1/messages/count_tokens",
@@ -154,6 +211,9 @@ def health() -> dict[str, Any]:
         "arbiter_mode": pol.arbiter_mode,
         "numeric_cloak_profile": pol.numeric_cloak_profile,
         "multimodal_image_guard": pol.multimodal_image_guard,
+        "conformal_risk_alpha": pol.conformal_risk_alpha,
+        "cross_session_budget_limit": pol.cross_session_budget_limit,
+        "fpe_enabled": pol.fpe_enabled,
         "file_gateway": True,
         "smuggling_encryption_guard": True,
         "demo_video_available": demo_file.is_file(),
@@ -175,7 +235,7 @@ def serve_demo_video():
     )
 
 
-@router.get("/api/policy")
+@router.get("/api/policy", dependencies=[Depends(verify_non_loopback_read_auth)])
 def get_policy() -> dict[str, Any]:
     return settings.public_policy_view()
 
@@ -184,8 +244,50 @@ def get_policy() -> dict[str, Any]:
 def update_policy(req: PolicyUpdateRequest) -> dict[str, Any]:
     updates = req.model_dump(exclude_none=True)
     if updates:
-        settings.update_policy(updates)
+        try:
+            settings.update_policy(updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     return settings.public_policy_view()
+
+
+@router.get(
+    "/api/policy/export",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+def export_policy() -> dict[str, Any]:
+    """Export current runtime policy as a versioned Policy-as-Code JSON document (zero secrets)."""
+    doc = settings.export_policy_document()
+    doc["exported_at"] = datetime.now(timezone.utc).isoformat()
+    return doc
+
+
+@router.post(
+    "/api/policy/import",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+def import_policy(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Import a Policy-as-Code JSON bundle (either `{"policy": {...}}` or a flat policy dict)."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Policy import payload must be a JSON object")
+    raw_pol = payload.get("policy") if isinstance(payload.get("policy"), dict) else payload
+    if not isinstance(raw_pol, dict) or not raw_pol:
+        raise HTTPException(status_code=400, detail="Missing non-empty policy object")
+
+    allowed_fields = set(RuntimePolicy.model_fields.keys())
+    filtered = {k: v for k, v in raw_pol.items() if k in allowed_fields and v is not None}
+    if not filtered:
+        raise HTTPException(status_code=400, detail="No recognized RuntimePolicy fields found in import payload")
+    try:
+        updated = settings.update_policy(filtered)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid policy configuration: {exc}") from exc
+    return {
+        "imported": True,
+        "applied_fields": sorted(filtered.keys()),
+        "policy": settings.public_policy_view(),
+        "mode": updated.mode,
+    }
 
 
 @router.get("/api/engines/status")
@@ -414,6 +516,26 @@ def integration_snippets(
                     f"API Key: {api_key_placeholder}"
                 ),
                 "note": "多人共享网关时请为每位成员分配独立 API Key 以启用多租户 Vault 严格隔离。",
+            },
+            {
+                "id": "openai_responses",
+                "name": "OpenAI Responses API / Codex CLI / Agents SDK",
+                "protocol": "OpenAI POST /v1/responses (SDK v2)",
+                "config_file": "Python SDK v2 / Codex CLI",
+                "snippet": (
+                    f"from openai import OpenAI\n\n"
+                    f"client = OpenAI(\n"
+                    f'    base_url="{base}/v1",\n'
+                    f'    api_key="{api_key_placeholder}",\n'
+                    f")\n"
+                    f"resp = client.responses.create(\n"
+                    f'    model="{pol.upstream_model}",\n'
+                    f'    instructions="你是企业级财务与战略分析助手",\n'
+                    f'    input="内部快报：慕尼黑星耀能源营收100亿元、成本80亿元，核算毛利",\n'
+                    f")\n"
+                    f"print(resp.output_text)"
+                ),
+                "note": "支持 OpenAI SDK v2、Codex CLI 与 Agents SDK：完整支持 input_text/input_image/input_file、function_call_output 与 previous_response_id 多轮保险库联动。",
             },
             {
                 "id": "python_sdk",
@@ -677,12 +799,169 @@ async def export_audit_logs(
     )
 
 
-@router.get("/api/audit/metrics")
+@router.get("/api/audit/metrics", dependencies=[Depends(verify_non_loopback_read_auth)])
 def get_audit_metrics() -> dict[str, Any]:
     from app.main import get_runtime
 
     rt = get_runtime()
     return rt.audit.get_metrics()
+
+
+@router.get(
+    "/api/audit/verify",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def verify_audit_chain(limit: int | None = None) -> dict[str, Any]:
+    """Verify the SHA-256 tamper-evident hash chain across persisted audit rows."""
+    from app.main import get_runtime
+
+    rt = get_runtime()
+    detailed_fn = getattr(rt.audit, "verify_hash_chain_detailed", None)
+    if callable(detailed_fn):
+        res = await asyncio.to_thread(detailed_fn, limit)
+        return {
+            "valid": bool(res.get("valid", False)),
+            "total_rows": int(res.get("total_rows", 0)),
+            "head_hash": str(res.get("head_hash", "")),
+            "broken_row_id": res.get("broken_row_id"),
+            "verified_at": str(res.get("verified_at") or datetime.now(timezone.utc).isoformat()),
+        }
+    ok, total_rows, detail = await asyncio.to_thread(rt.audit.verify_hash_chain, limit)
+    broken_id = detail.split(":", 1)[1] if (not ok and ":" in detail) else None
+    return {
+        "valid": bool(ok),
+        "total_rows": int(total_rows),
+        "head_hash": "",
+        "broken_row_id": broken_id,
+        "verified_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.get(
+    "/api/audit/shadow-summary",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def get_audit_shadow_summary() -> dict[str, Any]:
+    """Return Shadow Mode dry-run impact breakdown (would_block / would_cloak / would_pass / recent_shadow_rate)."""
+    from app.main import get_runtime
+
+    rt = get_runtime()
+    summary_fn = getattr(rt.audit, "get_shadow_summary", None)
+    if callable(summary_fn):
+        return await asyncio.to_thread(summary_fn)
+    return {
+        "shadow_total": 0,
+        "would_block": 0,
+        "would_cloak": 0,
+        "would_pass": 0,
+        "recent_shadow_rate": 0.0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# V4.0 Public Entity Allowlist, RootGuard Privacy Budget & Conformal Calibration APIs
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/api/public-entities",
+    dependencies=[Depends(verify_non_loopback_read_auth), Depends(enforce_rate_limit)],
+)
+async def api_list_public_entities(custom_only: bool = False) -> dict[str, Any]:
+    from app.engine import public_entities as _pe
+
+    meta_fn = getattr(_pe, "get_public_entities_metadata", None)
+    list_fn = getattr(_pe, "list_public_entities", None)
+    if not custom_only and callable(meta_fn):
+        return await asyncio.to_thread(meta_fn)
+    if callable(list_fn):
+        ents = await asyncio.to_thread(list_fn, custom_only=custom_only)
+        return {"total": len(ents), "entities": ents, "custom_only": custom_only}
+    raw = list(getattr(_pe, "_PUBLIC_ENTITIES_RAW", ()))
+    return {"total": len(raw), "entities": raw, "custom_only": False}
+
+
+@router.post(
+    "/api/public-entities",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def api_add_public_entity(req: PublicEntityCreateRequest) -> dict[str, Any]:
+    from app.engine import public_entities as _pe
+
+    add_fn = getattr(_pe, "add_public_entity", None)
+    if not callable(add_fn):
+        raise HTTPException(status_code=501, detail="Runtime public entity allowlist mutation is unavailable")
+    try:
+        added = await asyncio.to_thread(add_fn, req.entity)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    meta_fn = getattr(_pe, "get_public_entities_metadata", None)
+    meta = await asyncio.to_thread(meta_fn) if callable(meta_fn) else {}
+    return {"added": bool(added), "entity": req.entity.strip(), **meta}
+
+
+@router.delete(
+    "/api/public-entities/{entity}",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def api_delete_public_entity(entity: str) -> dict[str, Any]:
+    from app.engine import public_entities as _pe
+
+    rem_fn = getattr(_pe, "remove_public_entity", None)
+    if not callable(rem_fn):
+        raise HTTPException(status_code=501, detail="Runtime public entity allowlist mutation is unavailable")
+    removed = await asyncio.to_thread(rem_fn, entity)
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"Public entity '{entity}' not found")
+    meta_fn = getattr(_pe, "get_public_entities_metadata", None)
+    meta = await asyncio.to_thread(meta_fn) if callable(meta_fn) else {}
+    return {"deleted": entity, **meta}
+
+
+@router.get(
+    "/api/privacy-budget/status",
+    dependencies=[Depends(verify_non_loopback_read_auth), Depends(enforce_rate_limit)],
+)
+async def api_privacy_budget_status() -> dict[str, Any]:
+    """Return RootGuard / DP3 zero-plaintext HMAC cross-session privacy budget status."""
+    from app.main import get_runtime
+
+    rt = get_runtime()
+    pol = settings.get_policy_snapshot()
+    status_fn = getattr(rt.vaults, "get_privacy_budget_status", None)
+    if callable(status_fn):
+        return await asyncio.to_thread(status_fn)
+    return {
+        "tracked_roots": 0,
+        "escalated_roots": 0,
+        "budget_limit": pol.cross_session_budget_limit,
+        "auto_papillon_upgrades": 0,
+        "zero_plaintext_hmac": True,
+    }
+
+
+@router.get(
+    "/api/conformal/calibration",
+    dependencies=[Depends(verify_non_loopback_read_auth), Depends(enforce_rate_limit)],
+)
+async def api_conformal_calibration(alpha: float | None = None) -> dict[str, Any]:
+    """Return Split Conformal Risk Control calibration quantiles across alpha levels."""
+    from app.main import get_runtime
+
+    rt = get_runtime()
+    pol = settings.get_policy_snapshot()
+    eff_alpha = pol.conformal_risk_alpha if alpha is None else min(max(float(alpha), 0.005), 0.25)
+    cal_fn = getattr(rt.decision.l2, "get_calibration_summary", None)
+    if callable(cal_fn):
+        return await asyncio.to_thread(cal_fn, eff_alpha)
+    return {
+        "active_alpha": eff_alpha,
+        "calibration_n": 0,
+        "curve": [
+            {"alpha": a, "target_coverage": round(1.0 - a, 4), "quantile": 0.0}
+            for a in (0.01, 0.02, 0.05, 0.10, 0.15)
+        ],
+    }
 
 
 @router.get("/api/benchmark/latest")
@@ -701,7 +980,7 @@ def get_benchmark_thirdparty() -> dict[str, Any]:
     return json.loads(report_path.read_text(encoding="utf-8"))
 
 
-@router.get("/metrics")
+@router.get("/metrics", dependencies=[Depends(verify_non_loopback_read_auth)])
 def prometheus_metrics() -> PlainTextResponse:
     """Expose PrismGuard operational metrics in standard Prometheus text exposition format."""
     from app.main import get_runtime

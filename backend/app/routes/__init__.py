@@ -8,6 +8,7 @@ from app.routes import (
     mcp_http,
     openai_proxy,
     proxy_helpers,
+    responses_proxy,
     security,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "mcp_http",
     "openai_proxy",
     "proxy_helpers",
+    "responses_proxy",
     "security",
 ]

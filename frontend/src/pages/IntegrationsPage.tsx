@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileSpreadsheet, ShieldCheck, Terminal } from 'lucide-react'
+import { FileSpreadsheet, Flame, ShieldCheck, Terminal } from 'lucide-react'
 import { fetchEnginesStatus, fetchIntegrationSnippets } from '../api/client'
 import { ClientOs, EnginesStatusResponse, SnippetsResponse } from '../types'
 import { ArbiterPlayground } from '../components/integrations/ArbiterPlayground'
 import { FileCloakPanel } from '../components/integrations/FileCloakPanel'
 import { McpCallMeta, McpWorkbench } from '../components/integrations/McpWorkbench'
 import { ProtocolSnippetsCard } from '../components/integrations/ProtocolSnippetsCard'
+import { RedTeamLabPanel } from '../components/integrations/RedTeamLabPanel'
 
-type PlaygroundTab = 'mcp' | 'arbiter' | 'files'
+type PlaygroundTab = 'mcp' | 'redteam' | 'arbiter' | 'files'
 
 function detectDefaultOs(): ClientOs {
   if (typeof navigator === 'undefined') return 'macos'
@@ -68,10 +69,10 @@ export function IntegrationsPage() {
             </h1>
             <p className="text-[12.5px] text-[#475467] mt-1 leading-snug">
               原生支持 <span className="font-mono text-[#111827]">MCP (stdio + HTTP)</span>、
-              <span className="font-mono text-[#111827]">OpenAI /v1/chat/completions</span>、
+              <span className="font-mono text-[#111827]">OpenAI /v1/responses &amp; /v1/chat/completions</span>、
               <span className="font-mono text-[#111827]">/v1/embeddings</span> 与{' '}
               <span className="font-mono text-[#111827]">Anthropic /v1/messages</span>{' '}
-              多通道协议，并支持未加密 PDF/PPTX/Office 脱敏与单调安全骨架仲裁。
+              多通道协议，内置红队攻防靶场与 PDF/PPTX/Office 脱敏验证。
             </p>
           </div>
 
@@ -127,6 +128,20 @@ export function IntegrationsPage() {
                 </button>
                 <button
                   type="button"
+                  data-testid="playground-tab-redteam"
+                  onClick={() => setPlayTab('redteam')}
+                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
+                    playTab === 'redteam' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5 text-[#C81E1E]" />
+                  <span>红队攻防靶场</span>
+                  {playTab === 'redteam' && (
+                    <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
+                  )}
+                </button>
+                <button
+                  type="button"
                   data-testid="playground-tab-arbiter"
                   onClick={() => setPlayTab('arbiter')}
                   className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
@@ -166,6 +181,8 @@ export function IntegrationsPage() {
 
             {playTab === 'mcp' ? (
               <McpWorkbench onMetaChange={setMcpMeta} />
+            ) : playTab === 'redteam' ? (
+              <RedTeamLabPanel />
             ) : playTab === 'arbiter' ? (
               <ArbiterPlayground />
             ) : (

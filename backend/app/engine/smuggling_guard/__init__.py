@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.engine.smuggling_guard.decoders import detect_encrypted_file
+from app.engine.smuggling_guard.decoders import detect_encrypted_file, extract_image_metadata_texts
 from app.engine.smuggling_guard.models import (
     MAX_DECODED_PAYLOADS,
     MAX_DECOMPRESS_BYTES,
@@ -21,5 +21,6 @@ __all__ = [
     "MAX_UNWRAP_DEPTH",
     "SmugglingScanOutput",
     "detect_encrypted_file",
+    "extract_image_metadata_texts",
     "scan_smuggling_and_encryption",
 ]

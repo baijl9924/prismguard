@@ -26,6 +26,7 @@ FORWARDABLE_OPENAI_PARAMS: tuple[str, ...] = (
     "stream_options",
     "reasoning_effort",
     "max_completion_tokens",
+    "user",
 )
 
 _RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})

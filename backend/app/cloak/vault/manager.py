@@ -1,4 +1,4 @@
-"""Session-isolated VaultManager with TTL/LRU cache and AES-256-GCM SQLite WAL persistence."""
+"""Session-isolated VaultManager with atomic multi-worker WAL, RootGuard budget, and AES-256-GCM."""
 
 from __future__ import annotations
 
@@ -13,17 +13,20 @@ from collections import OrderedDict
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from app.cloak.privacy_budget import PrivacyBudgetAccountant
 from app.cloak.vault.crypto import (
     VAULT_ENC_PREFIX,
     VAULT_ENC_V2_PREFIX,
     _VAULT_AAD_PREFIX,
     _allow_legacy_plaintext_vault,
     _is_sqlite_lock_error,
-    _load_vault_keyring,
+    _load_vault_keyring_extended,
+    derive_vault_subkey,
 )
 from app.cloak.vault.scales import (
     CUSTOMER_PSEUDONYM_POOL,
@@ -35,7 +38,9 @@ from app.cloak.vault.session import NumericAnchor, SessionVault
 
 class VaultManager:
     """Session-isolated Vault manager supporting both in-memory TTL/LRU mode and
-    AES-256-GCM (AAD + keyring rotation) encrypted SQLite WAL shared-state mode.
+    AES-256-GCM (AAD + keyring rotation) encrypted SQLite WAL shared-state mode,
+    with atomic multi-worker creation, SQLite LRU/TTL eviction, and RootGuard
+    cross-session zero-plaintext HMAC privacy budget accounting.
     """
 
     def __init__(
@@ -43,23 +48,78 @@ class VaultManager:
         ttl_seconds: int = 1800,
         max_sessions: int = 2048,
         shared_db_path: Path | None = None,
+        *,
+        db_path: Path | None = None,
+        budget_limit: int | None = None,
+        enable_privacy_budget: bool | None = None,
     ) -> None:
+        resolved_db = shared_db_path if shared_db_path is not None else db_path
         self._ttl = ttl_seconds
-        self._max_sessions = max_sessions
+        self._max_sessions = max(1, int(max_sessions))
         self._lock = threading.RLock()
         self._vaults: OrderedDict[str, SessionVault] = OrderedDict()
-        self._shared_db = shared_db_path
+        self._shared_db = resolved_db
         self._active_kid: str = "k1"
         self._keyring: dict[str, AESGCM] = {}
+        self._v2_fallbacks: dict[str, list[AESGCM]] = {}
         self._legacy_v1_ciphers: list[AESGCM] = []
         self._aesgcm: AESGCM | None = None
         self._last_prune_ts: float = 0.0
         self._prune_interval_sec: float = 60.0
+        self._budget_limit_override: int | None = budget_limit
+        self._privacy_budget_active: bool = (
+            bool(enable_privacy_budget)
+            if enable_privacy_budget is not None
+            else (resolved_db is not None or budget_limit is not None)
+        )
+
         if self._shared_db is not None:
             self._shared_db.parent.mkdir(parents=True, exist_ok=True)
-            self._active_kid, self._keyring, self._legacy_v1_ciphers = _load_vault_keyring(self._shared_db)
+            (
+                self._active_kid,
+                self._keyring,
+                self._v2_fallbacks,
+                self._legacy_v1_ciphers,
+                master_key,
+            ) = _load_vault_keyring_extended(self._shared_db)
             self._aesgcm = self._keyring[self._active_kid]
+            self._fpe_master_key: bytes = derive_vault_subkey(master_key, "fpe")
+            self._budget_hmac_key: bytes = derive_vault_subkey(master_key, "rootguard")
             self._init_shared_db()
+        else:
+            try:
+                from app.config import settings
+
+                base_secret = settings.session_hmac_secret
+            except Exception:
+                base_secret = secrets.token_bytes(32)
+            self._fpe_master_key = derive_vault_subkey(base_secret, "fpe")
+            self._budget_hmac_key = derive_vault_subkey(base_secret, "rootguard")
+
+        default_bl = budget_limit if budget_limit is not None else 3
+        self._budget_accountant = PrivacyBudgetAccountant(
+            db_path=self._shared_db,
+            secret_key=self._budget_hmac_key,
+            default_budget_limit=default_bl,
+        )
+
+    def _attach_runtime_refs(self, vault: SessionVault) -> SessionVault:
+        vault._fpe_master_key = self._fpe_master_key
+        vault._budget_accountant = self._budget_accountant
+        vault._privacy_budget_active = self._privacy_budget_active
+        return vault
+
+    def get_privacy_budget_status(self) -> dict[str, Any]:
+        """Return live zero-plaintext RootGuard privacy budget telemetry for `/api/privacy-budget/status`."""
+        eff_limit = self._budget_limit_override
+        if eff_limit is None:
+            try:
+                from app.config import settings
+
+                eff_limit = int(getattr(settings.policy, "cross_session_budget_limit", 3))
+            except Exception:
+                eff_limit = 3
+        return self._budget_accountant.get_status(budget_limit=eff_limit)
 
     def _init_shared_db(self) -> None:
         assert self._shared_db is not None
@@ -82,7 +142,6 @@ class VaultManager:
                         )
                         """
                     )
-                    # Backward-compatible schema migration for existing DBs without version column
                     cols = {row[1] for row in conn.execute("PRAGMA table_info(shared_vaults)").fetchall()}
                     if "version" not in cols:
                         try:
@@ -140,7 +199,15 @@ class VaultManager:
                 raise ValueError("Corrupted encrypted enc:v2 vault payload")
             nonce, ciphertext = blob[:12], blob[12:]
             aad = self._aad_for_session(session_id)
-            return cipher.decrypt(nonce, ciphertext, aad).decode("utf-8")
+            try:
+                return cipher.decrypt(nonce, ciphertext, aad).decode("utf-8")
+            except InvalidTag as exc:
+                for fb_cipher in self._v2_fallbacks.get(kid, ()):
+                    try:
+                        return fb_cipher.decrypt(nonce, ciphertext, aad).decode("utf-8")
+                    except InvalidTag:
+                        continue
+                raise exc
 
         if stored.startswith(VAULT_ENC_PREFIX):
             if not self._legacy_v1_ciphers:
@@ -157,7 +224,6 @@ class VaultManager:
                     last_err = exc
             raise last_err if last_err is not None else ValueError("Failed to decrypt enc:v1 vault payload")
 
-        # Fail-Closed: reject unencrypted/tampered plaintext rows unless migration flag is explicitly enabled!
         if _allow_legacy_plaintext_vault():
             return stored
         raise ValueError(
@@ -175,6 +241,8 @@ class VaultManager:
                     "last_used_at": v.last_used_at,
                     "entity_to_alias": v.entity_to_alias,
                     "alias_to_entity": v.alias_to_entity,
+                    "fpe_aliases": sorted(v.fpe_aliases),
+                    "fpe_token_categories": dict(v.fpe_token_categories),
                     "active_families": sorted(v.active_families),
                     "numeric_anchors": [asdict(a) for a in v.numeric_anchors],
                     "numeric_profile": v.numeric_profile,
@@ -207,18 +275,33 @@ class VaultManager:
             raise ValueError(
                 f"Vault session_id integrity mismatch (expected {expected_session_id!r}, got {inner_sid!r})"
             )
-        return SessionVault(
+        anchors: list[NumericAnchor] = []
+        for a in d.get("numeric_anchors") or []:
+            anchors.append(
+                NumericAnchor(
+                    family=a["family"],
+                    orig_base=a["orig_base"],
+                    scaled_base=a["scaled_base"],
+                    orig_decimals=a["orig_decimals"],
+                    orig_text=a["orig_text"],
+                    orig_display=a.get("orig_display", 0.0),
+                    scaled_display=a.get("scaled_display", 0.0),
+                    unit=a.get("unit", ""),
+                    orig_use_commas=a.get("orig_use_commas", "," in a.get("orig_text", "")),
+                    from_external_cue=bool(a.get("from_external_cue", False)),
+                )
+            )
+        v = SessionVault(
             session_id=d["session_id"],
             scale_factor=d["scale_factor"],
             created_at=d["created_at"],
             last_used_at=d["last_used_at"],
             entity_to_alias=d["entity_to_alias"],
             alias_to_entity=d["alias_to_entity"],
+            fpe_aliases=set(d.get("fpe_aliases") or []),
+            fpe_token_categories=dict(d.get("fpe_token_categories") or {}),
             active_families=set(d["active_families"]),
-            numeric_anchors=[
-                NumericAnchor(**{**a, "orig_use_commas": a.get("orig_use_commas", "," in a.get("orig_text", ""))})
-                for a in d["numeric_anchors"]
-            ],
+            numeric_anchors=anchors,
             numeric_profile=d.get("numeric_profile", "wide_anonymous"),
             factor_locked=bool(d.get("factor_locked", False)),
             magnitude_tier=str(d.get("magnitude_tier", "")),
@@ -234,23 +317,79 @@ class VaultManager:
             _ip_idx=int(d.get("_ip_idx", 0)),
             _sym_idx=int(d.get("_sym_idx", 0)),
             _db_version=db_version,
+            _dirty=False,
         )
+        return self._attach_runtime_refs(v)
 
-    def _merge_vault_state(self, base: SessionVault, incoming: SessionVault) -> None:
-        """Merge mappings/anchors from another process if scale_factor matches."""
+    def _merge_vault_state(
+        self,
+        base: SessionVault,
+        incoming: SessionVault,
+        *,
+        adopt_incoming_winner: bool = False,
+    ) -> None:
+        """Merge mappings/anchors from another worker.
+
+        When `adopt_incoming_winner=True` (first-winner creation race), `incoming`'s committed
+        `scale_factor`, `restore_token`, `created_at`, `numeric_profile`, `factor_locked`, and
+        `numeric_anchors` win unconditionally so Worker 2 NEVER destroys Worker 1's committed session!
+        """
         with base._lock, incoming._lock:
+            if adopt_incoming_winner and abs(base.scale_factor - incoming.scale_factor) > 1e-6:
+                base.scale_factor = incoming.scale_factor
+                base.restore_token = incoming.restore_token
+                base.created_at = incoming.created_at
+                base.numeric_profile = incoming.numeric_profile
+                base.factor_locked = incoming.factor_locked
+                if incoming.magnitude_tier:
+                    base.magnitude_tier = incoming.magnitude_tier
+                base.active_families = set(incoming.active_families)
+                base.numeric_anchors = list(incoming.numeric_anchors)
+                base._derived_cache.clear()
+                # Incoming entity mappings take precedence on collision
+                for orig, alias in incoming.entity_to_alias.items():
+                    old_alias = base.entity_to_alias.get(orig)
+                    if old_alias and old_alias != alias:
+                        base.alias_to_entity.pop(old_alias, None)
+                        base.fpe_aliases.discard(old_alias)
+                        base.fpe_token_categories.pop(old_alias, None)
+                    base.entity_to_alias[orig] = alias
+                    base.alias_to_entity[alias] = orig
+                    if alias in incoming.fpe_aliases:
+                        base.fpe_aliases.add(alias)
+                    if alias in incoming.fpe_token_categories:
+                        base.fpe_token_categories[alias] = incoming.fpe_token_categories[alias]
+                for slot, real_val in incoming.symbolic_slots.items():
+                    base.symbolic_slots[slot] = real_val
+                for p in incoming.user_pct_hints:
+                    base.record_pct_hint(p)
+                base._cust_idx = max(base._cust_idx, incoming._cust_idx)
+                base._proj_idx = max(base._proj_idx, incoming._proj_idx)
+                base._pii_idx = max(base._pii_idx, incoming._pii_idx)
+                base._ip_idx = max(base._ip_idx, incoming._ip_idx)
+                base._sym_idx = max(base._sym_idx, incoming._sym_idx)
+                return
+
             if abs(base.scale_factor - incoming.scale_factor) > 1e-6:
                 return
             for orig, alias in incoming.entity_to_alias.items():
                 if orig not in base.entity_to_alias and alias not in base.alias_to_entity:
                     base.entity_to_alias[orig] = alias
                     base.alias_to_entity[alias] = orig
+                    if alias in incoming.fpe_aliases:
+                        base.fpe_aliases.add(alias)
+                    if alias in incoming.fpe_token_categories:
+                        base.fpe_token_categories[alias] = incoming.fpe_token_categories[alias]
             base.active_families.update(incoming.active_families)
             for slot, real_val in incoming.symbolic_slots.items():
                 base.symbolic_slots.setdefault(slot, real_val)
             for p in incoming.user_pct_hints:
                 base.record_pct_hint(p)
-            if incoming.factor_locked and not base.factor_locked:
+            # Monotonic security profile merge: tier_symbolic NEVER downgrades
+            if incoming.numeric_profile == "tier_symbolic":
+                base.numeric_profile = "tier_symbolic"
+                base.factor_locked = True
+            elif incoming.factor_locked and not base.factor_locked:
                 base.factor_locked = True
                 base.numeric_profile = incoming.numeric_profile
             if incoming.magnitude_tier and not base.magnitude_tier:
@@ -265,6 +404,7 @@ class VaultManager:
                     orig_display=anc.orig_display,
                     scaled_display=anc.scaled_display,
                     unit=anc.unit,
+                    from_external_cue=anc.from_external_cue,
                 )
             base._cust_idx = max(base._cust_idx, incoming._cust_idx)
             base._proj_idx = max(base._proj_idx, incoming._proj_idx)
@@ -272,8 +412,35 @@ class VaultManager:
             base._ip_idx = max(base._ip_idx, incoming._ip_idx)
             base._sym_idx = max(base._sym_idx, incoming._sym_idx)
 
+    def _enforce_sqlite_cap_locked(self, conn: sqlite3.Connection, now: float) -> None:
+        """Prune expired vaults (throttled) and strictly cap SQLite rows at `self._max_sessions` (anti-DoS)."""
+        if (now - self._last_prune_ts) >= self._prune_interval_sec:
+            conn.execute("DELETE FROM shared_vaults WHERE expires_at < ?", (now,))
+            self._last_prune_ts = now
+        row_cnt_r = conn.execute("SELECT COUNT(*) FROM shared_vaults").fetchone()
+        row_cnt = int(row_cnt_r[0]) if row_cnt_r else 0
+        if row_cnt > self._max_sessions:
+            # First drop any expired rows, then evict earliest-expiring (LRU) rows
+            conn.execute("DELETE FROM shared_vaults WHERE expires_at < ?", (now,))
+            row_cnt_r2 = conn.execute("SELECT COUNT(*) FROM shared_vaults").fetchone()
+            row_cnt2 = int(row_cnt_r2[0]) if row_cnt_r2 else 0
+            overflow = row_cnt2 - self._max_sessions
+            if overflow > 0:
+                conn.execute(
+                    """
+                    DELETE FROM shared_vaults
+                    WHERE session_id IN (
+                        SELECT session_id FROM shared_vaults
+                        ORDER BY expires_at ASC
+                        LIMIT ?
+                    )
+                    """,
+                    (overflow,),
+                )
+
     def persist(self, vault: SessionVault) -> None:
         if self._shared_db is None:
+            vault._dirty = False
             return
         max_attempts = 6
         for attempt in range(max_attempts):
@@ -291,7 +458,6 @@ class VaultManager:
                                 "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
                                 (vault.session_id, now),
                             ).fetchone()
-                            next_ver = 1
                             if row is not None:
                                 db_ver = int(row[1])
                                 if db_ver > vault._db_version:
@@ -300,7 +466,11 @@ class VaultManager:
                                         db_version=db_ver,
                                         expected_session_id=vault.session_id,
                                     )
-                                    self._merge_vault_state(vault, remote)
+                                    # First-winner guarantee on concurrent creation (vault._db_version == 0)
+                                    adopt_winner = vault._db_version == 0
+                                    self._merge_vault_state(
+                                        vault, remote, adopt_incoming_winner=adopt_winner
+                                    )
                                 next_ver = max(db_ver, vault._db_version) + 1
                             else:
                                 next_ver = vault._db_version + 1
@@ -312,12 +482,10 @@ class VaultManager:
                                 "INSERT OR REPLACE INTO shared_vaults (session_id, payload_json, expires_at, version) VALUES (?, ?, ?, ?)",
                                 (vault.session_id, encrypted_payload, now + self._ttl, next_ver),
                             )
-                            # Throttled expiry pruning (at most once per 60s, indexed by idx_shared_vaults_expires)
-                            if (now - self._last_prune_ts) >= self._prune_interval_sec:
-                                conn.execute("DELETE FROM shared_vaults WHERE expires_at < ?", (now,))
-                                self._last_prune_ts = now
+                            self._enforce_sqlite_cap_locked(conn, now)
                             conn.execute("COMMIT")
                             vault._db_version = next_ver
+                            vault._dirty = False
                             return
                         except Exception:
                             if conn.in_transaction:
@@ -328,11 +496,105 @@ class VaultManager:
                         backoff = min(0.4, 0.03 * (1.6 ** attempt)) + (secrets.randbelow(20) / 1000.0)
                     else:
                         raise
-            # Release self._lock BEFORE sleeping on SQLite retry backoff!
             if backoff is not None:
                 time.sleep(backoff)
 
-    def _load_shared(self, session_id: str, min_version: int = -1) -> SessionVault | None:
+    def _create_shared_atomic(
+        self,
+        vault: SessionVault,
+        *,
+        channel: str,
+        force_new_factor: bool,
+    ) -> tuple[SessionVault, bool]:
+        """Atomically insert a newly created vault inside BEGIN IMMEDIATE (first-winner wins!)."""
+        assert self._shared_db is not None
+        for attempt in range(6):
+            backoff: float | None = None
+            with self._lock:
+                now = time.time()
+                try:
+                    with closing(
+                        sqlite3.connect(str(self._shared_db), timeout=10.0, isolation_level=None)
+                    ) as conn:
+                        conn.execute("PRAGMA busy_timeout=10000;")
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            row = conn.execute(
+                                "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
+                                (vault.session_id, now),
+                            ).fetchone()
+                            if row is not None and not force_new_factor:
+                                db_ver = int(row[1])
+                                remote = self._deserialize_vault(
+                                    row[0],
+                                    db_version=db_ver,
+                                    expected_session_id=vault.session_id,
+                                )
+                                if remote.channel != channel:
+                                    conn.execute("ROLLBACK")
+                                    raise ValueError(
+                                        f"Cross-channel session_id collision blocked ({remote.channel} != {channel})"
+                                    )
+                                conn.execute(
+                                    "UPDATE shared_vaults SET expires_at = ? WHERE session_id = ?",
+                                    (now + self._ttl, vault.session_id),
+                                )
+                                conn.execute("COMMIT")
+                                remote.touch()
+                                self._vaults[vault.session_id] = remote
+                                self._vaults.move_to_end(vault.session_id)
+                                return remote, False
+
+                            next_ver = (int(row[1]) + 1) if row is not None else 1
+                            encrypted_payload = self._encrypt_payload(
+                                self._serialize_vault(vault), vault.session_id
+                            )
+                            conn.execute(
+                                "INSERT OR REPLACE INTO shared_vaults (session_id, payload_json, expires_at, version) VALUES (?, ?, ?, ?)",
+                                (vault.session_id, encrypted_payload, now + self._ttl, next_ver),
+                            )
+                            self._enforce_sqlite_cap_locked(conn, now)
+                            conn.execute("COMMIT")
+                            vault._db_version = next_ver
+                            vault._dirty = False
+                            self._vaults[vault.session_id] = vault
+                            self._vaults.move_to_end(vault.session_id)
+                            return vault, True
+                        except Exception:
+                            if conn.in_transaction:
+                                conn.execute("ROLLBACK")
+                            raise
+                except sqlite3.OperationalError as exc:
+                    if _is_sqlite_lock_error(exc) and attempt < 5:
+                        backoff = min(0.4, 0.03 * (1.6 ** attempt)) + (secrets.randbelow(20) / 1000.0)
+                    else:
+                        raise
+            if backoff is not None:
+                time.sleep(backoff)
+        return vault, True
+
+    def _refresh_shared_expiry(self, session_id: str) -> None:
+        if self._shared_db is None:
+            return
+        now = time.time()
+        try:
+            with closing(sqlite3.connect(str(self._shared_db), timeout=5.0)) as conn:
+                conn.execute("PRAGMA busy_timeout=5000;")
+                conn.execute(
+                    "UPDATE shared_vaults SET expires_at = ? WHERE session_id = ? AND expires_at >= ?",
+                    (now + self._ttl, session_id, now),
+                )
+                conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
+    def _load_shared(
+        self,
+        session_id: str,
+        min_version: int = -1,
+        *,
+        refresh_ttl: bool = False,
+    ) -> SessionVault | None:
         if self._shared_db is None:
             return None
         max_attempts = 6
@@ -343,9 +605,21 @@ class VaultManager:
                 with closing(sqlite3.connect(str(self._shared_db), timeout=10.0)) as conn:
                     conn.execute("PRAGMA busy_timeout=10000;")
                     row = conn.execute(
-                        "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
+                        "SELECT payload_json, version, expires_at FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
                         (session_id, now),
                     ).fetchone()
+                    if row is not None and refresh_ttl:
+                        cur_exp = float(row[2])
+                        # Slide TTL forward in SQLite WAL when accessed
+                        if cur_exp < (now + self._ttl - 1.0):
+                            try:
+                                conn.execute(
+                                    "UPDATE shared_vaults SET expires_at = ? WHERE session_id = ?",
+                                    (now + self._ttl, session_id),
+                                )
+                                conn.commit()
+                            except sqlite3.OperationalError:
+                                pass
                 break
             except sqlite3.OperationalError as exc:
                 if _is_sqlite_lock_error(exc) and attempt < max_attempts - 1:
@@ -370,6 +644,15 @@ class VaultManager:
         while len(self._vaults) > self._max_sessions:
             self._vaults.popitem(last=False)
 
+    def _reconcile_cached_with_newer(self, cached: SessionVault, newer: SessionVault) -> SessionVault:
+        """Reconcile a newly fetched DB version with an in-memory cached vault WITHOUT discarding dirty local edits."""
+        if cached._dirty:
+            self._merge_vault_state(cached, newer, adopt_incoming_winner=False)
+            cached._db_version = max(cached._db_version, newer._db_version)
+            return cached
+        self._vaults[cached.session_id] = newer
+        return newer
+
     def get_or_create_with_status(
         self,
         session_id: str,
@@ -378,7 +661,8 @@ class VaultManager:
     ) -> tuple[SessionVault, bool]:
         """Return `(vault, is_new)` where `is_new` is True only when a brand-new SessionVault was created.
 
-        Allows routes to issue `restore_token` ONLY once on creation and block cross-tenant token theft.
+        Uses atomic SQLite `BEGIN IMMEDIATE` creation so concurrent workers NEVER overwrite each other's
+        committed `scale_factor` or `restore_token`.
         """
         if not force_new_factor:
             with self._lock:
@@ -386,13 +670,11 @@ class VaultManager:
                 cached = self._vaults.get(session_id)
                 cached_ver = cached._db_version if cached is not None else -1
 
-            # Perform shared SQLite read OUTSIDE self._lock so retry backoffs never block other threads
             if cached is not None:
-                newer = self._load_shared(session_id, min_version=cached_ver)
+                newer = self._load_shared(session_id, min_version=cached_ver, refresh_ttl=True)
                 with self._lock:
                     if newer is not None:
-                        self._vaults[session_id] = newer
-                        cached = newer
+                        cached = self._reconcile_cached_with_newer(cached, newer)
                     if cached.channel != channel:
                         raise ValueError(
                             f"Cross-channel session_id collision blocked ({cached.channel} != {channel})"
@@ -401,7 +683,7 @@ class VaultManager:
                     self._vaults.move_to_end(session_id)
                     return cached, False
 
-            shared = self._load_shared(session_id)
+            shared = self._load_shared(session_id, refresh_ttl=True)
             if shared is not None:
                 with self._lock:
                     if shared.channel != channel:
@@ -424,14 +706,19 @@ class VaultManager:
                 existing.touch()
                 self._vaults.move_to_end(session_id)
                 return existing, False
-            vault = SessionVault(
-                session_id=session_id,
-                scale_factor=generate_secure_scale_factor(),
-                channel=channel,
+            vault = self._attach_runtime_refs(
+                SessionVault(
+                    session_id=session_id,
+                    scale_factor=generate_secure_scale_factor(),
+                    channel=channel,
+                )
             )
-            self._vaults[session_id] = vault
-        self.persist(vault)
-        return vault, True
+            if self._shared_db is None:
+                self._vaults[session_id] = vault
+                self._vaults.move_to_end(session_id)
+                return vault, True
+
+        return self._create_shared_atomic(vault, channel=channel, force_new_factor=force_new_factor)
 
     def get_or_create(
         self,
@@ -451,19 +738,20 @@ class VaultManager:
             v_ver = v._db_version if v is not None else -1
 
         if v is not None:
-            newer = self._load_shared(session_id, min_version=v_ver)
+            newer = self._load_shared(session_id, min_version=v_ver, refresh_ttl=True)
             with self._lock:
                 if newer is not None:
-                    self._vaults[session_id] = newer
-                    v = newer
+                    v = self._reconcile_cached_with_newer(v, newer)
                 v.touch()
+                self._vaults.move_to_end(session_id)
                 return v
 
-        loaded = self._load_shared(session_id)
+        loaded = self._load_shared(session_id, refresh_ttl=True)
         if loaded is not None:
             with self._lock:
                 loaded.touch()
                 self._vaults[session_id] = loaded
+                self._vaults.move_to_end(session_id)
                 return loaded
         return None
 

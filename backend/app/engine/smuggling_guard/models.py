@@ -39,12 +39,19 @@ _UUID_RE = re.compile(
 )
 
 # 5. Line-wrapped / space-chunked Base64 candidate runs (>= 2 whitespace-separated Base64 chunks)
+#    V4.0: Also supports 2-3 char spaced Base64 (`c2 sg LW xp ...`) and comma/quote-joined Base64 arrays!
 _CHUNK_TOKEN_RE = re.compile(r"[A-Za-z0-9+/_-]{2,}={0,2}")
 _CHUNKED_RUN_RE = re.compile(
     r"(?<![A-Za-z0-9+/_-])(?:[A-Za-z0-9+/_-]{4,}[ \t\r\n]+){1,}[A-Za-z0-9+/_-]{2,}={0,2}(?![A-Za-z0-9+/_-])"
 )
+_SHORT_CHUNKED_RUN_RE = re.compile(
+    r"(?<![A-Za-z0-9+/_-])(?:[A-Za-z0-9+/_-]{2,4}[ \t]+){3,}[A-Za-z0-9+/_-]{1,4}={0,2}(?![A-Za-z0-9+/_-])"
+)
+_ARRAY_B64_RUN_RE = re.compile(
+    r"(?:[\[\(\s\"']|^)([\"']?[A-Za-z0-9+/_-]{2,}={0,2}[\"']?(?:\s*,\s*[\"']?[A-Za-z0-9+/_-]{2,}={0,2}[\"']?){1,})(?=[\]\)\s\"']|$)"
+)
 
-# 6. Additional V3.5 lightweight decoders: Base32, Base85, Spaced Hex, JSON \uXXXX, HTML &#...;, ROT13
+# 6. Additional V3.5/V4.0 lightweight decoders: Base32, Base85, Spaced Hex, \xNN Hex, JSON \uXXXX, HTML &#...;, ROT13
 _FAST_ASCII_RUN12_RE = re.compile(r"[!-~]{12,}", re.ASCII)
 _BASE32_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z2-7]{16,}={0,6}(?![A-Za-z0-9])", re.ASCII)
 _ADOBE_A85_RE = re.compile(r"<~[!-u\s]{12,}~>", re.ASCII)
@@ -53,16 +60,17 @@ _SPACED_HEX_RE = re.compile(
     r"(?<![0-9A-Za-z])(?:(?:0x)?[0-9A-Fa-f]{2}(?:[ \t:,]+(?:0x)?[0-9A-Fa-f]{2}){5,})(?![0-9A-Za-z])",
     re.ASCII,
 )
+_HEX_ESC_RE = re.compile(r"\\x([0-9a-fA-F]{2})")
 _UNICODE_ESC_RE = re.compile(r"\\u[0-9a-fA-F]{4}")
 _HTML_NUM_ENT_RE = re.compile(r"&#(?:x[0-9a-fA-F]{1,6}|[0-9]{1,7});")
 _ROT13_HINT_LOW_RE = re.compile(r"(?:rot13|rot-13|rot_13|caesar|凯撒|移位密码|位移密码)")
 _ROT13_HIGH_CONF_LOW_RE = re.compile(
     r"(?:"
-    r"fx-(?:cebw-|nag-)?[a-z0-9_\-]{12,}|"
+    r"fx-(?:cebw-|nag-|yvir-|be-i1-|fipnppg-|nqzva-)?[a-z0-9_\-]{12,}|"
     r"fx_yvir_[a-z0-9]{12,}|"
     r"nxvn[0-9a-z]{16}|"
     r"tuc_[a-z0-9]{24,}|"
-    r"ortva\s+(?:efn\s+|rp\s+)?ceivingr\s+xrl|"
+    r"(?:-{3,5}\s*)?ortva\s+(?:efn\s+|rp\s+|qfn\s+|bcraffu\s+|ctc\s+|rapelcgrq\s+)?cevingr\s+xrl(?:\s*-{3,5})?|"
     r"cbfgtref(?:dy)?://|zlfdy://|zbatbqo(?:\+fei)?://|"
     r"gbcpba\s*5|"
     r"rlw[a-z0-9_\-]{10,}\.rlw[a-z0-9_\-]{10,}\.[a-z0-9_\-]{10,}"
@@ -73,13 +81,16 @@ _FAST_ASCII_ALPHA5_RE = re.compile(r"[A-Za-z]{5,}", re.ASCII)
 
 # Short Base64 (<24 chars) decoded secret/encoding hint
 _SHORT_SECRET_HINT_RE = re.compile(
-    r"(?:sk-|ghp_|AKIA|://|%[0-9A-Fa-f]{2}|℃|°C|nm|sccm|底价|暗折|机密|绝密|保密|未公开|配方|工艺|营收|毛利|返点|secret|password|token|private\s+key)",
+    r"(?:sk-|ghp_|AKIA|SG\.|://|%[0-9A-Fa-f]{2}|℃|°C|nm|sccm|底价|暗折|机密|绝密|保密|未公开|配方|工艺|营收|毛利|返点|secret|password|token|private\s+key)",
     re.IGNORECASE,
 )
 
-# Short high-entropy ciphertext context cues (for 32B..87B opaque binary blobs)
+# Short high-entropy ciphertext context cues (V4.0 FIX: strict \b word boundaries on English tokens
+# and full `encrypt*` instead of bare `enc` so `reference`/`efficiency`/`electron`/`spectrum` NEVER misfire!)
 _CIPHER_CTX_RE = re.compile(
-    r"(?:enc(?:rypt(?:ed)?)?|cipher|aes|gcm|chacha|cbc|ctr|secret|密文|加密|暗文|token|ciphertext)",
+    r"(?:\b(?:encrypt(?:ed|ion|ing)?|cipher(?:text)?|aes(?:[-_]?(?:128|192|256|gcm|cbc|ctr))?|"
+    r"gcm|chacha20?|cbc|ctr|secret|ciphertext|sealedbox|nacl|fernet|kms)\b|"
+    r"密文|加密|暗文|密钥块)",
     re.IGNORECASE,
 )
 

@@ -1,4 +1,4 @@
-"""Shared OOXML ZIP-bomb/XXE guards, metadata traversal, rels/customProps/drawings cloaking."""
+"""Shared OOXML ZIP-bomb/XXE guards, metadata traversal, appProps/rels/customProps/drawings/charts cloaking."""
 
 from __future__ import annotations
 
@@ -12,10 +12,12 @@ from app.cloak.file_gateway.common import (
     MAX_ZIP_MEMBERS,
     MAX_ZIP_RATIO,
     MAX_ZIP_UNCOMPRESSED_BYTES,
-    _CORE_PROP_TAGS,
+    _APP_PROP_TEXT_TAGS,
     _OoxmlPackageMeta,
     _PURE_NUMBER_RE,
+    _XML_SPACE_ATTR,
     _fast_l1_oss_scan,
+    _is_immune_header,
     _norm_zip_path,
     _scale_pure_numeric_cell_fast,
 )
@@ -26,8 +28,6 @@ from app.engine.decision import PolicyDecisionEngine
 from app.engine.l1_scanner import L1ScanOutput
 from app.schemas import CloakMappingItem
 
-
-# ---------------------------------------------------------------------------
 
 def _validate_zip_archive(zf: zipfile.ZipFile) -> None:
     """Reject Zip Bombs, absurd member counts, and encrypted ZIP entries BEFORE reading any member."""
@@ -103,6 +103,8 @@ def _scan_ooxml_package_meta(zf: zipfile.ZipFile, budget: list[int]) -> _OoxmlPa
             meta.core_props_part = actual
         elif norm == "docprops/custom.xml" or "custom-properties+xml" in ct:
             meta.custom_props_part = actual
+        elif norm == "docprops/app.xml" or "extended-properties+xml" in ct:
+            meta.app_props_part = actual
         elif norm.endswith(".rels"):
             meta.rels_parts.append(actual)
         elif (
@@ -119,6 +121,55 @@ def _scan_ooxml_package_meta(zf: zipfile.ZipFile, budget: list[int]) -> _OoxmlPa
             meta.media_parts.append(actual)
 
     return meta
+
+
+def _extract_app_props(root: Any) -> list[str]:
+    """Extract Company, Manager, Template, HyperlinkBase, and TitlesOfParts (`vt:lpstr`) from `docProps/app.xml`."""
+    segs: list[str] = []
+    for el in root.iter():
+        local = el.tag.rsplit("}", 1)[-1]
+        if local in _APP_PROP_TEXT_TAGS and el.text and el.text.strip():
+            segs.append(el.text.strip())
+    return segs
+
+
+def _cloak_app_props(
+    root: Any,
+    vault: SessionVault,
+    scaler: ConformalScaler,
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    cell_prof: NumericCloakProfile,
+    scan_cache: dict[str, L1ScanOutput],
+    *,
+    renamed_sheets: dict[str, str] | None = None,
+) -> tuple[bool, list[CloakMappingItem]]:
+    changed = False
+    maps: list[CloakMappingItem] = []
+    sheet_map = renamed_sheets or {}
+    for el in root.iter():
+        local = el.tag.rsplit("}", 1)[-1]
+        if local in _APP_PROP_TEXT_TAGS and el.text and el.text.strip():
+            orig = el.text
+            if orig in sheet_map and sheet_map[orig] != orig:
+                el.text = sheet_map[orig]
+                changed = True
+                continue
+            a_l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
+            cr = scaler.cloak_text(
+                orig,
+                a_l1,
+                vault,
+                numeric_profile=cell_prof,
+                append_delegation_brief=False,
+                policy=policy,
+                cross_session_budget_limit=0,
+            )
+            if cr.cloaked_text != orig:
+                el.text = cr.cloaked_text
+                maps.extend(cr.mappings)
+                changed = True
+    return changed, maps
 
 
 def _extract_rels_external_targets(root: Any) -> list[str]:
@@ -155,7 +206,15 @@ def _cloak_rels_external_targets(
             continue
         if tmode == "external" or target.lower().startswith(("http://", "https://", "mailto:", "ftp://")):
             t_l1 = _fast_l1_oss_scan(target, decision_engine, policy, scan_cache)
-            cr = scaler.cloak_text(target, t_l1, vault, numeric_profile=cell_prof, append_delegation_brief=False)
+            cr = scaler.cloak_text(
+                target,
+                t_l1,
+                vault,
+                numeric_profile=cell_prof,
+                append_delegation_brief=False,
+                policy=policy,
+                cross_session_budget_limit=0,
+            )
             if cr.cloaked_text != target:
                 el.attrib["Target"] = cr.cloaked_text
                 maps.extend(cr.mappings)
@@ -194,7 +253,15 @@ def _cloak_custom_props(
             pname = el.attrib.get("name", "")
             if pname.strip():
                 p_l1 = _fast_l1_oss_scan(pname, decision_engine, policy, scan_cache)
-                cr_n = scaler.cloak_text(pname, p_l1, vault, numeric_profile=cell_prof, append_delegation_brief=False)
+                cr_n = scaler.cloak_text(
+                    pname,
+                    p_l1,
+                    vault,
+                    numeric_profile=cell_prof,
+                    append_delegation_brief=False,
+                    policy=policy,
+                    cross_session_budget_limit=0,
+                )
                 if cr_n.cloaked_text != pname:
                     el.attrib["name"] = cr_n.cloaked_text
                     maps.extend(cr_n.mappings)
@@ -203,12 +270,43 @@ def _cloak_custom_props(
                 if ch.text and ch.text.strip():
                     orig_v = ch.text
                     v_l1 = _fast_l1_oss_scan(orig_v, decision_engine, policy, scan_cache)
-                    cr_v = scaler.cloak_text(orig_v, v_l1, vault, numeric_profile=cell_prof, append_delegation_brief=False)
+                    cr_v = scaler.cloak_text(
+                        orig_v,
+                        v_l1,
+                        vault,
+                        numeric_profile=cell_prof,
+                        append_delegation_brief=False,
+                        policy=policy,
+                        cross_session_budget_limit=0,
+                    )
                     if cr_v.cloaked_text != orig_v:
                         ch.text = cr_v.cloaked_text
                         maps.extend(cr_v.mappings)
                         changed = True
     return changed, maps
+
+
+def _rewrite_sheet_refs(formula: str, renamed_sheets: dict[str, str]) -> str:
+    """Update cross-sheet single-quoted & unquoted references when a worksheet is renamed."""
+    if not formula or not renamed_sheets:
+        return formula
+    out = formula
+    for old_name, new_name in sorted(renamed_sheets.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if old_name == new_name:
+            continue
+        old_esc = old_name.replace("'", "''")
+        new_esc = new_name.replace("'", "''")
+        # 1. Single-quoted sheet references: `'Old Name'!A1` -> `'New Name'!A1`
+        out = out.replace(f"'{old_esc}'!", f"'{new_esc}'!")
+        # 2. Unquoted sheet references: `OldName!A1` -> `'NewName'!A1` (safe even if new_name has spaces)
+        needs_q = bool(re.search(r"[^A-Za-z0-9_\u4e00-\u9fff]", new_name))
+        repl_unq = f"'{new_esc}'!" if needs_q else f"{new_name}!"
+        out = re.sub(
+            rf"(?<![A-Za-z0-9_'\u4e00-\u9fff]){re.escape(old_name)}!",
+            lambda _m, r=repl_unq: r,
+            out,
+        )
+    return out
 
 
 def _extract_drawing_or_chart_texts(root: Any) -> list[str]:
@@ -224,7 +322,50 @@ def _extract_drawing_or_chart_texts(root: Any) -> list[str]:
             for v_el in el.iter():
                 if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
                     segs.append(v_el.text)
+        elif local == "tx":
+            for v_el in el:
+                if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
+                    segs.append(v_el.text)
     return segs
+
+
+def _is_chart_numcache_immune(el: Any, parent_map: dict[Any, Any]) -> bool:
+    """Protect X-axis categories (`<c:cat>`, `<c:xVal>`), percentage `<c:formatCode>`, immune series titles,
+    and pure 4-digit calendar year sequences in `<c:numCache>` / `<c:numLit>` from scaling!"""
+    cur = parent_map.get(el)
+    ser_node = None
+    while cur is not None:
+        loc = cur.tag.rsplit("}", 1)[-1]
+        if loc in {"cat", "xVal"}:
+            return True
+        if loc == "ser" and ser_node is None:
+            ser_node = cur
+        cur = parent_map.get(cur)
+
+    # Check `<c:formatCode>` inside numCache for percentage formatting (`0%`, `0.00%`)
+    for ch in el:
+        if ch.tag.rsplit("}", 1)[-1] == "formatCode" and ch.text and "%" in ch.text:
+            return True
+
+    # Check parent `<c:ser>` title (`<c:tx>`) for immune metrics (毛利率, 占比, 同比, 良率, etc.)
+    if ser_node is not None:
+        for ch in ser_node:
+            if ch.tag.rsplit("}", 1)[-1] == "tx":
+                tx_text = "".join(v.text for v in ch.iter() if v.tag.rsplit("}", 1)[-1] in {"v", "t"} and v.text)
+                if tx_text.strip() and _is_immune_header(tx_text):
+                    return True
+
+    # Check if all numeric points are 4-digit calendar years (1900..2100)
+    vals: list[float] = []
+    for v_el in el.iter():
+        if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and _PURE_NUMBER_RE.match(v_el.text):
+            try:
+                vals.append(float(v_el.text.strip().replace(",", "")))
+            except ValueError:
+                pass
+    if vals and all(abs(v - round(v)) < 1e-6 and 1900 <= v <= 2100 for v in vals):
+        return True
+    return False
 
 
 def _cloak_drawing_or_chart_xml(
@@ -238,9 +379,12 @@ def _cloak_drawing_or_chart_xml(
     scan_cache: dict[str, L1ScanOutput],
     *,
     default_chart_unit: str | None = None,
+    renamed_sheets: dict[str, str] | None = None,
 ) -> tuple[bool, list[CloakMappingItem]]:
     changed = False
     maps: list[CloakMappingItem] = []
+    parent_map: dict[Any, Any] = {child: parent for parent in root.iter() for child in parent}
+
     for el in root.iter():
         local = el.tag.rsplit("}", 1)[-1]
         if local == "p":
@@ -248,24 +392,66 @@ def _cloak_drawing_or_chart_xml(
             orig = "".join(t.text or "" for t in t_nodes)
             if orig.strip() and t_nodes:
                 l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                cr = scaler.cloak_text(orig, l1, vault, numeric_profile=cell_prof, append_delegation_brief=False)
+                cr = scaler.cloak_text(
+                    orig,
+                    l1,
+                    vault,
+                    numeric_profile=cell_prof,
+                    append_delegation_brief=False,
+                    policy=policy,
+                    cross_session_budget_limit=0,
+                )
                 if cr.cloaked_text != orig:
                     t_nodes[0].text = cr.cloaked_text
+                    t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
                     for extra in t_nodes[1:]:
                         extra.text = ""
                     maps.extend(cr.mappings)
                     changed = True
+        elif local == "f" and renamed_sheets and el.text:
+            rewritten = _rewrite_sheet_refs(el.text, renamed_sheets)
+            if rewritten != el.text:
+                el.text = rewritten
+                changed = True
         elif local in {"strCache", "strLit"}:
             for v_el in el.iter():
                 if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
                     orig = v_el.text
                     l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(orig, l1, vault, numeric_profile=cell_prof, append_delegation_brief=False)
+                    cr = scaler.cloak_text(
+                        orig,
+                        l1,
+                        vault,
+                        numeric_profile=cell_prof,
+                        append_delegation_brief=False,
+                        policy=policy,
+                        cross_session_budget_limit=0,
+                    )
                     if cr.cloaked_text != orig:
                         v_el.text = cr.cloaked_text
                         maps.extend(cr.mappings)
                         changed = True
-        elif local in {"numCache", "numLit"} and default_chart_unit and vault.factor_locked:
+        elif local == "tx":
+            for v_el in el:
+                if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
+                    orig = v_el.text
+                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
+                    cr = scaler.cloak_text(
+                        orig,
+                        l1,
+                        vault,
+                        numeric_profile=cell_prof,
+                        append_delegation_brief=False,
+                        policy=policy,
+                        cross_session_budget_limit=0,
+                    )
+                    if cr.cloaked_text != orig:
+                        v_el.text = cr.cloaked_text
+                        maps.extend(cr.mappings)
+                        changed = True
+        elif local in {"numCache", "numLit"} and default_chart_unit:
+            if _is_chart_numcache_immune(el, parent_map):
+                continue
             for v_el in el.iter():
                 if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and _PURE_NUMBER_RE.match(v_el.text):
                     scaled_str, s_maps = _scale_pure_numeric_cell_fast(
@@ -276,4 +462,3 @@ def _cloak_drawing_or_chart_xml(
                         maps.extend(s_maps)
                         changed = True
     return changed, maps
-

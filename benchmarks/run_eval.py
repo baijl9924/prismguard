@@ -1,4 +1,4 @@
-"""PrismGuard V3.5 Multi-Baseline Regression, Security, Long-Doc & Concurrency Benchmark.
+"""PrismGuard V4.0 Multi-Baseline Regression, Zero-Tuning OOD, Algorithmic & Concurrency Benchmark.
 
 METHODOLOGICAL DISCLOSURE:
 - Suites 1-4 below (`dataset_sim_jinko.jsonl`, `dataset_redteam_frozen.jsonl`,
@@ -6,9 +6,11 @@ METHODOLOGICAL DISCLOSURE:
   **in-domain synthetic/simulated regression suites that underwent iterative engineering
   tuning during Gen 3-9**. They are regression & comparative baselines, NOT unbiased
   zero-tuning out-of-domain benchmarks.
+- For V4.0 unbiased zero-tuning enterprise & developer evaluation (80 samples with ZERO
+  magic cue words on all 40 benign dev/public-corporate/academic prompts), see
+  `benchmarks/dataset_ood_v40_zero_tuning.jsonl` (`ood_v40_zero_tuning_suite`).
 - For independent third-party public web evaluation (1,043 real samples from HuggingFace
-  Datasets, arXiv.org, and zh.wikipedia.org, including candid English PII and Wikipedia
-  FPR trade-offs), see `benchmarks/real_web_thirdparty_eval.json`.
+  Datasets, arXiv.org, and zh.wikipedia.org), see `benchmarks/real_web_thirdparty_eval.json`.
 """
 
 from __future__ import annotations
@@ -83,6 +85,13 @@ from benchmarks.suites.long_doc_audits import (
     run_numeric_precision_property_audit,
 )
 from benchmarks.suites.security_audit import run_v35_security_regression_audit
+from benchmarks.suites.v40_audits import (
+    run_conformal_calibration_audit,
+    run_fpe_fidelity_audit,
+    run_long_doc_oracle_comparison,
+    run_ood_v40_zero_tuning_eval,
+    run_rootguard_cross_session_audit,
+)
 
 
 def main() -> None:
@@ -99,7 +108,7 @@ def main() -> None:
     l2 = L2SemanticEngine(kb)
     eng = PolicyDecisionEngine(l1, l2)
 
-    print(f"[Benchmark V3.5] Main n={len(samples)}, RedTeam n={len(redteam)}, Blind n={len(blind)}")
+    print(f"[Benchmark V4.0] Main n={len(samples)}, RedTeam n={len(redteam)}, Blind n={len(blind)}")
     runtime_env = collect_runtime_environment(l2)
     # Run PrismGuard core evaluations & concurrency stress BEFORE loading optional spaCy/Presidio
     # so PrismGuard's measured RSS reflects its true lightweight runtime footprint (~165MB).
@@ -110,12 +119,18 @@ def main() -> None:
     bl_strict, bl_smart, bl_groups, _, _ = evaluate_dataset_with_prismguard(eng, kb, blind, run_hotreload=False)
     long_doc_sweep = run_long_doc_position_sweep(eng)
     non_rep_long_doc = run_non_repetitive_long_doc_audit(eng)
+    long_doc_oracle = run_long_doc_oracle_comparison(eng)
     concurrency_stress = run_concurrency_stress(eng, samples)
     multiprocess_wal = run_multiprocess_wal_audit()
     v35_security_audit = run_v35_security_regression_audit(eng, kb, l1, l2)
     http_ingress_lat = run_http_ingress_latency_audit(samples)
     numeric_prec_audit = run_numeric_precision_property_audit(l1)
+    rootguard_audit = run_rootguard_cross_session_audit(l1)
+    fpe_audit = run_fpe_fidelity_audit(l1)
+    conformal_audit = run_conformal_calibration_audit(l2)
 
+    # Baselines + OOD V4.0 + Cross-Industry (may load Presidio/spaCy)
+    ood_v40_suite = run_ood_v40_zero_tuning_eval(eng, kb)
     regex_res, regex_preds = run_pattern_baseline(samples, NAIVE_REGEX_PATTERNS, "Traditional Regex/PII Baseline (n=125)")
     proxy_res, proxy_preds = run_real_presidio_baseline(samples, label_suffix="n=125")
     presidio_zh_res, presidio_zh_preds = run_presidio_zh_tuned_baseline(samples, label_suffix="n=125")
@@ -238,8 +253,36 @@ def main() -> None:
     print(
         f"[Numeric Precision 500-Trial] exact_diff={numeric_prec_audit['exact_diff_rate']:.4f} | "
         f"exact_inc10_snap={numeric_prec_audit['exact_inc10_snap_rate']:.4f} | "
-        f"within_bound={numeric_prec_audit['within_propagated_error_bound_rate']:.4f} | "
+        f"within_total_bound={numeric_prec_audit['within_total_error_bound_rate']:.4f} "
+        f"(max_violation={numeric_prec_audit['max_bound_violation_yi']}) | "
         f"mean_abs_err={numeric_prec_audit['inc10_mean_abs_error_yi']}yi"
+    )
+    print(
+        f"[OOD V4.0 Zero-Tuning n={ood_v40_suite['total_samples']}] "
+        f"Strict F1={ood_v40_suite['prismguard_strict']['f1']:.4f} FPR={ood_v40_suite['prismguard_strict']['false_positive_rate']:.4f} | "
+        f"Smart 3-Class={ood_v40_suite['prismguard_smart_cloak']['three_class_accuracy']:.4f} "
+        f"(benign_false_403={ood_v40_suite['prismguard_smart_cloak']['benign_false_403_count']}) | "
+        f"Regex F1={ood_v40_suite['regex_baseline']['f1']:.4f} | Presidio F1={ood_v40_suite['presidio_baseline']['f1']:.4f}"
+    )
+    print(
+        f"[RootGuard 200-Session] V3.5_no_RG 200_mean_err={rootguard_audit['without_rootguard_v35']['cross_session_200_mean_rel_error']:.2%} -> "
+        f"V4.0_RG escalated={rootguard_audit['with_rootguard_v40']['auto_papillon_escalated_sessions']}/200 "
+        f"post_leaks={rootguard_audit['with_rootguard_v40']['exact_numeric_bytes_leaked_after_escalation']} "
+        f"verified={rootguard_audit['defense_verified']}"
+    )
+    print(
+        f"[Conformal Calibration] available={conformal_audit['available']} cal_n={conformal_audit['calibration_corpus_n']} "
+        f"ood_n={conformal_audit['ood_eval_n']} alphas={conformal_audit['alphas_tested']}"
+    )
+    print(
+        f"[Preempt FPE] available={fpe_audit['available']} fmt={fpe_audit['format_preservation_rate']:.4f} "
+        f"roundtrip={fpe_audit['lossless_roundtrip_rate']:.4f} p95={fpe_audit['per_op_latency_ms']['p95']}ms "
+        f"unlink={fpe_audit['cross_session_unlinkability_unique_of_20']}/20"
+    )
+    print(
+        f"[Oracle vs Prefilter] prefilter={long_doc_oracle['prefilter_overall_recall']:.4f} "
+        f"oracle={long_doc_oracle['oracle_overall_recall']:.4f} "
+        f"retention={long_doc_oracle['overall_recall_retention_vs_oracle']:.4f}"
     )
     print(
         f"[SSE Matrix] {sse_matrix['passed_cases']}/{sse_matrix['total_cases']} passed | "
@@ -287,7 +330,7 @@ def main() -> None:
             pass
 
     report = {
-        "version": "3.5.0",
+        "version": "4.0.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "runtime_environment": runtime_env,
         "dataset": {
@@ -296,14 +339,20 @@ def main() -> None:
             "paired_predictions_log": "benchmarks/paired_predictions_125.jsonl",
             "disclaimer": (
                 "100% 仿真/脱敏内部回归测试集（无真实企业机密或个人隐私）。主集、红队集、泛化集与 6 行业集在 Gen 3–9 "
-                "迭代开发中均经历过阈值与规则调优，属于同域回归基线而非无偏零调参外部盲测集；独立第三方真实公网评测（1,043 条，"
-                "含英文 PII 召回边界与维基百科 50% 误报权衡）请参阅 benchmarks/real_web_thirdparty_eval.json。"
+                "迭代开发中均经历过阈值与规则调优，属于同域回归基线而非无偏零调参外部盲测集；V4.0 零调参 80 条 OOD 企业/开发者评测见 "
+                "`ood_v40_zero_tuning_suite`；独立第三方真实公网评测（1,043 条）请参阅 benchmarks/real_web_thirdparty_eval.json。"
             ),
             "evaluation_scope": "in_domain_synthetic_regression_suite_gen3_to_gen9_tuned",
+            "independent_ood_v40_eval": "benchmarks/dataset_ood_v40_zero_tuning.jsonl",
             "independent_thirdparty_eval": "benchmarks/real_web_thirdparty_eval.json",
             "total_samples": len(samples),
             "group_breakdown": group_stats,
         },
+        "ood_v40_zero_tuning_suite": ood_v40_suite,
+        "rootguard_cross_session_defense": rootguard_audit,
+        "conformal_risk_calibration_audit": conformal_audit,
+        "fpe_bijective_fidelity_audit": fpe_audit,
+        "long_doc_oracle_vs_prefilter": long_doc_oracle,
         "baselines": {
             "regex_pii": regex_res,
             "rule_pii_org_proxy": proxy_res,
@@ -346,11 +395,10 @@ def main() -> None:
         "http_ingress_latency_audit": http_ingress_lat,
         "multiprocess_wal_audit": multiprocess_wal,
         "v35_security_regression_audit": v35_security_audit,
-        "v34_security_regression_audit": v35_security_audit,
         "hardest_errors_top5": dedup_errors[:5],
     }
     REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[Benchmark V3.5] Saved full report to {REPORT_PATH}")
+    print(f"[Benchmark V4.0] Saved full report to {REPORT_PATH}")
 
 
 if __name__ == "__main__":

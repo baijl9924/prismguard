@@ -281,7 +281,7 @@ def run_concurrency_stress(eng: PolicyDecisionEngine, samples: list[dict[str, An
 
 def run_multiprocess_wal_audit() -> dict[str, Any]:
     """Spawn 2 independent OS Python processes reading/writing shared SQLite WAL vaults concurrently."""
-    with tempfile.TemporaryDirectory() as tmpd:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpd:
         db_path = Path(tmpd) / "mp_wal_test.db"
         worker_code = (
             "import sys, json\n"

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { BenchmarkReport, formatBaselineLabel } from './types'
+import { BenchmarkReport, formatBaselineAxisLines, formatBaselineLabel } from './types'
 
 interface Props {
   report: BenchmarkReport
@@ -20,6 +20,7 @@ interface LatencyRow {
 interface AccuracyGroup {
   id: string
   label: string
+  axisLines: string[]
   fullName: string
   f1: number
   recall: number
@@ -120,6 +121,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
       {
         id: 'regex',
         label: '纯正则基线',
+        axisLines: formatBaselineAxisLines('regex', regex, '纯正则基线'),
         fullName: regex.name,
         f1: +(regex.f1 * 100).toFixed(2),
         recall: +(regex.recall * 100).toFixed(2),
@@ -132,6 +134,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
       groups.push({
         id: 'proxy',
         label: proxyLabel,
+        axisLines: formatBaselineAxisLines('proxy', proxy, proxyLabel),
         fullName: proxy.name,
         f1: +(proxy.f1 * 100).toFixed(2),
         recall: +(proxy.recall * 100).toFixed(2),
@@ -144,6 +147,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
       groups.push({
         id: 'zh_tuned',
         label: zhTunedLabel,
+        axisLines: formatBaselineAxisLines('zh_tuned', zhTuned, zhTunedLabel),
         fullName: zhTuned.name,
         f1: +(zhTuned.f1 * 100).toFixed(2),
         recall: +(zhTuned.recall * 100).toFixed(2),
@@ -155,6 +159,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
     groups.push({
       id: 'strict',
       label: 'PrismGuard Strict',
+      axisLines: formatBaselineAxisLines('strict', strict, 'PrismGuard Strict'),
       fullName: strict.name,
       f1: +(strict.f1 * 100).toFixed(2),
       recall: +(strict.recall * 100).toFixed(2),
@@ -166,6 +171,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
       groups.push({
         id: 'llm',
         label: '纯云端 LLM',
+        axisLines: formatBaselineAxisLines('llm', llm, '纯云端 LLM'),
         fullName: llm.name,
         f1: +(llm.f1 * 100).toFixed(2),
         recall: +(llm.recall * 100).toFixed(2),
@@ -214,7 +220,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
   const accW = 640
   const accPadLeft = 42
   const accPadRight = 16
-  const accPadTop = 28
+  const accPadTop = 38
   const accPadBottom = 42
   const accPlotW = accW - accPadLeft - accPadRight
   const accPlotH = 184
@@ -391,25 +397,34 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
             </text>
           </svg>
 
-          {/* Accessible Floating Detail Strip on Hover / Keyboard Focus */}
-          {activeLat && (
-            <div
-              role="tooltip"
-              data-testid="latency-chart-tooltip"
-              className="mt-1.5 px-3 py-1.5 rounded-[4px] bg-[#F8FAFC] border border-[#D0D5DD] text-[11.5px] flex flex-wrap items-center justify-between gap-2"
-            >
-              <span className="font-medium text-[#111827] truncate" title={activeLat.fullName}>
-                {activeLat.fullName}
+          {/* Fixed-Height Reserved Detail Slot (0px layout shift on hover / focus) */}
+          <div
+            data-testid="latency-chart-slot"
+            className="mt-1.5 h-[36px] px-3 rounded-[4px] bg-[#F8FAFC] border border-[#E4E7EC] text-[12px] flex items-center justify-between gap-2 overflow-hidden"
+          >
+            {activeLat ? (
+              <div
+                role="tooltip"
+                data-testid="latency-chart-tooltip"
+                className="w-full flex items-center justify-between gap-2 min-w-0"
+              >
+                <span className="font-medium text-[#111827] truncate" title={activeLat.fullName}>
+                  {activeLat.fullName}
+                </span>
+                <span className="font-mono tabular-nums text-[#344054] shrink-0">
+                  P50 {activeLat.p50.toFixed(2)}ms ·{' '}
+                  <strong className={activeLat.p95 > 100 ? 'text-[#C81E1E]' : 'text-[#1B4FD8]'}>
+                    P95 {activeLat.p95.toFixed(2)}ms
+                  </strong>{' '}
+                  · P99 {activeLat.p99.toFixed(2)}ms
+                </span>
+              </div>
+            ) : (
+              <span className="text-[#667085] truncate">
+                悬停或按 Tab 聚焦任意延迟柱条查看 P50 / P95 / P99 实测分布
               </span>
-              <span className="font-mono tabular-nums text-[#344054] shrink-0">
-                P50 {activeLat.p50.toFixed(2)}ms ·{' '}
-                <strong className={activeLat.p95 > 100 ? 'text-[#C81E1E]' : 'text-[#1B4FD8]'}>
-                  P95 {activeLat.p95.toFixed(2)}ms
-                </strong>{' '}
-                · P99 {activeLat.p99.toFixed(2)}ms
-              </span>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
@@ -444,7 +459,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
             aria-label="多基线检出准确度对比分组柱状图，包含 F1、敏感召回与公开误报 FPR"
             data-testid="svg-accuracy-chart"
             viewBox={`0 0 ${accW} ${accH}`}
-            className="w-full h-auto max-h-[250px] select-none"
+            className="w-full h-auto max-h-[260px] select-none"
           >
             {/* Horizontal percentage gridlines */}
             {[0, 25, 50, 75, 100].map((v) => {
@@ -492,15 +507,8 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
                 },
               ]
 
-              // Concise 2-line max axis labels (eliminates awkward 4-line wrapped parentheses)
-              const shortAxisLines: Record<string, string[]> = {
-                regex: ['纯正则基线'],
-                proxy: ['规则 PII 代理', '(未装 Presidio)'],
-                zh_tuned: ['中文规则调优', '(无神经模型)'],
-                strict: ['PrismGuard', 'Strict'],
-                llm: ['纯云端 LLM'],
-              }
-              const labelLines = shortAxisLines[g.id] ?? [g.label]
+              // Dynamically derived 1-2 line axis labels (never hardcodes "(未装 Presidio)")
+              const labelLines = g.axisLines
 
               // Detect adjacent bars with near-identical top heights (e.g. 100% / 100%, 99.5% / 99.0%)
               const f1RecallClose = Math.abs(g.f1 - g.recall) < 8 && g.f1 > 60
@@ -573,25 +581,35 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
             })}
           </svg>
 
-          {activeAcc && (
-            <div
-              role="tooltip"
-              data-testid="accuracy-chart-tooltip"
-              className="mt-1.5 px-3 py-1.5 rounded-[4px] bg-[#F8FAFC] border border-[#D0D5DD] text-[11.5px] flex flex-wrap items-center justify-between gap-2"
-            >
-              <span className="font-medium text-[#111827] truncate" title={activeAcc.fullName}>
-                {activeAcc.fullName}
+          {/* Fixed-Height Reserved Detail Slot (0px layout shift on hover / focus) */}
+          <div
+            data-testid="accuracy-chart-slot"
+            className="mt-1.5 h-[36px] px-3 rounded-[4px] bg-[#F8FAFC] border border-[#E4E7EC] text-[12px] flex items-center justify-between gap-2 overflow-hidden"
+          >
+            {activeAcc ? (
+              <div
+                role="tooltip"
+                data-testid="accuracy-chart-tooltip"
+                className="w-full flex items-center justify-between gap-2 min-w-0"
+              >
+                <span className="font-medium text-[#111827] truncate" title={activeAcc.fullName}>
+                  {activeAcc.fullName}
+                </span>
+                <span className="font-mono tabular-nums text-[#344054] shrink-0">
+                  F1 <strong className="text-[#1B4FD8]">{activeAcc.f1.toFixed(2)}%</strong> · 召回{' '}
+                  {activeAcc.recall.toFixed(2)}% · 精确 {activeAcc.precision.toFixed(2)}% · FPR{' '}
+                  <strong className={activeAcc.fpr > 0 ? 'text-[#C81E1E]' : 'text-[#0F766E]'}>
+                    {activeAcc.fpr.toFixed(2)}%
+                  </strong>{' '}
+                  · 错判 {activeAcc.errorCount}
+                </span>
+              </div>
+            ) : (
+              <span className="text-[#667085] truncate">
+                悬停或按 Tab 聚焦任意基线柱组查看 F1 / 召回 / 精确 / FPR 详情
               </span>
-              <span className="font-mono tabular-nums text-[#344054] shrink-0">
-                F1 <strong className="text-[#1B4FD8]">{activeAcc.f1.toFixed(2)}%</strong> · 召回{' '}
-                {activeAcc.recall.toFixed(2)}% · 精确 {activeAcc.precision.toFixed(2)}% · FPR{' '}
-                <strong className={activeAcc.fpr > 0 ? 'text-[#C81E1E]' : 'text-[#0F766E]'}>
-                  {activeAcc.fpr.toFixed(2)}%
-                </strong>{' '}
-                · 错判 {activeAcc.errorCount}
-              </span>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </section>

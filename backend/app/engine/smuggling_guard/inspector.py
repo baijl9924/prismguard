@@ -13,6 +13,7 @@ from app.engine.smuggling_guard.decoders import (
     _try_b64_decode,
     _try_decompress_gzip_zlib,
     _verify_genuine_image,
+    extract_image_metadata_texts,
 )
 from app.engine.smuggling_guard.models import (
     MAX_DECOMPRESS_BYTES,
@@ -114,8 +115,35 @@ def _inspect_decoded_bytes(
     if starts_img_magic:
         is_valid_image, img_fail_reason = _verify_genuine_image(raw_bytes)
 
-    if inside_data_img and is_valid_image:
-        return True
+    if is_valid_image:
+        # V4.0: Even for structurally valid PNG/JPEG images, inspect `tEXt`/`iTXt`/`zTXt`/`COM`/EXIF metadata
+        # so stego secrets hidden in image metadata chunks are always unwrapped & caught!
+        meta_texts, meta_ovf = extract_image_metadata_texts(raw_bytes)
+        if meta_ovf:
+            out.direct_encrypted_hits.append(
+                DirectEncryptedHit(
+                    start=root_s,
+                    end=root_e,
+                    raw_snippet=root_snippet[:28] + "...",
+                    detail="检测到图像元数据超限压缩流（metadata zip bomb），按 Fail-Closed 阻断",
+                )
+            )
+            return True
+        for mt in meta_texts:
+            _record_payload(
+                decoded_str=mt,
+                enc_label=f"{enc_label}->image_metadata",
+                root_s=root_s,
+                root_e=root_e,
+                root_snippet=root_snippet,
+                depth=depth,
+                out=out,
+                collected=collected,
+                visited=visited,
+                recurse_fn=recurse_fn,
+            )
+        if inside_data_img or meta_texts:
+            return True
 
     # Forged image magic or trailing appended polyglot data inside `data:image/...;base64,` -> Fail-Closed 403!
     if inside_data_img and starts_img_magic and not is_valid_image:
@@ -226,11 +254,65 @@ def _inspect_decoded_bytes(
         return True
 
     # 6. Opaque high-entropy non-UTF8 binary ciphertext blob (not a valid image)
-    if not is_valid_image and not decoded_str and len(raw_bytes) >= 32:
-        ent = _byte_entropy(raw_bytes)
-        max_possible_ent = min(8.0, math.log2(len(raw_bytes)))
-        # Context-free long binary ciphertext (>=88B raw, length-calibrated up to 7.15 bits/B)
-        if len(cand) >= 120 and len(raw_bytes) >= 88 and ent >= min(7.15, max_possible_ent * 0.92):
+    #    V4.0: Handles BOTH zero-padded ciphertext (strips \x00 / uniform padding before entropy check)
+    #    AND short 16B..31B opaque ciphertexts under explicit cipher context!
+    if not is_valid_image and not decoded_str and len(raw_bytes) >= 16:
+        # First check if null-heavy bytes are actually readable UTF-16LE/BE text (smuggling via UTF-16)
+        zero_cnt = raw_bytes.count(0)
+        if zero_cnt >= len(raw_bytes) // 4 and len(raw_bytes) % 2 == 0 and len(raw_bytes) >= 16:
+            for u16_enc in ("utf-16le", "utf-16be"):
+                try:
+                    u16_str = raw_bytes.decode(u16_enc).strip("\x00")
+                except UnicodeDecodeError:
+                    u16_str = ""
+                if u16_str and _is_readable_text(u16_str, min_len=4 if _has_cjk(u16_str) else 6, min_ratio=0.90):
+                    _record_payload(
+                        decoded_str=u16_str,
+                        enc_label=f"{enc_label}->{u16_enc}",
+                        root_s=root_s,
+                        root_e=root_e,
+                        root_snippet=root_snippet,
+                        depth=depth,
+                        out=out,
+                        collected=collected,
+                        visited=visited,
+                        recurse_fn=recurse_fn,
+                    )
+                    return True
+
+        # Strip zero padding & repeated-byte padding runs so zero-padded AES/ChaCha blobs cannot dilute entropy!
+        core_bytes = raw_bytes.strip(b"\x00")
+        if zero_cnt >= 8 and len(raw_bytes) >= 32:
+            nonzero_bytes = bytes(b for b in raw_bytes if b != 0)
+            if len(nonzero_bytes) >= 16 and len(nonzero_bytes) < len(core_bytes):
+                core_bytes = nonzero_bytes
+        # Also strip trailing repeated non-zero padding byte (e.g. >=8 identical bytes at tail)
+        if len(core_bytes) >= 24:
+            tail_b = core_bytes[-1]
+            tail_run = 0
+            for b in reversed(core_bytes):
+                if b == tail_b:
+                    tail_run += 1
+                else:
+                    break
+            if tail_run >= 8 and len(core_bytes) - tail_run >= 16:
+                core_bytes = core_bytes[:-tail_run]
+
+        eval_bytes = core_bytes if len(core_bytes) >= 16 else raw_bytes
+        ent = _byte_entropy(eval_bytes)
+        max_possible_ent = min(8.0, math.log2(len(eval_bytes)))
+        pad_note = "（去零填充后）" if len(eval_bytes) < len(raw_bytes) else ""
+
+        # 6A. Context-free long binary ciphertext (>=64B core or >=88B raw, high entropy)
+        if (
+            (len(cand) >= 120 and len(raw_bytes) >= 88 and ent >= min(7.15, max_possible_ent * 0.92))
+            or (
+                len(eval_bytes) < len(raw_bytes)
+                and len(cand) >= 80
+                and len(eval_bytes) >= 48
+                and ent >= min(6.6, max_possible_ent * 0.90)
+            )
+        ):
             layer_note = f"（经 {encoding_prefix} 剥壳后检出）" if encoding_prefix else ""
             out.direct_encrypted_hits.append(
                 DirectEncryptedHit(
@@ -238,15 +320,29 @@ def _inspect_decoded_bytes(
                     end=root_e,
                     raw_snippet=root_snippet[:28] + "...",
                     detail=(
-                        f"检测到高熵不可解密二进制密文块（{len(raw_bytes)}B，字节熵={ent:.2f} bits/B）"
+                        f"检测到高熵不可解密二进制密文块（{len(eval_bytes)}B{pad_note}，字节熵={ent:.2f} bits/B）"
                         f"{layer_note}，按 Fail-Closed 阻断"
                     ),
                 )
             )
             return True
-        # Context-gated short high-entropy ciphertext (>=32B raw, calibrated up to 6.2 bits/B)
-        short_thresh = min(6.2, max_possible_ent * 0.90)
-        if ent >= short_thresh:
+
+        # 6B. Context-gated short/medium high-entropy ciphertext (>=16B core with explicit cipher cue)
+        #     For 16B..31B short blobs, require non-plain-word Base64 shape so ordinary English words never false-trigger!
+        short_shape_ok = True
+        if len(eval_bytes) < 32:
+            c_core = cand.rstrip("=")
+            has_b64_sym = cand.endswith("=") or ("+" in c_core) or ("/" in c_core)
+            has_mixed3 = (
+                any(ch.islower() for ch in c_core)
+                and any(ch.isupper() for ch in c_core)
+                and any(ch.isdigit() for ch in c_core)
+            )
+            non_ascii_bytes = sum(1 for b in eval_bytes if b < 0x20 or b > 0x7E)
+            short_shape_ok = (has_b64_sym or has_mixed3) and (non_ascii_bytes >= max(3, len(eval_bytes) // 4))
+
+        short_thresh = min(6.2, max_possible_ent * (0.88 if len(eval_bytes) < 32 else 0.90))
+        if short_shape_ok and ent >= short_thresh:
             ctx_win = layer_text[max(0, cand_s_in_layer - 96) : min(len(layer_text), cand_s_in_layer + len(cand) + 96)]
             if _CIPHER_CTX_RE.search(ctx_win) or (len(orig_text) <= 512 and _CIPHER_CTX_RE.search(orig_text)):
                 layer_note = f"（经 {encoding_prefix} 剥壳后检出）" if encoding_prefix else ""
@@ -256,7 +352,7 @@ def _inspect_decoded_bytes(
                         end=root_e,
                         raw_snippet=root_snippet[:28] + "...",
                         detail=(
-                            f"检测到高熵短密文块（{len(raw_bytes)}B，字节熵={ent:.2f} bits/B，命中密文语境）"
+                            f"检测到高熵短密文块（{len(eval_bytes)}B{pad_note}，字节熵={ent:.2f} bits/B，命中密文语境）"
                             f"{layer_note}，按 Fail-Closed 阻断"
                         ),
                     )
@@ -287,6 +383,9 @@ def _inspect_candidate_token(
     if len(cand) < 12 or _UUID_RE.fullmatch(cand):
         return False
     if len(set(cand.rstrip("="))) <= 4:
+        return False
+    # Fast-skip plain lowercase/Titlecase English words (<24 chars, e.g. `photovoltaic`, `semiconductor`)
+    if len(cand) < 24 and cand.isalpha() and (cand.islower() or cand.istitle()):
         return False
 
     # 1. Hex-encoded payload FIRST (zero FP on SHA1/SHA256 because random hashes fail UTF-8 & gzip)

@@ -44,7 +44,7 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
               <span className="w-2 h-2 rounded-full bg-[#0F766E]" />
               <p className="text-[13.5px] font-semibold text-[#111827]">公网抓包探针就绪</p>
             </div>
-            <span className="font-mono text-[11px] text-[#0F766E] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded">
+            <span className="font-mono text-[12px] text-[#0F766E] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded">
               LIVE WIRETAP
             </span>
           </div>
@@ -57,19 +57,19 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
           <div className="text-[12px] font-semibold text-[#344054]">网关入站处理流水线</div>
           <ol className="space-y-2 text-[12px] text-[#475467]">
             <li className="flex items-start gap-2.5">
-              <span className="font-mono text-[11px] font-semibold text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded shrink-0">
+              <span className="font-mono text-[12px] font-semibold text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded shrink-0">
                 L0/L1
               </span>
               <span>Unicode 规范化、5 层编码防偷渡、高熵凭据与 AC 自动机工艺/客户硬检测（&lt;3 ms）</span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="font-mono text-[11px] font-semibold text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded shrink-0">
+              <span className="font-mono text-[12px] font-semibold text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded shrink-0">
                 L2
               </span>
               <span>本地 22.9 MB int8 ONNX 中文语义双库边距判决 + 公开实体白名单防误杀</span>
             </li>
             <li className="flex items-start gap-2.5">
-              <span className="font-mono text-[11px] font-semibold text-[#0F766E] bg-[#F0FDF4] border border-[#BBF7D0] px-1.5 py-0.5 rounded shrink-0">
+              <span className="font-mono text-[12px] font-semibold text-[#0F766E] bg-[#F0FDF4] border border-[#BBF7D0] px-1.5 py-0.5 rounded shrink-0">
                 SSE
               </span>
               <span>AES-256-GCM 隔离密库保形转发，流式逆运算还原并执行 0 残留锚点自检</span>

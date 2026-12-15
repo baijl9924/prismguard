@@ -1,4 +1,4 @@
-"""Stateful SSE sliding-window StreamRestorer with zero-residual integrity verification."""
+"""Stateful SSE sliding-window StreamRestorer with 1-char boundary safety & integrity verification."""
 
 from __future__ import annotations
 
@@ -7,8 +7,11 @@ from typing import Any
 
 from app.cloak.sse_restorer.numeric import _NumericRestorationMixin
 from app.cloak.sse_restorer.patterns import (
+    AFTER_CUE_TAIL_RE,
     FORMULA_TAIL_RE,
+    JSON_FENCE_LANGS,
     MATH_OP_RE,
+    MD_TABLE_TAIL_RE,
     NUM_TAIL_RE,
     PROG_FENCE_LANGS,
     UNIT_PREFIXES,
@@ -20,11 +23,18 @@ from app.cloak.sse_restorer.patterns import (
     _MAX_INLINE_CODE_HOLD,
     _MAX_URL_HOLD,
     _derive_alias_abbreviations,
+    _derive_head2_aliases,
     _is_chinese_prose_line,
 )
 from app.cloak.sse_restorer.surface import _SurfaceRestorationMixin
 from app.cloak.vault import SessionVault
 from app.schemas import RestoreTrace
+
+
+_LATEX_UNIT_TAIL_RE = re.compile(
+    r"(?P<ltail>-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:(?:\\[,;:]|\\quad)\s*)*(?:\\(?:[A-Za-z]{0,12}(?:\s*\{[^}\n]{0,12})?)?|\\[,;:]\s*|\\quad\s*))\Z"
+)
+_VERIFY_IMMUNE_AFTER_RE = r"(?![0-9.]|\s*(?:\\?[%％‰]|个百分点|百分点|倍|mm|cm|GW|MW|kW|℃|°C|nm|μm|um|sccm))"
 
 
 class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
@@ -34,6 +44,7 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
         self._in_fenced_code = False
         self._fence_lang_pending = False
         self._fence_is_prog_lang = False
+        self._fence_is_json_lang = False
         self._fence_lines_seen = 0
         self._fence_blank_run = 0
         self._in_inline_code = False
@@ -42,8 +53,14 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
 
         # Live discovered derived surface anchors: list of (scaled_val, real_val, decimals, family)
         self._derived_surface_anchors: list[tuple[float, float, int, str]] = []
-        # Rolling emitted-text tail (64 chars) so cross-chunk external-benchmark cues stay visible
+        # Rolling emitted-text tail (64 chars) so cross-chunk external-benchmark & range-hyphen cues stay visible
         self._recent_context: str = ""
+        # Tracks 2-char stems whose full pseudonym already appeared in this stream
+        self._seen_full_aliases: set[str] = set()
+        # Stateful Markdown financial table tracking across streaming chunks/lines
+        self._md_table_active: bool = False
+        self._md_table_col_units: dict[int, str] = {}
+        self._md_table_immune_cols: set[int] = set()
 
         self._abbrev_aliases: dict[str, str] = _derive_alias_abbreviations(
             vault.alias_to_entity, vault.entity_to_alias
@@ -55,9 +72,19 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
         self._aliases: list[str] = sorted(
             self._alias_lookup.keys(), key=len, reverse=True
         )
+        self._head2_lookup: dict[str, str] = _derive_head2_aliases(
+            vault.alias_to_entity, vault.entity_to_alias
+        )
+        self._head2_keys: list[str] = sorted(self._head2_lookup.keys(), key=len, reverse=True)
+        self._head2_re: re.Pattern[str] | None = (
+            re.compile("|".join(re.escape(h) for h in self._head2_keys))
+            if self._head2_keys
+            else None
+        )
+
         self._alias_prefixes: set[str] = set()
         self._max_alias_len = 0
-        for alias in self._aliases:
+        for alias in self._aliases + self._head2_keys:
             self._max_alias_len = max(self._max_alias_len, len(alias))
             for i in range(1, len(alias)):
                 self._alias_prefixes.add(alias[:i])
@@ -69,7 +96,7 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
         else:
             self._alias_re = None
 
-        # V3.1 PAPILLON symbolic slots (e.g. [[FIN_1]], [[FIN_DIFF]], [[FIN_DIFF_WAN]])
+        # V3.1/V4.0 PAPILLON symbolic slots (e.g. [[FIN_1]], [[FIN_DIFF]], [[FIN_DIFF_WAN]])
         self._sym_keys: list[str] = sorted(
             vault.symbolic_slots.keys(), key=len, reverse=True
         )
@@ -86,13 +113,12 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
         else:
             self._sym_re = None
 
-
     def _holdback_length(self, text: str) -> int:
         if not text:
             return 0
         hold = 0
 
-        # 1. Partial pseudonym prefix (NEVER chop a complete alias whose tail overlaps a prefix)
+        # 1. Partial pseudonym / FPE / head2 prefix (NEVER chop a complete alias whose tail overlaps a prefix)
         if self._max_alias_len > 1:
             complete_end = max((len(a) for a in self._aliases if text.endswith(a)), default=0)
             max_check = min(len(text), self._max_alias_len - 1)
@@ -105,6 +131,14 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                     hold = max(hold, L)
                     break
 
+        # 1.2 Hold a trailing 2-char head stem + up to 1 following char so 1/2-char SSE chunking
+        # ALWAYS exposes at least 2 following chars (e.g. `预计`, `公司`, `目前`, `的`) to HEAD2_AFTER_CONTEXT_RE!
+        if self._head2_keys and len(text) >= 2:
+            if text[-2:] in self._head2_lookup:
+                hold = max(hold, 2)
+            elif len(text) >= 3 and text[-3:-1] in self._head2_lookup:
+                hold = max(hold, 3)
+
         # 1.5. Partial PAPILLON symbolic slot prefix (e.g. "[[FIN_D")
         if self._max_sym_len > 1:
             max_check = min(len(text), self._max_sym_len - 1)
@@ -113,8 +147,26 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                     hold = max(hold, L)
                     break
 
-        # 2. Partial number or number + unit prefix (always hold whole number atomically)
+        # 2. Partial number, minus sign, currency prefix, unit prefix, or trailing `（...` external cue!
         if self.vault.active_families:
+            # 2a. Hold bare trailing `-`/`−` or prefix currency symbols (`$`, `¥`, `￥`, `€`, `HK$`, `US$`)
+            # so 1-char SSE chunks NEVER split `-` + `5.216亿元` or `$` + `12M`!
+            if text.endswith(("HK$", "US$")):
+                hold = max(hold, 3)
+            elif text.endswith(("-HK$", "-US$")):
+                hold = max(hold, 4)
+            elif text.endswith(("-$", "-¥", "-￥", "-€")):
+                hold = max(hold, 2)
+            elif text.endswith(("-", "−", "$", "¥", "￥", "€")):
+                hold = max(hold, 1)
+
+            # 2b. Hold trailing numeric+unit + optional unclosed parenthetical `（`/`(` up to 24 chars
+            # so 1-char chunking NEVER breaks EXTERNAL_AFTER_CUE_RE (`0.70元/W（行业均值）`)!
+            am = AFTER_CUE_TAIL_RE.search(text)
+            if am:
+                hold = max(hold, len(am.group("tail")))
+
+            # 2c. Hold trailing partial number or number + unit prefix
             m = NUM_TAIL_RE.search(text)
             if m:
                 tail = m.group("tail")
@@ -122,7 +174,20 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                 if suffix == "" or suffix in UNIT_PREFIXES:
                     hold = max(hold, len(tail))
 
-            # 3. Hold active incomplete arithmetic formula clause (e.g., "256 − 204.80 = 51.")
+            # 2d. Hold trailing LaTeX unit wrapper (`32.60\text{亿`)
+            if "\\" in text[-32:]:
+                lm = _LATEX_UNIT_TAIL_RE.search(text)
+                if lm:
+                    hold = max(hold, len(lm.group("ltail")))
+
+            # 2e. Hold incomplete Markdown table line (`| 指标 | 163.00`) until `\n`
+            tm = MD_TABLE_TAIL_RE.search(text)
+            if tm:
+                ttail = tm.group("ttail")
+                if len(ttail) < 240:
+                    hold = max(hold, len(ttail))
+
+            # 3. Hold active incomplete arithmetic/LaTeX formula clause (up to 160 chars)
             fm = FORMULA_TAIL_RE.search(text)
             if fm:
                 ftail = fm.group("ftail")
@@ -173,6 +238,8 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                     hold = max(hold, L)
                     break
         if allow_numeric and self.vault.active_families:
+            if text.endswith(("-", "−")):
+                hold = max(hold, 1)
             m = NUM_TAIL_RE.search(text)
             if m:
                 tail = m.group("tail")
@@ -185,11 +252,11 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             hold = max(hold, 1)
         return hold
 
-
     def _reset_fence_state(self) -> None:
         self._in_fenced_code = False
         self._fence_lang_pending = False
         self._fence_is_prog_lang = False
+        self._fence_is_json_lang = False
         self._fence_lines_seen = 0
         self._fence_blank_run = 0
 
@@ -231,10 +298,12 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                             return "".join(out), traces
                         self._fence_lang_pending = False
                         self._fence_is_prog_lang = False
+                        self._fence_is_json_lang = False
                     else:
                         lang_line = s[i:nl].strip().lower()
                         lang_tok = lang_line.split()[0] if lang_line else ""
                         self._fence_is_prog_lang = lang_tok in PROG_FENCE_LANGS
+                        self._fence_is_json_lang = lang_tok in JSON_FENCE_LANGS
                         out.append(s[i : nl + 1])
                         self._fence_lang_pending = False
                         self._fence_lines_seen = 0
@@ -244,12 +313,17 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                         continue
 
                 allow_num = not self._fence_is_prog_lang
+                allow_json_bare = self._fence_is_json_lang
                 close_idx = s.find("```", i)
                 nl_idx = s.find("\n", i)
 
-                # Case 1: Closing fence appears on the current line (before any newline)
+                # Case 1: Closing fence appears on the current line
                 if close_idx != -1 and (nl_idx == -1 or close_idx < nl_idx):
-                    restored, tr = self._restore_code_segment(s[i:close_idx], allow_numeric=allow_num)
+                    restored, tr = self._restore_code_segment(
+                        s[i:close_idx],
+                        allow_numeric=allow_num,
+                        allow_json_bare=allow_json_bare,
+                    )
                     out.append(restored)
                     out.append("```")
                     traces.extend(tr)
@@ -262,13 +336,16 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                 # Case 2: Complete line inside fenced code block
                 if nl_idx != -1:
                     line_seg = s[i : nl_idx + 1]
-                    # Unclosed-fence circuit breaker: double blank line followed by natural Chinese prose
                     if self._fence_blank_run >= 2 and _is_chinese_prose_line(line_seg):
                         self._reset_fence_state()
                         plain_start = i
                         continue
 
-                    restored, tr = self._restore_code_segment(line_seg, allow_numeric=allow_num)
+                    restored, tr = self._restore_code_segment(
+                        line_seg,
+                        allow_numeric=allow_num,
+                        allow_json_bare=allow_json_bare,
+                    )
                     out.append(restored)
                     traces.extend(tr)
                     self._fence_lines_seen += 1
@@ -278,7 +355,6 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                         self._fence_blank_run = 0
                     i = nl_idx + 1
                     plain_start = i
-                    # Unclosed-fence line-count circuit breaker (> 120 lines)
                     if self._fence_lines_seen >= _MAX_FENCE_LINES:
                         self._reset_fence_state()
                     continue
@@ -290,21 +366,28 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                         self._reset_fence_state()
                         restored, tr = self._restore_plain_segment(rem_code)
                     else:
-                        restored, tr = self._restore_code_segment(rem_code, allow_numeric=allow_num)
+                        restored, tr = self._restore_code_segment(
+                            rem_code,
+                            allow_numeric=allow_num,
+                            allow_json_bare=allow_json_bare,
+                        )
                     out.append(restored)
                     traces.extend(tr)
                     self._buf = ""
                     return "".join(out), traces
 
                 if len(rem_code) <= _MAX_FENCE_LINE_HOLD:
-                    # Wait for newline or closing fence so blank-run / prose detection works at any chunk size
                     self._buf = rem_code
                     return "".join(out), traces
 
                 hold = self._code_holdback_length(rem_code, allow_numeric=allow_num)
                 cut = n - hold
                 if cut > i:
-                    restored, tr = self._restore_code_segment(s[i:cut], allow_numeric=allow_num)
+                    restored, tr = self._restore_code_segment(
+                        s[i:cut],
+                        allow_numeric=allow_num,
+                        allow_json_bare=allow_json_bare,
+                    )
                     out.append(restored)
                     traces.extend(tr)
                 self._buf = s[cut:]
@@ -313,7 +396,6 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             if self._in_inline_code:
                 bt_idx = s.find("`", i)
                 nl_idx = s.find("\n", i)
-                # Terminate inline code span on newline so an unpaired backtick NEVER poisons subsequent lines!
                 if nl_idx != -1 and (bt_idx == -1 or nl_idx < bt_idx):
                     restored, tr = self._restore_plain_segment(s[i : nl_idx + 1])
                     out.append(restored)
@@ -339,7 +421,6 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                     plain_start = i
                     continue
                 if final:
-                    # Unpaired backtick reaching end of stream: treat tail as plain text so nothing is lost
                     restored, tr = self._restore_plain_segment(s[i:])
                     out.append(restored)
                     traces.extend(tr)
@@ -384,7 +465,6 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                         continue
                     self._buf = ""
                     return "".join(out), traces
-                # Safety cap against unbounded URL buffering without delimiters
                 if len(self._url_buf) > _MAX_URL_HOLD:
                     restored_url, url_tr = self._restore_url(self._url_buf)
                     out.append(restored_url)
@@ -400,6 +480,7 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                 self._in_fenced_code = True
                 self._fence_lang_pending = True
                 self._fence_is_prog_lang = False
+                self._fence_is_json_lang = False
                 self._fence_lines_seen = 0
                 self._fence_blank_run = 0
                 i += 3
@@ -453,14 +534,21 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
         return self._process_stateful(final=True)
 
     def verify_restoration_integrity(self, restored_text: str) -> dict[str, Any]:
-        """Post-stream integrity verifier: ensures zero cloaked entity aliases, symbolic slots,
-        or distinct scaled input anchors remain un-restored in the final output."""
+        """Post-stream integrity verifier: ensures zero cloaked entity aliases, FPE tokens,
+        symbolic slots, or distinct scaled input anchors remain un-restored in the final output.
+
+        V4.0 fixes:
+        - Checks comma-formatted (`1,630`, `1,630.00`) AND 1-decimal unit-bearing roundings (`195.1亿元`)
+          to eliminate false negatives.
+        - Excludes immune suffixes (`%`, `％`, `个百分点`, `倍`, `mm`, `GW`, `℃`, `nm`) on bare numeric
+          matches to eliminate false positives.
+        """
         residual: list[str] = []
         checked = 0
         if not restored_text:
             return {"verified": True, "residual_tokens": [], "checked_anchors": 0}
 
-        # 1. Entity aliases AND unambiguous LLM abbreviation stems must never linger in restored text
+        # 1. Entity aliases, FPE tokens & >=4-char abbreviations must never linger in restored text
         for alias, real in self._alias_lookup.items():
             if not alias or alias == real:
                 continue
@@ -474,31 +562,71 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             if slot in restored_text:
                 residual.append(slot)
 
-        # 3. Distinct scaled numeric anchors (both full surface with unit AND bare high-precision decimal)
+        # 3. Distinct scaled numeric anchors (unit-bearing with commas/1-dec + bare high-precision excluding %)
         seen_surfaces: set[str] = set()
+        orig_displays_set: set[str] = set()
+        for a in self.vault.numeric_anchors:
+            orig_displays_set.add(f"{a.orig_display:.{a.orig_decimals}f}")
+            orig_displays_set.add(f"{a.orig_display:g}")
+
         for anc in self.vault.numeric_anchors:
             sd = anc.scaled_display
             if abs(sd - anc.orig_display) < 1e-4:
                 continue
-            cand_nums = []
-            for fmt in (f"{sd:.4f}".rstrip("0").rstrip("."), f"{sd:.3f}".rstrip("0").rstrip("."), f"{sd:.2f}"):
+            cand_nums: list[str] = []
+            for fmt in (
+                f"{sd:.4f}".rstrip("0").rstrip("."),
+                f"{sd:.3f}".rstrip("0").rstrip("."),
+                f"{sd:.2f}",
+                f"{sd:.1f}",
+            ):
                 if fmt and fmt not in cand_nums:
                     cand_nums.append(fmt)
+            # Add comma-formatted variants for >= 1,000 values (eliminates comma false negatives!)
+            if abs(sd) >= 1000.0:
+                for cfmt in (
+                    f"{sd:,.2f}",
+                    f"{sd:,.1f}",
+                    f"{sd:,.0f}" if abs(sd - round(sd)) < 1e-3 else "",
+                ):
+                    if cfmt and cfmt not in cand_nums:
+                        cand_nums.append(cfmt)
+
             primary_surf = f"{cand_nums[0]}{anc.unit}"
             if primary_surf in seen_surfaces:
                 continue
             seen_surfaces.add(primary_surf)
             checked += 1
             hit_tok: str | None = None
+            unit_clean = anc.unit.lstrip("$¥￥€HKUS") if anc.unit else ""
+            is_prefix_u = bool(anc.unit and anc.unit[0] in "$¥￥€H" and anc.unit != unit_clean)
+
             for num_s in cand_nums:
-                if anc.unit and f"{num_s}{anc.unit}" in restored_text:
-                    hit_tok = f"{num_s}{anc.unit}"
-                    break
-                if "." in num_s and len(num_s) >= 4:
-                    orig_s = f"{anc.orig_display:.{anc.orig_decimals}f}"
-                    if num_s != orig_s and re.search(rf"(?<![0-9.]){re.escape(num_s)}(?![0-9.])", restored_text):
-                        hit_tok = num_s
-                        break
+                if anc.unit:
+                    if is_prefix_u:
+                        sym = anc.unit[: len(anc.unit) - len(unit_clean)]
+                        surf = f"{sym}{num_s}{unit_clean}"
+                        if surf in restored_text:
+                            hit_tok = surf
+                            break
+                    else:
+                        # Check both tight (`195.1亿元`) and single-spaced (`195.1 亿元`) unit-bearing surfaces
+                        if f"{num_s}{anc.unit}" in restored_text:
+                            hit_tok = f"{num_s}{anc.unit}"
+                            break
+                        if f"{num_s} {anc.unit}" in restored_text:
+                            hit_tok = f"{num_s} {anc.unit}"
+                            break
+                # Bare decimal check (skip 1-decimal short forms and skip immune `%`/`个百分点`/units!)
+                raw_no_comma = num_s.replace(",", "")
+                if "." in raw_no_comma and len(raw_no_comma) >= 4 and len(raw_no_comma.split(".")[1]) >= 2:
+                    if raw_no_comma not in orig_displays_set:
+                        if re.search(
+                            rf"(?<![0-9.,]){re.escape(num_s)}{_VERIFY_IMMUNE_AFTER_RE}",
+                            restored_text,
+                        ):
+                            hit_tok = num_s
+                            break
             if hit_tok is not None:
                 residual.append(hit_tok)
 
@@ -507,4 +635,3 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             "residual_tokens": residual[:10],
             "checked_anchors": checked,
         }
-

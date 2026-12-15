@@ -68,8 +68,10 @@ function getTraceKindLabel(kind: RestoreTrace['kind']): string {
   switch (kind) {
     case 'symbolic_slot':
       return 'PAPILLON 粗量级符号委派回填（0精确金额出境）'
+    case 'fpe':
+      return 'Prϵϵmpt 格式保持加密（FPE）双射还原'
     case 'derived_numeric':
-      return '派生数值流式逆还原'
+      return '派生数值流式逆还原（含可证误差上界）'
     case 'external_unscaled_warning':
       return '外部基准常量保护（未逆除 k）'
     case 'exact_anchor':
@@ -389,7 +391,7 @@ function renderInlineWithTraces(
     const isLinked = Boolean(ctx.activeOriginal && part === ctx.activeOriginal)
     const isWarning = tr.kind === 'external_unscaled_warning'
     const isEntity = tr.kind === 'entity'
-    const isSymbolic = tr.kind === 'symbolic_slot'
+    const isSymbolic = tr.kind === 'symbolic_slot' || tr.kind === 'fpe'
     const tokenCls = isLinked
       ? 'bg-[#EFF4FF] text-[#111827] border-b-2 border-[#1B4FD8] px-1 rounded-[2px] font-semibold'
       : isWarning
@@ -425,6 +427,11 @@ function renderInlineWithTraces(
           <span className="block font-mono text-[12px] font-medium text-[#111827] leading-snug break-all tabular-nums">
             {tr.formula || `${tr.cloaked_text} → ${tr.restored_text}`}
           </span>
+          {typeof tr.error_bound === 'number' && Number.isFinite(tr.error_bound) && (
+            <span className="block font-mono text-[12px] text-[#0F766E] mt-1 tabular-nums">
+              可证舍入误差上界 ≤ ±{tr.error_bound.toFixed(4)}
+            </span>
+          )}
         </span>
       </span>
     )

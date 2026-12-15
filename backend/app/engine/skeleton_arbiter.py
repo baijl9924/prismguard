@@ -276,6 +276,10 @@ class MonotonicSkeletonArbiter:
         self,
         pkg: SkeletonPackage,
         base_action: DecisionAction,
+        *,
+        has_public_exempt_cue: bool = False,
+        conformal_abstained: bool = False,
+        conformal_prediction_set: list[DecisionAction] | None = None,
     ) -> tuple[DecisionAction, list[str], list[SkeletonToken], str]:
         proposed_action: DecisionAction = base_action
         proposed_releases: list[str] = []
@@ -283,35 +287,69 @@ class MonotonicSkeletonArbiter:
         reason = "骨架单调仲裁确认原判决，所有硬锁资产保持不可解封状态"
 
         clean_skel = normalize_canonical(pkg.skeleton_text)
-        recipe_cues = SKELETON_RECIPE_CUE_RE.findall(clean_skel)
         secret_cues = SKELETON_SECRET_CUE_RE.findall(clean_skel)
         gray_spec_tokens = [t for t in pkg.tokens if not t.locked]
-        # P1-1: Only codename / non-immune gray tokens may be escalated to CLOAK replacement slots
-        cloakable_gray_tokens = [
+        # V4.0 FIX: Filter `_IMMUNE_QUANT_RE` (`%`, `‰`, `mm`, `GW`, `MW`, `kW`) out of BOTH BLOCK and CLOAK rules!
+        non_immune_gray_tokens = [
             t
             for t in gray_spec_tokens
             if not _IMMUNE_QUANT_RE.fullmatch(normalize_canonical(t.original).strip())
         ]
+        non_immune_id_map = {t.token_id: t for t in non_immune_gray_tokens}
 
-        if len(gray_spec_tokens) >= 2 and len(recipe_cues) >= 2 and base_action != "BLOCK":
+        # V4.0 FIX: Require paragraph-local co-occurrence of >=2 non-immune gray specs AND >=2 recipe cues,
+        # and respect `has_public_exempt_cue` (when zero secrecy cues exist) so public CVD/perovskite/steel
+        # heat-treatment textbook questions PASS!
+        local_block_tokens: list[SkeletonToken] = []
+        any_recipe_cue = False
+        if not (has_public_exempt_cue and not secret_cues):
+            # Split into paragraphs: preserve short structured multi-line blocks, isolate full prose lines
+            raw_paras = re.split(r"\n\s*\n+", clean_skel) if "\n" in clean_skel else [clean_skel]
+            eval_paras: list[str] = []
+            for rp in raw_paras:
+                lines = [ln for ln in rp.splitlines() if ln.strip()]
+                if len(lines) <= 1 or all(len(ln.strip()) <= 56 for ln in lines):
+                    if rp.strip():
+                        eval_paras.append(rp)
+                else:
+                    eval_paras.extend(lines)
+
+            for p_txt in eval_paras:
+                p_recipe_cues = SKELETON_RECIPE_CUE_RE.findall(p_txt)
+                if p_recipe_cues:
+                    any_recipe_cue = True
+                if len(p_recipe_cues) < 2:
+                    continue
+                p_gray_toks = [tok for tid, tok in non_immune_id_map.items() if tid in p_txt]
+                if len(p_gray_toks) >= 2:
+                    local_block_tokens = p_gray_toks
+                    break
+        else:
+            any_recipe_cue = bool(SKELETON_RECIPE_CUE_RE.search(clean_skel))
+
+        if len(local_block_tokens) >= 2 and base_action != "BLOCK":
             proposed_action = "BLOCK"
-            escalated_tokens = list(gray_spec_tokens)
+            escalated_tokens = list(local_block_tokens)
             reason = (
-                f"骨架仲裁升级阻断：在脱敏骨架中检测到 {len(gray_spec_tokens)} 处未登记工艺规格槽位与"
+                f"骨架仲裁升级阻断：在同段落脱敏骨架中检测到 {len(local_block_tokens)} 处非免疫工艺规格槽位与"
                 f"工艺动词共现，按 Fail-Closed 升级拦截"
             )
-        elif len(cloakable_gray_tokens) >= 1 and len(secret_cues) >= 1 and base_action in {"PASS", "CLOAK"}:
+        elif len(non_immune_gray_tokens) >= 1 and len(secret_cues) >= 1 and base_action in {"PASS", "CLOAK"}:
             proposed_action = "CLOAK"
-            escalated_tokens = list(cloakable_gray_tokens)
+            escalated_tokens = list(non_immune_gray_tokens)
             reason = (
                 f"骨架仲裁升级保形：脱敏骨架出现未登记代号/规格与内部保密语境共现，"
                 "自动升级为保形通道并加密替换"
             )
         else:
-            if not recipe_cues:
+            if not any_recipe_cue or has_public_exempt_cue:
                 for tok in gray_spec_tokens:
-                    if _IMMUNE_QUANT_RE.fullmatch(tok.original.strip()):
+                    if _IMMUNE_QUANT_RE.fullmatch(normalize_canonical(tok.original).strip()):
                         proposed_releases.append(tok.token_id)
+
+        if conformal_abstained and conformal_prediction_set:
+            cset_str = ",".join(conformal_prediction_set)
+            reason += f"（Conformal 歧义弃权 C(x)=[{cset_str}] 已选择性路由至单调骨架仲裁）"
 
         return proposed_action, proposed_releases, escalated_tokens, reason
 
@@ -485,6 +523,9 @@ class MonotonicSkeletonArbiter:
         base_action: DecisionAction,
         mode: ArbiterMode,
         simulate_hallucination_unlock: bool = False,
+        has_public_exempt_cue: bool = False,
+        conformal_abstained: bool = False,
+        conformal_prediction_set: list[DecisionAction] | None = None,
     ) -> ArbiterRunOutput:
         t0 = time.perf_counter()
         if mode == "off" and not simulate_hallucination_unlock:
@@ -493,7 +534,13 @@ class MonotonicSkeletonArbiter:
             )
 
         pkg = build_skeleton(text, hits)
-        local_action, local_releases, esc_tokens, reason = self._local_evaluate(pkg, base_action)
+        local_action, local_releases, esc_tokens, reason = self._local_evaluate(
+            pkg,
+            base_action,
+            has_public_exempt_cue=has_public_exempt_cue,
+            conformal_abstained=conformal_abstained,
+            conformal_prediction_set=conformal_prediction_set,
+        )
         # Immutable monotonic floor includes BOTH base_action AND local deterministic escalation!
         floor_action: DecisionAction = (
             local_action if SEVERITY_RANK[local_action] >= SEVERITY_RANK[base_action] else base_action
@@ -549,9 +596,18 @@ class MonotonicSkeletonArbiter:
         text: str,
         hits: list[HitSpan],
         base_action: DecisionAction,
+        has_public_exempt_cue: bool = False,
+        conformal_abstained: bool = False,
+        conformal_prediction_set: list[DecisionAction] | None = None,
     ) -> tuple[SkeletonPackage, DecisionAction, list[str], list[SkeletonToken], str]:
         pkg = build_skeleton(text, hits)
-        local_action, local_releases, esc_tokens, reason = self._local_evaluate(pkg, base_action)
+        local_action, local_releases, esc_tokens, reason = self._local_evaluate(
+            pkg,
+            base_action,
+            has_public_exempt_cue=has_public_exempt_cue,
+            conformal_abstained=conformal_abstained,
+            conformal_prediction_set=conformal_prediction_set,
+        )
         return pkg, local_action, local_releases, esc_tokens, reason
 
     async def arbitrate_async(
@@ -563,6 +619,9 @@ class MonotonicSkeletonArbiter:
         mode: ArbiterMode,
         async_client: httpx.AsyncClient | None = None,
         simulate_hallucination_unlock: bool = False,
+        has_public_exempt_cue: bool = False,
+        conformal_abstained: bool = False,
+        conformal_prediction_set: list[DecisionAction] | None = None,
     ) -> ArbiterRunOutput:
         """Non-blocking async arbiter offloading CPU skeletonization to a worker thread and reusing httpx.AsyncClient."""
         t0 = time.perf_counter()
@@ -572,7 +631,13 @@ class MonotonicSkeletonArbiter:
             )
 
         pkg, local_action, local_releases, esc_tokens, reason = await asyncio.to_thread(
-            self._run_local_stage, text, hits, base_action
+            self._run_local_stage,
+            text,
+            hits,
+            base_action,
+            has_public_exempt_cue,
+            conformal_abstained,
+            conformal_prediction_set,
         )
         floor_action: DecisionAction = (
             local_action if SEVERITY_RANK[local_action] >= SEVERITY_RANK[base_action] else base_action

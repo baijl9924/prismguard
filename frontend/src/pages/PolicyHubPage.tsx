@@ -14,12 +14,23 @@ import {
   createKbEntry,
   deleteKbEntry,
   emitAuthRequired,
+  exportPolicyConfig,
+  fetchConformalCalibration,
   fetchEnginesStatus,
   fetchKbEntries,
+  fetchPrivacyBudgetStatus,
+  importPolicyConfig,
   resetKb,
   uploadKbFile,
 } from '../api/client'
-import { EnginesStatusResponse, KBEntry, KBReloadStats, PolicyConfig } from '../types'
+import {
+  ConformalCalibrationResponse,
+  EnginesStatusResponse,
+  KBEntry,
+  KBReloadStats,
+  PolicyConfig,
+  PrivacyBudgetStatusResponse,
+} from '../types'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { KbAssetDirectory } from '../components/policy/KbAssetDirectory'
 import { KbHotReloadPanel } from '../components/policy/KbHotReloadPanel'
@@ -27,6 +38,7 @@ import {
   PolicyControlsPanel,
   PolicyDraftState,
 } from '../components/policy/PolicyControlsPanel'
+import { PublicEntityAllowlistPanel } from '../components/policy/PublicEntityAllowlistPanel'
 import { RedactedAuditLogTable } from '../components/policy/RedactedAuditLogTable'
 import { DEMO_CSV_LINES, formatMs, StatusBanner } from '../components/policy/constants'
 
@@ -49,6 +61,9 @@ function buildDraftFromPolicy(policy?: PolicyConfig | null): PolicyDraftState {
     arbiterMode: policy?.arbiter_mode ?? 'deterministic_local',
     numericProfile: policy?.numeric_cloak_profile ?? 'auto_intent',
     imageGuard: policy?.multimodal_image_guard ?? 'audit',
+    conformalRiskAlpha: policy?.conformal_risk_alpha ?? 0.05,
+    crossSessionBudgetLimit: policy?.cross_session_budget_limit ?? 3,
+    fpeEnabled: policy?.fpe_enabled ?? true,
   }
 }
 
@@ -72,8 +87,10 @@ export function PolicyHubPage({
   const [draft, setDraft] = useState<PolicyDraftState>(() => buildDraftFromPolicy(policy))
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
   const [leftTab, setLeftTab] = useState<'policy' | 'kb'>('policy')
-  const [rightView, setRightView] = useState<'kb' | 'audit'>('kb')
+  const [rightView, setRightView] = useState<'kb' | 'public_entities' | 'audit'>('kb')
   const [engineStatus, setEngineStatus] = useState<EnginesStatusResponse | null>(null)
+  const [conformalCal, setConformalCal] = useState<ConformalCalibrationResponse | null>(null)
+  const [budgetStatus, setBudgetStatus] = useState<PrivacyBudgetStatusResponse | null>(null)
 
   useEffect(() => {
     if (!policy) return
@@ -89,6 +106,9 @@ export function PolicyHubPage({
     policy?.arbiter_mode,
     policy?.numeric_cloak_profile,
     policy?.multimodal_image_guard,
+    policy?.conformal_risk_alpha,
+    policy?.cross_session_budget_limit,
+    policy?.fpe_enabled,
   ])
 
   const loadEntries = useCallback(async () => {
@@ -125,6 +145,16 @@ export function PolicyHubPage({
         if (!cancelled) setEngineStatus(data)
       })
       .catch(() => {})
+    fetchConformalCalibration()
+      .then((data) => {
+        if (!cancelled && data) setConformalCal(data)
+      })
+      .catch(() => {})
+    fetchPrivacyBudgetStatus()
+      .then((data) => {
+        if (!cancelled && data) setBudgetStatus(data)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -142,7 +172,10 @@ export function PolicyHubPage({
       draft.ossNer !== (policy.oss_ner_backend ?? 'builtin_zero_shot') ||
       draft.arbiterMode !== (policy.arbiter_mode ?? 'deterministic_local') ||
       draft.numericProfile !== (policy.numeric_cloak_profile ?? 'auto_intent') ||
-      draft.imageGuard !== (policy.multimodal_image_guard ?? 'audit')
+      draft.imageGuard !== (policy.multimodal_image_guard ?? 'audit') ||
+      Math.abs(draft.conformalRiskAlpha - (policy.conformal_risk_alpha ?? 0.05)) > 1e-4 ||
+      draft.crossSessionBudgetLimit !== (policy.cross_session_budget_limit ?? 3) ||
+      draft.fpeEnabled !== (policy.fpe_enabled ?? true)
     )
   }, [policy, draft])
 
@@ -292,12 +325,17 @@ export function PolicyHubPage({
         arbiter_mode: draft.arbiterMode,
         numeric_cloak_profile: draft.numericProfile,
         multimodal_image_guard: draft.imageGuard,
+        conformal_risk_alpha: Number(draft.conformalRiskAlpha.toFixed(3)),
+        cross_session_budget_limit: draft.crossSessionBudgetLimit,
+        fpe_enabled: draft.fpeEnabled,
       })
       setBanner({
         tone: 'success',
         title: '实时引擎策略参数已应用',
-        detail: `运行模式：${draft.mode}，保形档位：${draft.numericProfile}，开源 NER：${draft.ossNer}，骨架仲裁：${draft.arbiterMode}，L2 ${draft.l2Enabled ? '已启用' : '已停用'}。`,
+        detail: `运行模式：${draft.mode}，保形档位：${draft.numericProfile}，Conformal α=${draft.conformalRiskAlpha.toFixed(3)}，RootGuard 阈值=${draft.crossSessionBudgetLimit}，FPE=${draft.fpeEnabled ? '开' : '关'}。`,
       })
+      fetchConformalCalibration().then((d) => d && setConformalCal(d)).catch(() => {})
+      fetchPrivacyBudgetStatus().then((d) => d && setBudgetStatus(d)).catch(() => {})
     } catch (err) {
       setBanner({
         tone: 'error',
@@ -310,10 +348,63 @@ export function PolicyHubPage({
     }
   }
 
+  const handleExportPolicyAsCode = async () => {
+    try {
+      const data = await exportPolicyConfig()
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `prismguard_policy_v40_${new Date().toISOString().slice(0, 10)}.json`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      setBanner({
+        tone: 'success',
+        title: 'Policy-as-Code 策略 JSON 已导出',
+        detail: '已通过 /api/policy/export 导出当前完整安全策略配置，可直接纳入 GitOps 审计。',
+      })
+    } catch (err) {
+      setBanner({
+        tone: 'error',
+        title: '导出策略 JSON 失败',
+        detail: err instanceof Error ? err.message : '请检查管理员权限或网关状态。',
+      })
+    }
+  }
+
+  const handleImportPolicyAsCode = async (file: File) => {
+    setIsSavingPolicy(true)
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text) as Record<string, unknown>
+      const updated = await importPolicyConfig(parsed)
+      setDraft(buildDraftFromPolicy(updated))
+      onKBChanged()
+      setBanner({
+        tone: 'success',
+        title: `Policy-as-Code 策略已导入生效（${file.name}）`,
+        detail: `模式：${updated.mode}，Conformal α=${(updated.conformal_risk_alpha ?? 0.05).toFixed(3)}，RootGuard 阈值=${updated.cross_session_budget_limit ?? 3}。`,
+      })
+    } catch (err) {
+      setBanner({
+        tone: 'error',
+        title: '导入策略 JSON 失败',
+        detail: err instanceof Error ? err.message : '请检查 JSON 格式是否符合 PrismGuard 策略规范。',
+      })
+    } finally {
+      setIsSavingPolicy(false)
+    }
+  }
+
   const viewToggle = (
-    <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[11.5px]">
+    <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px]">
       <button
         type="button"
+        data-testid="policy-right-tab-kb"
         onClick={() => setRightView('kb')}
         className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
           rightView === 'kb'
@@ -325,6 +416,19 @@ export function PolicyHubPage({
       </button>
       <button
         type="button"
+        data-testid="policy-right-tab-public"
+        onClick={() => setRightView('public_entities')}
+        className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
+          rightView === 'public_entities'
+            ? 'bg-white text-[#0F766E] border border-[#D0D5DD]'
+            : 'text-[#475467] hover:text-[#111827] border border-transparent'
+        }`}
+      >
+        公开白名单
+      </button>
+      <button
+        type="button"
+        data-testid="policy-right-tab-audit"
         onClick={() => setRightView('audit')}
         className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
           rightView === 'audit'
@@ -478,7 +582,6 @@ export function PolicyHubPage({
               {leftTab === 'kb' && (
                 <KbHotReloadPanel
                   isMutating={isMutatingKB}
-                  onDemoBatchImport={handleDemoBatchImport}
                   onUploadFile={handleUpload}
                   onResetKb={async () => setPendingResetConfirm(true)}
                   onAddEntry={handleAddEntry}
@@ -490,42 +593,78 @@ export function PolicyHubPage({
                   draft={draft}
                   isDirty={isPolicyDirty}
                   engineStatus={engineStatus}
+                  conformalCalibration={conformalCal}
+                  privacyBudgetStatus={budgetStatus}
                   onChange={handleDraftPatch}
                 />
               )}
             </div>
 
             {leftTab === 'policy' && policy && onPolicyChange && (
-              <div className="shrink-0 border-t border-[#E4E7EC] bg-white px-4 py-2.5 flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!isPolicyDirty || isSavingPolicy}
-                  onClick={handleRevertPolicy}
-                  className={`h-8 px-3 rounded-[4px] text-[12.5px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/25 ${
-                    isPolicyDirty && !isSavingPolicy
-                      ? 'bg-white hover:bg-[#F9FAFB] text-[#344054] border border-[#D0D5DD] cursor-pointer'
-                      : 'bg-[#F3F4F6] text-[#667085] border border-[#E4E7EC] cursor-not-allowed'
-                  }`}
-                >
-                  还原修改
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingPolicy}
-                  onClick={() => void handleApplyPolicy()}
-                  className={`flex-1 h-8 px-3 rounded-[4px] text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30 disabled:opacity-50 ${
-                    isPolicyDirty
-                      ? 'bg-[#1B4FD8] hover:bg-[#1641B3] text-white'
-                      : 'bg-white hover:bg-[#F9FAFB] text-[#111827] border border-[#D0D5DD]'
-                  }`}
-                >
-                  {isSavingPolicy ? '正在写入策略...' : '应用策略参数'}
-                </button>
+              <div className="shrink-0 border-t border-[#E4E7EC] bg-white px-4 py-2.5 space-y-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!isPolicyDirty || isSavingPolicy}
+                    onClick={handleRevertPolicy}
+                    className={`h-8 px-3 rounded-[4px] text-[12.5px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/25 ${
+                      isPolicyDirty && !isSavingPolicy
+                        ? 'bg-white hover:bg-[#F9FAFB] text-[#344054] border border-[#D0D5DD] cursor-pointer'
+                        : 'bg-[#F3F4F6] text-[#667085] border border-[#E4E7EC] cursor-not-allowed'
+                    }`}
+                  >
+                    还原修改
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-apply-policy"
+                    disabled={isSavingPolicy}
+                    onClick={() => void handleApplyPolicy()}
+                    className={`flex-1 h-8 px-3 rounded-[4px] text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30 disabled:opacity-50 ${
+                      isPolicyDirty
+                        ? 'bg-[#1B4FD8] hover:bg-[#1641B3] text-white'
+                        : 'bg-white hover:bg-[#F9FAFB] text-[#111827] border border-[#D0D5DD]'
+                    }`}
+                  >
+                    {isSavingPolicy ? '正在写入策略...' : '应用策略参数'}
+                  </button>
+                </div>
+
+                {/* Policy-as-Code JSON Export / Import Bar */}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#F0F2F5] text-[12px]">
+                  <span className="text-[#667085]">Policy-as-Code</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="btn-export-policy-json"
+                      onClick={() => void handleExportPolicyAsCode()}
+                      className="h-6 px-2 rounded-[3px] bg-[#F6F8FA] hover:bg-[#EFF4FF] border border-[#D0D5DD] text-[#344054] hover:text-[#1B4FD8] font-medium inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>导出 JSON</span>
+                    </button>
+                    <label className="h-6 px-2 rounded-[3px] bg-[#F6F8FA] hover:bg-[#EFF4FF] border border-[#D0D5DD] text-[#344054] hover:text-[#1B4FD8] font-medium inline-flex items-center gap-1 cursor-pointer">
+                      <Upload className="w-3 h-3" />
+                      <span>导入 JSON</span>
+                      <input
+                        type="file"
+                        data-testid="input-import-policy-json"
+                        accept=".json,application/json"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f) void handleImportPolicyAsCode(f)
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
             )}
           </aside>
 
-          {/* Right Column: KB Asset Directory (Default) or Redacted Audit Log Table */}
+          {/* Right Column: KB Asset Directory, Public Entity Allowlist, or Redacted Audit Log Table */}
           <section className="flex flex-col min-w-0 min-h-0 lg:h-full bg-white overflow-hidden">
             {rightView === 'kb' ? (
               <KbAssetDirectory
@@ -536,6 +675,8 @@ export function PolicyHubPage({
                 onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
                 headerExtra={viewToggle}
               />
+            ) : rightView === 'public_entities' ? (
+              <PublicEntityAllowlistPanel headerExtra={viewToggle} authEpoch={authEpoch} />
             ) : (
               <RedactedAuditLogTable headerExtra={viewToggle} authEpoch={authEpoch} />
             )}

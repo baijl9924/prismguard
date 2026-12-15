@@ -30,11 +30,14 @@ from app.routes.proxy_helpers import (
     _safe_int,
     apply_shadow_mode,
     audit_record_safe,
+    detect_encrypted_document_in_messages,
     detect_forged_image_in_messages,
     extract_openai_extra_params,
     make_tool_call_restorer,
     resolve_upstream_model,
     restore_tool_calls,
+    restore_tool_name,
+    sanitize_session_id_header,
 )
 from app.routes.security import (
     enforce_rate_limit,
@@ -105,6 +108,7 @@ async def openai_chat_completions(request: Request):
     extra_params = extract_openai_extra_params(body)
 
     session_id = _derive_conversation_session_id(request, messages, fallback_prefix="s")
+    safe_session_hdr = sanitize_session_id_header(session_id)
     eff_mode = resolve_effective_mode(request, request.headers.get("x-prismguard-mode"), pol.mode)
     num_prof_hdr = request.headers.get("x-prismguard-numeric-profile")
     eff_num_profile: NumericCloakProfile = (
@@ -116,11 +120,56 @@ async def openai_chat_completions(request: Request):
     eff_img_guard = resolve_effective_image_guard(
         request, request.headers.get("x-prismguard-image-guard"), pol.multimodal_image_guard
     )
-    multimodal_img_count = _count_multimodal_images(messages)
+    multimodal_img_count = await asyncio.to_thread(_count_multimodal_images, messages)
     shadow_would_override = ""
 
-    # P0 Forged image check (blocks fake GIF89a/PNG magic headers & appended smuggling payloads)
-    forged_img_reason = detect_forged_image_in_messages(messages)
+    # P0 Encrypted PDF/document check inside OpenAI `file` blocks
+    enc_doc_reason = await asyncio.to_thread(detect_encrypted_document_in_messages, messages)
+    if enc_doc_reason:
+        if eff_mode == "shadow":
+            shadow_would_override = "BLOCK"
+        else:
+            req_id = f"req_{uuid.uuid4().hex[:12]}"
+            await asyncio.to_thread(
+                audit_record_safe,
+                rt.audit,
+                req_id=req_id,
+                session_id=session_id,
+                mode=eff_mode,
+                action="BLOCK",
+                risk_category="encrypted_file_bypass",
+                l1_ms=0.2,
+                l2_ms=0.0,
+                cloak_ms=0.0,
+                total_detect_ms=0.2,
+                upstream_mode="none (openai encrypted file blocked)",
+                prompt_preview=f"[ENCRYPTED FILE] {last_user_text[:120]}",
+                cloaked_preview="[BLOCKED AT INGRESS - ENCRYPTED FILE PAYLOAD - 0 BYTES EGRESS]",
+                hits_summary=[{"category": "encrypted_file_bypass", "text": "", "source": "L1_REGEX"}],
+            )
+            return JSONResponse(
+                status_code=403,
+                headers={
+                    "X-PrismGuard-Request-Id": req_id,
+                    "X-PrismGuard-Decision": "BLOCK",
+                    "X-PrismGuard-Mode": eff_mode,
+                    "X-PrismGuard-Session": safe_session_hdr,
+                    "X-PrismGuard-Detect-Ms": "0.2",
+                },
+                content={
+                    "error": {
+                        "type": "prismguard_blocked",
+                        "message": enc_doc_reason,
+                        "request_id": req_id,
+                        "risk_category": "encrypted_file_bypass",
+                    }
+                },
+            )
+
+    # P0 Forged image/audio & PNG tEXt/iTXt / JPEG COM/EXIF metadata stego check
+    forged_img_reason = await asyncio.to_thread(
+        detect_forged_image_in_messages, messages, l1_scanner=rt.l1
+    )
     if forged_img_reason:
         if eff_mode == "shadow":
             shadow_would_override = "BLOCK"
@@ -205,19 +254,26 @@ async def openai_chat_completions(request: Request):
                 },
             )
 
-    # Inspect EACH message/tool_call turn AND tools/functions/response_format.json_schema segments!
+    # Inspect EACH message/tool_call turn AND tools/functions/response_format.json_schema segments
+    # isolating `meta_segments` from chat turns & passing `segment_roles` to defeat 3-turn split smuggling!
     msg_segments: list[str] = []
+    msg_roles: list[str] = []
     for m in messages:
         if isinstance(m, dict):
-            msg_segments.extend(_extract_message_inspect_segments(m))
+            m_role = str(m.get("role") or "user").strip().lower()
+            m_segs = _extract_message_inspect_segments(m)
+            msg_segments.extend(m_segs)
+            msg_roles.extend([m_role] * len(m_segs))
     meta_segments = _extract_tools_and_schema_segments(body)
     inspect_segments = msg_segments + meta_segments
 
     inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
-        inspect_segments,
+        msg_segments,
         pol,
         eff_mode,
         async_client=rt.upstream.get_async_client(),
+        meta_segments=meta_segments,
+        segment_roles=msg_roles,
     )
     inspect_res, shadow_would_action = apply_shadow_mode(inspect_res, eff_mode)
     if shadow_would_override and eff_mode == "shadow":
@@ -231,7 +287,7 @@ async def openai_chat_completions(request: Request):
         "X-PrismGuard-Request-Id": inspect_res.request_id,
         "X-PrismGuard-Decision": inspect_res.action,
         "X-PrismGuard-Mode": inspect_res.mode,
-        "X-PrismGuard-Session": session_id,
+        "X-PrismGuard-Session": safe_session_hdr,
         "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
     }
     if multimodal_img_count > 0:
@@ -302,7 +358,7 @@ async def openai_chat_completions(request: Request):
                 schema_overrides, schema_cloak_ms, schema_mappings = await asyncio.to_thread(
                     _cloak_tools_and_schema, body, meta_per_seg, rt, vault, eff_num_profile
                 )
-                for sk in ("tools", "response_format"):
+                for sk in ("tools", "functions", "response_format", "tool_choice", "stop", "user"):
                     if sk in schema_overrides and sk in extra_params:
                         extra_params[sk] = schema_overrides[sk]
             cloak_ms = round(msg_cloak_ms + schema_cloak_ms, 3)
@@ -391,186 +447,196 @@ async def openai_chat_completions(request: Request):
             saw_tool_calls = False
             final_finish_reason = "stop"
             upstream_usage: dict[str, Any] | None = None
-
-            init_chunk = {
-                "id": f"chatcmpl-{inspect_res.request_id}",
-                "object": "chat.completion.chunk",
-                "created": created_ts,
-                "model": resp_model,
-                "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
-            }
-            yield f"data: {json.dumps(init_chunk, ensure_ascii=False)}\n\n"
+            stream_errored = False
 
             try:
-                async for ev in rt.upstream.stream_chat_events(
-                    forward_messages,
-                    model=upstream_model_id,
-                    session_id=session_id,
-                    upstream_mode_override=upstream_hdr,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    allow_fallback_mock=False,
-                    extra_params=extra_params,
-                ):
-                    if ev.type == "reasoning_delta" and ev.text:
-                        if reasoning_restorer is not None:
-                            out_rc, traces = reasoning_restorer.feed(ev.text)
-                            total_restores += len(traces)
-                        else:
-                            out_rc = ev.text
-                        if out_rc:
-                            chunk = {
-                                "id": f"chatcmpl-{inspect_res.request_id}",
-                                "object": "chat.completion.chunk",
-                                "created": created_ts,
-                                "model": resp_model,
-                                "choices": [{"index": 0, "delta": {"reasoning_content": out_rc}, "finish_reason": None}],
-                            }
-                            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                    elif ev.type == "content_delta" and ev.text:
-                        if restorer is not None:
-                            out_txt, traces = restorer.feed(ev.text)
-                            total_restores += len(traces)
-                        else:
-                            out_txt = ev.text
-                        if out_txt:
-                            chunk = {
-                                "id": f"chatcmpl-{inspect_res.request_id}",
-                                "object": "chat.completion.chunk",
-                                "created": created_ts,
-                                "model": resp_model,
-                                "choices": [{"index": 0, "delta": {"content": out_txt}, "finish_reason": None}],
-                            }
-                            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                    elif ev.type == "tool_call_delta" and ev.tool_call is not None:
-                        saw_tool_calls = True
-                        tc = ev.tool_call
-                        idx = int(tc.get("index", 0) or 0)
-                        out_tc: dict[str, Any] = {"index": idx}
-                        if tc.get("id"):
-                            out_tc["id"] = tc["id"]
-                        if tc.get("type"):
-                            out_tc["type"] = tc["type"]
-                        fn = tc.get("function")
-                        if isinstance(fn, dict):
-                            out_fn: dict[str, Any] = {}
-                            if fn.get("name") is not None:
-                                out_fn["name"] = fn["name"]
-                            if isinstance(fn.get("arguments"), str):
-                                raw_arg = fn["arguments"]
-                                if vault_for_restore is not None:
-                                    tr = tool_restorers.get(idx)
-                                    if tr is None:
-                                        tr = make_tool_call_restorer(vault_for_restore)
-                                        tool_restorers[idx] = tr
-                                    restored_arg, cnt = tr.feed(raw_arg)
-                                    total_restores += cnt
-                                    if restored_arg or ("name" in out_fn) or ("id" in out_tc):
-                                        out_fn["arguments"] = restored_arg
-                                else:
-                                    out_fn["arguments"] = raw_arg
-                            if out_fn:
-                                out_tc["function"] = out_fn
-                        if len(out_tc) > 1:
-                            chunk = {
-                                "id": f"chatcmpl-{inspect_res.request_id}",
-                                "object": "chat.completion.chunk",
-                                "created": created_ts,
-                                "model": resp_model,
-                                "choices": [{"index": 0, "delta": {"tool_calls": [out_tc]}, "finish_reason": None}],
-                            }
-                            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                    elif ev.type == "usage" and ev.usage is not None:
-                        upstream_usage = ev.usage
-                    elif ev.type == "finish_reason" and ev.finish_reason:
-                        final_finish_reason = ev.finish_reason
-            except UpstreamStreamError as uerr:
-                err_chunk = {
+                init_chunk = {
                     "id": f"chatcmpl-{inspect_res.request_id}",
                     "object": "chat.completion.chunk",
                     "created": created_ts,
                     "model": resp_model,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "error"}],
-                    "error": {
-                        "type": "prismguard_upstream_error",
-                        "code": uerr.reason_code,
-                        "message": str(uerr),
-                    },
+                    "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
                 }
-                yield f"data: {json.dumps(err_chunk, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps(init_chunk, ensure_ascii=False)}\n\n"
+
+                try:
+                    async for ev in rt.upstream.stream_chat_events(
+                        forward_messages,
+                        model=upstream_model_id,
+                        session_id=session_id,
+                        upstream_mode_override=upstream_hdr,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        allow_fallback_mock=False,
+                        extra_params=extra_params,
+                    ):
+                        if await request.is_disconnected():
+                            break
+                        if ev.type == "reasoning_delta" and ev.text:
+                            if reasoning_restorer is not None:
+                                out_rc, traces = reasoning_restorer.feed(ev.text)
+                                total_restores += len(traces)
+                            else:
+                                out_rc = ev.text
+                            if out_rc:
+                                chunk = {
+                                    "id": f"chatcmpl-{inspect_res.request_id}",
+                                    "object": "chat.completion.chunk",
+                                    "created": created_ts,
+                                    "model": resp_model,
+                                    "choices": [{"index": 0, "delta": {"reasoning_content": out_rc}, "finish_reason": None}],
+                                }
+                                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                        elif ev.type == "content_delta" and ev.text:
+                            if restorer is not None:
+                                out_txt, traces = restorer.feed(ev.text)
+                                total_restores += len(traces)
+                            else:
+                                out_txt = ev.text
+                            if out_txt:
+                                chunk = {
+                                    "id": f"chatcmpl-{inspect_res.request_id}",
+                                    "object": "chat.completion.chunk",
+                                    "created": created_ts,
+                                    "model": resp_model,
+                                    "choices": [{"index": 0, "delta": {"content": out_txt}, "finish_reason": None}],
+                                }
+                                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                        elif ev.type == "tool_call_delta" and ev.tool_call is not None:
+                            saw_tool_calls = True
+                            tc = ev.tool_call
+                            idx = int(tc.get("index", 0) or 0)
+                            out_tc: dict[str, Any] = {"index": idx}
+                            if tc.get("id"):
+                                out_tc["id"] = tc["id"]
+                            if tc.get("type"):
+                                out_tc["type"] = tc["type"]
+                            fn = tc.get("function")
+                            if isinstance(fn, dict):
+                                out_fn: dict[str, Any] = {}
+                                if fn.get("name") is not None:
+                                    r_nm, nm_cnt = restore_tool_name(str(fn["name"]), vault_for_restore)
+                                    total_restores += nm_cnt
+                                    out_fn["name"] = r_nm
+                                if isinstance(fn.get("arguments"), str):
+                                    raw_arg = fn["arguments"]
+                                    if vault_for_restore is not None:
+                                        tr = tool_restorers.get(idx)
+                                        if tr is None:
+                                            tr = make_tool_call_restorer(vault_for_restore)
+                                            tool_restorers[idx] = tr
+                                        restored_arg, cnt = tr.feed(raw_arg)
+                                        total_restores += cnt
+                                        if restored_arg or ("name" in out_fn) or ("id" in out_tc):
+                                            out_fn["arguments"] = restored_arg
+                                    else:
+                                        out_fn["arguments"] = raw_arg
+                                if out_fn:
+                                    out_tc["function"] = out_fn
+                            if len(out_tc) > 1:
+                                chunk = {
+                                    "id": f"chatcmpl-{inspect_res.request_id}",
+                                    "object": "chat.completion.chunk",
+                                    "created": created_ts,
+                                    "model": resp_model,
+                                    "choices": [{"index": 0, "delta": {"tool_calls": [out_tc]}, "finish_reason": None}],
+                                }
+                                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                        elif ev.type == "usage" and ev.usage is not None:
+                            upstream_usage = ev.usage
+                        elif ev.type == "finish_reason" and ev.finish_reason:
+                            final_finish_reason = ev.finish_reason
+                except UpstreamStreamError as uerr:
+                    stream_errored = True
+                    err_chunk = {
+                        "id": f"chatcmpl-{inspect_res.request_id}",
+                        "object": "chat.completion.chunk",
+                        "created": created_ts,
+                        "model": resp_model,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "error"}],
+                        "error": {
+                            "type": "prismguard_upstream_error",
+                            "code": uerr.reason_code,
+                            "message": str(uerr),
+                        },
+                    }
+                    yield f"data: {json.dumps(err_chunk, ensure_ascii=False)}\n\n"
+                    yield "data: [DONE]\n\n"
+                    return
+
+                if reasoning_restorer is not None:
+                    rem_rc, traces = reasoning_restorer.flush()
+                    total_restores += len(traces)
+                    if rem_rc:
+                        chunk = {
+                            "id": f"chatcmpl-{inspect_res.request_id}",
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": resp_model,
+                            "choices": [{"index": 0, "delta": {"reasoning_content": rem_rc}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+
+                if restorer is not None:
+                    rem, traces = restorer.flush()
+                    total_restores += len(traces)
+                    if rem:
+                        chunk = {
+                            "id": f"chatcmpl-{inspect_res.request_id}",
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": resp_model,
+                            "choices": [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+
+                for idx in sorted(tool_restorers):
+                    rem_arg, cnt = tool_restorers[idx].flush()
+                    total_restores += cnt
+                    if rem_arg:
+                        chunk = {
+                            "id": f"chatcmpl-{inspect_res.request_id}",
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": resp_model,
+                            "choices": [
+                                {
+                                    "index": 0,
+                                    "delta": {"tool_calls": [{"index": idx, "function": {"arguments": rem_arg}}]},
+                                    "finish_reason": None,
+                                }
+                            ],
+                        }
+                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+
+                stop_reason = "tool_calls" if (saw_tool_calls and final_finish_reason == "stop") else final_finish_reason
+                stop_chunk = {
+                    "id": f"chatcmpl-{inspect_res.request_id}",
+                    "object": "chat.completion.chunk",
+                    "created": created_ts,
+                    "model": resp_model,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": stop_reason}],
+                }
+                yield f"data: {json.dumps(stop_chunk, ensure_ascii=False)}\n\n"
+
+                if upstream_usage is not None:
+                    usage_chunk = {
+                        "id": f"chatcmpl-{inspect_res.request_id}",
+                        "object": "chat.completion.chunk",
+                        "created": created_ts,
+                        "model": resp_model,
+                        "choices": [],
+                        "usage": upstream_usage,
+                    }
+                    yield f"data: {json.dumps(usage_chunk, ensure_ascii=False)}\n\n"
+
                 yield "data: [DONE]\n\n"
-                return
-
-            if reasoning_restorer is not None:
-                rem_rc, traces = reasoning_restorer.flush()
-                total_restores += len(traces)
-                if rem_rc:
-                    chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [{"index": 0, "delta": {"reasoning_content": rem_rc}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-            if restorer is not None:
-                rem, traces = restorer.flush()
-                total_restores += len(traces)
-                if rem:
-                    chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-            for idx in sorted(tool_restorers):
-                rem_arg, cnt = tool_restorers[idx].flush()
-                total_restores += cnt
-                if rem_arg:
-                    chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [
-                            {
-                                "index": 0,
-                                "delta": {"tool_calls": [{"index": idx, "function": {"arguments": rem_arg}}]},
-                                "finish_reason": None,
-                            }
-                        ],
-                    }
-                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-            if total_restores > 0:
-                await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
-
-            stop_reason = "tool_calls" if (saw_tool_calls and final_finish_reason == "stop") else final_finish_reason
-            stop_chunk = {
-                "id": f"chatcmpl-{inspect_res.request_id}",
-                "object": "chat.completion.chunk",
-                "created": created_ts,
-                "model": resp_model,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": stop_reason}],
-            }
-            yield f"data: {json.dumps(stop_chunk, ensure_ascii=False)}\n\n"
-
-            if upstream_usage is not None:
-                usage_chunk = {
-                    "id": f"chatcmpl-{inspect_res.request_id}",
-                    "object": "chat.completion.chunk",
-                    "created": created_ts,
-                    "model": resp_model,
-                    "choices": [],
-                    "usage": upstream_usage,
-                }
-                yield f"data: {json.dumps(usage_chunk, ensure_ascii=False)}\n\n"
-
-            yield "data: [DONE]\n\n"
+            finally:
+                if not stream_errored and total_restores > 0:
+                    try:
+                        await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+                    except Exception:
+                        pass
 
         return StreamingResponse(_openai_sse_gen(), media_type="text/event-stream", headers=base_headers)
 
@@ -641,7 +707,15 @@ async def openai_chat_completions(request: Request):
         out_tok = max(1, (len(final_reply) + len(json.dumps(restored_tcs, ensure_ascii=False))) // 2)
         usage_payload = {"prompt_tokens": in_tok, "completion_tokens": out_tok, "total_tokens": in_tok + out_tok}
 
-    strict_schema = request.headers.get("x-prismguard-strict-schema", "").strip().lower() in {"1", "true", "yes"}
+    strict_schema_hdr = request.headers.get("x-prismguard-strict-schema", "").strip().lower()
+    include_meta_hdr = request.headers.get("x-prismguard-include-meta", "").strip().lower()
+    if strict_schema_hdr in {"1", "true", "yes"} or include_meta_hdr in {"0", "false", "no"}:
+        include_meta = False
+    elif include_meta_hdr in {"1", "true", "yes"}:
+        include_meta = True
+    else:
+        include_meta = not settings.openai_strict_schema
+
     resp_body: dict[str, Any] = {
         "id": f"chatcmpl-{inspect_res.request_id}",
         "object": "chat.completion",
@@ -656,7 +730,7 @@ async def openai_chat_completions(request: Request):
         ],
         "usage": usage_payload,
     }
-    if not strict_schema:
+    if include_meta:
         resp_body["prismguard"] = {
             "decision": inspect_res.action,
             "detect_ms": inspect_res.latency.total_detect_ms,
@@ -724,9 +798,14 @@ async def openai_embeddings(request: Request):
         [{"role": "user", "content": input_list[0]}],
         fallback_prefix="emb",
     )
+    safe_session_hdr = sanitize_session_id_header(session_id)
+
+    raw_user = body.get("user")
+    has_user_seg = isinstance(raw_user, str) and bool(raw_user.strip())
+    emb_inspect_list = list(input_list) + ([raw_user.strip()] if has_user_seg else [])
 
     inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
-        input_list,
+        emb_inspect_list,
         pol,
         eff_mode,
         async_client=rt.upstream.get_async_client(),
@@ -738,7 +817,7 @@ async def openai_embeddings(request: Request):
         "X-PrismGuard-Request-Id": inspect_res.request_id,
         "X-PrismGuard-Decision": inspect_res.action,
         "X-PrismGuard-Mode": inspect_res.mode,
-        "X-PrismGuard-Session": session_id,
+        "X-PrismGuard-Session": safe_session_hdr,
         "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
     }
     if eff_mode == "shadow":
@@ -778,6 +857,7 @@ async def openai_embeddings(request: Request):
         )
 
     forward_inputs = list(input_list)
+    forward_user: str | None = raw_user if isinstance(raw_user, str) else None
     cloak_ms = 0.0
     if inspect_res.action == "CLOAK":
         try:
@@ -803,6 +883,7 @@ async def openai_embeddings(request: Request):
                 vault,
                 numeric_profile=eff_num_profile,
                 append_delegation_brief=False,
+                policy=pol,
             )
             if len(c_res.mappings) == 0:
                 base_headers["X-PrismGuard-Decision"] = "BLOCK"
@@ -838,6 +919,37 @@ async def openai_embeddings(request: Request):
             cloak_ms += c_res.cloak_ms
             total_maps += len(c_res.mappings)
             cloaked_items.append(c_res.cloaked_text)
+
+        if has_user_seg and isinstance(raw_user, str):
+            u_res, u_l1 = per_seg[len(input_list)]
+            if u_res.action != "PASS":
+                cu = await asyncio.to_thread(
+                    rt.scaler.cloak_text,
+                    raw_user,
+                    u_l1,
+                    vault,
+                    numeric_profile=eff_num_profile,
+                    append_delegation_brief=False,
+                    policy=pol,
+                )
+                if len(cu.mappings) == 0:
+                    base_headers["X-PrismGuard-Decision"] = "BLOCK"
+                    return JSONResponse(
+                        status_code=403,
+                        headers=base_headers,
+                        content={
+                            "error": {
+                                "type": "prismguard_blocked",
+                                "message": "向量化 user 字段含敏感机密，按 Fail-Closed 阻断外发（0 字节）",
+                                "request_id": inspect_res.request_id,
+                                "risk_category": u_res.risk_category,
+                            }
+                        },
+                    )
+                cloak_ms += cu.cloak_ms
+                total_maps += len(cu.mappings)
+                forward_user = cu.cloaked_text
+
         await asyncio.to_thread(rt.vaults.persist, vault)
         forward_inputs = cloaked_items
         inspect_res.latency.cloak_ms = round(cloak_ms, 3)
@@ -863,13 +975,17 @@ async def openai_embeddings(request: Request):
         shadow_would_action=shadow_would_action or None,
     )
 
+    emb_extra = {k: body.get(k) for k in ("encoding_format", "dimensions") if body.get(k) is not None}
+    if forward_user is not None:
+        emb_extra["user"] = forward_user
+
     try:
         emb_resp = await rt.upstream.create_embeddings(
             inputs=forward_inputs,
             model=model,
             session_id=session_id,
             upstream_mode_override=upstream_hdr,
-            extra_params={k: body.get(k) for k in ("encoding_format", "dimensions", "user") if body.get(k) is not None},
+            extra_params=emb_extra,
         )
     except UpstreamStreamError as uerr:
         http_status = uerr.status_code if (uerr.status_code is not None and 400 <= uerr.status_code < 500) else 502

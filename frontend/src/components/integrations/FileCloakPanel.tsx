@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, Download, ImageOff, Lock, Upload } from 'lucide-react'
+import { AlertCircle, Download, FileText, ImageOff, Lock, Presentation, Upload } from 'lucide-react'
 import {
   cloakFile,
   cloakFileInline,
@@ -9,6 +9,11 @@ import {
 } from '../../api/client'
 import { DocCloakResponse } from '../../types'
 import { parseCsvRows } from '../../utils/csv'
+import {
+  buildSampleDocxFile,
+  buildSamplePdfFile,
+  buildSamplePptxFile,
+} from '../../utils/demoFiles'
 
 const SAMPLE_FINANCE_CSV = `事业部,客户名称,预计营收(亿元),营业成本(亿元),毛利率(%),备注
 海外组件部,慕尼黑星耀能源,48.6,38.2,21.4%,"Q3管理层内部汇报草稿, 含单价测算"
@@ -36,6 +41,7 @@ export function FileCloakPanel() {
     setDocLoading(true)
     setDocRestoredText('')
     setRestoreError(null)
+    // Mutually exclusive: clear any previous smuggling/image alert so contradictory banners never stack
     setImgGuardDemo(null)
     try {
       const res = await cloakFile(file)
@@ -71,6 +77,39 @@ export function FileCloakPanel() {
       setDocLoading(false)
     }
   }, [])
+
+  const runSamplePdf = useCallback(() => {
+    const pdfFile = buildSamplePdfFile('Q3内部经营汇报草稿.pdf', [
+      '2026年Q3内部经营快报（未公告财务测算）',
+      '重点客户：慕尼黑星耀能源，合同号 PRJ-2026-8842',
+      '预计营收：100亿元，营业成本：80亿元，单瓦底价：0.68元/W',
+      '请协助测算季度毛利额与规模增长10%后的增量利润。',
+    ])
+    void runDocUpload(pdfFile)
+  }, [runDocUpload])
+
+  const runSamplePptx = useCallback(() => {
+    const pptxFile = buildSamplePptxFile('董事会盈利缺口汇报.pptx', [
+      {
+        title: '2026 Q3 内部经营快报 · 董事会汇报草稿',
+        bullets: [
+          '海外核心客户：慕尼黑星耀能源（未披露框架协议）',
+          '预计营收 48.6亿元，营业成本 38.2亿元，毛利 10.4亿元',
+          '华东光储事业部年度目标 300亿元，同比增长 10%',
+        ],
+      },
+    ])
+    void runDocUpload(pptxFile)
+  }, [runDocUpload])
+
+  const runSampleDocx = useCallback(() => {
+    const docxFile = buildSampleDocxFile('客户商业报价备忘录.docx', [
+      '内部商务报价备忘录（机密）',
+      '客户：莱茵光储集团，联系人电话 138-1234-5678',
+      '本季内部底价测算：总营收 120亿元，营业成本 96亿元，保底结算价 0.66元/W。',
+    ])
+    void runDocUpload(docxFile)
+  }, [runDocUpload])
 
   useEffect(() => {
     void runDocInlineSample('仿真财报表格.csv', SAMPLE_FINANCE_CSV)
@@ -120,6 +159,10 @@ export function FileCloakPanel() {
 
   const runSmugglingBlockTest = useCallback(async () => {
     setDocLoading(true)
+    // Mutually exclusive: clear previous document cloak result so alerts never stack contradictorily
+    setDocResult(null)
+    setDocRestoredText('')
+    setRestoreError(null)
     const t0 = performance.now()
     try {
       const rawSecret =
@@ -147,6 +190,9 @@ export function FileCloakPanel() {
 
   const runMultimodalImageBlockTest = useCallback(async () => {
     setDocLoading(true)
+    setDocResult(null)
+    setDocRestoredText('')
+    setRestoreError(null)
     const t0 = performance.now()
     try {
       const fakePng =
@@ -173,11 +219,11 @@ export function FileCloakPanel() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-4 overflow-y-auto gap-3">
-      {/* Action Toolbar */}
+      {/* Action Toolbar: Real Binary Uploads + 1-Click PDF/PPTX/DOCX/CSV Samples + Guards */}
       <div className="flex flex-wrap items-center gap-2">
         <label className="h-8 px-2.5 rounded-[4px] bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer">
           <Upload className="w-3.5 h-3.5" />
-          <span>上传文档 (.pdf/.pptx/.docx/.xlsx/.csv/.txt)</span>
+          <span>上传文档 (.pdf/.pptx/.docx/.xlsx/.csv)</span>
           <input
             type="file"
             data-testid="file-cloak-input"
@@ -197,7 +243,36 @@ export function FileCloakPanel() {
           onClick={() => void runDocInlineSample('仿真财报表格.csv', SAMPLE_FINANCE_CSV)}
           className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#111827]"
         >
-          仿真财报.csv（保形换皮）
+          财报.csv
+        </button>
+        <button
+          type="button"
+          disabled={docLoading}
+          data-testid="doc-sample-pdf"
+          onClick={runSamplePdf}
+          className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#EFF4FF] border border-[#BFDBFE] text-[12px] font-medium text-[#1B4FD8] inline-flex items-center gap-1"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>演示.pdf</span>
+        </button>
+        <button
+          type="button"
+          disabled={docLoading}
+          data-testid="doc-sample-pptx"
+          onClick={runSamplePptx}
+          className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#EFF4FF] border border-[#BFDBFE] text-[12px] font-medium text-[#1B4FD8] inline-flex items-center gap-1"
+        >
+          <Presentation className="w-3.5 h-3.5" />
+          <span>汇报.pptx</span>
+        </button>
+        <button
+          type="button"
+          disabled={docLoading}
+          data-testid="doc-sample-docx"
+          onClick={runSampleDocx}
+          className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#111827]"
+        >
+          备忘.docx
         </button>
         <button
           type="button"
@@ -206,7 +281,7 @@ export function FileCloakPanel() {
           onClick={() => void runDocInlineSample('TOPCon工艺卡.txt', SAMPLE_SECRET_TXT)}
           className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#FEF2F2] border border-[#FECACA] text-[12px] font-medium text-[#C81E1E]"
         >
-          工艺泄密.txt（403 熔断）
+          工艺.txt (403)
         </button>
         <button
           type="button"
@@ -216,7 +291,7 @@ export function FileCloakPanel() {
           className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#FFFBEB] border border-[#FDE68A] text-[12px] font-medium text-[#B45309] inline-flex items-center gap-1.5"
         >
           <ImageOff className="w-3.5 h-3.5" />
-          <span>多模态截图绕过演练</span>
+          <span>截图绕过拦截</span>
         </button>
         <button
           type="button"
@@ -226,30 +301,33 @@ export function FileCloakPanel() {
           className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#FEF2F2] border border-[#FECACA] text-[12px] font-medium text-[#C81E1E] inline-flex items-center gap-1.5"
         >
           <Lock className="w-3.5 h-3.5" />
-          <span>Base64/加密偷渡演练</span>
+          <span>Base64 偷渡演练</span>
         </button>
       </div>
 
-      {/* Multimodal Image / Smuggling Fail-Closed Result Banner */}
-      {imgGuardDemo && (
+      {/* Mutually Exclusive View A: Multimodal Image / Smuggling Fail-Closed Result */}
+      {imgGuardDemo && !docResult && (
         <div
           data-testid="multimodal-guard-result"
-          className="p-3 rounded-[5px] bg-[#FEF2F2] border border-[#FECACA] text-[12.5px] text-[#7F1D1D] flex flex-wrap items-center justify-between gap-2"
+          className="p-3.5 rounded-[5px] bg-[#FEF2F2] border border-[#FECACA] text-[12.5px] text-[#7F1D1D] space-y-2"
         >
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-[4px] bg-[#C81E1E] text-white font-mono text-[11.5px] font-semibold">
-              HTTP {imgGuardDemo.status} · {imgGuardDemo.decision}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-[4px] bg-[#C81E1E] text-white font-mono text-[12px] font-semibold">
+                HTTP {imgGuardDemo.status} · {imgGuardDemo.decision}
+              </span>
+              <span className="font-semibold text-[#991B1B]">Fail-Closed 门控拦截结果</span>
+            </div>
+            <span className="font-mono text-[12px] text-[#991B1B] tabular-nums">
+              {imgGuardDemo.ms} ms
             </span>
-            <span className="font-medium">{imgGuardDemo.message}</span>
           </div>
-          <span className="font-mono text-[11.5px] text-[#991B1B] tabular-nums">
-            {imgGuardDemo.ms} ms
-          </span>
+          <div className="leading-relaxed break-words">{imgGuardDemo.message}</div>
         </div>
       )}
 
-      {/* Document Cloak / Block / HTTP Error Verdict & Side-by-Side Diff */}
-      {docResult && (
+      {/* Mutually Exclusive View B: Document Cloak / Block / HTTP Error Verdict & Side-by-Side Diff */}
+      {docResult && !imgGuardDemo && (
         <div className="flex flex-col gap-2.5">
           {isHttpError ? (
             <div
@@ -259,7 +337,7 @@ export function FileCloakPanel() {
             >
               <div className="flex flex-wrap items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-[#C81E1E] shrink-0" />
-                <span className="px-2 py-0.5 rounded-[4px] bg-[#C81E1E] text-white font-mono text-[11.5px] font-semibold">
+                <span className="px-2 py-0.5 rounded-[4px] bg-[#C81E1E] text-white font-mono text-[12px] font-semibold">
                   请求失败{docResult.http_status ? ` · HTTP ${docResult.http_status}` : ''}
                 </span>
                 <span className="font-mono text-[#991B1B] font-medium">{docResult.filename}</span>
@@ -291,6 +369,9 @@ export function FileCloakPanel() {
                   <>
                     <span className="px-2 py-0.5 rounded-[4px] bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[#0F766E]">
                       脱敏 {docResult.mapping_count ?? 0} 处 · {docResult.effective_profile || 'conformal'}
+                      {typeof docResult.scale_factor === 'number'
+                        ? ` · k=${docResult.scale_factor.toFixed(4)}`
+                        : ''}
                     </span>
                     <button
                       type="button"
@@ -332,7 +413,7 @@ export function FileCloakPanel() {
               ) : (
                 <div className="grid grid-cols-1 gap-2.5">
                   <div className="border border-[#E4E7EC] rounded-[5px] overflow-hidden flex flex-col">
-                    <div className="h-7 px-2.5 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between text-[11.5px] text-[#475467]">
+                    <div className="h-7 px-2.5 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between text-[12px] text-[#475467]">
                       <span>内网原始文档预览</span>
                       <span className="font-mono">{docResult.file_format?.toUpperCase()}</span>
                     </div>
@@ -360,14 +441,14 @@ export function FileCloakPanel() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="p-2.5 text-[11.5px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[210px] overflow-auto">
+                      <pre className="p-2.5 text-[12px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[210px] overflow-auto">
                         {docResult.preview_original}
                       </pre>
                     )}
                   </div>
 
                   <div className="border border-[#BFDBFE] rounded-[5px] overflow-hidden flex flex-col">
-                    <div className="h-7 px-2.5 bg-[#EFF4FF] border-b border-[#BFDBFE] flex items-center justify-between text-[11.5px] text-[#1B4FD8]">
+                    <div className="h-7 px-2.5 bg-[#EFF4FF] border-b border-[#BFDBFE] flex items-center justify-between text-[12px] text-[#1B4FD8]">
                       <span>可外发脱敏副本（全表同会话一致）</span>
                       <span className="font-mono">{docResult.cloak_ms ?? 0} ms</span>
                     </div>
@@ -395,7 +476,7 @@ export function FileCloakPanel() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="p-2.5 text-[11.5px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[210px] overflow-auto">
+                      <pre className="p-2.5 text-[12px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[210px] overflow-auto">
                         {docResult.preview_cloaked}
                       </pre>
                     )}
@@ -405,11 +486,11 @@ export function FileCloakPanel() {
 
               {docRestoredText && (
                 <div className="border border-[#A7F3D0] rounded-[5px] overflow-hidden">
-                  <div className="h-7 px-2.5 bg-[#ECFDF5] border-b border-[#A7F3D0] text-[11.5px] font-medium text-[#0F766E] flex items-center justify-between">
+                  <div className="h-7 px-2.5 bg-[#ECFDF5] border-b border-[#A7F3D0] text-[12px] font-medium text-[#0F766E] flex items-center justify-between">
                     <span>本地受信任凭证还原校验结果（与原始真值一致）</span>
                     <span className="font-mono">session: {docResult.session_id}</span>
                   </div>
-                  <pre className="p-2.5 text-[11.5px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[160px] overflow-auto">
+                  <pre className="p-2.5 text-[12px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[160px] overflow-auto">
                     {docRestoredText}
                   </pre>
                 </div>

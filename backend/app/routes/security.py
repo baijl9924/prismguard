@@ -1,18 +1,20 @@
-"""Security guards for PrismGuard Gateway (V3.5 Hardened).
+"""Security guards for PrismGuard Gateway (V4.0 Hardened).
 
 Provides:
 - Monotonic strictness policy gating (`resolve_effective_mode`, `resolve_effective_image_guard`)
 - Trusted reverse-proxy aware client IP resolution (`PRISM_TRUSTED_PROXIES`, XFF rightmost untrusted hop + RFC 7239 Forwarded)
-- Optional client API key enforcement (`PRISM_CLIENT_KEYS`) across `/v1/*`, `/mcp`, `/api/v1/*`
-- DNS rebinding Host validation & CSRF Origin guard for Admin and MCP Streamable HTTP routes
+- Optional client API key enforcement (`PRISM_CLIENT_KEYS`) + loopback Host DNS-rebinding guard across `/v1/*`, `/mcp`, `/api/v1/*`
+- Console stream auth (`verify_console_auth`), scoped restore auth (`verify_restore_auth`), & non-loopback read guard (`verify_non_loopback_read_auth`)
+- DNS rebinding Host validation & CSRF Origin guard for Admin, Console, and MCP Streamable HTTP routes
 - Fail-closed admin & non-loopback `/mcp` authentication + `/api/auth/status` helper
 - Unauthenticated `x-prismguard-upstream: live` override rejection when `policy.upstream_mode == 'mock'`
 - Bounded streaming UploadFile reader (64KB chunks, immediate HTTP 413 on overflow)
-- Thread-safe token-bucket rate limiter keyed by spoof-resistant client IP
+- Thread-safe LRU token-bucket rate limiter with IPv6 /64 bucketing and batch cost accounting
 """
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hmac
 import ipaddress
 import math
@@ -289,15 +291,87 @@ def is_valid_client_key(request: Request | None) -> bool:
 
 
 def verify_client_auth(request: Request) -> None:
-    """Enforce PRISM_CLIENT_KEYS when configured on proxy/MCP/direct API routes."""
+    """Enforce PRISM_CLIENT_KEYS when configured, and guard loopback against DNS rebinding when empty."""
     keys = _configured_client_keys()
     if not keys:
+        if is_loopback_client(request):
+            host = request.headers.get("host", "")
+            if host and not _is_trusted_host(host):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Untrusted Host header denied on loopback (DNS rebinding protection)",
+                )
         return
     if is_valid_client_key(request) or is_valid_admin_token(request):
         return
     raise HTTPException(
         status_code=401,
         detail="Missing or invalid client API key (PRISM_CLIENT_KEYS is enabled on this gateway).",
+    )
+
+
+def verify_console_auth(request: Request) -> None:
+    """Protect `/api/console/stream` against DNS rebinding, CSRF, and unauthenticated remote/configured access."""
+    host = request.headers.get("host", "")
+    if host and not _is_trusted_host(host):
+        raise HTTPException(status_code=403, detail="Untrusted Host header denied (DNS rebinding protection)")
+    origin = request.headers.get("origin")
+    if origin and not _is_trusted_origin(origin, host):
+        raise HTTPException(status_code=403, detail="Cross-origin console request denied by PrismGuard CSRF guard")
+
+    if settings.admin_token or _configured_client_keys():
+        if is_valid_admin_token(request) or is_valid_client_key(request):
+            return
+        raise HTTPException(
+            status_code=401,
+            detail="Console stream requires valid X-PrismGuard-Admin-Token or configured client API key.",
+        )
+    if not is_loopback_client(request) and not settings.allow_insecure_public_admin:
+        raise HTTPException(
+            status_code=401,
+            detail="Non-loopback console stream requires PRISM_ADMIN_TOKEN or PRISM_CLIENT_KEYS.",
+        )
+
+
+def verify_restore_auth(request: Request) -> None:
+    """Authorize POST `/api/v1/restore` for either Admin or authenticated Tenant Client Key."""
+    host = request.headers.get("host", "")
+    if host and not _is_trusted_host(host):
+        raise HTTPException(status_code=403, detail="Untrusted Host header denied (DNS rebinding protection)")
+    origin = request.headers.get("origin")
+    if origin and not _is_trusted_origin(origin, host):
+        raise HTTPException(status_code=403, detail="Cross-origin restore request denied by PrismGuard CSRF guard")
+
+    if is_valid_admin_token(request) or is_valid_client_key(request):
+        return
+    if not settings.admin_token and not _configured_client_keys():
+        if is_loopback_client(request) or settings.allow_insecure_public_admin:
+            return
+    if _configured_client_keys():
+        raise HTTPException(
+            status_code=401,
+            detail="Restore API requires valid client API key or X-PrismGuard-Admin-Token.",
+        )
+    raise HTTPException(
+        status_code=401,
+        detail="Restore API requires valid X-PrismGuard-Admin-Token for non-loopback or protected deployments.",
+    )
+
+
+def verify_non_loopback_read_auth(request: Request) -> None:
+    """Protect read-only operational endpoints (`/api/policy`, `/api/audit/metrics`, `/metrics`) on non-loopback."""
+    host = request.headers.get("host", "")
+    if host and not _is_trusted_host(host):
+        raise HTTPException(status_code=403, detail="Untrusted Host header denied (DNS rebinding protection)")
+    if is_loopback_client(request):
+        return
+    if is_valid_admin_token(request) or is_valid_client_key(request):
+        return
+    if not settings.admin_token and not _configured_client_keys() and settings.allow_insecure_public_admin:
+        return
+    raise HTTPException(
+        status_code=401,
+        detail="Non-loopback access requires valid X-PrismGuard-Admin-Token or configured client API key.",
     )
 
 
@@ -490,58 +564,82 @@ async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
 read_upload_bounded = _read_upload_bounded
 
 
+def _rate_limit_bucket_key(raw_ip: str) -> str:
+    """Normalize client IP into a rate-limit bucket key (bucketing IPv6 addresses by /64 prefix)."""
+    ip = _normalize_ip_obj(raw_ip)
+    if ip is None:
+        return raw_ip or "unknown"
+    if isinstance(ip, ipaddress.IPv6Address):
+        net = ipaddress.IPv6Network(f"{ip}/64", strict=False)
+        return str(net)
+    return str(ip)
+
+
 class TokenBucketRateLimiter:
-    """Lightweight thread-safe in-memory token-bucket rate limiter keyed by spoof-resistant client IP."""
+    """Thread-safe LRU token-bucket rate limiter keyed by spoof-resistant client IP (IPv6 /64 bucketed)."""
 
     def __init__(self, max_keys: int = 4096) -> None:
         self._lock = threading.Lock()
-        self._buckets: dict[str, tuple[float, float]] = {}  # key -> (tokens, last_ts)
-        self._max_keys = max_keys
+        self._buckets: OrderedDict[str, tuple[float, float]] = OrderedDict()  # key -> (tokens, last_ts)
+        self._max_keys = max(16, int(max_keys))
 
     def reset(self) -> None:
         with self._lock:
             self._buckets.clear()
 
-    def allow(self, key: str, rpm: int) -> tuple[bool, int]:
+    def allow(self, key: str, rpm: int, cost: int = 1) -> tuple[bool, int]:
         if rpm <= 0:
             return True, 0
+        req_cost = max(1, int(cost))
+        bucket_key = _rate_limit_bucket_key(key)
         now = time.monotonic()
         capacity = max(1.0, float(rpm))
         refill_per_sec = capacity / 60.0
         with self._lock:
-            if len(self._buckets) >= self._max_keys and key not in self._buckets:
+            if len(self._buckets) >= self._max_keys and bucket_key not in self._buckets:
                 cutoff = now - 120.0
+                # First evict stale entries from oldest end
                 stale = [k for k, (_, ts) in self._buckets.items() if ts < cutoff]
                 for k in stale:
-                    del self._buckets[k]
-                if len(self._buckets) >= self._max_keys:
-                    for k in list(self._buckets.keys())[: self._max_keys // 2]:
-                        del self._buckets[k]
+                    self._buckets.pop(k, None)
+                # Strict LRU eviction from oldest end until under capacity
+                while len(self._buckets) >= self._max_keys:
+                    self._buckets.popitem(last=False)
 
-            tokens, last_ts = self._buckets.get(key, (capacity, now))
+            if bucket_key in self._buckets:
+                tokens, last_ts = self._buckets[bucket_key]
+                self._buckets.move_to_end(bucket_key)
+            else:
+                tokens, last_ts = capacity, now
+
             elapsed = max(0.0, now - last_ts)
             tokens = min(capacity, tokens + elapsed * refill_per_sec)
-            if tokens >= 1.0:
-                self._buckets[key] = (tokens - 1.0, now)
+            if tokens >= float(req_cost):
+                self._buckets[bucket_key] = (tokens - float(req_cost), now)
                 return True, 0
-            retry_after = max(1, math.ceil((1.0 - tokens) / refill_per_sec))
-            self._buckets[key] = (tokens, now)
+            retry_after = max(1, math.ceil((float(req_cost) - tokens) / refill_per_sec))
+            self._buckets[bucket_key] = (tokens, now)
             return False, retry_after
 
 
 rate_limiter = TokenBucketRateLimiter()
 
 
-def enforce_rate_limit(request: Request) -> None:
-    """FastAPI dependency enforcing optional PRISM_RATE_LIMIT_RPM (disabled when 0)."""
+def enforce_rate_limit_cost(request: Request, cost: int = 1) -> None:
+    """Enforce PRISM_RATE_LIMIT_RPM consuming `cost` tokens (for batch requests such as MCP batches)."""
     rpm = settings.rate_limit_rpm
-    if rpm <= 0:
+    if rpm <= 0 or cost <= 0:
         return
     client_key = get_client_ip(request)
-    ok, retry_after = rate_limiter.allow(client_key, rpm)
+    ok, retry_after = rate_limiter.allow(client_key, rpm, cost=cost)
     if not ok:
         raise HTTPException(
             status_code=429,
             detail=f"Rate limit exceeded ({rpm} requests/min). Retry after {retry_after}s.",
             headers={"Retry-After": str(retry_after)},
         )
+
+
+def enforce_rate_limit(request: Request) -> None:
+    """FastAPI dependency enforcing optional PRISM_RATE_LIMIT_RPM (disabled when 0)."""
+    enforce_rate_limit_cost(request, cost=1)

@@ -1,4 +1,4 @@
-"""Audit/shadow helpers, multi-tenant vault binding, and streaming tool-call restoration."""
+"""Audit/shadow helpers, multi-tenant vault binding, ASCII tool-name aliases, and streaming tool-call restoration."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import inspect
 import json
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +32,8 @@ _SHARED_PLACEHOLDER_KEYS: frozenset[str] = frozenset(
     {"", "prismguard-local", "dummy", "test", "none", "null", "sk-local", "local"}
 )
 
+_HEADER_SAFE_SESSION_RE = re.compile(r"[^A-Za-z0-9_.:-]")
+_TOOL_NAME_ASCII_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 _AUDIT_SUPPORTS_SHADOW_CACHE: dict[int, bool] = {}
 
@@ -39,6 +42,43 @@ class _FailClosedZeroMappingError(Exception):
     def __init__(self, risk_category: str) -> None:
         super().__init__(risk_category)
         self.risk_category = risk_category
+
+
+def sanitize_session_id_header(session_id: str) -> str:
+    """Return an ASCII-only header-safe slug for X-PrismGuard-Session / x-opencode-session."""
+    raw = (session_id or "").strip()
+    if not raw:
+        return "s_anon"
+    cleaned = _HEADER_SAFE_SESSION_RE.sub("_", raw)
+    cleaned = cleaned[:128].strip("_")
+    return cleaned or "s_anon"
+
+
+def get_or_create_ascii_tool_alias(vault: SessionVault, orig_name: str) -> str:
+    """Allocate a deterministic OpenAI/Anthropic-compliant ASCII tool name alias (`^[a-zA-Z0-9_-]+$`)."""
+    with vault._lock:
+        vault.touch()
+        existing = vault.entity_to_alias.get(orig_name)
+        if existing and _TOOL_NAME_ASCII_RE.fullmatch(existing):
+            return existing
+        idx = 1
+        while True:
+            cand = f"pg_fn_{idx}"
+            if cand != orig_name and cand not in vault.alias_to_entity:
+                vault.entity_to_alias[orig_name] = cand
+                vault.alias_to_entity[cand] = orig_name
+                return cand
+            idx += 1
+
+
+def restore_tool_name(tool_name: str, vault: SessionVault | None) -> tuple[str, int]:
+    """Restore an ASCII tool alias (`pg_fn_*`) back to its original tool name."""
+    if not tool_name or vault is None:
+        return tool_name, 0
+    orig = vault.alias_to_entity.get(tool_name)
+    if orig and orig != tool_name:
+        return orig, 1
+    return tool_name, 0
 
 
 def audit_record_safe(audit_store: Any, **kwargs: Any) -> Any:
@@ -120,8 +160,6 @@ def _sse_event(event_name: str, data: Any) -> str:
     return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-
-
 def resolve_tenant_id(request: Request | None) -> tuple[str, bool]:
     """Derive a tenant identifier from a non-placeholder client API key.
 
@@ -140,7 +178,7 @@ def resolve_tenant_id(request: Request | None) -> tuple[str, bool]:
 
 def namespace_session_id(request: Request | None, raw_session_id: str) -> str:
     """Bind an explicit session_id to its tenant namespace (preserving single-machine loopback compatibility)."""
-    sid = (raw_session_id or "").strip()
+    sid = sanitize_session_id_header(raw_session_id) if raw_session_id else ""
     if not sid:
         return sid
     tenant_id, _ = resolve_tenant_id(request)
@@ -169,12 +207,15 @@ def acquire_vault_checked(
     channel: str,
     supplied_restore_token: str | None = None,
     force_new_factor: bool = False,
+    allow_same_channel_reuse: bool = False,
 ) -> tuple[SessionVault, bool]:
-    """Acquire a SessionVault while preventing `restore_token` theft on already-existing sessions.
+    """Acquire a SessionVault while preventing cross-channel hijack and `restore_token` theft.
 
     Returns `(vault, is_new)`:
-    - Newly created vault -> `is_new=True` (caller may return `restore_token` ONCE).
-    - Existing session_id -> caller MUST present matching `supplied_restore_token` (else raises PermissionError -> 403),
+    - Newly created vault -> `is_new=True` (caller may return `restore_token` ONCE when applicable).
+    - Existing session_id on a DIFFERENT channel -> ALWAYS raises `ValueError` (403).
+    - Existing session_id on the SAME channel -> requires matching `supplied_restore_token`
+      (unless `allow_same_channel_reuse=True` and no wrong token was provided for authenticated console turns),
       and returns `is_new=False` so `restore_token` is never re-emitted.
     """
     existing = vault_manager.get(session_id)
@@ -183,17 +224,32 @@ def acquire_vault_checked(
             raise ValueError(
                 f"Session '{session_id}' belongs to isolated channel '{existing.channel}', cannot reuse from '{channel}'"
             )
-        if not supplied_restore_token or not hmac.compare_digest(existing.restore_token, supplied_restore_token):
-            raise PermissionError(
-                "Session already exists: matching restore_token (header X-PrismGuard-Restore-Token or body) is required"
-            )
-        return existing, False
+        if supplied_restore_token is not None:
+            if not hmac.compare_digest(existing.restore_token, supplied_restore_token):
+                raise PermissionError(
+                    "Session already exists: matching restore_token (header X-PrismGuard-Restore-Token or body) is required"
+                )
+            return existing, False
+        if allow_same_channel_reuse:
+            return existing, False
+        raise PermissionError(
+            "Session already exists: matching restore_token (header X-PrismGuard-Restore-Token or body) is required"
+        )
 
     get_with_status = getattr(vault_manager, "get_or_create_with_status", None)
     if callable(get_with_status):
         vault, is_new = get_with_status(session_id, force_new_factor, channel)
         if not is_new:
-            if not supplied_restore_token or not hmac.compare_digest(vault.restore_token, supplied_restore_token):
+            if vault.channel != channel:
+                raise ValueError(
+                    f"Session '{session_id}' belongs to isolated channel '{vault.channel}', cannot reuse from '{channel}'"
+                )
+            if supplied_restore_token is not None:
+                if not hmac.compare_digest(vault.restore_token, supplied_restore_token):
+                    raise PermissionError(
+                        "Session already exists: matching restore_token (header X-PrismGuard-Restore-Token or body) is required"
+                    )
+            elif not allow_same_channel_reuse:
                 raise PermissionError(
                     "Session already exists: matching restore_token (header X-PrismGuard-Restore-Token or body) is required"
                 )
@@ -211,9 +267,10 @@ def _derive_conversation_session_id(
 ) -> str:
     """Resolve session_id from tenant-scoped explicit header or 96-bit HMAC-SHA256 conversation fingerprint.
 
-    Prevents cross-user Vault collisions when multiple employees share `prismguard-local` or empty keys
-    with identical opening turns (e.g. "你好") by binding tenant_id (or client IP + User-Agent + Origin),
-    system_prompt hash, and first user turn with a keyed 96-bit HMAC-SHA256.
+    V4.0 Fix: Ignores volatile timestamps/cwd paths in the `system` prompt when deriving multi-turn
+    fingerprints (prefers explicit `X-PrismGuard-Session-Id` or HMAC of tenant/client scope + first
+    stable user turn), so coding agents with dynamic system prompts preserve the exact same scale
+    factor `k` and entity pseudonyms across turns!
     """
     explicit = (
         request.headers.get("x-prismguard-session")
@@ -224,22 +281,19 @@ def _derive_conversation_session_id(
         return namespace_session_id(request, explicit)
 
     first_user_turn = ""
-    system_text = ""
     for m in messages:
         if not isinstance(m, dict):
             continue
         role = str(m.get("role") or "").lower()
-        if role == "system" and not system_text:
-            system_text = _content_to_plain_text(m.get("content", "")).strip()
-        elif role == "user" and not first_user_turn:
+        if role == "user" and not first_user_turn:
             txt = _content_to_plain_text(m.get("content", "")).strip()
             if txt:
                 first_user_turn = txt
+                break
 
     if not first_user_turn:
         return f"{fallback_prefix}_{uuid.uuid4().hex[:12]}"
 
-    sys_hash = hashlib.sha256(system_text.encode("utf-8")).hexdigest()[:16] if system_text else ""
     tenant_id, is_placeholder = resolve_tenant_id(request)
     if not is_placeholder and tenant_id:
         scope = f"tenant:{tenant_id}"
@@ -250,10 +304,9 @@ def _derive_conversation_session_id(
         x_client = request.headers.get("x-client-id", "").strip()[:64]
         scope = f"shared:{client_ip}|{ua}|{origin}|{x_client}"
 
-    fp_material = f"{scope}|sys:{sys_hash}|turn1:{first_user_turn}".encode("utf-8")
+    fp_material = f"{scope}|turn1:{first_user_turn}".encode("utf-8")
     digest = hmac.new(settings.session_hmac_secret, fp_material, hashlib.sha256).hexdigest()[:24]
     return f"conv_{digest}"
-
 
 
 class ToolCallStreamRestorerAdapter:
@@ -349,7 +402,7 @@ def restore_tool_calls(
     tool_calls: list[dict[str, Any]],
     vault: SessionVault | None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Restore cloaked entities/numbers across every tool_calls[].function.arguments string."""
+    """Restore cloaked entities/numbers across every tool_calls[].function.{name,arguments}."""
     if not tool_calls:
         return [], 0
     if vault is None:
@@ -363,6 +416,10 @@ def restore_tool_calls(
         fn = tc2.get("function")
         if isinstance(fn, dict):
             fn2 = dict(fn)
+            if isinstance(fn2.get("name"), str) and fn2["name"]:
+                restored_name, name_cnt = restore_tool_name(fn2["name"], vault)
+                fn2["name"] = restored_name
+                total_traces += name_cnt
             args_str = fn2.get("arguments")
             if isinstance(args_str, str) and args_str:
                 restored_args, tr = restore_tool_arguments(args_str, vault)

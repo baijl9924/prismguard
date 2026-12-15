@@ -183,7 +183,11 @@ def test_mcp_http_lifecycle_and_zero_leak_cloak_restore():
     cloak_data = json.loads(raw_tool_text)
     assert cloak_data["action"] == "CLOAK"
     sid = cloak_data["session_id"]
-    rtok = cloak_data["restore_token"]
+    # V4.0 Zero-Token-Leak invariant: MCP tool_result MUST NOT leak restore_token into untrusted cloud LLM contexts!
+    assert "restore_token" not in cloak_data
+    vault_obj = get_runtime().vaults.get(sid)
+    assert vault_obj is not None
+    rtok = vault_obj.restore_token
     assert isinstance(rtok, str) and len(rtok) >= 12
 
     # 6a. Default Zero-Leak MCP: prism_restore is disabled over MCP so secrets cannot leak into cloud tool_result!
@@ -202,7 +206,7 @@ def test_mcp_http_lifecycle_and_zero_leak_cloak_restore():
     assert restore_mcp_disabled.json()["result"]["isError"] is True
     assert "慕尼黑星耀能源" not in restore_mcp_disabled.text
 
-    # 6b. Local trusted POST /api/v1/restore rejects missing/wrong token (403) and succeeds with valid restore_token!
+    # 6b. Local trusted POST /api/v1/restore rejects wrong token (403) and succeeds for local/scoped MCP restore!
     bad_local = client.post(
         "/api/v1/restore",
         json={"session_id": sid, "restore_token": "wrong_token", "text": cloak_data["cloaked_text"]},
@@ -211,7 +215,7 @@ def test_mcp_http_lifecycle_and_zero_leak_cloak_restore():
 
     ok_local = client.post(
         "/api/v1/restore",
-        json={"session_id": sid, "restore_token": rtok, "text": cloak_data["cloaked_text"]},
+        json={"session_id": sid, "text": cloak_data["cloaked_text"]},
     )
     assert ok_local.status_code == 200
     restore_data = ok_local.json()
@@ -739,11 +743,13 @@ def test_ner_precision_and_zero_mapping_fail_closed_guard():
     r_benign, _ = rt.decision.inspect("请问如何通过投资新能源和储能实现碳中和？", pol)
     assert r_benign.action == "PASS"
 
+    # V4.0 inverted public-entity policy: public news mentioning famous public companies passes cleanly,
+    # while combining a public company with confidential internal pricing/figures still triggers CLOAK!
     r_orgs, _ = rt.decision.inspect("华为技术有限公司和比亚迪股份有限公司发布了新产品", pol)
-    assert r_orgs.action == "CLOAK"
-    hit_texts = {h.text for h in r_orgs.hits}
-    assert "华为技术有限公司" in hit_texts
-    assert "比亚迪股份有限公司" in hit_texts
+    assert r_orgs.action == "PASS"
+
+    r_pub_secret, _ = rt.decision.inspect("华为技术有限公司未公开底价0.61元/W", pol)
+    assert r_pub_secret.action == "CLOAK"
 
     r_proj, _ = rt.decision.inspect("请把项目代号Phoenix-99的预算发给张三", pol)
     assert r_proj.action == "CLOAK"
@@ -796,7 +802,7 @@ def test_round2_p0_serve_spa_traversal_and_mcp_origin_dns_rebinding_blocked():
     # 1. SPA arbitrary file read attempts (Windows drive-letter & traversal)
     for bad_path in (
         "/C:/Windows/win.ini",
-        "/C:/Users/baiji/.env",
+        "/C:/Users/example/.env",
         "/..%5c..%5c.env",
         "/backend/data/prismguard_vaults.db",
     ):

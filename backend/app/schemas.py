@@ -44,6 +44,11 @@ class L2Scores(BaseModel):
     public_whitelist_sim: float = 0.0
     margin_block: float = 0.0
     margin_cloak: float = 0.0
+    whitened_margin_block: float = 0.0
+    whitened_margin_cloak: float = 0.0
+    conformal_prediction_set: list[DecisionAction] = Field(default_factory=list)
+    conformal_alpha: float = 0.05
+    conformal_abstained: bool = False
     top_matched_prototype: str = ""
     top_public_match: str = ""
 
@@ -91,7 +96,7 @@ class InspectResult(BaseModel):
 
 
 class CloakMappingItem(BaseModel):
-    kind: Literal["entity", "numeric", "symbolic"]
+    kind: Literal["entity", "numeric", "symbolic", "fpe"]
     original: str
     cloaked: str
     unit: str = ""
@@ -110,15 +115,20 @@ class CloakResult(BaseModel):
     effective_profile: Literal["wide_anonymous", "same_magnitude", "tier_symbolic"] = "wide_anonymous"
     magnitude_tier: str = ""
     reporting_intent: bool = False
+    privacy_budget_escalated: bool = False
+    privacy_budget_max_exposures: int = 0
+    privacy_budget_limit: int = 3
+    fpe_token_count: int = 0
     cloak_ms: float = 0.0
 
 
 class RestoreTrace(BaseModel):
-    kind: Literal["entity", "exact_anchor", "derived_numeric", "symbolic_slot", "external_unscaled_warning"]
+    kind: Literal["entity", "exact_anchor", "derived_numeric", "symbolic_slot", "fpe", "external_unscaled_warning"]
     cloaked_text: str
     restored_text: str
     factor: float | None = None
     formula: str = ""
+    error_bound: float | None = None
 
 
 class KBEntry(BaseModel):
@@ -149,6 +159,9 @@ class PolicyUpdateRequest(BaseModel):
     arbiter_mode: ArbiterMode | None = None
     numeric_cloak_profile: NumericCloakProfile | None = None
     multimodal_image_guard: MultimodalImageGuard | None = None
+    conformal_risk_alpha: float | None = Field(default=None, ge=0.005, le=0.25)
+    cross_session_budget_limit: int | None = Field(default=None, ge=0, le=50)
+    fpe_enabled: bool | None = None
 
 
 class ConsoleStreamRequest(BaseModel):
@@ -158,6 +171,8 @@ class ConsoleStreamRequest(BaseModel):
     upstream_mode: Literal["live", "mock"] | None = None
     system_prompt: str | None = None
     numeric_profile: NumericCloakProfile | None = None
+    history: list[dict[str, str]] = Field(default_factory=list)
+    restore_token: str | None = None
 
 
 class DirectInspectRequest(BaseModel):

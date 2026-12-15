@@ -1,4 +1,4 @@
-"""Async live OpenAI-compatible & native Anthropic upstream HTTP/SSE client."""
+"""Async live OpenAI-compatible & native Anthropic upstream HTTP/SSE client (V4.0 Hardened)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import json
 import math
-import os
+import re
 from typing import Any, AsyncIterator
 
 import httpx
@@ -29,6 +29,79 @@ from app.proxy.upstream.protocol import (
     _parse_retry_after,
     is_native_anthropic_url,
 )
+
+
+_HEADER_SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9_.:-]")
+_SCRUB_SECRET_OR_URL_RE = re.compile(
+    r"(?:https?://[^\s\"'<>]+|"
+    r"Bearer\s+[A-Za-z0-9._\-]{8,}|"
+    r"sk-(?:proj-|live-|svcacct-|admin-|or-v1-)?[A-Za-z0-9_\-]{12,}|"
+    r"AKIA[0-9A-Z]{16})",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_header_slug(raw: str, max_len: int = 48) -> str:
+    cleaned = _HEADER_SAFE_SLUG_RE.sub("_", (raw or "").strip())
+    cleaned = cleaned[:max_len].strip("_")
+    return cleaned or "default"
+
+
+def _sanitize_header_value(raw: str | None) -> str:
+    if not raw:
+        return ""
+    return re.sub(r"[\r\n\x00]+", "", str(raw)).strip()[:256]
+
+
+def _is_retryable_transport_exc(exc: Exception) -> bool:
+    """NEVER retry ReadTimeout or JSONDecodeError (prevents 3x billing and 360s stalls)."""
+    if isinstance(exc, (httpx.ReadTimeout, json.JSONDecodeError)):
+        return False
+    return isinstance(
+        exc,
+        (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            httpx.WriteTimeout,
+            httpx.WriteError,
+            httpx.RemoteProtocolError,
+            OSError,
+        ),
+    )
+
+
+def _format_safe_upstream_http_error(prefix: str, status_code: int, raw_body: str) -> str:
+    """Build a sanitized error message that NEVER leaks upstream URLs, keys, or 300-char prompt echoes."""
+    err_type = ""
+    err_code = ""
+    short_msg = ""
+    try:
+        parsed = json.loads(raw_body)
+        if isinstance(parsed, dict):
+            err_obj = parsed.get("error")
+            if isinstance(err_obj, dict):
+                err_type = str(err_obj.get("type") or "").strip()[:64]
+                err_code = str(err_obj.get("code") or "").strip()[:64]
+                raw_m = str(err_obj.get("message") or "").strip()
+                if raw_m:
+                    short_msg = _SCRUB_SECRET_OR_URL_RE.sub("[REDACTED]", raw_m)[:120]
+    except Exception:
+        pass
+
+    parts = [f"{prefix} HTTP {status_code}"]
+    meta = [x for x in (err_type, err_code) if x]
+    if meta:
+        parts.append(f"({'/'.join(meta)})")
+    if short_msg:
+        parts.append(f": {short_msg}")
+    return " ".join(parts)
+
+
+def _format_safe_upstream_exc(prefix: str, exc: Exception | None) -> str:
+    """Sanitize network/timeout exception messages so upstream internal URLs/keys are never echoed downstream."""
+    exc_name = type(exc).__name__ if exc is not None else "UnknownError"
+    return f"{prefix}: {exc_name}"
 
 
 class UpstreamProxy(_MockUpstreamMixin):
@@ -57,10 +130,19 @@ class UpstreamProxy(_MockUpstreamMixin):
             )
         return self._client
 
-    def effective_mode(self, override: str | None = None) -> str:
+    def effective_mode(self, override: str | None = None, *, for_anthropic: bool = False) -> str:
+        """Resolve effective live/mock mode checking ONLY the relevant provider API key."""
         mode = override or self._settings.policy.upstream_mode
-        if mode == "live" and not (self._settings.upstream_api_key or getattr(self._settings, "upstream_anthropic_api_key", "")):
-            return "mock"
+        if mode == "live":
+            if for_anthropic:
+                if not (
+                    getattr(self._settings, "upstream_anthropic_api_key", "")
+                    or self._settings.upstream_api_key
+                ):
+                    return "mock"
+            else:
+                if not self._settings.upstream_api_key:
+                    return "mock"
         return mode
 
     def is_native_anthropic_configured(self) -> bool:
@@ -69,7 +151,11 @@ class UpstreamProxy(_MockUpstreamMixin):
             return True
         return is_native_anthropic_url(self._settings.policy.upstream_base_url)
 
-    def _anthropic_base_and_headers(self, incoming_version: str | None = None) -> tuple[str, dict[str, str]]:
+    def _anthropic_base_and_headers(
+        self,
+        incoming_version: str | None = None,
+        incoming_beta: str | None = None,
+    ) -> tuple[str, dict[str, str]]:
         anth_url = (getattr(self._settings, "upstream_anthropic_base_url", "") or "").strip()
         base = (anth_url or self._settings.policy.upstream_base_url).rstrip("/")
         if base.endswith("/v1/messages"):
@@ -79,12 +165,16 @@ class UpstreamProxy(_MockUpstreamMixin):
         else:
             endpoint = f"{base}/v1/messages"
         api_key = getattr(self._settings, "upstream_anthropic_api_key", "") or self._settings.upstream_api_key
+        safe_ver = _sanitize_header_value(incoming_version) or "2023-06-01"
         headers: dict[str, str] = {
             "x-api-key": api_key,
-            "anthropic-version": incoming_version or "2023-06-01",
+            "anthropic-version": safe_ver,
             "Content-Type": "application/json",
             "User-Agent": f"PrismGuard-Gateway/{APP_VERSION}",
         }
+        safe_beta = _sanitize_header_value(incoming_beta)
+        if safe_beta:
+            headers["anthropic-beta"] = safe_beta
         return endpoint, headers
 
     def _build_headers(self, base_url: str, session_id: str) -> dict[str, str]:
@@ -98,9 +188,11 @@ class UpstreamProxy(_MockUpstreamMixin):
             # Never leak proprietary OpenCode headers to OpenAI/Anthropic/vLLM/DeepSeek upstreams
             if hk.lower() == "x-opencode-session" and not is_opencode:
                 continue
-            headers[hk] = hv
+            safe_v = _sanitize_header_value(hv)
+            if safe_v:
+                headers[hk] = safe_v
         if is_opencode:
-            headers["x-opencode-session"] = f"ses_pg_{session_id[:20]}"
+            headers["x-opencode-session"] = f"ses_pg_{_sanitize_header_slug(session_id, 24)}"
         return headers
 
     def _build_openai_payload(
@@ -222,10 +314,9 @@ class UpstreamProxy(_MockUpstreamMixin):
                     if resp.status_code != 200:
                         err = (await resp.aread()).decode("utf-8", errors="replace")
                         raise UpstreamStreamError(
-                            f"Upstream HTTP {resp.status_code}: {err[:300]}",
+                            _format_safe_upstream_http_error("Upstream", resp.status_code, err),
                             reason_code=f"http_{resp.status_code}",
                             status_code=resp.status_code,
-                            response_body=err[:1000],
                         )
 
                     ctype = resp.headers.get("content-type", "").lower()
@@ -233,7 +324,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                         raw_body = await resp.aread()
                         obj = json.loads(raw_body.decode("utf-8", errors="replace"))
                         for ev in _events_from_nonstream_json(obj):
-                            if ev.type in {"content_delta", "tool_call_delta"}:
+                            if ev.type in {"content_delta", "reasoning_delta", "tool_call_delta"}:
                                 emitted_any = True
                             yield ev
                     else:
@@ -260,6 +351,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                             if rc:
                                 rc_str = str(rc)
                                 reasoning_chars += len(rc_str)
+                                emitted_any = True
                                 yield UpstreamStreamEvent(type="reasoning_delta", text=rc_str)
                             content = delta.get("content")
                             if content:
@@ -277,14 +369,13 @@ class UpstreamProxy(_MockUpstreamMixin):
 
                 if not emitted_any:
                     raise UpstreamStreamError(
-                        f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={payload.get('max_tokens')})",
+                        f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars})",
                         reason_code="empty_stream",
                         reasoning_chars=reasoning_chars,
                     )
                 return
             except UpstreamStreamError as uerr:
                 last_exc = uerr
-                # NEVER retry non-retryable 4xx (400/401/403/404/422)!
                 is_retryable_err = (
                     (uerr.status_code in _RETRYABLE_STATUS_CODES)
                     or (uerr.reason_code == "empty_stream")
@@ -295,7 +386,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                 break
             except Exception as exc:
                 last_exc = exc
-                if not emitted_any and attempt < max_retries:
+                if _is_retryable_transport_exc(exc) and not emitted_any and attempt < max_retries:
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue
                 break
@@ -303,7 +394,7 @@ class UpstreamProxy(_MockUpstreamMixin):
         if allow_fallback_mock:
             yield UpstreamStreamEvent(
                 type="content_delta",
-                text=f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，重试 {max_retries} 次后已安全降级至本地算术模拟流]\n",
+                text=f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，已安全降级至本地算术模拟流]\n",
             )
             async for delta in self._mock_arithmetic_sse(messages):
                 yield UpstreamStreamEvent(type="content_delta", text=delta)
@@ -313,7 +404,7 @@ class UpstreamProxy(_MockUpstreamMixin):
         if isinstance(last_exc, UpstreamStreamError):
             raise last_exc
         raise UpstreamStreamError(
-            f"Upstream live stream failed after {max_retries} retries: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            _format_safe_upstream_exc("Upstream live stream failed", last_exc),
             reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
         )
 
@@ -363,7 +454,6 @@ class UpstreamProxy(_MockUpstreamMixin):
         **kwargs: Any,
     ) -> UpstreamCompletion:
         """Execute a non-streaming completion returning content, reasoning_content, tool_calls, usage, and finish_reason."""
-        # Preserve compatibility when tests monkey-patch rt.upstream.complete_chat on this instance!
         if "complete_chat" in self.__dict__ and not _in_complete_chat.get():
             holder: list[UpstreamCompletion] = []
             tok = _captured_completion.set(holder)
@@ -464,10 +554,9 @@ class UpstreamProxy(_MockUpstreamMixin):
                 if resp.status_code != 200:
                     err = resp.text
                     raise UpstreamStreamError(
-                        f"Upstream HTTP {resp.status_code}: {err[:300]}",
+                        _format_safe_upstream_http_error("Upstream", resp.status_code, err),
                         reason_code=f"http_{resp.status_code}",
                         status_code=resp.status_code,
-                        response_body=err[:1000],
                     )
 
                 ctype = resp.headers.get("content-type", "").lower()
@@ -511,7 +600,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                     tcs_out = [tc_acc_sse[i] for i in sorted(tc_acc_sse)]
                     if not content_out and not tcs_out:
                         raise UpstreamStreamError(
-                            f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars}, max_tokens={payload.get('max_tokens')})",
+                            f"Upstream HTTP 200 returned empty content stream (reasoning_chars={reasoning_chars})",
                             reason_code="empty_stream",
                             reasoning_chars=reasoning_chars,
                         )
@@ -534,7 +623,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                 reasoning_chars = len(reasoning_val)
                 if not content_val and not tool_calls_out:
                     raise UpstreamStreamError(
-                        f"Upstream HTTP 200 returned empty completion (reasoning_chars={reasoning_chars}, max_tokens={payload.get('max_tokens')})",
+                        f"Upstream HTTP 200 returned empty completion (reasoning_chars={reasoning_chars})",
                         reason_code="empty_stream",
                         reasoning_chars=reasoning_chars,
                     )
@@ -549,7 +638,6 @@ class UpstreamProxy(_MockUpstreamMixin):
                 )
             except UpstreamStreamError as uerr:
                 last_exc = uerr
-                # NEVER retry non-retryable 4xx (400/401/403/404/422)!
                 is_retryable_err = (
                     (uerr.status_code in _RETRYABLE_STATUS_CODES)
                     or (uerr.reason_code == "empty_stream")
@@ -560,14 +648,14 @@ class UpstreamProxy(_MockUpstreamMixin):
                 break
             except Exception as exc:
                 last_exc = exc
-                if attempt < max_retries:
+                if _is_retryable_transport_exc(exc) and attempt < max_retries:
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue
                 break
 
         if allow_fallback_mock:
             fallback_chunks = [
-                f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，重试 {max_retries} 次后已安全降级至本地算术模拟流]\n"
+                f"\n[上游连接异常({type(last_exc).__name__ if last_exc else 'Error'})，已安全降级至本地算术模拟流]\n"
             ]
             async for delta in self._mock_arithmetic_sse(messages):
                 fallback_chunks.append(delta)
@@ -576,7 +664,7 @@ class UpstreamProxy(_MockUpstreamMixin):
         if isinstance(last_exc, UpstreamStreamError):
             raise last_exc
         raise UpstreamStreamError(
-            f"Upstream live completion failed after {max_retries} retries: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            _format_safe_upstream_exc("Upstream live completion failed", last_exc),
             reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
         )
 
@@ -671,10 +759,9 @@ class UpstreamProxy(_MockUpstreamMixin):
                 if resp.status_code != 200:
                     err = resp.text
                     raise UpstreamStreamError(
-                        f"Upstream Embeddings HTTP {resp.status_code}: {err[:300]}",
+                        _format_safe_upstream_http_error("Upstream Embeddings", resp.status_code, err),
                         reason_code=f"http_{resp.status_code}",
                         status_code=resp.status_code,
-                        response_body=err[:1000],
                     )
                 return resp.json()
             except UpstreamStreamError as uerr:
@@ -685,7 +772,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                 break
             except Exception as exc:
                 last_exc = exc
-                if attempt < max_retries:
+                if _is_retryable_transport_exc(exc) and attempt < max_retries:
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue
                 break
@@ -693,7 +780,7 @@ class UpstreamProxy(_MockUpstreamMixin):
         if isinstance(last_exc, UpstreamStreamError):
             raise last_exc
         raise UpstreamStreamError(
-            f"Upstream embeddings failed: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            _format_safe_upstream_exc("Upstream embeddings failed", last_exc),
             reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
         )
 
@@ -702,10 +789,11 @@ class UpstreamProxy(_MockUpstreamMixin):
         payload: dict[str, Any],
         *,
         anthropic_version: str | None = None,
+        anthropic_beta: str | None = None,
     ) -> dict[str, Any]:
         """Forward native Anthropic Messages payload verbatim (preserving thinking, cache_control, document, is_error)."""
         client = self._get_client()
-        endpoint, headers = self._anthropic_base_and_headers(anthropic_version)
+        endpoint, headers = self._anthropic_base_and_headers(anthropic_version, anthropic_beta)
         body = dict(payload)
         body["stream"] = False
         max_retries = 2
@@ -719,10 +807,9 @@ class UpstreamProxy(_MockUpstreamMixin):
                 if resp.status_code != 200:
                     err = resp.text
                     raise UpstreamStreamError(
-                        f"Upstream Anthropic HTTP {resp.status_code}: {err[:300]}",
+                        _format_safe_upstream_http_error("Upstream Anthropic", resp.status_code, err),
                         reason_code=f"http_{resp.status_code}",
                         status_code=resp.status_code,
-                        response_body=err[:1000],
                     )
                 return resp.json()
             except UpstreamStreamError as uerr:
@@ -733,7 +820,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                 break
             except Exception as exc:
                 last_exc = exc
-                if attempt < max_retries:
+                if _is_retryable_transport_exc(exc) and attempt < max_retries:
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue
                 break
@@ -741,7 +828,7 @@ class UpstreamProxy(_MockUpstreamMixin):
         if isinstance(last_exc, UpstreamStreamError):
             raise last_exc
         raise UpstreamStreamError(
-            f"Upstream Anthropic request failed: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            _format_safe_upstream_exc("Upstream Anthropic request failed", last_exc),
             reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
         )
 
@@ -750,10 +837,11 @@ class UpstreamProxy(_MockUpstreamMixin):
         payload: dict[str, Any],
         *,
         anthropic_version: str | None = None,
+        anthropic_beta: str | None = None,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         """Stream native Anthropic Messages SSE events `(event_name, parsed_json)` verbatim."""
         client = self._get_client()
-        endpoint, headers = self._anthropic_base_and_headers(anthropic_version)
+        endpoint, headers = self._anthropic_base_and_headers(anthropic_version, anthropic_beta)
         body = dict(payload)
         body["stream"] = True
         max_retries = 2
@@ -769,10 +857,9 @@ class UpstreamProxy(_MockUpstreamMixin):
                     if resp.status_code != 200:
                         err = (await resp.aread()).decode("utf-8", errors="replace")
                         raise UpstreamStreamError(
-                            f"Upstream Anthropic HTTP {resp.status_code}: {err[:300]}",
+                            _format_safe_upstream_http_error("Upstream Anthropic", resp.status_code, err),
                             reason_code=f"http_{resp.status_code}",
                             status_code=resp.status_code,
-                            response_body=err[:1000],
                         )
                     cur_event = ""
                     async for line in resp.aiter_lines():
@@ -798,7 +885,7 @@ class UpstreamProxy(_MockUpstreamMixin):
                 break
             except Exception as exc:
                 last_exc = exc
-                if not emitted_any and attempt < max_retries:
+                if _is_retryable_transport_exc(exc) and not emitted_any and attempt < max_retries:
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue
                 break
@@ -806,7 +893,6 @@ class UpstreamProxy(_MockUpstreamMixin):
         if isinstance(last_exc, UpstreamStreamError):
             raise last_exc
         raise UpstreamStreamError(
-            f"Upstream Anthropic stream failed: {type(last_exc).__name__ if last_exc else 'UnknownError'}: {last_exc}",
+            _format_safe_upstream_exc("Upstream Anthropic stream failed", last_exc),
             reason_code="timeout" if isinstance(last_exc, httpx.TimeoutException) else "network_error",
         )
-

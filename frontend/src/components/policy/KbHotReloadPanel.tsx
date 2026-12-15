@@ -1,10 +1,9 @@
 import { FormEvent, useState } from 'react'
-import { Plus, RotateCcw, Upload, Zap } from 'lucide-react'
+import { Plus, RotateCcw, Upload } from 'lucide-react'
 import { MUTABLE_CATEGORIES } from './constants'
 
 interface Props {
   isMutating: boolean
-  onDemoBatchImport: () => Promise<void>
   onUploadFile: (file: File) => Promise<void>
   onResetKb: () => Promise<void>
   onAddEntry: (payload: { category: string; text: string; note: string }) => Promise<boolean>
@@ -12,7 +11,6 @@ interface Props {
 
 export function KbHotReloadPanel({
   isMutating,
-  onDemoBatchImport,
   onUploadFile,
   onResetKb,
   onAddEntry,
@@ -40,51 +38,39 @@ export function KbHotReloadPanel({
 
   return (
     <>
-      {/* Section 1: Sub-second Hot-Reload Import */}
+      {/* Section 1: Sub-second Hot-Reload File Import & Reset (Demo sample button lives once in header) */}
       <section className="px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[13px] font-semibold text-[#111827]">秒级热更新导入</h2>
-          <span className="text-[11.5px] font-mono tabular-nums text-[#667085]">CSV / JSON</span>
+          <h2 className="text-[13px] font-semibold text-[#111827]">批量文件导入与重置</h2>
+          <span className="text-[12px] font-mono tabular-nums text-[#667085]">CSV / JSON</span>
         </div>
 
-        <div className="mt-2 space-y-2">
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <label className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F9FAFB] border border-[#D0D5DD] text-[#111827] text-[12px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+            <Upload className="w-3.5 h-3.5 text-[#475467] shrink-0" />
+            <span>上传 CSV / JSON</span>
+            <input
+              type="file"
+              accept=".csv,.json"
+              disabled={isMutating}
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) void onUploadFile(file)
+                e.target.value = ''
+              }}
+            />
+          </label>
+
           <button
             type="button"
             disabled={isMutating}
-            onClick={() => void onDemoBatchImport()}
-            className="w-full h-8 px-3 rounded-[4px] bg-[#1B4FD8] hover:bg-[#1641B3] disabled:opacity-50 text-white text-[12.5px] font-medium flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30"
+            onClick={() => void onResetKb()}
+            className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#FEF2F2] hover:border-[#FECACA] hover:text-[#C81E1E] disabled:opacity-50 border border-[#D0D5DD] text-[#344054] text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#C81E1E]/20"
           >
-            <Zap className="w-3.5 h-3.5 shrink-0" />
-            <span>一键导入仿真新客户与工艺</span>
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>恢复默认词库</span>
           </button>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F9FAFB] border border-[#D0D5DD] text-[#111827] text-[12px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
-              <Upload className="w-3.5 h-3.5 text-[#475467] shrink-0" />
-              <span>上传 CSV / JSON</span>
-              <input
-                type="file"
-                accept=".csv,.json"
-                disabled={isMutating}
-                className="sr-only"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) void onUploadFile(file)
-                  e.target.value = ''
-                }}
-              />
-            </label>
-
-            <button
-              type="button"
-              disabled={isMutating}
-              onClick={() => void onResetKb()}
-              className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#FEF2F2] hover:border-[#FECACA] hover:text-[#C81E1E] disabled:opacity-50 border border-[#D0D5DD] text-[#344054] text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#C81E1E]/20"
-            >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              <span>恢复默认词库</span>
-            </button>
-          </div>
         </div>
       </section>
 

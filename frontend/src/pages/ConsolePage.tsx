@@ -4,53 +4,56 @@ import {
   AuditRecord,
   CloakedRequestPayload,
   ConsoleDonePayload,
+  ConsoleHistoryTurn,
   InspectResult,
   NumericCloakProfile,
   PolicyConfig,
   RestoreTrace,
 } from '../types'
 import { AuditLogsTabPanel } from '../components/console/AuditLogsTabPanel'
-import { ConsoleLeftStreamPane } from '../components/console/ConsoleLeftStreamPane'
+import { ConsoleLeftStreamPane, ConsoleTurn } from '../components/console/ConsoleLeftStreamPane'
 import { PrismSeamIndicator } from '../components/console/PrismSeamIndicator'
 import { TelemetryTabPanel } from '../components/console/TelemetryTabPanel'
 import { WiretapTabPanel } from '../components/console/WiretapTabPanel'
-import { getMappingKey, InspectorTab } from '../components/console/presets'
+import { getMappingKey, InspectorTab, PresetScenario } from '../components/console/presets'
 
 interface Props {
   policy: PolicyConfig | null
   authEpoch?: number
 }
 
+function makeSessionId(prefix = 'ui'): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`
+}
+
 export function ConsolePage({ policy, authEpoch = 0 }: Props) {
   const [composerText, setComposerText] = useState('')
-  const [activePrompt, setActivePrompt] = useState('')
+  const [turns, setTurns] = useState<ConsoleTurn[]>([])
+  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null)
   const [activePresetId, setActivePresetId] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
-  const [stoppedByUser, setStoppedByUser] = useState(false)
+  const [sequenceProgress, setSequenceProgress] = useState<{
+    current: number
+    total: number
+    label: string
+  } | null>(null)
   const [beamSeq, setBeamSeq] = useState(0)
-  const [inspect, setInspect] = useState<InspectResult | null>(null)
-  const [cloaked, setCloaked] = useState<CloakedRequestPayload | null>(null)
-  const [blockedReason, setBlockedReason] = useState<string | null>(null)
-  const [streamError, setStreamError] = useState<string | null>(null)
-  const [upstreamError, setUpstreamError] = useState<{ code?: string; message: string } | null>(
-    null,
-  )
-  const [doneInfo, setDoneInfo] = useState<ConsoleDonePayload | null>(null)
-  const [upstreamReply, setUpstreamReply] = useState('')
-  const [restoredReply, setRestoredReply] = useState('')
-  const [traces, setTraces] = useState<RestoreTrace[]>([])
+
   const [logs, setLogs] = useState<AuditRecord[]>([])
   const [logsAuthRequired, setLogsAuthRequired] = useState(false)
   const [logSearchQuery, setLogSearchQuery] = useState('')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('wiretap')
   const [selectedMappingKey, setSelectedMappingKey] = useState<string | null>(null)
   const [hoveredMappingKey, setHoveredMappingKey] = useState<string | null>(null)
-  const [sessionId, setSessionId] = useState(() => `ui_${Math.random().toString(36).slice(2, 10)}`)
+  const [sessionId, setSessionId] = useState(() => makeSessionId('ui'))
   const [numericProfile, setNumericProfile] = useState<NumericCloakProfile>(
     policy?.numeric_cloak_profile ?? 'auto_intent',
   )
 
   const abortRef = useRef<AbortController | null>(null)
+  const sequenceCancelledRef = useRef(false)
+  const turnsRef = useRef<ConsoleTurn[]>(turns)
+  turnsRef.current = turns
 
   useEffect(() => {
     if (policy?.numeric_cloak_profile) {
@@ -107,62 +110,90 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
 
   useEffect(() => {
     return () => {
+      sequenceCancelledRef.current = true
       abortRef.current?.abort()
     }
   }, [])
 
   const handleStopStream = useCallback(() => {
+    sequenceCancelledRef.current = true
     if (abortRef.current) {
-      setStoppedByUser(true)
       abortRef.current.abort()
       abortRef.current = null
     }
   }, [])
 
-  const runInspection = useCallback(
-    async (overridePrompt?: string, presetId?: string | null) => {
-      const fromComposer = overridePrompt === undefined
-      const textToSend = (overridePrompt ?? composerText).trim()
-      if (!textToSend || running) return
+  const updateTurn = useCallback((turnId: string, updater: (prev: ConsoleTurn) => ConsoleTurn) => {
+    setTurns((prev) => prev.map((t) => (t.id === turnId ? updater(t) : t)))
+  }, [])
 
-      let effectiveSessionId = sessionRef.current
-      if (presetId) {
-        effectiveSessionId = `ui_${Math.random().toString(36).slice(2, 10)}`
-        sessionRef.current = effectiveSessionId
-        setSessionId(effectiveSessionId)
+  /**
+   * Execute a single streamed turn, appending it to the conversation list and
+   * returning the completed turn snapshot (for multi-turn history chaining).
+   */
+  const executeSingleTurn = useCallback(
+    async (opts: {
+      prompt: string
+      sessionId: string
+      history: ConsoleHistoryTurn[]
+      turnNumber: number
+      fromComposer: boolean
+      badge?: string
+      resetBefore?: boolean
+    }): Promise<{
+      completed: boolean
+      blocked: boolean
+      restoredReply: string
+      aborted: boolean
+    }> => {
+      const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      const initialTurn: ConsoleTurn = {
+        id: turnId,
+        turnNumber: opts.turnNumber,
+        sessionId: opts.sessionId,
+        prompt: opts.prompt,
+        badge: opts.badge,
+        running: true,
+        stoppedByUser: false,
+        inspect: null,
+        cloaked: null,
+        blockedReason: null,
+        streamError: null,
+        upstreamError: null,
+        doneInfo: null,
+        upstreamReply: '',
+        restoredReply: '',
+        traces: [],
       }
 
-      const controller = new AbortController()
-      abortRef.current = controller
-
-      setActivePrompt(textToSend)
-      setActivePresetId(presetId ?? null)
-      setStoppedByUser(false)
-      setStreamError(null)
-      setUpstreamError(null)
-      setDoneInfo(null)
-      setRunning(true)
+      if (opts.resetBefore) {
+        setTurns([initialTurn])
+      } else {
+        setTurns((prev) => [...prev, initialTurn])
+      }
+      setSelectedTurnId(turnId)
       setBeamSeq((s) => s + 1)
-      setInspect(null)
-      setCloaked(null)
-      setBlockedReason(null)
-      setUpstreamReply('')
-      setRestoredReply('')
-      setTraces([])
       setSelectedMappingKey(null)
       setHoveredMappingKey(null)
       setInspectorTab('wiretap')
 
+      const controller = new AbortController()
+      abortRef.current = controller
+
       let receivedContentOrInspect = false
+      let localBlocked = false
+      let localRestored = ''
+      let localAborted = false
 
       try {
         const resp = await openConsoleStream(
           {
-            prompt: textToSend,
-            session_id: effectiveSessionId,
+            prompt: opts.prompt,
+            session_id: opts.sessionId,
             mode: policy?.mode,
             upstream_mode: policy?.upstream_mode,
             numeric_profile: numericProfile,
+            history: opts.history.length > 0 ? opts.history : undefined,
           },
           controller.signal,
         )
@@ -180,23 +211,31 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
           } catch {
             // keep status text
           }
-          setStreamError(`HTTP ${resp.status} · ${detail}`)
-          // Restore user's input so it is never lost on error
-          if (fromComposer) {
-            setComposerText((prev) => (prev.trim() ? prev : textToSend))
+          updateTurn(turnId, (t) => ({
+            ...t,
+            running: false,
+            streamError: `HTTP ${resp.status} · ${detail}`,
+          }))
+          if (opts.fromComposer) {
+            setComposerText((prev) => (prev.trim() ? prev : opts.prompt))
           }
-          return
+          return { completed: false, blocked: false, restoredReply: '', aborted: false }
         }
 
-        // Only clear composer once gateway accepts the SSE stream
-        if (fromComposer) {
+        if (opts.fromComposer) {
           setComposerText('')
         }
 
         if (!resp.body) {
-          setStreamError('网关未返回可读事件流（Response body 为空）。')
-          if (fromComposer) setComposerText((prev) => (prev.trim() ? prev : textToSend))
-          return
+          updateTurn(turnId, (t) => ({
+            ...t,
+            running: false,
+            streamError: '网关未返回可读事件流（Response body 为空）。',
+          }))
+          if (opts.fromComposer) {
+            setComposerText((prev) => (prev.trim() ? prev : opts.prompt))
+          }
+          return { completed: false, blocked: false, restoredReply: '', aborted: false }
         }
 
         const reader = resp.body.getReader()
@@ -220,11 +259,12 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
 
           if (evName === 'inspect') {
             receivedContentOrInspect = true
-            setInspect(payload as unknown as InspectResult)
+            const insp = payload as unknown as InspectResult
+            updateTurn(turnId, (t) => ({ ...t, inspect: insp }))
           } else if (evName === 'cloaked_request') {
             receivedContentOrInspect = true
             const cloakPayload = payload as unknown as CloakedRequestPayload
-            setCloaked(cloakPayload)
+            updateTurn(turnId, (t) => ({ ...t, cloaked: cloakPayload }))
             if (Array.isArray(cloakPayload.mappings) && cloakPayload.mappings.length > 0) {
               setSelectedMappingKey(getMappingKey(cloakPayload.mappings[0]))
             } else {
@@ -232,32 +272,42 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
             }
           } else if (evName === 'blocked') {
             receivedContentOrInspect = true
-            setBlockedReason(String(payload.reason || '请求触发安全阻断策略'))
+            localBlocked = true
+            const reason = String(payload.reason || '请求触发安全阻断策略')
+            updateTurn(turnId, (t) => ({ ...t, blockedReason: reason }))
           } else if (evName === 'upstream_chunk') {
             receivedContentOrInspect = true
-            setUpstreamReply((prev) => prev + String(payload.delta || ''))
+            const delta = String(payload.delta || '')
+            updateTurn(turnId, (t) => ({ ...t, upstreamReply: t.upstreamReply + delta }))
           } else if (evName === 'restored_chunk') {
             receivedContentOrInspect = true
-            setRestoredReply((prev) => prev + String(payload.delta || ''))
+            const delta = String(payload.delta || '')
+            localRestored += delta
+            updateTurn(turnId, (t) => ({ ...t, restoredReply: t.restoredReply + delta }))
           } else if (evName === 'restore_traces') {
             const nextTraces = Array.isArray(payload.traces)
               ? (payload.traces as RestoreTrace[])
               : []
             if (nextTraces.length > 0) {
-              setTraces((prev) => [...prev, ...nextTraces])
+              updateTurn(turnId, (t) => ({ ...t, traces: [...t.traces, ...nextTraces] }))
             }
           } else if (evName === 'upstream_error') {
             receivedContentOrInspect = true
-            setUpstreamError({
+            const errObj = {
               code: typeof payload.code === 'string' ? payload.code : undefined,
               message: String(payload.message || '上游模型调用失败'),
-            })
+            }
+            updateTurn(turnId, (t) => ({ ...t, upstreamError: errObj }))
           } else if (evName === 'done') {
             const donePayload = payload as unknown as ConsoleDonePayload
-            setDoneInfo(donePayload)
-            if (donePayload.upstream_status === 'error' && donePayload.upstream_error) {
-              setUpstreamError((prev) => prev ?? { message: String(donePayload.upstream_error) })
-            }
+            updateTurn(turnId, (t) => ({
+              ...t,
+              doneInfo: donePayload,
+              upstreamError:
+                donePayload.upstream_status === 'error' && donePayload.upstream_error
+                  ? t.upstreamError ?? { message: String(donePayload.upstream_error) }
+                  : t.upstreamError,
+            }))
           }
         }
 
@@ -274,57 +324,192 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
         if (buffer.trim()) {
           processEventBlock(buffer)
         }
+        return {
+          completed: true,
+          blocked: localBlocked,
+          restoredReply: localRestored,
+          aborted: false,
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          setStoppedByUser(true)
+          localAborted = true
+          updateTurn(turnId, (t) => ({ ...t, stoppedByUser: true }))
         } else {
-          setStreamError(
-            err instanceof Error ? err.message : '与网关流式连接中断，请检查后端服务状态。',
-          )
-          if (fromComposer && !receivedContentOrInspect) {
-            setComposerText((prev) => (prev.trim() ? prev : textToSend))
+          const msg =
+            err instanceof Error ? err.message : '与网关流式连接中断，请检查后端服务状态。'
+          updateTurn(turnId, (t) => ({ ...t, streamError: msg }))
+          if (opts.fromComposer && !receivedContentOrInspect) {
+            setComposerText((prev) => (prev.trim() ? prev : opts.prompt))
           }
+        }
+        return {
+          completed: false,
+          blocked: localBlocked,
+          restoredReply: localRestored,
+          aborted: localAborted,
         }
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null
         }
+        updateTurn(turnId, (t) => ({ ...t, running: false }))
+      }
+    },
+    [numericProfile, policy?.mode, policy?.upstream_mode, updateTurn],
+  )
+
+  const buildHistoryForSession = useCallback((sid: string, list: ConsoleTurn[]): ConsoleHistoryTurn[] => {
+    const history: ConsoleHistoryTurn[] = []
+    for (const t of list) {
+      if (t.sessionId !== sid || t.blockedReason || t.streamError) continue
+      history.push({ role: 'user', content: t.prompt })
+      if (t.restoredReply) {
+        history.push({ role: 'assistant', content: t.restoredReply })
+      }
+    }
+    return history
+  }, [])
+
+  const runInspection = useCallback(
+    async (overridePrompt?: string, presetId?: string | null) => {
+      const fromComposer = overridePrompt === undefined
+      const textToSend = (overridePrompt ?? composerText).trim()
+      if (!textToSend || running) return
+
+      sequenceCancelledRef.current = false
+      setRunning(true)
+      setSequenceProgress(null)
+
+      let effectiveSessionId = sessionRef.current
+      let resetBefore = false
+      let history: ConsoleHistoryTurn[] = []
+      let turnNumber = turnsRef.current.length + 1
+
+      if (presetId) {
+        effectiveSessionId = makeSessionId('ui')
+        sessionRef.current = effectiveSessionId
+        setSessionId(effectiveSessionId)
+        setActivePresetId(presetId)
+        resetBefore = true
+        turnNumber = 1
+      } else {
+        history = buildHistoryForSession(effectiveSessionId, turnsRef.current)
+      }
+
+      try {
+        await executeSingleTurn({
+          prompt: textToSend,
+          sessionId: effectiveSessionId,
+          history,
+          turnNumber,
+          fromComposer,
+          resetBefore,
+        })
+      } finally {
         setRunning(false)
         void loadLogs()
       }
     },
-    [composerText, loadLogs, numericProfile, policy?.mode, policy?.upstream_mode, running],
+    [buildHistoryForSession, composerText, executeSingleTurn, loadLogs, running],
+  )
+
+  const runPreset = useCallback(
+    async (scenario: PresetScenario) => {
+      if (running) return
+      if (!scenario.sequence) {
+        await runInspection(scenario.prompt, scenario.id)
+        return
+      }
+
+      sequenceCancelledRef.current = false
+      setRunning(true)
+      setActivePresetId(scenario.id)
+
+      const seq = scenario.sequence
+      const baseSessionId = makeSessionId(seq.mode === 'cross_session' ? 'rg' : 'mt')
+      sessionRef.current = baseSessionId
+      setSessionId(baseSessionId)
+
+      const runningHistory: ConsoleHistoryTurn[] = []
+
+      try {
+        for (let idx = 0; idx < seq.turns.length; idx += 1) {
+          if (sequenceCancelledRef.current) break
+          const step = seq.turns[idx]
+          const stepSessionId =
+            seq.mode === 'cross_session' ? makeSessionId(`rg_s${idx + 1}`) : baseSessionId
+          if (seq.mode === 'cross_session') {
+            sessionRef.current = stepSessionId
+            setSessionId(stepSessionId)
+          }
+
+          setSequenceProgress({
+            current: idx + 1,
+            total: seq.turns.length,
+            label: step.badge || scenario.label,
+          })
+
+          const outcome = await executeSingleTurn({
+            prompt: step.prompt,
+            sessionId: stepSessionId,
+            history: seq.mode === 'same_session' ? [...runningHistory] : [],
+            turnNumber: idx + 1,
+            fromComposer: false,
+            badge: step.badge,
+            resetBefore: idx === 0,
+          })
+
+          if (outcome.aborted) break
+
+          if (seq.mode === 'same_session' && !outcome.blocked) {
+            runningHistory.push({ role: 'user', content: step.prompt })
+            if (outcome.restoredReply) {
+              runningHistory.push({ role: 'assistant', content: outcome.restoredReply })
+            }
+          }
+        }
+      } finally {
+        setSequenceProgress(null)
+        setRunning(false)
+        void loadLogs()
+      }
+    },
+    [executeSingleTurn, loadLogs, runInspection, running],
   )
 
   const handleResetSession = useCallback(() => {
     if (running) return
-    setSessionId(`ui_${Math.random().toString(36).slice(2, 10)}`)
-    setActivePrompt('')
+    const nextSid = makeSessionId('ui')
+    sessionRef.current = nextSid
+    setSessionId(nextSid)
+    setTurns([])
+    setSelectedTurnId(null)
     setActivePresetId(null)
     setComposerText('')
-    setStoppedByUser(false)
-    setStreamError(null)
-    setUpstreamError(null)
-    setDoneInfo(null)
-    setInspect(null)
-    setCloaked(null)
-    setBlockedReason(null)
-    setUpstreamReply('')
-    setRestoredReply('')
-    setTraces([])
     setSelectedMappingKey(null)
     setHoveredMappingKey(null)
   }, [running])
 
   const handleNumericProfileChange = useCallback((next: NumericCloakProfile) => {
     setNumericProfile(next)
-    setSessionId(`ui_${Math.random().toString(36).slice(2, 10)}`)
+    const nextSid = makeSessionId('ui')
+    sessionRef.current = nextSid
+    setSessionId(nextSid)
   }, [])
 
   const handleLoadPromptFromLog = useCallback((text: string) => {
     setComposerText(text)
   }, [])
 
+  const selectedTurn = useMemo(() => {
+    if (turns.length === 0) return null
+    return turns.find((t) => t.id === selectedTurnId) ?? turns[turns.length - 1]
+  }, [selectedTurnId, turns])
+
+  const inspect = selectedTurn?.inspect ?? null
+  const cloaked = selectedTurn?.cloaked ?? null
+  const blockedReason = selectedTurn?.blockedReason ?? null
+  const upstreamReply = selectedTurn?.upstreamReply ?? ''
   const mappings = cloaked?.mappings ?? []
   const activeMappingKey = hoveredMappingKey ?? selectedMappingKey
 
@@ -350,6 +535,20 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedMappingKey, hoveredMappingKey])
+
+  const handleSelectTurn = useCallback(
+    (turnId: string) => {
+      setSelectedTurnId(turnId)
+      const target = turnsRef.current.find((t) => t.id === turnId)
+      if (target?.cloaked?.mappings && target.cloaked.mappings.length > 0) {
+        setSelectedMappingKey(getMappingKey(target.cloaked.mappings[0]))
+      } else {
+        setSelectedMappingKey(null)
+      }
+      setHoveredMappingKey(null)
+    },
+    [],
+  )
 
   const handleToggleMapping = useCallback((key: string) => {
     setSelectedMappingKey((prev) => (prev === key ? null : key))
@@ -403,27 +602,22 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
 
   return (
     <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-52px)] min-h-[calc(100vh-52px)] w-full bg-white lg:overflow-hidden">
-      {/* LEFT PANE (~58%): Cleanroom Intranet Employee Workspace */}
+      {/* LEFT PANE (~58%): Cleanroom Intranet Multi-Turn Employee Workspace */}
       <ConsoleLeftStreamPane
-        activePrompt={activePrompt}
+        turns={turns}
+        selectedTurnId={selectedTurn?.id ?? null}
         activePresetId={activePresetId}
         composerText={composerText}
         running={running}
-        stoppedByUser={stoppedByUser}
-        inspect={inspect}
-        mappings={mappings}
-        blockedReason={blockedReason}
-        streamError={streamError}
-        upstreamError={upstreamError}
-        doneInfo={doneInfo}
-        restoredReply={restoredReply}
-        traces={traces}
+        sequenceProgress={sequenceProgress}
         activeOriginal={activeMapping?.original ?? null}
         activeMappingIndex={activeMappingIndex}
         numericProfile={numericProfile}
         sessionId={sessionId}
         onComposerChange={setComposerText}
+        onSelectTurn={handleSelectTurn}
         onRunInspection={(p, id) => void runInspection(p, id)}
+        onRunPreset={(sc) => void runPreset(sc)}
         onStopStream={handleStopStream}
         onResetSession={handleResetSession}
         onNumericProfileChange={handleNumericProfileChange}
@@ -436,12 +630,12 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
         <PrismSeamIndicator
           inspect={inspect}
           cloaked={cloaked}
-          running={running}
+          running={Boolean(selectedTurn?.running ?? running)}
           beamSeq={beamSeq}
         />
       </div>
 
-      {/* RIGHT PANE (~42%): Cloud Wiretap & Telemetry Inspector */}
+      {/* RIGHT PANE (~42%): Synchronized Cloud Wiretap & Telemetry Inspector */}
       <aside className="w-full lg:w-[42%] min-w-0 flex flex-col bg-[#F6F8FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E4E7EC]">
         <div className="h-12 border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-2 shrink-0">
           <div
@@ -504,18 +698,27 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
         </div>
 
         <div className="h-9 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-3 shrink-0">
-          <span className="text-[13px] font-semibold text-[#111827]">公网抓包域</span>
-          <span className="text-[12px] text-[#475467] truncate">敏感实体与财务值已替换 · 公开参数透传</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[13px] font-semibold text-[#111827]">公网抓包域</span>
+            {selectedTurn && (
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#1B4FD8] tabular-nums">
+                同步第 #{selectedTurn.turnNumber} 轮
+              </span>
+            )}
+          </div>
+          <span className="text-[12px] text-[#475467] truncate">
+            敏感实体与财务值已替换 · 公开参数透传
+          </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[76px] lg:pr-4 xl:pl-[86px] xl:pr-6 py-5">
+        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[86px] lg:pr-4 xl:pl-[96px] xl:pr-6 py-5">
           {inspectorTab === 'wiretap' ? (
             <WiretapTabPanel
               inspect={inspect}
               cloaked={cloaked}
               blockedReason={blockedReason}
               upstreamReply={upstreamReply}
-              running={running}
+              running={Boolean(selectedTurn?.running ?? running)}
               activeMappingKey={activeMappingKey}
               activeCloaked={activeMapping?.cloaked ?? null}
               activeIndex={activeMappingIndex}

@@ -5,6 +5,7 @@ import { ErrorDisclosureAppendix } from '../components/benchmark/ErrorDisclosure
 import { SecurityAndLongDocCards } from '../components/benchmark/SecurityAndLongDocCards'
 import { SyntheticSuiteSection } from '../components/benchmark/SyntheticSuiteSection'
 import { ThirdPartyRealWebPanel } from '../components/benchmark/ThirdPartyRealWebPanel'
+import { V40AlgorithmicProofCard } from '../components/benchmark/V40AlgorithmicProofCard'
 import { BenchmarkReport, ThirdPartyBenchmarkReport, fmtUtc } from '../components/benchmark/types'
 
 export function BenchmarkPage() {
@@ -105,6 +106,12 @@ export function BenchmarkPage() {
   const xind = report.cross_industry_generalization
   const longDoc = report.long_doc_position_sweep ?? []
 
+  const r2Builtin = thirdParty?.round2_dev_after_generalizable_fixes?.builtin ?? {}
+  const r3Builtin = thirdParty?.round3_strictly_heldout_unseen_split?.builtin ?? {}
+  const thirdPartyTotalSamples =
+    Object.values(r2Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0) +
+    Object.values(r3Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+
   const maxDocLenK =
     longDoc.length > 0 ? Math.round(longDoc[longDoc.length - 1].doc_length_chars / 1000) : null
   const minZeroCueRow =
@@ -136,7 +143,10 @@ export function BenchmarkPage() {
                 同集配对
               </span>
               <span className="h-3 w-px bg-[#D0D5DD]" aria-hidden="true" />
-              <span>跨行业集（n={xind?.total_samples ?? 32}）+ 真实网页第三方集（n=1,043）</span>
+              <span>
+                跨行业集（n={xind?.total_samples ?? 32}）+ 真实网页第三方集（n=
+                {thirdPartyTotalSamples > 0 ? thirdPartyTotalSamples.toLocaleString() : '—'}）
+              </span>
               <span className="h-3 w-px bg-[#D0D5DD]" aria-hidden="true" />
               <span className="text-[#0F766E] font-medium">
                 全部网关耗时均为纯 CPU 本地检测延迟（不含云端模型网络往返）
@@ -160,13 +170,17 @@ export function BenchmarkPage() {
         {/* 2. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary */}
         <SyntheticSuiteSection
           report={report}
+          thirdParty={thirdParty}
           pairedCommon={pairedCommon}
           minZeroCueRecall={minZeroCueRecall}
           minZeroCueDocLenK={minZeroCueDocLenK}
         />
 
-        {/* 3. ECharts Latency & Accuracy Comparison (2 Canvases) */}
+        {/* 3. Zero-Dependency SVG Latency & Accuracy Comparison */}
         <BenchmarkCharts report={report} pairedCommon={pairedCommon} />
+
+        {/* 3.5. V4.0 Conformal Risk Calibration & RootGuard Attack Defense Card */}
+        <V40AlgorithmicProofCard report={report} />
 
         {/* 4. Honest 1,043-Sample Third-Party Real Public Web Corpus Evaluation */}
         <ThirdPartyRealWebPanel

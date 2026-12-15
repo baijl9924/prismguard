@@ -1,4 +1,4 @@
-"""Top-level multi-format document cloak dispatcher (Fail-Closed + zero-mapping guard)."""
+"""Top-level multi-format document cloak dispatcher (V4.0: cached vault_getter, row-wise CSV/XLSX, PDF security)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from app.cloak.file_gateway.common import (
     _cloaked_name,
     _decode_text_bytes,
     _fast_l1_oss_scan,
-    _infer_header_unit,
     _lock_numeric_scale_factor,
     _make_fail_closed_block,
     _scale_pure_numeric_cell_fast,
@@ -38,18 +37,19 @@ from app.cloak.file_gateway.inspector import (
     _process_ooxml_embeddings,
 )
 from app.cloak.file_gateway.pdf_handler import (
+    PdfInspectData,
     _pdf_has_obfuscated_encrypt,
-    extract_pdf_text_bytes,
+    inspect_pdf_document,
 )
 from app.cloak.file_gateway.tabular_json import (
     _check_json_nesting_depth,
     _cloak_json_tree,
-    _detect_csv_header_row,
+    _detect_csv_layout,
     _extract_json_segments,
 )
 from app.cloak.file_gateway.xlsx_extract import _extract_xlsx_info
 from app.cloak.file_gateway.xlsx_rebuild import _rebuild_xlsx
-from app.cloak.scaler import UNIT_SPECS, ConformalScaler
+from app.cloak.scaler import UNIT_SPECS, ConformalScaler, lookup_unit_spec
 from app.cloak.vault import SessionVault, detect_reporting_intent
 from app.config import NumericCloakProfile, RuntimePolicy
 from app.engine.decision import PolicyDecisionEngine
@@ -70,13 +70,27 @@ def process_document_cloak(
     numeric_profile: NumericCloakProfile | None = None,
     session_id: str | None = None,
 ) -> DocumentCloakOutput:
-    """Inspect and conformally cloak an uploaded document or spreadsheet."""
+    """Inspect and conformally cloak an uploaded document or spreadsheet.
+
+    Caches the acquired `SessionVault` across recursive embedded OOXML objects + the outer document
+    so `acquire_vault_checked` is invoked AT MOST ONCE per upload (prevents double-acquire HTTP 403!).
+    """
+    vault_cache: dict[str, SessionVault] = {}
+
+    def _cached_vault_getter(sid: str) -> SessionVault:
+        existing = vault_cache.get(sid)
+        if existing is not None:
+            return existing
+        v = vault_getter(sid)
+        vault_cache[sid] = v
+        return v
+
     return _process_document_cloak_internal(
         filename=filename,
         raw_bytes=raw_bytes,
         decision_engine=decision_engine,
         scaler=scaler,
-        vault_getter=vault_getter,
+        vault_getter=_cached_vault_getter,
         policy=policy,
         mode_override=mode_override,
         numeric_profile=numeric_profile,
@@ -131,11 +145,15 @@ def _process_document_cloak_internal(
     csv_rows: list[list[str]] | None = None
     csv_header_row = 0
     csv_col_units: dict[int, str] = {}
+    csv_row_units: dict[int, str] = {}
+    csv_label_col_idx = -1
+    csv_immune_cols: set[int] = set()
     csv_family_values: list[tuple[str, float]] = []
     json_obj: Any = None
     json_family_values: list[tuple[str, float]] = []
     xlsx_info: _XlsxInfo | None = None
     ooxml_meta: _OoxmlPackageMeta | None = None
+    pdf_info: PdfInspectData | None = None
     raw_text = ""
 
     if ext == ".docx":
@@ -151,7 +169,8 @@ def _process_document_cloak_internal(
     elif ext == ".pdf":
         content_type = "application/pdf"
         try:
-            raw_text = extract_pdf_text_bytes(raw_bytes)
+            pdf_info = inspect_pdf_document(raw_bytes)
+            raw_text = pdf_info.full_text
         except _EncryptedPDFError as enc_exc:
             return _make_fail_closed_block(
                 filename=filename,
@@ -164,15 +183,35 @@ def _process_document_cloak_internal(
                 preview_cloaked="[BLOCKED AT INGRESS — ENCRYPTED PDF — 0 BYTES EGRESS]",
                 content_type=content_type,
             )
-        if not raw_text.strip() and b"/Image" in raw_bytes and policy.multimodal_image_guard == "block":
+        # Fail-Closed on opaque/binary PDF `/EmbeddedFiles` attachments
+        if pdf_info.has_opaque_embedded_files:
+            return _make_fail_closed_block(
+                filename=filename,
+                ext=ext,
+                policy=policy,
+                mode_override=mode_override,
+                risk_category="embedded_object_fail_closed",
+                reason="检测到 PDF 内嵌不可审计二进制附件（/EmbeddedFiles），按 Fail-Closed 阻断",
+                preview_orig="[PDF 内嵌二进制附件 · Fail-Closed 阻断]",
+                preview_cloaked="[BLOCKED AT INGRESS — PDF EMBEDDED FILE — 0 BYTES EGRESS]",
+                content_type=content_type,
+            )
+        # Detect BOTH pure image PDFs AND mixed image + sparse-text PDFs under multimodal_image_guard == "block"!
+        if policy.multimodal_image_guard == "block" and (
+            pdf_info.has_low_text_image_page
+            or (not raw_text.strip() and (pdf_info.image_count > 0 or b"/Image" in raw_bytes))
+        ):
             return _make_fail_closed_block(
                 filename=filename,
                 ext=ext,
                 policy=policy,
                 mode_override=mode_override,
                 risk_category="multimodal_image_bypass",
-                reason="检测到纯扫描图像 PDF（无可提取文本层）且多模态图像守卫处于 block 模式，已按 Fail-Closed 拦截",
-                preview_orig="[纯图像 PDF · 多模态守卫 Fail-Closed 阻断]",
+                reason=(
+                    f"检测到含扫描/内嵌图像页的 PDF（共 {max(1, pdf_info.image_count)} 处 /Image 对象且文本密度偏低）"
+                    "且多模态图像守卫处于 block 模式，已按 Fail-Closed 拦截"
+                ),
+                preview_orig="[图像/图文混合 PDF · 多模态守卫 Fail-Closed 阻断]",
                 preview_cloaked="[BLOCKED AT INGRESS — IMAGE PDF — 0 BYTES EGRESS]",
                 content_type=content_type,
             )
@@ -181,24 +220,37 @@ def _process_document_cloak_internal(
         raw_text = _decode_text_bytes(raw_bytes)
         csv_rows = list(csv.reader(io.StringIO(raw_text)))
         if csv_rows:
-            csv_header_row, csv_col_units = _detect_csv_header_row(csv_rows)
+            (
+                csv_header_row,
+                csv_col_units,
+                csv_row_units,
+                csv_label_col_idx,
+                csv_immune_cols,
+            ) = _detect_csv_layout(csv_rows)
         segments = []
         for ri, row in enumerate(csv_rows):
             if not any(c.strip() for c in row):
                 continue
-            if ri > csv_header_row and csv_col_units:
-                annotated = []
-                for ci, cell in enumerate(row):
-                    if ci in csv_col_units and _PURE_NUMBER_RE.match(cell):
-                        u = csv_col_units[ci]
-                        annotated.append(f"{cell.strip()}{u}")
-                        fam, mult = UNIT_SPECS.get(u, ("CNY", 1.0))
-                        try:
-                            csv_family_values.append((fam, abs(float(cell.strip().replace(",", ""))) * mult))
-                        except ValueError:
-                            pass
-                    else:
-                        annotated.append(cell)
+            annotated: list[str] = []
+            row_has_fin = False
+            for ci, cell in enumerate(row):
+                eff_u: str | None = None
+                if ci not in csv_immune_cols:
+                    if ri > csv_header_row and ci in csv_col_units:
+                        eff_u = csv_col_units[ci]
+                    elif ri in csv_row_units and ci > csv_label_col_idx:
+                        eff_u = csv_row_units[ri]
+                if eff_u is not None and _PURE_NUMBER_RE.match(cell):
+                    row_has_fin = True
+                    annotated.append(f"{cell.strip()}{eff_u}")
+                    fam, mult = lookup_unit_spec(eff_u) or UNIT_SPECS.get(eff_u, ("CNY", 1.0))
+                    try:
+                        csv_family_values.append((fam, abs(float(cell.strip().replace(",", ""))) * mult))
+                    except ValueError:
+                        pass
+                else:
+                    annotated.append(cell)
+            if row_has_fin:
                 segments.append(f"内部财务表格行: {', '.join(annotated)}")
             else:
                 segments.append(", ".join(row))
@@ -265,7 +317,7 @@ def _process_document_cloak_internal(
     if not segments:
         segments = [""]
 
-    # 2. Multi-layer security inspection across ALL extracted segments
+    # 2. Multi-layer security inspection across ALL extracted segments (including PDF /Annots, /AcroForm, XMP, /EmbeddedFiles)
     inspect_res, seg_l1_list = _inspect_document_segments(
         segments, decision_engine, policy, mode_override
     )
@@ -353,7 +405,15 @@ def _process_document_cloak_internal(
                 shared_cloaked.append(s_item)
                 continue
             s_l1 = _fast_l1_oss_scan(s_item, decision_engine, policy, scan_cache)
-            cr = scaler.cloak_text(s_item, s_l1, vault, numeric_profile=cell_prof)
+            cr = scaler.cloak_text(
+                s_item,
+                s_l1,
+                vault,
+                numeric_profile=cell_prof,
+                append_delegation_brief=False,
+                policy=policy,
+                cross_session_budget_limit=0,
+            )
             shared_cloaked.append(cr.cloaked_text)
             last_effective_profile = cr.effective_profile
             if cr.scale_factor is not None:
@@ -438,10 +498,17 @@ def _process_document_cloak_internal(
                 if not cell.strip():
                     cloaked_row.append(cell)
                     continue
-                if ri > csv_header_row and ci in csv_col_units and _PURE_NUMBER_RE.match(cell):
+                eff_u: str | None = None
+                if ci not in csv_immune_cols:
+                    if ri > csv_header_row and ci in csv_col_units:
+                        eff_u = csv_col_units[ci]
+                    elif ri in csv_row_units and ci > csv_label_col_idx:
+                        eff_u = csv_row_units[ri]
+
+                if eff_u is not None and _PURE_NUMBER_RE.match(cell):
                     scaled_str, maps = _scale_pure_numeric_cell_fast(
                         cell,
-                        csv_col_units[ci],
+                        eff_u,
                         vault,
                         last_tier or tier_lbl,
                     )
@@ -459,7 +526,15 @@ def _process_document_cloak_internal(
                         if not (cell_l1.entity_hits or cell_l1.pii_hits or cell_l1.finance_num_hits):
                             c_txt, c_maps = cell, []
                         else:
-                            cr = scaler.cloak_text(cell, cell_l1, vault, numeric_profile=cell_prof)
+                            cr = scaler.cloak_text(
+                                cell,
+                                cell_l1,
+                                vault,
+                                numeric_profile=cell_prof,
+                                append_delegation_brief=False,
+                                policy=policy,
+                                cross_session_budget_limit=0,
+                            )
                             c_txt, c_maps = cr.cloaked_text, cr.mappings
                             last_effective_profile = cr.effective_profile
                             if cr.scale_factor is not None:
@@ -509,13 +584,20 @@ def _process_document_cloak_internal(
         cloaked_bytes = cloaked_json_text.encode("utf-8")
         preview_cloaked = cloaked_json_text[:2200]
     else:
-        # .txt, .md, and unencrypted .pdf (extracted text cloaked cleanly to .txt)
+        # .txt, .md, and unencrypted .pdf (extracted text cloaked cleanly to .txt; NO per-line brief spam!)
         cloaked_segments: list[str] = []
         for seg, seg_l1 in zip(segments, seg_l1_list):
             if not seg.strip():
                 cloaked_segments.append(seg)
                 continue
-            c_res = scaler.cloak_text(seg, seg_l1, vault, numeric_profile=eff_profile)
+            c_res = scaler.cloak_text(
+                seg,
+                seg_l1,
+                vault,
+                numeric_profile=eff_profile,
+                append_delegation_brief=False,
+                policy=policy,
+            )
             cloaked_segments.append(c_res.cloaked_text)
             last_effective_profile = c_res.effective_profile
             if c_res.scale_factor is not None:
@@ -542,7 +624,7 @@ def _process_document_cloak_internal(
 
     cloak_ms = round((time.perf_counter() - t_cloak) * 1000.0, 3)
 
-    # Zero-Mapping Fail-Closed Guard: NEVER emit raw uncloaked bytes when action was CLOAK but 0 anchors mapped!
+    # Zero-Mapping Fail-Closed Guard
     if len(all_mappings) == 0:
         inspect_res.action = "BLOCK"
         inspect_res.safe_reason = (
@@ -586,4 +668,3 @@ def _process_document_cloak_internal(
         cloaked_bytes=cloaked_bytes,
         content_type=content_type,
     )
-

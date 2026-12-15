@@ -1,9 +1,10 @@
-"""3-Column Console Stream & Direct Inspect / Cloak / Restore REST API Routes (V3.5 Hardened)."""
+"""3-Column Multi-Turn Console Stream & Direct Inspect / Cloak / Restore REST API Routes (V4.0 Hardened)."""
 
 from __future__ import annotations
 
 import asyncio
 import hmac
+import inspect
 import time
 import uuid
 from typing import Any, AsyncIterator
@@ -13,7 +14,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.cloak.sse_restorer import StreamRestorer
 from app.config import settings
-from app.engine.l1_scanner import L1ScanOutput
 from app.proxy.upstream import UpstreamStreamError
 from app.routes.proxy_helpers import (
     _sse_event,
@@ -25,13 +25,17 @@ from app.routes.proxy_helpers import (
 )
 from app.routes.security import (
     enforce_rate_limit,
+    is_admin_authorized,
     is_valid_admin_token,
+    is_valid_client_key,
     resolve_effective_mode,
     resolve_upstream_override,
-    verify_admin_request,
     verify_client_auth,
+    verify_console_auth,
+    verify_restore_auth,
 )
 from app.schemas import (
+    CloakResult,
     ConsoleStreamRequest,
     DirectCloakRequest,
     DirectInspectRequest,
@@ -41,6 +45,39 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+
+_SCALER_PARAMS_CACHE: dict[int, set[str]] = {}
+
+
+def _cloak_text_compat(
+    rt: Any,
+    text: str,
+    l1_out: Any,
+    vault: Any,
+    *,
+    numeric_profile: NumericCloakProfile,
+    append_delegation_brief: bool = True,
+    policy: Any = None,
+) -> CloakResult:
+    """Invoke `rt.scaler.cloak_text` passing V4.0 optional kwargs (`policy`, `vault_manager`) when supported."""
+    cls_key = id(type(rt.scaler))
+    params = _SCALER_PARAMS_CACHE.get(cls_key)
+    if params is None:
+        try:
+            params = set(inspect.signature(rt.scaler.cloak_text).parameters.keys())
+        except Exception:
+            params = set()
+        _SCALER_PARAMS_CACHE[cls_key] = params
+    kwargs: dict[str, Any] = {
+        "numeric_profile": numeric_profile,
+        "append_delegation_brief": append_delegation_brief,
+    }
+    if "policy" in params and policy is not None:
+        kwargs["policy"] = policy
+    if "vault_manager" in params:
+        kwargs["vault_manager"] = rt.vaults
+    return rt.scaler.cloak_text(text, l1_out, vault, **kwargs)
 
 
 @router.post(
@@ -130,7 +167,13 @@ async def api_v1_cloak(req: DirectCloakRequest, request: Request):
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     cloak_res = await asyncio.to_thread(
-        rt.scaler.cloak_text, req.text, l1_out, vault, numeric_profile=eff_num_profile
+        _cloak_text_compat,
+        rt,
+        req.text,
+        l1_out,
+        vault,
+        numeric_profile=eff_num_profile,
+        policy=pol,
     )
     if len(cloak_res.mappings) == 0:
         return JSONResponse(
@@ -153,11 +196,15 @@ async def api_v1_cloak(req: DirectCloakRequest, request: Request):
         "effective_profile": cloak_res.effective_profile,
         "magnitude_tier": cloak_res.magnitude_tier,
         "reporting_intent": cloak_res.reporting_intent,
+        "privacy_budget_escalated": bool(getattr(cloak_res, "privacy_budget_escalated", False)),
+        "privacy_budget_max_exposures": int(getattr(cloak_res, "privacy_budget_max_exposures", 0)),
+        "privacy_budget_limit": int(getattr(cloak_res, "privacy_budget_limit", pol.cross_session_budget_limit)),
+        "fpe_token_count": int(getattr(cloak_res, "fpe_token_count", 0)),
         "mappings": [m.model_dump() for m in cloak_res.mappings],
         "latency": res.latency.model_dump(),
         "arbiter": res.arbiter.model_dump(),
     }
-    # P0 restore_token theft defense: emit restore_token ONLY on newly created Vault!
+    # Emit restore_token ONLY on newly created Vault!
     if is_new:
         resp_out["restore_token"] = vault.restore_token
     return resp_out
@@ -165,34 +212,60 @@ async def api_v1_cloak(req: DirectCloakRequest, request: Request):
 
 @router.post(
     "/api/v1/restore",
-    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+    dependencies=[Depends(verify_restore_auth), Depends(enforce_rate_limit)],
 )
 async def api_v1_restore(req: DirectRestoreRequest, request: Request) -> dict[str, Any]:
+    """Locally restore cloaked text for an authorized tenant or admin session.
+
+    V4.0 Tenant Isolation & MCP Zero-Token-Leak Support:
+    - Always looks up STRICTLY inside `namespace_session_id(request, req.session_id)` (never allows
+      cross-tenant fallback to un-namespaced `vaults.get(req.session_id)` for non-admin callers!).
+    - Forbids direct restore of internal `proxy` and `console` channel vaults (HTTP 403).
+    - If `restore_token` is supplied, validates it in constant time (`hmac.compare_digest`).
+    - For `mcp` channel sessions (which omit `restore_token` from MCP tool_result to protect cloud LLM
+      context), allows same-tenant authenticated client key or authorized local/admin callers to restore
+      their own namespaced session without requiring `restore_token`.
+    """
     from app.main import get_runtime
 
     rt = get_runtime()
-    vault = await asyncio.to_thread(rt.vaults.get, req.session_id)
-    if vault is None:
-        ns_sid = namespace_session_id(request, req.session_id)
-        if ns_sid != req.session_id:
-            vault = await asyncio.to_thread(rt.vaults.get, ns_sid)
+    ns_sid = namespace_session_id(request, req.session_id)
+    vault = await asyncio.to_thread(rt.vaults.get, ns_sid)
+    # Only an explicitly authenticated Admin Token holder may look up an already-namespaced foreign session_id
+    if vault is None and is_valid_admin_token(request) and ns_sid != req.session_id:
+        vault = await asyncio.to_thread(rt.vaults.get, req.session_id)
     if vault is None:
         raise HTTPException(status_code=404, detail=f"Session vault '{req.session_id}' not found")
-    # P2-1: Reject direct restore of internal proxy sessions & enforce restore_token across all mcp/api vaults
-    if vault.channel == "proxy":
-        raise HTTPException(status_code=403, detail="Direct restore of internal proxy session vaults is forbidden")
-    if not req.restore_token or not hmac.compare_digest(vault.restore_token, req.restore_token):
-        raise HTTPException(status_code=403, detail="Missing or invalid restore_token for session vault")
+
+    # Reject direct restore of internal proxy/console sessions
+    if vault.channel in {"proxy", "console"}:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Direct restore of internal '{vault.channel}' session vaults is forbidden",
+        )
+
+    supplied_tok = (req.restore_token or request.headers.get("x-prismguard-restore-token") or "").strip()
+    if supplied_tok:
+        if not hmac.compare_digest(vault.restore_token, supplied_tok):
+            raise HTTPException(status_code=403, detail="Missing or invalid restore_token for session vault")
+    else:
+        # Allow tokenless same-tenant local restore ONLY for `mcp` vaults (since MCP never leaks restore_token)
+        if not (vault.channel == "mcp" and (is_valid_client_key(request) or is_admin_authorized(request))):
+            raise HTTPException(status_code=403, detail="Missing or invalid restore_token for session vault")
+
     restored_text, traces = await asyncio.to_thread(restore_text_with_vault, req.text, vault)
     return {
-        "session_id": req.session_id,
+        "session_id": vault.session_id,
         "restored_text": restored_text,
         "restore_count": len(traces),
         "traces": [t.model_dump() for t in traces],
     }
 
 
-@router.post("/api/console/stream", dependencies=[Depends(enforce_rate_limit)])
+@router.post(
+    "/api/console/stream",
+    dependencies=[Depends(verify_console_auth), Depends(enforce_rate_limit)],
+)
 async def console_stream(req: ConsoleStreamRequest, request: Request):
     from app.main import get_runtime
 
@@ -201,33 +274,88 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     raw_sid = req.session_id or f"console_{uuid.uuid4().hex[:8]}"
     session_id = namespace_session_id(request, raw_sid)
+    supplied_tok = (req.restore_token or request.headers.get("x-prismguard-restore-token") or "").strip() or None
     http_client = rt.upstream.get_async_client()
     safe_upstream_override = resolve_upstream_override(request, req.upstream_mode, pol)
 
-    # P0-4: Inspect system_prompt and user prompt independently, keeping BOTH (res, l1_out) pairs!
     sys_raw = (req.system_prompt or "").strip()
-    sys_res = None
-    l1_sys: L1ScanOutput | None = None
+
+    # Validate multi-turn history entries (keep only valid user/assistant turns with non-empty content)
+    clean_history: list[dict[str, str]] = []
+    for item in req.history or []:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        content = item.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
+            clean_history.append({"role": role, "content": content})
+
+    # Inspect system_prompt (if any) + full multi-turn history + current user prompt together!
+    # Running inspect_many_with_l1_async across history + prompt defeats 3-turn split-smuggling live in Console!
+    all_segments: list[str] = []
+    all_roles: list[str] = []
+    sys_seg_idx: int | None = None
     if sys_raw:
-        sys_res, l1_sys = await rt.decision.inspect_async(sys_raw, pol, eff_mode, async_client=http_client)
-    usr_res, l1_out = await rt.decision.inspect_async(req.prompt, pol, eff_mode, async_client=http_client)
+        sys_seg_idx = len(all_segments)
+        all_segments.append(sys_raw)
+        all_roles.append("system")
+    hist_start_idx = len(all_segments)
+    for h_turn in clean_history:
+        all_segments.append(h_turn["content"])
+        all_roles.append(h_turn["role"])
+    prompt_seg_idx = len(all_segments)
+    all_segments.append(req.prompt)
+    all_roles.append("user")
 
-    inspect_res = usr_res
-    if sys_res is not None:
-        if sys_res.action == "BLOCK":
-            inspect_res = sys_res
-        elif sys_res.action == "CLOAK" and inspect_res.action == "PASS":
-            inspect_res = inspect_res.model_copy(update={"action": "CLOAK", "risk_category": sys_res.risk_category})
-        # Also combine shadow_would_action when both ran under shadow mode
-        if eff_mode == "shadow":
-            rank = {"PASS": 0, "CLOAK": 1, "BLOCK": 2}
-            w_sys = getattr(sys_res, "shadow_would_action", None) or sys_res.action
-            w_usr = getattr(usr_res, "shadow_would_action", None) or usr_res.action
-            worst = w_sys if rank.get(str(w_sys), 0) >= rank.get(str(w_usr), 0) else w_usr
-            inspect_res = inspect_res.model_copy(update={"shadow_mode": True, "shadow_would_action": worst})
-
+    inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
+        all_segments,
+        pol,
+        eff_mode,
+        async_client=http_client,
+        segment_roles=all_roles,
+    )
     inspect_res, shadow_would_action = apply_shadow_mode(inspect_res, eff_mode)
     eff_upstream = rt.upstream.effective_mode(safe_upstream_override)
+
+    conformal_set = list(getattr(inspect_res.l2_scores, "conformal_prediction_set", []) or [])
+    conformal_abstained = bool(getattr(inspect_res.l2_scores, "conformal_abstained", False))
+    conformal_alpha = float(getattr(inspect_res.l2_scores, "conformal_alpha", pol.conformal_risk_alpha))
+
+    # Pre-acquire & isolate Console vault BEFORE opening SSE stream so cross-channel hijacks fail fast with HTTP 403!
+    preacquired_vault: Any = None
+    if inspect_res.action == "CLOAK":
+        allow_console_reuse = supplied_tok is None and (
+            is_admin_authorized(request) or is_valid_client_key(request)
+        )
+        try:
+            preacquired_vault, _ = await asyncio.to_thread(
+                acquire_vault_checked,
+                rt.vaults,
+                session_id,
+                channel="console",
+                supplied_restore_token=supplied_tok,
+                allow_same_channel_reuse=allow_console_reuse,
+            )
+        except (ValueError, PermissionError) as exc:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "action": "BLOCK",
+                    "request_id": inspect_res.request_id,
+                    "session_id": session_id,
+                    "reason": str(exc),
+                    "detail": str(exc),
+                    "egress_bytes": 0,
+                },
+            )
+
+    def _inspect_event_payload() -> dict[str, Any]:
+        d = inspect_res.model_dump()
+        d["session_id"] = session_id
+        d["conformal_prediction_set"] = conformal_set
+        d["conformal_abstained"] = conformal_abstained
+        d["conformal_alpha"] = conformal_alpha
+        return d
 
     async def _gen() -> AsyncIterator[str]:
         if inspect_res.action == "BLOCK":
@@ -248,23 +376,45 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                 cloaked_preview="[BLOCKED AT INGRESS - 0 BYTES EGRESS]",
                 hits_summary=[h.model_dump() for h in inspect_res.hits],
             )
-            yield _sse_event("inspect", inspect_res.model_dump())
+            yield _sse_event("inspect", _inspect_event_payload())
             yield _sse_event(
                 "blocked",
-                {"request_id": inspect_res.request_id, "reason": inspect_res.reason, "egress_bytes": 0},
+                {
+                    "request_id": inspect_res.request_id,
+                    "session_id": session_id,
+                    "reason": inspect_res.reason,
+                    "egress_bytes": 0,
+                },
             )
-            yield _sse_event("done", {"request_id": inspect_res.request_id, "restore_count": 0})
+            yield _sse_event(
+                "done",
+                {
+                    "request_id": inspect_res.request_id,
+                    "session_id": session_id,
+                    "restore_count": 0,
+                    "conformal_prediction_set": conformal_set,
+                    "conformal_abstained": conformal_abstained,
+                },
+            )
             return
 
         eff_num_profile: NumericCloakProfile = req.numeric_profile or pol.numeric_cloak_profile
         default_sys = (
-            "你是企业资深光伏经营与技术分析助手。请基于用户提供的信息进行严谨、简洁的中文分析与数值计算，"
+            "你是企业级安全合规智能助手，擅长经营分析、技术研发与商业决策支持。"
+            "请基于用户提供的信息进行严谨、简洁的中文分析与数值计算，"
             "保留用户使用的金额单位（如亿元、万元、元/W），给出清晰的分点结论。"
         )
         send_sys = sys_raw or default_sys
         restorer: StreamRestorer | None = None
         cloaked_prompt = req.prompt
+        cloaked_history: list[dict[str, str]] = list(clean_history)
+        privacy_budget_escalated = False
+        privacy_budget_max_exposures = 0
+        privacy_budget_limit = pol.cross_session_budget_limit
+        fpe_token_count = 0
+
         cloak_payload_info: dict[str, Any] = {
+            "session_id": session_id,
             "cloaked_text": req.prompt,
             "scale_factor": None,
             "mappings": [],
@@ -273,51 +423,120 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
             "effective_profile": "wide_anonymous",
             "magnitude_tier": "",
             "reporting_intent": False,
+            "privacy_budget_escalated": False,
+            "privacy_budget_max_exposures": 0,
+            "privacy_budget_limit": privacy_budget_limit,
+            "fpe_token_count": 0,
+            "history_turns": len(clean_history),
+            "conformal_prediction_set": conformal_set,
+            "conformal_abstained": conformal_abstained,
             **({"shadow_mode": True, "shadow_would_action": shadow_would_action} if eff_mode == "shadow" else {}),
         }
 
         if inspect_res.action == "CLOAK":
-            try:
-                vault = await asyncio.to_thread(rt.vaults.get_or_create, session_id, False, "proxy")
-            except ValueError as exc:
-                yield _sse_event("inspect", inspect_res.model_dump())
-                yield _sse_event("blocked", {"request_id": inspect_res.request_id, "reason": str(exc), "egress_bytes": 0})
-                yield _sse_event("done", {"request_id": inspect_res.request_id, "restore_count": 0})
-                return
+            vault = preacquired_vault
+
             fail_closed_zero = False
             cloak_ms_tot = 0.0
             cloak_mappings: list[Any] = []
-            scale_factor_out: float | None = None
+            scale_factor_out: float | None = vault.scale_factor
             effective_profile_out = vault.numeric_profile
             magnitude_tier_out = vault.magnitude_tier
             reporting_intent_out = False
 
-            if sys_raw and sys_res is not None and sys_res.action == "CLOAK" and l1_sys is not None:
-                csys = await asyncio.to_thread(
-                    rt.scaler.cloak_text,
-                    sys_raw,
-                    l1_sys,
-                    vault,
-                    numeric_profile=eff_num_profile,
-                    append_delegation_brief=False,
+            def _absorb_cloak_meta(cr: CloakResult) -> None:
+                nonlocal scale_factor_out, effective_profile_out, magnitude_tier_out, reporting_intent_out
+                nonlocal privacy_budget_escalated, privacy_budget_max_exposures, privacy_budget_limit, fpe_token_count
+                scale_factor_out = cr.scale_factor if cr.scale_factor is not None else scale_factor_out
+                effective_profile_out = cr.effective_profile
+                if cr.magnitude_tier:
+                    magnitude_tier_out = cr.magnitude_tier
+                if cr.reporting_intent:
+                    reporting_intent_out = True
+                if getattr(cr, "privacy_budget_escalated", False):
+                    privacy_budget_escalated = True
+                privacy_budget_max_exposures = max(
+                    privacy_budget_max_exposures,
+                    int(getattr(cr, "privacy_budget_max_exposures", 0)),
                 )
-                if len(csys.mappings) == 0:
-                    fail_closed_zero = True
-                else:
-                    send_sys = csys.cloaked_text
-                    cloak_ms_tot += csys.cloak_ms
-                    scale_factor_out = csys.scale_factor
-                    effective_profile_out = csys.effective_profile
-                    magnitude_tier_out = csys.magnitude_tier
+                privacy_budget_limit = int(getattr(cr, "privacy_budget_limit", privacy_budget_limit))
+                fpe_token_count += int(getattr(cr, "fpe_token_count", 0))
 
+            # 1. Cloak system_prompt if flagged
+            if sys_seg_idx is not None:
+                sys_res, l1_sys = per_seg[sys_seg_idx]
+                if sys_res.action == "CLOAK":
+                    csys = await asyncio.to_thread(
+                        _cloak_text_compat,
+                        rt,
+                        sys_raw,
+                        l1_sys,
+                        vault,
+                        numeric_profile=eff_num_profile,
+                        append_delegation_brief=False,
+                        policy=pol,
+                    )
+                    if len(csys.mappings) == 0:
+                        fail_closed_zero = True
+                    else:
+                        send_sys = csys.cloaked_text
+                        cloak_ms_tot += csys.cloak_ms
+                        _absorb_cloak_meta(csys)
+
+            # 2. Cloak multi-turn history preserving the exact same Vault scale factor k & aliases
+            if not fail_closed_zero and clean_history:
+                new_hist: list[dict[str, str]] = []
+                for h_idx, h_turn in enumerate(clean_history):
+                    h_res, l1_h = per_seg[hist_start_idx + h_idx]
+                    if h_res.action != "CLOAK":
+                        new_hist.append(h_turn)
+                        continue
+                    ch = await asyncio.to_thread(
+                        _cloak_text_compat,
+                        rt,
+                        h_turn["content"],
+                        l1_h,
+                        vault,
+                        numeric_profile=eff_num_profile,
+                        append_delegation_brief=False,
+                        policy=pol,
+                    )
+                    if len(ch.mappings) == 0:
+                        has_anchor = bool(
+                            l1_h.entity_hits
+                            or l1_h.pii_hits
+                            or l1_h.finance_num_hits
+                            or l1_h.credential_hits
+                            or l1_h.process_term_hits
+                            or l1_h.process_unit_hits
+                        )
+                        if h_turn["role"] == "assistant" and not has_anchor:
+                            new_hist.append(
+                                {
+                                    "role": "assistant",
+                                    "content": "[历史助手回复含未锚定敏感语义，已由 PrismGuard 脱敏省略]",
+                                }
+                            )
+                            continue
+                        fail_closed_zero = True
+                        break
+                    cloak_ms_tot += ch.cloak_ms
+                    _absorb_cloak_meta(ch)
+                    new_hist.append({"role": h_turn["role"], "content": ch.cloaked_text})
+                cloaked_history = new_hist
+
+            # 3. Cloak current user prompt (attaching delegation brief only on current turn)
+            usr_res, l1_usr = per_seg[prompt_seg_idx]
             if not fail_closed_zero and usr_res.action == "CLOAK":
                 cloak_res = await asyncio.to_thread(
-                    rt.scaler.cloak_text,
+                    _cloak_text_compat,
+                    rt,
                     req.prompt,
-                    l1_out,
+                    l1_usr,
                     vault,
                     numeric_profile=eff_num_profile,
                     append_delegation_brief=True,
+                    policy=pol,
                 )
                 if len(cloak_res.mappings) == 0:
                     fail_closed_zero = True
@@ -325,10 +544,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     cloaked_prompt = cloak_res.cloaked_text
                     cloak_ms_tot += cloak_res.cloak_ms
                     cloak_mappings = [m.model_dump() for m in cloak_res.mappings]
-                    scale_factor_out = cloak_res.scale_factor
-                    effective_profile_out = cloak_res.effective_profile
-                    magnitude_tier_out = cloak_res.magnitude_tier
-                    reporting_intent_out = cloak_res.reporting_intent
+                    _absorb_cloak_meta(cloak_res)
 
             if fail_closed_zero:
                 inspect_res.action = "BLOCK"
@@ -350,17 +566,25 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
                     hits_summary=[h.model_dump() for h in inspect_res.hits],
                 )
-                yield _sse_event("inspect", inspect_res.model_dump())
+                yield _sse_event("inspect", _inspect_event_payload())
                 yield _sse_event(
                     "blocked",
-                    {"request_id": inspect_res.request_id, "reason": inspect_res.reason, "egress_bytes": 0},
+                    {
+                        "request_id": inspect_res.request_id,
+                        "session_id": session_id,
+                        "reason": inspect_res.reason,
+                        "egress_bytes": 0,
+                    },
                 )
-                yield _sse_event("done", {"request_id": inspect_res.request_id, "restore_count": 0})
+                yield _sse_event(
+                    "done",
+                    {"request_id": inspect_res.request_id, "session_id": session_id, "restore_count": 0},
+                )
                 return
 
             if not sys_raw and effective_profile_out == "tier_symbolic":
                 send_sys = (
-                    "你是企业资深光伏经营与战略汇报顾问。请严格结合用户报文中的“体量档位”与精确比率"
+                    "你是企业级经营与战略汇报顾问。请严格结合用户报文中的“体量档位”与精确比率"
                     "撰写有区分度的管理层定性评价与建议；凡涉及具体金额处，请严格原样保留形如 [[FIN_1]]、"
                     "[[FIN_DIFF]]、[[FIN_DIFF_WAN]]、[[FIN_INC10]] 的占位符，切勿自行编造数字或改写占位符。"
                 )
@@ -369,6 +593,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
             inspect_res.latency.cloak_ms = round(cloak_ms_tot, 3)
             inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms_tot, 3)
             cloak_payload_info = {
+                "session_id": session_id,
                 "cloaked_text": cloaked_prompt,
                 "scale_factor": scale_factor_out,
                 "mappings": cloak_mappings,
@@ -377,13 +602,19 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                 "effective_profile": effective_profile_out,
                 "magnitude_tier": magnitude_tier_out,
                 "reporting_intent": reporting_intent_out,
+                "privacy_budget_escalated": privacy_budget_escalated,
+                "privacy_budget_max_exposures": privacy_budget_max_exposures,
+                "privacy_budget_limit": privacy_budget_limit,
+                "fpe_token_count": fpe_token_count,
+                "history_turns": len(clean_history),
+                "conformal_prediction_set": conformal_set,
+                "conformal_abstained": conformal_abstained,
             }
             restorer = StreamRestorer(vault)
 
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": send_sys},
-            {"role": "user", "content": cloaked_prompt},
-        ]
+        messages: list[dict[str, Any]] = [{"role": "system", "content": send_sys}]
+        messages.extend(cloaked_history)
+        messages.append({"role": "user", "content": cloaked_prompt})
 
         await asyncio.to_thread(
             audit_record_safe,
@@ -404,7 +635,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
             shadow_would_action=shadow_would_action or None,
         )
 
-        yield _sse_event("inspect", inspect_res.model_dump())
+        yield _sse_event("inspect", _inspect_event_payload())
         yield _sse_event("cloaked_request", cloak_payload_info)
 
         all_traces: list[RestoreTrace] = []
@@ -415,89 +646,102 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
         upstream_status = "ok"
         upstream_error_msg: str | None = None
         try:
-            async for raw_delta in rt.upstream.stream_chat_deltas(
-                messages,
-                session_id=session_id,
-                upstream_mode_override=safe_upstream_override,
-                max_tokens=6144,
-                allow_fallback_mock=False,
-            ):
-                raw_chars += len(raw_delta)
-                yield _sse_event("upstream_chunk", {"delta": raw_delta})
-                if restorer is not None:
-                    restored_delta, traces = restorer.feed(raw_delta)
-                    if traces:
-                        all_traces.extend(traces)
-                        yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
-                    if restored_delta:
-                        restored_chars += len(restored_delta)
-                        restored_parts.append(restored_delta)
-                        yield _sse_event("restored_chunk", {"delta": restored_delta})
-                else:
-                    restored_chars += len(raw_delta)
-                    restored_parts.append(raw_delta)
-                    yield _sse_event("restored_chunk", {"delta": raw_delta})
-        except UpstreamStreamError as uerr:
-            upstream_status = "error"
-            upstream_error_msg = str(uerr)
+            try:
+                async for raw_delta in rt.upstream.stream_chat_deltas(
+                    messages,
+                    session_id=session_id,
+                    upstream_mode_override=safe_upstream_override,
+                    max_tokens=6144,
+                    allow_fallback_mock=False,
+                ):
+                    if await request.is_disconnected():
+                        break
+                    raw_chars += len(raw_delta)
+                    yield _sse_event("upstream_chunk", {"delta": raw_delta})
+                    if restorer is not None:
+                        restored_delta, traces = restorer.feed(raw_delta)
+                        if traces:
+                            all_traces.extend(traces)
+                            yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
+                        if restored_delta:
+                            restored_chars += len(restored_delta)
+                            restored_parts.append(restored_delta)
+                            yield _sse_event("restored_chunk", {"delta": restored_delta})
+                    else:
+                        restored_chars += len(raw_delta)
+                        restored_parts.append(raw_delta)
+                        yield _sse_event("restored_chunk", {"delta": raw_delta})
+            except UpstreamStreamError as uerr:
+                upstream_status = "error"
+                upstream_error_msg = str(uerr)
+                yield _sse_event(
+                    "upstream_error",
+                    {
+                        "request_id": inspect_res.request_id,
+                        "code": uerr.reason_code,
+                        "message": str(uerr),
+                        "reasoning_chars": uerr.reasoning_chars,
+                    },
+                )
+
+            if restorer is not None and upstream_status == "ok":
+                rem, traces = restorer.flush()
+                if traces:
+                    all_traces.extend(traces)
+                    yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
+                if rem:
+                    restored_chars += len(rem)
+                    restored_parts.append(rem)
+                    yield _sse_event("restored_chunk", {"delta": rem})
+
+            upstream_ms = round((time.perf_counter() - upstream_t0) * 1000.0, 2)
+            sym_restored = sorted({t.cloaked_text for t in all_traces if t.kind == "symbolic_slot"})
+            expected_sym = (
+                sorted(restorer.vault.symbolic_slots.keys())
+                if (restorer is not None and cloak_payload_info.get("effective_profile") == "tier_symbolic")
+                else []
+            )
+            sym_missing = [s for s in expected_sym if s not in sym_restored]
+            if upstream_status == "ok" and expected_sym and not sym_restored:
+                upstream_status = "symbolic_slot_ignored"
+
+            restore_verification = (
+                restorer.verify_restoration_integrity("".join(restored_parts))
+                if (restorer is not None and upstream_status == "ok")
+                else {"verified": True, "residual_tokens": [], "checked_anchors": 0}
+            )
+            unique_restore_count = len({(t.cloaked_text, t.restored_text) for t in all_traces})
+
             yield _sse_event(
-                "upstream_error",
+                "done",
                 {
                     "request_id": inspect_res.request_id,
-                    "code": uerr.reason_code,
-                    "message": str(uerr),
-                    "reasoning_chars": uerr.reasoning_chars,
+                    "session_id": session_id,
+                    "restore_count": len(all_traces),
+                    "unique_restore_count": unique_restore_count,
+                    "restore_verification": restore_verification,
+                    "restoration_integrity": restore_verification,
+                    "conformal_prediction_set": conformal_set,
+                    "conformal_abstained": conformal_abstained,
+                    "privacy_budget_escalated": privacy_budget_escalated,
+                    "privacy_budget_max_exposures": privacy_budget_max_exposures,
+                    "fpe_token_count": fpe_token_count,
+                    "upstream_mode": eff_upstream,
+                    "upstream_status": upstream_status,
+                    "upstream_error": upstream_error_msg,
+                    "upstream_ms": upstream_ms,
+                    "raw_chars": raw_chars,
+                    "restored_chars": restored_chars,
+                    "symbolic_slots_expected": expected_sym,
+                    "symbolic_slots_restored": sym_restored,
+                    "symbolic_slots_missing": sym_missing,
                 },
             )
-
-        if restorer is not None and upstream_status == "ok":
-            rem, traces = restorer.flush()
-            if traces:
-                all_traces.extend(traces)
-                yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
-            if rem:
-                restored_chars += len(rem)
-                restored_parts.append(rem)
-                yield _sse_event("restored_chunk", {"delta": rem})
-
-        if all_traces:
-            await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, len(all_traces))
-
-        upstream_ms = round((time.perf_counter() - upstream_t0) * 1000.0, 2)
-        sym_restored = sorted({t.cloaked_text for t in all_traces if t.kind == "symbolic_slot"})
-        expected_sym = (
-            sorted(restorer.vault.symbolic_slots.keys())
-            if (restorer is not None and cloak_payload_info.get("effective_profile") == "tier_symbolic")
-            else []
-        )
-        sym_missing = [s for s in expected_sym if s not in sym_restored]
-        if upstream_status == "ok" and expected_sym and not sym_restored:
-            upstream_status = "symbolic_slot_ignored"
-
-        restore_verification = (
-            restorer.verify_restoration_integrity("".join(restored_parts))
-            if (restorer is not None and upstream_status == "ok")
-            else {"verified": True, "residual_tokens": [], "checked_anchors": 0}
-        )
-        unique_restore_count = len({(t.cloaked_text, t.restored_text) for t in all_traces})
-
-        yield _sse_event(
-            "done",
-            {
-                "request_id": inspect_res.request_id,
-                "restore_count": len(all_traces),
-                "unique_restore_count": unique_restore_count,
-                "restore_verification": restore_verification,
-                "upstream_mode": eff_upstream,
-                "upstream_status": upstream_status,
-                "upstream_error": upstream_error_msg,
-                "upstream_ms": upstream_ms,
-                "raw_chars": raw_chars,
-                "restored_chars": restored_chars,
-                "symbolic_slots_expected": expected_sym,
-                "symbolic_slots_restored": sym_restored,
-                "symbolic_slots_missing": sym_missing,
-            },
-        )
+        finally:
+            if all_traces:
+                try:
+                    await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, len(all_traces))
+                except Exception:
+                    pass
 
     return StreamingResponse(_gen(), media_type="text/event-stream")

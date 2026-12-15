@@ -10,8 +10,10 @@ from app.cloak.vault import SessionVault
 from app.routes.proxy_helpers import (
     _content_to_plain_text,
     _extract_document_block_text,
+    remember_signed_thinking,
     restore_text_with_vault,
     restore_tool_arguments,
+    restore_tool_name,
 )
 
 
@@ -208,19 +210,30 @@ def _restore_native_anthropic_response(resp_obj: dict[str, Any], vault: SessionV
                 b2["text"] = restored
                 total += len(tr)
             elif btype == "thinking" and isinstance(b2.get("thinking"), str):
+                sig = b2.get("signature")
+                if isinstance(sig, str) and sig:
+                    remember_signed_thinking(vault.session_id, sig, b2["thinking"])
                 restored, tr = restore_text_with_vault(b2["thinking"], vault)
                 b2["thinking"] = restored
                 total += len(tr)
-            elif btype == "tool_use" and isinstance(b2.get("input"), dict):
-                raw_json = json.dumps(b2["input"], ensure_ascii=False)
-                restored_json, tr = restore_tool_arguments(raw_json, vault)
-                total += len(tr)
-                try:
-                    loaded = json.loads(restored_json)
-                    if isinstance(loaded, dict):
-                        b2["input"] = loaded
-                except json.JSONDecodeError:
-                    pass
+            elif btype == "redacted_thinking":
+                # Keep official Anthropic encrypted redacted_thinking block untouched
+                pass
+            elif btype == "tool_use":
+                if isinstance(b2.get("name"), str) and b2["name"]:
+                    restored_name, name_cnt = restore_tool_name(b2["name"], vault)
+                    b2["name"] = restored_name
+                    total += name_cnt
+                if isinstance(b2.get("input"), dict):
+                    raw_json = json.dumps(b2["input"], ensure_ascii=False)
+                    restored_json, tr = restore_tool_arguments(raw_json, vault)
+                    total += len(tr)
+                    try:
+                        loaded = json.loads(restored_json)
+                        if isinstance(loaded, dict):
+                            b2["input"] = loaded
+                    except json.JSONDecodeError:
+                        pass
             new_blocks.append(b2)
         out["content"] = new_blocks
     return out, total

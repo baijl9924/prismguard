@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Check, Copy, RefreshCw } from 'lucide-react'
-import { ClientOs, EnginesStatusResponse, SnippetsResponse } from '../../types'
+import { ClientOs, EnginesStatusResponse, SnippetsResponse, ToolSnippet } from '../../types'
 import { copyToClipboard } from '../../utils/clipboard'
 
 const OS_OPTIONS: ReadonlyArray<{ id: ClientOs; label: string }> = [
@@ -46,8 +46,59 @@ export function ProtocolSnippetsCard({
     }
   }, [])
 
+  const toolsWithResponses: ToolSnippet[] = useMemo(() => {
+    if (!snippets) return []
+    const baseTools = [...snippets.tools]
+    const hasResponses = baseTools.some(
+      (t) =>
+        t.id.toLowerCase().includes('response') ||
+        t.id.toLowerCase().includes('codex') ||
+        t.snippet.includes('/v1/responses'),
+    )
+    if (!hasResponses) {
+      const apiBase = (snippets.openai_base_url || `${snippets.base_url}/v1`).replace(/\/+$/, '')
+      const isWin = clientOs === 'windows'
+      const snippetText = isWin
+        ? [
+            `# Codex CLI / OpenAI SDK v2 (/v1/responses)`,
+            `$env:OPENAI_BASE_URL="${apiBase}"`,
+            `$env:OPENAI_API_KEY="prismguard-local"`,
+            ``,
+            `# Python OpenAI SDK v2 调用示例`,
+            `from openai import OpenAI`,
+            `client = OpenAI(base_url="${apiBase}", api_key="prismguard-local")`,
+            `resp = client.responses.create(`,
+            `    model="gpt-4.1",`,
+            `    input="请核算慕尼黑星耀能源 Q3 预计营收 100亿元、成本 80亿元的毛利率。",`,
+            `)`,
+          ].join('\n')
+        : [
+            `# Codex CLI / OpenAI SDK v2 (/v1/responses)`,
+            `export OPENAI_BASE_URL="${apiBase}"`,
+            `export OPENAI_API_KEY="prismguard-local"`,
+            ``,
+            `# Python OpenAI SDK v2 调用示例`,
+            `from openai import OpenAI`,
+            `client = OpenAI(base_url="${apiBase}", api_key="prismguard-local")`,
+            `resp = client.responses.create(`,
+            `    model="gpt-4.1",`,
+            `    input="请核算慕尼黑星耀能源 Q3 预计营收 100亿元、成本 80亿元的毛利率。",`,
+            `)`,
+          ].join('\n')
+      baseTools.push({
+        id: 'openai_responses',
+        name: 'Codex / Responses API',
+        protocol: 'OpenAI /v1/responses',
+        config_file: isWin ? 'PowerShell / OpenAI SDK v2' : '~/.zshrc / OpenAI SDK v2',
+        snippet: snippetText,
+        note: '原生兼容 OpenAI Responses API（Codex CLI 与 SDK v2），支持 input/instructions 保形脱敏、流式 response.output_text.delta 逆还原与多轮 previous_response_id 隔离。',
+      })
+    }
+    return baseTools
+  }, [clientOs, snippets])
+
   const activeTool =
-    snippets?.tools.find((t) => t.id === selectedToolId) ?? snippets?.tools[0] ?? null
+    toolsWithResponses.find((t) => t.id === selectedToolId) ?? toolsWithResponses[0] ?? null
 
   return (
     <section className="lg:col-span-5 flex flex-col min-h-0 border border-[#E4E7EC] rounded-[6px] bg-[#F6F8FA] overflow-hidden">
@@ -60,7 +111,7 @@ export function ProtocolSnippetsCard({
               <div
                 role="group"
                 aria-label="选择网关地址模板"
-                className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[11px]"
+                className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px]"
               >
                 <button
                   type="button"
@@ -88,7 +139,7 @@ export function ProtocolSnippetsCard({
               <div
                 role="group"
                 aria-label="选择客户端操作系统"
-                className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[11px]"
+                className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px]"
               >
                 {OS_OPTIONS.map((opt) => (
                   <button
@@ -133,7 +184,7 @@ export function ProtocolSnippetsCard({
           ) : (
             <>
               <div className="mt-2.5 flex flex-wrap gap-1.5" role="tablist" aria-label="客户端类型">
-                {snippets.tools.map((tool) => {
+                {toolsWithResponses.map((tool) => {
                   const isActive = tool.id === activeTool?.id
                   return (
                     <button
@@ -215,6 +266,12 @@ export function ProtocolSnippetsCard({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+              <span className="text-[#1B4FD8] font-semibold shrink-0">POST /v1/responses</span>
+              <span className="text-[#475467] font-sans truncate">
+                OpenAI Responses API（Codex CLI / SDK v2 流式保形还原）
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="text-[#1B4FD8] font-semibold shrink-0">
                 POST /v1/chat/completions
               </span>
@@ -265,25 +322,25 @@ export function ProtocolSnippetsCard({
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono font-medium text-[#111827] shrink-0">{key}</span>
                         {info.version && (
-                          <span className="font-mono text-[11px] text-[#667085] shrink-0">
+                          <span className="font-mono text-[12px] text-[#667085] shrink-0">
                             v{info.version}
                           </span>
                         )}
                         {isActive && (
-                          <span className="px-1.5 py-0.5 text-[10.5px] rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium leading-none shrink-0">
+                          <span className="px-1.5 py-0.5 text-[12px] rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium leading-none shrink-0">
                             当前激活
                           </span>
                         )}
                       </div>
                       <div
-                        className="text-[11px] text-[#667085] truncate mt-0.5"
+                        className="text-[12px] text-[#667085] truncate mt-0.5"
                         title={info.description}
                       >
                         {info.description}
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 font-mono text-[11px] ${
+                      className={`shrink-0 font-mono text-[12px] ${
                         info.available ? 'text-[#0F766E]' : 'text-[#667085]'
                       }`}
                     >

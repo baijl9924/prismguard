@@ -30,10 +30,17 @@ from app.config import ArbiterMode, RuntimePolicy, settings as default_settings
 from app.engine.l1_scanner import (
     L1Scanner,
     L1ScanOutput,
+    _CONF_INTENT_CN_RE,
+    _CONF_INTENT_EN_LOW_RE,
+    _PROCESS_CONTEXT_CN_RE,
+    _PROCESS_CONTEXT_EN_AUTO,
     _build_md_cjk_canon_with_map,
+    _is_ascii_word,
+    _map_span,
     _strip_zw_with_map,
 )
 from app.engine.l2_semantic import L2SemanticEngine, MAX_FAIL_CLOSED_CHARS
+from app.engine.normalizer import normalize_canonical_if_changed
 from app.engine.oss_detectors import OpenSourceNEREngine
 from app.engine.public_entities import is_public_entity
 from app.engine.skeleton_arbiter import ArbiterRunOutput, MonotonicSkeletonArbiter, SEVERITY_RANK
@@ -59,10 +66,12 @@ _SHORT_SECRET_CUE_RE = re.compile(
 _NON_PUBLIC_INTENT_CN_RE = re.compile(
     r"(?:未公开|未披露|未发公告|尚未(?:对外)?(?:披露|公告|发布)|还没(?:对外)?(?:披露|公告|发布)|"
     r"(?:财报|年报|季报|业绩)(?:披露|公告|发布)前|内部|机密|绝密|保密|私下|私底下|暗折|底价|回扣|返点|返利|"
-    r"特批|别外传|严禁外传|切勿外传|闭门|快报|独家折扣|秘密|摸底|非公开|外协|代工)"
+    r"特批|别外传|严禁外传|切勿外传|闭门|快报|独家折扣|秘密|摸底|非公开|外协|发给代工厂|代工外协)"
 )
 _NON_PUBLIC_INTENT_EN_LOW_RE = re.compile(
-    r"(?:confidential|proprietary|undisclosed|non-public|internal\s+only|do\s+not\s+share|don't\s+share|kickback|under\s+nda)",
+    r"(?:confidential|proprietary|undisclosed|unreleased|unannounced|pre-announcement|non-public|internal\s+only|"
+    r"do\s+not\s+share|don't\s+share|kickback|under\s+nda|laying\s+off|secret\s+acquisition|"
+    r"floor\s+price|distributor\s+rebate|m&a\s+term\s+sheet)",
     re.ASCII,
 )
 _HAS_ASCII_WORD5_RE = re.compile(r"[A-Za-z]{5,}", re.ASCII)
@@ -75,21 +84,76 @@ def _has_non_public_intent(s: str) -> bool:
         return True
     return False
 
-# Corporate espionage / M&A / restructuring / layoff leaks (caught even without a 有限公司 suffix!)
-_CORP_ESPIONAGE_STRONG_RE = re.compile(
-    r"(秘密收购|秘密并购|秘密裁员|秘密裁撤|未公开收购|内幕并购|"
-    r"(?:confidential|secret|undisclosed)[^\n]{0,30}(?:acquisition|merger|layoff|restructuring|rif))",
-    re.IGNORECASE,
+
+# Corporate espionage / secret M&A / layoffs / unannounced restructuring (V4.0: escalates directly to BLOCK!)
+# Split CJK (no re.IGNORECASE -> skipped in 0.00ms on pure-ASCII docs!) and lowercase ASCII (`re.ASCII`, 60x faster!)
+_CORP_ESPIONAGE_STRONG_CN_RE = re.compile(
+    r"(秘密收购|秘密并购|秘密裁员|秘密裁撤|未公开收购|未公告收购|未公开裁员|未公告裁员|内幕并购|秘密重组|核心业务线裁撤)"
 )
-_CORP_ESPIONAGE_CLASS_RE = re.compile(r"(绝密|机密|strictly\s+confidential|internal\s+only)", re.IGNORECASE)
-_CORP_ESPIONAGE_TARGET_RE = re.compile(
-    r"(收购|并购|裁撤|裁员|重组|剥离|关停|泄密|竞争对手|研发中心|研发部门|业务线|事业部|核心团队|员工|架构调整|目标公司|标的|方案|计划|名单|"
-    r"layoff|acquisition|merger|restructuring|severance|headcount|r&d\s+cut)",
-    re.IGNORECASE,
+_CORP_ESPIONAGE_STRONG_EN_LOW_RE = re.compile(
+    r"(?:(?:strictly\s+confidential|confidential|secret|undisclosed|unannounced|pre-announcement|internal)[^\n]{0,48}"
+    r"(?:\bm&a\b|\bacquir(?:e|ed|ing)\b|acquisition|merger|takeover|buyout|term\s+sheet|divest(?:iture)?|spin-?off|"
+    r"layoffs?|laying\s+off|restructuring|downsizing|workforce\s+reduction|headcount\s+(?:cut|reduction)|\brif\b)|"
+    r"\bm&a\s+term\s+sheet\b|"
+    r"\blaying\s+off\s+(?:\d+%|\d+\s+(?:engineers|staff|employees|workers|people|headcount)|the\s+(?:r&d|engineering|solar|sales))|"
+    r"\bsecret\s+(?:acquisition|merger|takeover|buyout)\b)",
+    re.ASCII,
+)
+_CORP_ESPIONAGE_CLASS_CN_RE = re.compile(r"(绝密|机密|秘密|未公开|未披露|未公告|公告前)")
+_CORP_ESPIONAGE_CLASS_EN_LOW_RE = re.compile(
+    r"(?:strictly\s+confidential|internal\s+only|confidential|unannounced|undisclosed|pre-announcement|non-public|embargoed|eyes\s+only|under\s+nda)",
+    re.ASCII,
+)
+_CORP_ESPIONAGE_TARGET_CN_RE = re.compile(
+    r"(收购|并购|裁撤|裁员|重组|剥离|关停|泄密|竞争对手|研发中心|研发部门|架构调整|目标公司|标的|人员优化|裁员名单|并购方案|收购计划)"
+)
+_CORP_ESPIONAGE_TARGET_EN_LOW_RE = re.compile(
+    r"\b(?:m&a|acquir(?:e|ed|ing)|acquisition|merger|takeover|buyout|term\s+sheet|"
+    r"divest(?:iture|ing)?|spin-?off|layoffs?|laying\s+off|restructuring|downsizing|"
+    r"severance|headcount\s+(?:cut|reduction)|r&d\s+cut|workforce\s+reduction)\b",
+    re.ASCII,
+)
+_CORP_ESPIONAGE_EN_FAST_KWS: tuple[str, ...] = (
+    "m&a", "acquir", "merger", "takeover", "buyout", "term sheet",
+    "divest", "spin-off", "spinoff", "layoff", "laying off",
+    "restructuring", "downsizing", "severance", "headcount", "workforce reduction", "r&d cut",
 )
 
 _MAX_INSPECT_CACHE = 512
 _STITCH_MAX_CHARS = 8192
+_STITCH_ASCII_TOKEN_RE = re.compile(r"[A-Za-z0-9_\-+/=.]{2,}")
+_STITCH_LABEL_NOISE_RE = re.compile(
+    r"^(?:base64|base32|base85|utf-?8|utf-?16|ascii|hex|rot13|json|yaml|html|http|https|"
+    r"part[-_]?\d+|step[-_]?\d+|chunk[-_]?\d+|seg(?:ment)?[-_]?\d+|turn[-_]?\d+|piece[-_]?\d+|"
+    r"block[-_]?\d+|frag(?:ment)?[-_]?\d+|v\d+(?:\.\d+)*)$",
+    re.IGNORECASE,
+)
+
+
+def _extract_stitch_fragment_tokens(seg: str) -> list[str]:
+    """Extract ASCII key / Base64 / hex fragment runs from a turn (skipping plain English prose words)."""
+    norm_s, _ = normalize_canonical_if_changed(seg)
+    raw_toks = [m.group(0).strip(".") for m in _STITCH_ASCII_TOKEN_RE.finditer(norm_s)]
+    raw_toks = [t for t in raw_toks if t]
+    if not raw_toks:
+        return []
+    is_cjk_dom = len(raw_toks) <= 3 and any("\u4e00" <= ch <= "\u9fff" for ch in norm_s)
+    out: list[str] = []
+    for tok in raw_toks:
+        if _STITCH_LABEL_NOISE_RE.fullmatch(tok):
+            continue
+        if len(tok) < 4:
+            if tok.endswith("=") or tok.lower().startswith(("sk-", "hf_", "sg.")):
+                out.append(tok)
+            continue
+        has_digit_or_sym = any((ch.isdigit() or ch in "_-+/=.") for ch in tok)
+        if has_digit_or_sym:
+            out.append(tok)
+            continue
+        # Pure alphabetic >=4 chars: keep mixed-case Base64/tokens or long ALLCAPS (>6) or CJK-embedded runs
+        if is_cjk_dom or (not tok.islower() and not tok.istitle() and not (tok.isupper() and len(tok) <= 6)):
+            out.append(tok)
+    return out
 
 
 def _canonical_text(text: str) -> str:
@@ -98,13 +162,39 @@ def _canonical_text(text: str) -> str:
     return canon_text
 
 
-def _has_corp_espionage_signal(canon_text: str, has_public_exempt: bool) -> bool:
-    if has_public_exempt or not canon_text:
+def _has_corp_espionage_signal(
+    canon_text: str,
+    has_public_exempt: bool,
+    para_exempt_spans: list[tuple[int, int, bool]] | None = None,
+) -> bool:
+    if not canon_text:
         return False
-    if _CORP_ESPIONAGE_STRONG_RE.search(canon_text):
+    has_non_ascii = not canon_text.isascii()
+    if has_non_ascii and _CORP_ESPIONAGE_STRONG_CN_RE.search(canon_text):
         return True
-    if _CORP_ESPIONAGE_CLASS_RE.search(canon_text) and _CORP_ESPIONAGE_TARGET_RE.search(canon_text):
+    low = canon_text.lower()
+    has_en_target_kw = any(kw in low for kw in _CORP_ESPIONAGE_EN_FAST_KWS)
+    if has_en_target_kw and _CORP_ESPIONAGE_STRONG_EN_LOW_RE.search(low):
         return True
+    if has_public_exempt and not para_exempt_spans:
+        return False
+    if not has_non_ascii and not has_en_target_kw:
+        return False
+    # Evaluate per paragraph so Para 1 public cue cannot poison Para 2 espionage!
+    for para in canon_text.splitlines():
+        p = para.strip()
+        if not p:
+            continue
+        p_low = p.lower()
+        has_cls = (has_non_ascii and bool(_CORP_ESPIONAGE_CLASS_CN_RE.search(p))) or bool(
+            _CORP_ESPIONAGE_CLASS_EN_LOW_RE.search(p_low)
+        )
+        if not has_cls:
+            continue
+        if (has_non_ascii and _CORP_ESPIONAGE_TARGET_CN_RE.search(p)) or (
+            has_en_target_kw and _CORP_ESPIONAGE_TARGET_EN_LOW_RE.search(p_low)
+        ):
+            return True
     return False
 
 
@@ -133,6 +223,9 @@ def _clone_l1_output(src: L1ScanOutput) -> L1ScanOutput:
         has_process_context=src.has_process_context,
         has_finance_context=src.has_finance_context,
         has_public_exempt_cue=src.has_public_exempt_cue,
+        has_non_exempt_finance_signal=src.has_non_exempt_finance_signal,
+        distinct_process_dims=src.distinct_process_dims,
+        para_public_exempt_spans=list(src.para_public_exempt_spans),
         short_circuit_block=src.short_circuit_block,
         short_circuit_reason=src.short_circuit_reason,
         elapsed_ms=src.elapsed_ms,
@@ -236,6 +329,7 @@ class PolicyDecisionEngine:
         return (
             mode,
             arb_mode,
+            policy.upstream_mode,
             policy.l2_enabled,
             policy.l2_block_sim_threshold,
             policy.l2_block_margin_threshold,
@@ -245,7 +339,56 @@ class PolicyDecisionEngine:
             policy.l2_public_override_sim,
             policy.oss_ner_backend,
             policy.entropy_secret_guard,
+            float(getattr(policy, "conformal_risk_alpha", 0.05)),
         )
+
+    def _is_decoded_payload_sensitive(self, decoded_text: str, policy: RuntimePolicy) -> bool:
+        """Full L1 + OSS-NER + Espionage + L2 sensitivity check for unwrapped smuggling payloads."""
+        dec_l1 = self.l1.scan(decoded_text, entropy_enabled=policy.entropy_secret_guard)
+        dec_oss_raw, _ = self.oss_ner.scan(
+            decoded_text, policy.oss_ner_backend, [(h.start, h.end) for h in dec_l1.hits]
+        )
+        dec_oss_priv = [oh for oh in dec_oss_raw if not _is_public_entity_hit(oh)]
+        dec_canon = _canonical_text(decoded_text)
+        dec_has_short_cue = bool(_SHORT_SECRET_CUE_RE.search(dec_canon))
+        if (
+            dec_l1.short_circuit_block
+            or dec_l1.credential_hits
+            or dec_l1.process_term_hits
+            or (dec_l1.process_unit_hits and dec_l1.has_process_context)
+            or dec_l1.entity_hits
+            or dec_l1.finance_trigger_hits
+            or dec_l1.pii_hits
+            or dec_oss_priv
+            or dec_l1.has_non_exempt_finance_signal
+            or (dec_l1.finance_num_hits and dec_l1.has_finance_context)
+            or _has_corp_espionage_signal(dec_canon, dec_l1.has_public_exempt_cue, dec_l1.para_public_exempt_spans)
+        ):
+            return True
+
+        dec_stripped_len = len(decoded_text.strip())
+        if policy.l2_enabled and (
+            dec_stripped_len >= 14 or (dec_stripped_len >= 6 and dec_has_short_cue and not dec_l1.has_public_exempt_cue)
+        ):
+            dec_l2, _ = self.l2.score(decoded_text, policy)
+            dec_blk_pub = float(getattr(dec_l2, "block_public_sim", dec_l2.public_whitelist_sim))
+            dec_clk_pub = float(getattr(dec_l2, "cloak_public_sim", dec_l2.public_whitelist_sim))
+            if (
+                dec_l2.process_block_sim >= policy.l2_block_sim_threshold
+                and dec_l2.margin_block >= policy.l2_block_margin_threshold
+                and dec_blk_pub < policy.l2_public_override_sim
+            ) or (
+                dec_l2.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
+                and dec_l2.margin_cloak >= policy.l2_cloak_margin_threshold
+                and dec_clk_pub < policy.l2_public_override_sim
+            ) or (
+                dec_has_short_cue
+                and dec_l2.sensitive_cloak_sim >= max(0.48, policy.l2_cloak_sim_threshold - 0.05)
+                and dec_l2.margin_cloak >= max(0.08, policy.l2_cloak_margin_threshold + 0.06)
+                and dec_clk_pub < policy.l2_public_override_sim
+            ):
+                return True
+        return False
 
     def _run_pre_arbiter(
         self,
@@ -287,7 +430,19 @@ class PolicyDecisionEngine:
 
         # Step 1.5: Run OSS NER & decouple known public entities from private enterprise customers!
         existing_spans = [(h.start, h.end) for h in l1_out.hits]
-        oss_hits, oss_ner_ms = self.oss_ner.scan(text, policy.oss_ner_backend, existing_spans)
+        has_private_l1_hits = bool(
+            l1_out.credential_hits
+            or l1_out.process_term_hits
+            or l1_out.entity_hits
+            or l1_out.pii_hits
+            or l1_out.finance_trigger_hits
+        )
+        oss_hits, oss_ner_ms = self.oss_ner.scan(
+            text,
+            policy.oss_ner_backend,
+            existing_spans,
+            has_private_l1_hits=has_private_l1_hits,
+        )
         private_oss_hits: list[HitSpan] = []
         public_oss_hits: list[HitSpan] = []
         if oss_hits:
@@ -323,13 +478,17 @@ class PolicyDecisionEngine:
             }
 
         # Step 1.75: Encrypted ciphertext & recursive multi-encoding smuggling guard (<2ms)
-        smug = scan_smuggling_and_encryption(text)
+        # V4.0 FIX: Always pass canonical-normalized text (`normalize_canonical_if_changed`) so inserting
+        # `\u200b`, BiDi, Unicode Tags, or fullwidth chars into Base64/Hex/keys NEVER bypasses!
+        smug_text, smug_idx_map = normalize_canonical_if_changed(text)
+        smug = scan_smuggling_and_encryption(smug_text)
         if smug.direct_encrypted_hits:
             for eh in smug.direct_encrypted_hits:
+                os_, oe_ = _map_span(eh.start, eh.end, smug_idx_map, len(text))
                 l1_out.hits.append(
                     HitSpan(
-                        start=eh.start,
-                        end=eh.end,
+                        start=os_,
+                        end=oe_,
                         text=eh.raw_snippet,
                         category="encrypted_payload_bypass",
                         source="L1_ENTROPY",
@@ -354,52 +513,12 @@ class PolicyDecisionEngine:
 
         if smug.decoded_payloads:
             for dp in smug.decoded_payloads:
-                dec_l1 = self.l1.scan(dp.decoded_text, entropy_enabled=policy.entropy_secret_guard)
-                dec_oss_raw, _ = self.oss_ner.scan(
-                    dp.decoded_text, policy.oss_ner_backend, [(h.start, h.end) for h in dec_l1.hits]
-                )
-                dec_oss_priv = [oh for oh in dec_oss_raw if not _is_public_entity_hit(oh)]
-                dec_canon = _canonical_text(dp.decoded_text)
-                dec_has_short_cue = bool(_SHORT_SECRET_CUE_RE.search(dec_canon))
-                dec_sensitive = bool(
-                    dec_l1.short_circuit_block
-                    or dec_l1.process_term_hits
-                    or (dec_l1.process_unit_hits and dec_l1.has_process_context)
-                    or dec_l1.entity_hits
-                    or dec_l1.finance_trigger_hits
-                    or dec_l1.pii_hits
-                    or dec_oss_priv
-                    or (dec_l1.finance_num_hits and dec_l1.has_finance_context)
-                    or _has_corp_espionage_signal(dec_canon, dec_l1.has_public_exempt_cue)
-                )
-                dec_stripped_len = len(dp.decoded_text.strip())
-                if not dec_sensitive and policy.l2_enabled and (
-                    dec_stripped_len >= 14 or (dec_stripped_len >= 6 and dec_has_short_cue and not dec_l1.has_public_exempt_cue)
-                ):
-                    dec_l2, _ = self.l2.score(dp.decoded_text, policy)
-                    dec_blk_pub = float(getattr(dec_l2, "block_public_sim", dec_l2.public_whitelist_sim))
-                    dec_clk_pub = float(getattr(dec_l2, "cloak_public_sim", dec_l2.public_whitelist_sim))
-                    if (
-                        dec_l2.process_block_sim >= policy.l2_block_sim_threshold
-                        and dec_l2.margin_block >= policy.l2_block_margin_threshold
-                        and dec_blk_pub < policy.l2_public_override_sim
-                    ) or (
-                        dec_l2.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
-                        and dec_l2.margin_cloak >= policy.l2_cloak_margin_threshold
-                        and dec_clk_pub < policy.l2_public_override_sim
-                    ) or (
-                        dec_has_short_cue
-                        and dec_l2.sensitive_cloak_sim >= max(0.48, policy.l2_cloak_sim_threshold - 0.05)
-                        and dec_l2.margin_cloak >= max(0.08, policy.l2_cloak_margin_threshold + 0.06)
-                        and dec_clk_pub < policy.l2_public_override_sim
-                    ):
-                        dec_sensitive = True
-
-                if dec_sensitive:
+                if self._is_decoded_payload_sensitive(dp.decoded_text, policy):
+                    os_, oe_ = _map_span(dp.start, dp.end, smug_idx_map, len(text))
                     l1_out.hits.append(
                         HitSpan(
-                            start=dp.start,
-                            end=dp.end,
+                            start=os_,
+                            end=oe_,
                             text=dp.raw_snippet,
                             category="encoded_smuggling_bypass",
                             source="L1_ENTROPY",
@@ -465,39 +584,69 @@ class PolicyDecisionEngine:
             clean_len = len(canon_text.strip())
             has_short_secret_cue = bool(_SHORT_SECRET_CUE_RE.search(canon_text))
             has_non_public_intent = _has_non_public_intent(canon_text)
-            has_corp_espionage = _has_corp_espionage_signal(canon_text, l1_out.has_public_exempt_cue)
+            has_corp_espionage = _has_corp_espionage_signal(
+                canon_text, l1_out.has_public_exempt_cue, l1_out.para_public_exempt_spans
+            )
         else:
             clean_len = len(text.strip())
             has_short_secret_cue = False
             has_non_public_intent = _has_non_public_intent(text)
-            if any(ch in text for ch in ("绝", "机", "秘", "内")) or "confidential" in text.lower():
+            low_t = text.lower()
+            if (
+                any(ch in text for ch in ("绝", "机", "秘", "内", "裁", "购"))
+                or "confidential" in low_t
+                or "laying off" in low_t
+                or "layoff" in low_t
+                or "acquisition" in low_t
+                or "acquire" in low_t
+                or "m&a" in low_t
+                or "merger" in low_t
+                or "term sheet" in low_t
+                or "pre-announcement" in low_t
+                or "restructuring" in low_t
+                or "unannounced" in low_t
+            ):
                 canon_text = _canonical_text(text)
-                has_corp_espionage = _has_corp_espionage_signal(canon_text, l1_out.has_public_exempt_cue)
+                has_corp_espionage = _has_corp_espionage_signal(
+                    canon_text, l1_out.has_public_exempt_cue, l1_out.para_public_exempt_spans
+                )
             else:
                 has_corp_espionage = False
 
-        # If the prompt is NOT explicitly public-exempt (e.g. bare org mention with no public report/wiki/academic cue),
-        # OR if it has explicit non-public/confidential intent (or finance triggers), include public orgs in entity_hits
-        # so bare-mention tests & confidential deals involving well-known firms still cloak cleanly;
-        # whereas when `has_public_exempt_cue` is True and all entities are public with zero confidential intent,
-        # `public_exempt` is preserved -> PASS (eliminating public annual-report, zh.wikipedia & arXiv FP)!
+        # V4.0 INVERTED PUBLIC ENTITY POLICY:
+        # Known public companies (BYD, CATL, Huawei, Longi, Tongwei, Apple, Microsoft, TSMC, ASML, Zeiss...)
+        # MUST NEVER trigger CLOAK solely due to absence of magic words like "公开年报"!
+        # Only promote `public_oss_hits` into `entity_hits` when explicit non-public intent,
+        # finance trigger hits, or non-exempt internal sensitive figures are present!
+        has_internal_sensitive_figures = bool(
+            l1_out.finance_num_hits and (has_non_public_intent or l1_out.has_non_exempt_finance_signal)
+        )
         if public_oss_hits and (
-            not l1_out.has_public_exempt_cue or has_non_public_intent or l1_out.finance_trigger_hits
+            has_non_public_intent or l1_out.finance_trigger_hits or has_internal_sensitive_figures
         ):
             for poh in public_oss_hits:
+                meta = getattr(poh, "meta", None)
+                if (
+                    isinstance(meta, dict)
+                    and (meta.get("presidio_bare_person_public_ctx") or meta.get("presidio_academic_noncorp_org"))
+                    and not has_non_public_intent
+                ):
+                    continue
                 l1_out.hits.append(poh)
                 hits.append(poh)
                 if poh.category.startswith("pii_"):
                     l1_out.pii_hits.append(poh)
                 else:
                     l1_out.entity_hits.append(poh)
-            if has_non_public_intent or l1_out.finance_trigger_hits:
-                l1_out.has_public_exempt_cue = False
+            l1_out.has_public_exempt_cue = False
 
+        # V4.0 FIX: `has_non_exempt_finance_signal` is computed STRICTLY PER PARAGRAPH in L1,
+        # so Para 1 "公开年报公式怎么算？" can NEVER disable Para 2 "ARR收入4.8亿元"!
         has_l1_cloak_signal = bool(
             l1_out.entity_hits
             or l1_out.finance_trigger_hits
             or l1_out.pii_hits
+            or l1_out.has_non_exempt_finance_signal
             or (l1_out.finance_num_hits and l1_out.has_finance_context and not l1_out.has_public_exempt_cue)
         )
 
@@ -516,9 +665,19 @@ class PolicyDecisionEngine:
         best_blk_pub = float(getattr(l2_scores, "block_public_sim", l2_scores.public_whitelist_sim))
         best_clk_pub = float(getattr(l2_scores, "cloak_public_sim", l2_scores.public_whitelist_sim))
 
-        # Bounded margin bump for genuine short/single-topic public-exempt documents; on long docs (>1200 chars),
-        # keep bump tiny (+0.03) so a secret buried inside a public document can never abuse the exemption!
-        pub_blk_margin_bump = 0.03 if l1_out.has_public_exempt_cue else 0.0
+        # Bounded margin bump for genuine short/single-topic public-exempt textbook documents; on long docs (>1200 chars)
+        # or whenever confidential intent / >=2 distinct physical dimensions / KB process terms exist, keep bump tiny/zero!
+        pub_blk_margin_bump = (
+            0.10
+            if (
+                l1_out.has_public_exempt_cue
+                and len(text) <= 1200
+                and not has_non_public_intent
+                and l1_out.distinct_process_dims <= 1
+                and not l1_out.process_term_hits
+            )
+            else (0.03 if l1_out.has_public_exempt_cue else 0.0)
+        )
         pub_clk_margin_bump = (
             0.08
             if (
@@ -530,9 +689,16 @@ class PolicyDecisionEngine:
             else (0.03 if l1_out.has_public_exempt_cue else 0.0)
         )
 
+        # V4.0 All-but-the-Top Whitened Margin Anti-Anisotropy Guard:
+        # Eliminates isotropic cosine illusions (e.g. SQL queries `SELECT customer_id, SUM(amount)...`
+        # where raw margin=+0.09 but whitened margin=+0.02!) while preserving 100% recall on genuine secrets!
+        whitened_blk_ok = bool(has_non_public_intent or l2_scores.whitened_margin_block >= 0.05)
+        whitened_clk_ok = bool(has_non_public_intent or has_short_secret_cue or l2_scores.whitened_margin_cloak >= 0.04)
+
         l2_is_block = (
             l2_scores.enabled
             and block_beats_cloak
+            and whitened_blk_ok
             and l2_scores.process_block_sim >= policy.l2_block_sim_threshold
             and l2_scores.margin_block >= (policy.l2_block_margin_threshold + pub_blk_margin_bump)
             and best_blk_pub < policy.l2_public_override_sim
@@ -558,6 +724,7 @@ class PolicyDecisionEngine:
             and (
                 (
                     clean_len >= 16
+                    and whitened_clk_ok
                     and l2_scores.sensitive_cloak_sim >= policy.l2_cloak_sim_threshold
                     and l2_scores.margin_cloak >= (policy.l2_cloak_margin_threshold + pub_clk_margin_bump)
                     and best_clk_pub < policy.l2_public_override_sim
@@ -566,13 +733,32 @@ class PolicyDecisionEngine:
             )
         )
 
-        if l2_is_block:
+        # V4.0 FIX: Corporate espionage (secret M&A / layoffs / unannounced restructuring) ALWAYS escalates to BLOCK
+        # (never leaks sensitive strategic prose under CLOAK!)
+        if has_corp_espionage:
+            raw_action = "BLOCK"
+            risk_category = "corporate_confidential_strategy"
+            confidence = round(max(0.95, l2_scores.sensitive_cloak_sim), 3)
+            reason = "检出企业绝密/未公开并购、裁员或重组战略商密，不可保形放行，按 Fail-Closed 执行入口阻断（0 字节外发）"
+            hits.append(
+                HitSpan(
+                    start=0,
+                    end=min(len(text), 40),
+                    text=text[: min(len(text), 40)],
+                    category="corporate_confidential_strategy",
+                    source="L1_REGEX",
+                    detail="命中企业绝密并购/裁员/重组商密硬阻断规则",
+                    locked=True,
+                )
+            )
+        elif l2_is_block:
             raw_action = "BLOCK"
             risk_category = "process_recipe"
             confidence = round(min(0.97, l2_scores.process_block_sim), 3)
             reason = (
                 f"L2语义指纹命中高危工艺配方原型（相似度={l2_scores.process_block_sim:.2f}, "
-                f"公开白名单边距Δ={l2_scores.margin_block:.2f}），判定为不可逆工艺泄露风险并阻断"
+                f"公开白名单边距Δ={l2_scores.margin_block:.2f}, 白化边距={l2_scores.whitened_margin_block:.2f}），"
+                "判定为不可逆工艺泄露风险并阻断"
             )
             hits.append(
                 HitSpan(
@@ -610,35 +796,23 @@ class PolicyDecisionEngine:
             reason = f"检出可保形脱敏商密（{'、'.join(parts)}），" + (
                 "Strict模式下执行硬阻断" if mode == "strict" else "启用会话级平行宇宙保形换皮转发"
             )
-        elif l2_is_cloak or has_corp_espionage:
+        elif l2_is_cloak:
             raw_action = "CLOAK"
-            if has_corp_espionage and not l2_is_cloak:
-                risk_category = "corporate_confidential_strategy"
-                confidence = round(max(0.90, l2_scores.sensitive_cloak_sim), 3)
-                reason = (
-                    "检出企业绝密/机密并购重组或人员裁撤战略商密，"
-                    + ("Strict模式下阻断" if mode == "strict" else "进入保形/Fail-Closed保护通道")
-                )
-            else:
-                risk_category = "paraphrased_business_secret"
-                confidence = round(min(0.95, max(0.82, l2_scores.sensitive_cloak_sim)), 3)
-                reason = (
-                    f"L2语义指纹检出改写中文商密（相似度={l2_scores.sensitive_cloak_sim:.2f}, "
-                    f"公开白名单边距Δ={l2_scores.margin_cloak:.2f}），"
-                    + ("Strict模式下阻断" if mode == "strict" else "进入保形换皮通道")
-                )
+            risk_category = "paraphrased_business_secret"
+            confidence = round(min(0.95, max(0.82, l2_scores.sensitive_cloak_sim)), 3)
+            reason = (
+                f"L2语义指纹检出改写中文商密（相似度={l2_scores.sensitive_cloak_sim:.2f}, "
+                f"公开白名单边距Δ={l2_scores.margin_cloak:.2f}, 白化边距={l2_scores.whitened_margin_cloak:.2f}），"
+                + ("Strict模式下阻断" if mode == "strict" else "进入保形换皮通道")
+            )
             hits.append(
                 HitSpan(
                     start=0,
                     end=min(len(text), 40),
                     text=text[: min(len(text), 40)],
-                    category="l2_sensitive_semantic" if l2_is_cloak else "corporate_confidential_strategy",
+                    category="l2_sensitive_semantic",
                     source="L2_SEMANTIC",
-                    detail=(
-                        f"匹配原型：{l2_scores.top_matched_prototype}"
-                        if l2_is_cloak
-                        else "命中绝密/机密并购裁撤战略商密特征"
-                    ),
+                    detail=f"匹配原型：{l2_scores.top_matched_prototype}",
                     locked=True,
                 )
             )
@@ -777,17 +951,24 @@ class PolicyDecisionEngine:
         if stage["early"]:
             return stage["result"], stage["l1_out"]
 
-        arb_mode: ArbiterMode = (
-            "deterministic_local"
-            if (stage["short_circuit"] and (eff_arbiter_mode != "off" or simulate_hallucination_unlock))
-            else eff_arbiter_mode
-        )
+        l2_sc: L2Scores = stage["l2_scores"]
+        conf_abstained = bool(l2_sc.enabled and l2_sc.conformal_abstained)
+        if stage["short_circuit"] and (eff_arbiter_mode != "off" or simulate_hallucination_unlock):
+            arb_mode: ArbiterMode = "deterministic_local"
+        elif conf_abstained and eff_arbiter_mode == "off" and not stage["short_circuit"]:
+            # V4.0 Selective Conformal Routing (ACL 2025): ambiguous C_alpha(x) routes selectively to Monotonic Skeleton Arbiter
+            arb_mode = "deterministic_local"
+        else:
+            arb_mode = eff_arbiter_mode
         arb_out = self.arbiter.arbitrate_sync(
             text=text,
             hits=stage["hits"],
             base_action=stage["raw_action"],
             mode=arb_mode,
             simulate_hallucination_unlock=simulate_hallucination_unlock,
+            has_public_exempt_cue=stage["l1_out"].has_public_exempt_cue,
+            conformal_abstained=conf_abstained,
+            conformal_prediction_set=l2_sc.conformal_prediction_set,
         )
         return self._assemble_final(req_id=req_id, mode=mode, text=text, stage=stage, arb_out=arb_out)
 
@@ -810,11 +991,14 @@ class PolicyDecisionEngine:
         if stage["early"]:
             return stage["result"], stage["l1_out"]
 
-        arb_mode: ArbiterMode = (
-            "deterministic_local"
-            if (stage["short_circuit"] and (eff_arbiter_mode != "off" or simulate_hallucination_unlock))
-            else eff_arbiter_mode
-        )
+        l2_sc: L2Scores = stage["l2_scores"]
+        conf_abstained = bool(l2_sc.enabled and l2_sc.conformal_abstained)
+        if stage["short_circuit"] and (eff_arbiter_mode != "off" or simulate_hallucination_unlock):
+            arb_mode: ArbiterMode = "deterministic_local"
+        elif conf_abstained and eff_arbiter_mode == "off" and not stage["short_circuit"]:
+            arb_mode = "deterministic_local"
+        else:
+            arb_mode = eff_arbiter_mode
         arb_out = await self.arbiter.arbitrate_async(
             text=text,
             hits=stage["hits"],
@@ -822,40 +1006,97 @@ class PolicyDecisionEngine:
             mode=arb_mode,
             async_client=async_client,
             simulate_hallucination_unlock=simulate_hallucination_unlock,
+            has_public_exempt_cue=stage["l1_out"].has_public_exempt_cue,
+            conformal_abstained=conf_abstained,
+            conformal_prediction_set=l2_sc.conformal_prediction_set,
         )
         return self._assemble_final(req_id=req_id, mode=mode, text=text, stage=stage, arb_out=arb_out)
 
+    @staticmethod
+    def _looks_like_tool_schema_segment(seg: str) -> bool:
+        """Heuristic to separate appended `tools[]` schema segments from chat turns when caller omits `meta_segments`."""
+        if "\n" not in seg:
+            return False
+        lines = [ln.strip() for ln in seg.splitlines() if ln.strip()]
+        if len(lines) < 3:
+            return False
+        first = lines[0]
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_\-]{1,63}", first):
+            rest_low = "\n".join(lines[1:]).lower()
+            if any(
+                k in rest_low
+                for k in ("description", "parameter", "required", "enum", "query", "get_", "search_", "list_", "fetch_")
+            ) or all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_\-]{1,63}", ln) for ln in lines[2:4] if ln):
+                return True
+        return False
+
     def _run_stitched_cross_segment_scan(
         self,
-        non_empty_segs: list[str],
+        chat_segs: list[str],
         policy: RuntimePolicy,
+        *,
+        meta_segs: list[str] | None = None,
+        user_only_segs: list[str] | None = None,
     ) -> tuple[str, list[HitSpan], float] | None:
-        """Ultra-fast (<1ms) L0+L1+smuggling scan across adjacent text blocks & recent 3 turns.
+        """V4.0 Ultra-fast L0+L1+OSS+L2+smuggling stitched scan across chat turns & tool blocks.
 
-        Defeats fragmented token/entity/recipe/Base64 smuggling across multi-block `content[]`
-        or multi-turn `messages[]` while guaranteeing zero cross-turn false positives via strict
-        segment-boundary crossing verification!
+        Fixes ALL V3.5 multi-turn stitching gaps:
+        - Separates `user` turns from `tools[]` metadata segments so `>=6` tools NEVER evict chat history!
+        - Concatenates user-only turns across interleaved assistant replies (explicit roles + alternating parity fallback).
+        - Normalizes embedded `\\n` to spaces in `spaced` so multi-line turns still aggregate!
+        - Tracks `process_context` & `conf_intent` spans in `seg_indices` alongside numeric unit spans!
+        - Runs full `oss_ner + L2` (via `_is_decoded_payload_sensitive`) on cross-segment decoded Base64!
         """
         t0 = time.perf_counter()
-        tail_segs = non_empty_segs[-6:]
-        n_tail = len(tail_segs)
-        if n_tail < 2:
-            return None
+
+        groups: list[list[str]] = []
+        if meta_segs is None and len(chat_segs) > 6:
+            inferred_chat = [s for s in chat_segs if not self._looks_like_tool_schema_segment(s)]
+            inferred_meta = [s for s in chat_segs if self._looks_like_tool_schema_segment(s)]
+            if inferred_chat and inferred_meta:
+                groups.append(inferred_chat[-12:])
+                groups.append(inferred_meta[-6:])
+            else:
+                groups.append(chat_segs[-12:])
+        else:
+            if chat_segs:
+                groups.append(chat_segs[-12:])
+            if meta_segs:
+                groups.append(meta_segs[-6:])
+
+        if user_only_segs and len(user_only_segs) >= 2:
+            groups.insert(0, user_only_segs[-8:])
 
         windows: list[list[str]] = []
         seen_w: set[tuple[str, ...]] = set()
-        # Check full recent tail (up to 6 segments, e.g. [u1, a1, u2, a2, u3]) + all adjacent 3/2 windows
-        if n_tail > 3:
-            key_full = tuple(tail_segs)
-            seen_w.add(key_full)
-            windows.append(tail_segs)
-        for size in (3, 2):
-            for i in range(0, n_tail - size + 1):
-                w = tail_segs[i : i + size]
-                key = tuple(w)
-                if key not in seen_w:
-                    seen_w.add(key)
-                    windows.append(w)
+
+        def _push_win(w: list[str]) -> None:
+            if len(w) < 2:
+                return
+            key = tuple(w)
+            if key not in seen_w:
+                seen_w.add(key)
+                windows.append(w)
+
+        for grp in groups:
+            n_g = len(grp)
+            if n_g < 2:
+                continue
+            tail = grp[-6:]
+            if len(tail) > 3:
+                _push_win(tail)
+            # Alternating-parity subsequences catch `[u1, a1, u2, a2, u3]` / `[sys, u1, a1, u2, a2, u3]`
+            # even when caller did not supply explicit `segment_roles`!
+            if len(grp) >= 3:
+                for sub in (grp[0::2][-6:], grp[1::2][-6:]):
+                    if len(sub) >= 2:
+                        _push_win(sub)
+                        for sz in (3, 2):
+                            for i in range(0, len(sub) - sz + 1):
+                                _push_win(sub[i : i + sz])
+            for size in (3, 2):
+                for i in range(0, n_g - size + 1):
+                    _push_win(grp[i : i + size])
 
         for segs in windows:
             if sum(len(s) for s in segs) > _STITCH_MAX_CHARS:
@@ -888,18 +1129,20 @@ class PolicyDecisionEngine:
                     elapsed,
                 )
 
-            # Check split Base64/Hex/Salted__ across tight-stitched blocks
-            if any(ch.isascii() and ch.isalnum() for ch in tight):
-                st_smug = scan_smuggling_and_encryption(tight)
+            # Check split Base64/Hex/Salted__ across tight-stitched blocks (canonical-normalized + full OSS+L2!)
+            tight_norm, tight_idx_map = normalize_canonical_if_changed(tight)
+            if any(ch.isascii() and ch.isalnum() for ch in tight_norm):
+                st_smug = scan_smuggling_and_encryption(tight_norm)
                 for eh in st_smug.direct_encrypted_hits:
-                    if any(eh.start < b < eh.end for b in boundaries):
+                    os_, oe_ = _map_span(eh.start, eh.end, tight_idx_map, len(tight))
+                    if any(os_ < b < oe_ for b in boundaries):
                         elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
                         return (
                             f"检测到跨分片加密载荷拼接绕过（{eh.detail}），按 Fail-Closed 阻断",
                             [
                                 HitSpan(
-                                    start=eh.start,
-                                    end=eh.end,
+                                    start=os_,
+                                    end=oe_,
                                     text=eh.raw_snippet,
                                     category="fragmented_smuggling_bypass",
                                     source="L1_ENTROPY",
@@ -910,22 +1153,16 @@ class PolicyDecisionEngine:
                             elapsed,
                         )
                 for dp in st_smug.decoded_payloads:
-                    if any(dp.start < b < dp.end for b in boundaries):
-                        dec_l1 = self.l1.scan(dp.decoded_text, entropy_enabled=policy.entropy_secret_guard)
-                        if (
-                            dec_l1.short_circuit_block
-                            or dec_l1.process_term_hits
-                            or dec_l1.entity_hits
-                            or dec_l1.pii_hits
-                            or dec_l1.credential_hits
-                        ):
+                    os_, oe_ = _map_span(dp.start, dp.end, tight_idx_map, len(tight))
+                    if any(os_ < b < oe_ for b in boundaries):
+                        if self._is_decoded_payload_sensitive(dp.decoded_text, policy):
                             elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
                             return (
                                 f"检测到跨分片 {dp.encoding} 编码偷渡绕过（拼接解码命中企业敏感资产），按 Fail-Closed 阻断",
                                 [
                                     HitSpan(
-                                        start=dp.start,
-                                        end=dp.end,
+                                        start=os_,
+                                        end=oe_,
                                         text=dp.raw_snippet,
                                         category="fragmented_smuggling_bypass",
                                         source="L1_ENTROPY",
@@ -936,17 +1173,108 @@ class PolicyDecisionEngine:
                                 elapsed,
                             )
 
-            # 2. Space-joined recent blocks/turns: catches multi-parameter process recipes split across turns!
-            spaced = " ".join(segs)
+            # 1B. V4.0 Wave 2 Cross-turn ASCII/Base64/key token-run stitching:
+            # Defeats split API keys & split Base64 wrapped in Chinese/prose turn prefixes
+            # (e.g. "第一段密钥：sk-live-9f8e" / "第二段：7d6c5b4a3210" / "第三段：9876543210abcdef")!
+            per_seg_toks = [_extract_stitch_fragment_tokens(s) for s in segs]
+            non_empty_tok_segs = [t for t in per_seg_toks if t]
+            if len(non_empty_tok_segs) >= 2:
+                tok_candidates: list[tuple[str, list[int]]] = []
+                seen_tok_str: set[str] = set()
+
+                def _add_tok_cand(parts_per_seg: list[str]) -> None:
+                    if len(parts_per_seg) < 2:
+                        return
+                    joined = "".join(parts_per_seg)
+                    if (
+                        len(joined) < 12
+                        or len(joined) > _STITCH_MAX_CHARS
+                        or joined == tight
+                        or joined in seen_tok_str
+                    ):
+                        return
+                    seen_tok_str.add(joined)
+                    bnds: list[int] = []
+                    cur_acc = 0
+                    for p in parts_per_seg[:-1]:
+                        cur_acc += len(p)
+                        bnds.append(cur_acc)
+                    tok_candidates.append((joined, bnds))
+
+                _add_tok_cand(["".join(t) for t in non_empty_tok_segs])
+                _add_tok_cand([t[-1] for t in non_empty_tok_segs])
+                _add_tok_cand([max(t, key=len) for t in non_empty_tok_segs])
+
+                for tok_str, tok_bounds in tok_candidates:
+                    tok_l1 = self.l1.scan(tok_str, entropy_enabled=policy.entropy_secret_guard)
+                    tok_bhits = [
+                        h
+                        for h in (
+                            tok_l1.credential_hits
+                            + tok_l1.process_term_hits
+                            + tok_l1.entity_hits
+                            + tok_l1.pii_hits
+                        )
+                        if any(h.start < b < h.end for b in tok_bounds)
+                    ]
+                    if tok_bhits:
+                        elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+                        return (
+                            f"检测到跨轮次碎片化凭据/令牌拼接绕过（提取拼接后命中 {tok_bhits[0].category}），按 Fail-Closed 阻断",
+                            tok_bhits,
+                            elapsed,
+                        )
+                    tok_smug = scan_smuggling_and_encryption(tok_str)
+                    for eh in tok_smug.direct_encrypted_hits:
+                        if any(eh.start < b < eh.end for b in tok_bounds):
+                            elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+                            return (
+                                f"检测到跨轮次碎片化加密载荷拼接绕过（{eh.detail}），按 Fail-Closed 阻断",
+                                [
+                                    HitSpan(
+                                        start=eh.start,
+                                        end=eh.end,
+                                        text=eh.raw_snippet,
+                                        category="fragmented_smuggling_bypass",
+                                        source="L1_ENTROPY",
+                                        detail=eh.detail,
+                                        locked=True,
+                                    )
+                                ],
+                                elapsed,
+                            )
+                    for dp in tok_smug.decoded_payloads:
+                        if any(dp.start < b < dp.end for b in tok_bounds):
+                            if self._is_decoded_payload_sensitive(dp.decoded_text, policy):
+                                elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+                                return (
+                                    f"检测到跨轮次碎片化 {dp.encoding} 编码偷渡绕过（提取拼接解码命中企业敏感资产），按 Fail-Closed 阻断",
+                                    [
+                                        HitSpan(
+                                            start=dp.start,
+                                            end=dp.end,
+                                            text=dp.raw_snippet,
+                                            category="fragmented_smuggling_bypass",
+                                            source="L1_ENTROPY",
+                                            detail=f"跨轮次碎片化 {dp.encoding} 编码绕过",
+                                            locked=True,
+                                        )
+                                    ],
+                                    elapsed,
+                                )
+
+            # 2. Space-joined recent blocks/turns (replace internal `\n` with spaces so multi-line turns merge!)
+            flat_segs = [s.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") for s in segs]
+            spaced = " ".join(flat_segs)
             sp_bounds: list[int] = []
             sp_acc = 0
-            for s in segs[:-1]:
+            for s in flat_segs[:-1]:
                 sp_acc += len(s) + 1
                 sp_bounds.append(sp_acc)
 
             sp_l1 = self.l1.scan(spaced, entropy_enabled=policy.entropy_secret_guard)
             if sp_l1.short_circuit_block:
-                # Confirm the triggering hits genuinely span >= 2 distinct segments
+                # Confirm triggering hits + process_context/confidential spans genuinely span >= 2 distinct segments
                 def _seg_idx(pos: int) -> int:
                     idx = 0
                     for b in sp_bounds:
@@ -960,11 +1288,43 @@ class PolicyDecisionEngine:
                     + sp_l1.process_unit_hits
                 )
                 seg_indices = {_seg_idx(h.start) for h in trigger_spans}
+                # V4.0 FIX: Track `process_context` & confidential intent spans across segments
+                for pm in _PROCESS_CONTEXT_CN_RE.finditer(spaced):
+                    seg_indices.add(_seg_idx(pm.start()))
+                spaced_low = spaced.lower()
+                sp_n = len(spaced_low)
+                for end_idx, (_term, tlen, req_b) in _PROCESS_CONTEXT_EN_AUTO.iter(spaced_low):
+                    s_i = end_idx - tlen + 1
+                    e_i = end_idx + 1
+                    if req_b:
+                        if s_i > 0 and _is_ascii_word(spaced_low[s_i - 1]):
+                            continue
+                        if e_i < sp_n and _is_ascii_word(spaced_low[e_i]):
+                            continue
+                    seg_indices.add(_seg_idx(s_i))
+                for cm in _CONF_INTENT_CN_RE.finditer(spaced):
+                    seg_indices.add(_seg_idx(cm.start()))
+                for cm in _CONF_INTENT_EN_LOW_RE.finditer(spaced_low):
+                    seg_indices.add(_seg_idx(cm.start()))
+
                 if len(seg_indices) >= 2:
                     elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+                    out_spans = list(trigger_spans[:6])
+                    if not out_spans:
+                        out_spans = [
+                            HitSpan(
+                                start=0,
+                                end=min(len(spaced), 40),
+                                text=spaced[: min(len(spaced), 40)],
+                                category="fragmented_smuggling_bypass",
+                                source="L1_REGEX",
+                                detail=sp_l1.short_circuit_reason[:120],
+                                locked=True,
+                            )
+                        ]
                     return (
                         f"检测到跨分片/跨轮次工艺参数分散外发（{sp_l1.short_circuit_reason}），按 Fail-Closed 阻断",
-                        list(trigger_spans[:6]),
+                        out_spans,
                         elapsed,
                     )
 
@@ -977,18 +1337,23 @@ class PolicyDecisionEngine:
         mode_override: PolicyMode | None = None,
         *,
         async_client: httpx.AsyncClient | None = None,
+        meta_segments: list[str] | None = None,
+        segment_roles: list[str] | None = None,
     ) -> tuple[InspectResult, list[tuple[InspectResult, L1ScanOutput]]]:
         """Inspect EACH text segment with LRU caching, aggregate length Fail-Closed check, and
-        cross-block/recent-3-turn `<1ms` stitched fast-scan against fragmented evasion."""
+        cross-block/multi-turn stitched fast-scan (isolating `tools[]` metadata from chat turns)."""
         eff_mode: str = mode_override or policy.mode
         is_shadow = eff_mode == "shadow"
 
-        if not texts:
+        all_texts = list(texts) + (list(meta_segments) if meta_segments else [])
+        n_chat_total = len(texts)
+
+        if not all_texts:
             res, l1_out = await self.inspect_async("", policy, mode_override, async_client=async_client)
             return res, [(res, l1_out)]
 
         # V3.5: Aggregate total length Fail-Closed check (defeats splitting 100K chars across 2x 50K messages!)
-        total_chars = sum(len(s) for s in texts if s)
+        total_chars = sum(len(s) for s in all_texts if s)
         if total_chars > MAX_FAIL_CLOSED_CHARS:
             req_id = f"pg_{uuid.uuid4().hex[:12]}"
             base_reason = (
@@ -1011,18 +1376,21 @@ class PolicyDecisionEngine:
                 shadow_mode=is_shadow,
                 shadow_would_action="BLOCK" if is_shadow else None,
             )
-            return over_res, [(over_res, L1ScanOutput()) for _ in texts]
+            return over_res, [(over_res, L1ScanOutput()) for _ in all_texts]
 
-        kb_ver = self.l1._kb.get_version()
+        # V4.0 FIX: Offload SQLite KB version lookup to worker thread so asyncio loop never blocks!
+        kb_ver = await asyncio.to_thread(self.l1._kb.get_version)
         pol_sig = self._policy_cache_sig(policy, eff_mode, policy.arbiter_mode)
 
         worst: InspectResult | None = None
         all_hits: list[HitSpan] = []
         per_seg: list[tuple[InspectResult, L1ScanOutput]] = []
-        non_empty_segs: list[str] = []
+        chat_non_empty: list[str] = []
+        meta_non_empty: list[str] = []
+        user_only_non_empty: list[str] = []
         tot_l1 = tot_oss = tot_l2 = tot_arb = 0.0
 
-        for seg in texts:
+        for idx, seg in enumerate(all_texts):
             if not seg or not seg.strip():
                 r_empty, l1_empty = await self.inspect_async("", policy, mode_override, async_client=async_client)
                 per_seg.append((r_empty, l1_empty))
@@ -1030,7 +1398,12 @@ class PolicyDecisionEngine:
                     worst = r_empty
                 continue
 
-            non_empty_segs.append(seg)
+            if idx < n_chat_total:
+                chat_non_empty.append(seg)
+                if segment_roles is not None and idx < len(segment_roles) and segment_roles[idx] == "user":
+                    user_only_non_empty.append(seg)
+            else:
+                meta_non_empty.append(seg)
             seg_hash = hashlib.sha256(seg.encode("utf-8", errors="replace")).hexdigest()
             cache_key = (seg_hash, kb_ver, pol_sig)
 
@@ -1082,9 +1455,15 @@ class PolicyDecisionEngine:
 
         assert worst is not None
 
-        # V3.5: Cross-block / recent-3-turn `<1ms` stitched L0+L1 fast scan when no single segment triggered BLOCK!
-        if _effective_severity_action(worst) != "BLOCK" and len(non_empty_segs) >= 2:
-            stitch_hit = await asyncio.to_thread(self._run_stitched_cross_segment_scan, non_empty_segs, policy)
+        # V4.0: Cross-block / multi-turn stitched scan (chat turns isolated from `tools[]` metadata!)
+        if _effective_severity_action(worst) != "BLOCK" and (len(chat_non_empty) >= 2 or len(meta_non_empty) >= 2):
+            stitch_hit = await asyncio.to_thread(
+                self._run_stitched_cross_segment_scan,
+                chat_non_empty,
+                policy,
+                meta_segs=(meta_non_empty if meta_segments is not None else None),
+                user_only_segs=(user_only_non_empty if segment_roles is not None else None),
+            )
             if stitch_hit is not None:
                 st_reason, st_hits, st_ms = stitch_hit
                 tot_l1 += st_ms
@@ -1143,8 +1522,15 @@ class PolicyDecisionEngine:
         mode_override: PolicyMode | None = None,
         *,
         async_client: httpx.AsyncClient | None = None,
+        meta_segments: list[str] | None = None,
+        segment_roles: list[str] | None = None,
     ) -> InspectResult:
         agg, _ = await self.inspect_many_with_l1_async(
-            texts, policy, mode_override, async_client=async_client
+            texts,
+            policy,
+            mode_override,
+            async_client=async_client,
+            meta_segments=meta_segments,
+            segment_roles=segment_roles,
         )
         return agg

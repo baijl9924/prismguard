@@ -34,6 +34,11 @@ export interface L2Scores {
   public_whitelist_sim: number
   margin_block: number
   margin_cloak: number
+  whitened_margin_block?: number
+  whitened_margin_cloak?: number
+  conformal_prediction_set?: DecisionAction[]
+  conformal_alpha?: number
+  conformal_abstained?: boolean
   top_matched_prototype: string
   top_public_match: string
 }
@@ -81,7 +86,7 @@ export interface InspectResult {
 }
 
 export interface CloakMappingItem {
-  kind: 'entity' | 'numeric' | 'symbolic'
+  kind: 'entity' | 'numeric' | 'symbolic' | 'fpe'
   original: string
   cloaked: string
   unit: string
@@ -99,14 +104,25 @@ export interface CloakedRequestPayload {
   effective_profile?: 'wide_anonymous' | 'same_magnitude' | 'tier_symbolic'
   magnitude_tier?: string
   reporting_intent?: boolean
+  privacy_budget_escalated?: boolean
+  privacy_budget_max_exposures?: number
+  privacy_budget_limit?: number
+  fpe_token_count?: number
 }
 
 export interface RestoreTrace {
-  kind: 'entity' | 'exact_anchor' | 'derived_numeric' | 'symbolic_slot' | 'external_unscaled_warning'
+  kind:
+    | 'entity'
+    | 'exact_anchor'
+    | 'derived_numeric'
+    | 'symbolic_slot'
+    | 'fpe'
+    | 'external_unscaled_warning'
   cloaked_text: string
   restored_text: string
   factor: number | null
   formula: string
+  error_bound?: number | null
 }
 
 export interface RestoreVerification {
@@ -120,6 +136,7 @@ export interface ConsoleDonePayload {
   restore_count?: number
   unique_restore_count?: number
   restore_verification?: RestoreVerification
+  restoration_integrity?: boolean | Record<string, unknown>
   upstream_mode?: string
   upstream_status?: 'ok' | 'error' | 'symbolic_slot_ignored' | string
   upstream_error?: string | null
@@ -129,6 +146,16 @@ export interface ConsoleDonePayload {
   symbolic_slots_expected?: string[]
   symbolic_slots_restored?: string[]
   symbolic_slots_missing?: string[]
+  conformal_prediction_set?: DecisionAction[]
+  conformal_abstained?: boolean
+  privacy_budget_escalated?: boolean
+  privacy_budget_max_exposures?: number
+  fpe_token_count?: number
+}
+
+export interface ConsoleHistoryTurn {
+  role: 'user' | 'assistant'
+  content: string
 }
 
 export interface PolicyConfig {
@@ -148,6 +175,9 @@ export interface PolicyConfig {
   arbiter_mode?: ArbiterMode
   numeric_cloak_profile?: NumericCloakProfile
   multimodal_image_guard?: MultimodalImageGuard
+  conformal_risk_alpha?: number
+  cross_session_budget_limit?: number
+  fpe_enabled?: boolean
 }
 
 export interface HealthResponse {
@@ -185,6 +215,55 @@ export interface AuditRecord {
   restore_count: number
   hits_summary?: AuditHitSummaryItem[]
   shadow_would_action?: string | null
+  prev_hash?: string
+  row_hash?: string
+}
+
+export interface AuditHashChainVerifyResponse {
+  valid: boolean
+  total_rows: number
+  head_hash: string
+  broken_row_id: string | null
+  verified_at: string
+  detail?: string
+}
+
+export interface ShadowSummaryResponse {
+  shadow_total: number
+  would_block: number
+  would_cloak: number
+  would_pass: number
+  recent_shadow_rate: number
+}
+
+export interface PublicEntitiesResponse {
+  entities: string[]
+  custom_entities?: string[]
+  total: number
+}
+
+export interface PrivacyBudgetStatusResponse {
+  tracked_roots: number
+  escalated_roots: number
+  budget_limit: number
+  auto_papillon_upgrades: number
+  zero_plaintext_hmac: boolean
+}
+
+export interface ConformalAlphaEntry {
+  alpha: number
+  target_coverage: number
+  quantile: number
+  empirical_coverage?: number
+  abstention_rate?: number
+  avg_set_size?: number
+}
+
+export interface ConformalCalibrationResponse {
+  method?: string
+  calibration_n?: number
+  active_alpha?: number
+  points: ConformalAlphaEntry[]
 }
 
 export interface AuditLogQuery {

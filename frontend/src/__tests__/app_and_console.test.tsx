@@ -58,10 +58,13 @@ describe('App global auth modal, 3-mode selector, video V3.5 reconciliation & ha
       }
       if (url.startsWith('/api/health')) {
         return Promise.resolve(
-          new Response(JSON.stringify({ status: 'ok', kb_entries: 54, demo_video_available: true }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
+          new Response(
+            JSON.stringify({ status: 'ok', version: '4.0.0', kb_entries: 54, demo_video_available: true }),
+            {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          ),
         )
       }
       if (url.startsWith('/api/auth/status')) {
@@ -93,13 +96,15 @@ describe('App global auth modal, 3-mode selector, video V3.5 reconciliation & ha
 
     render(<App />)
 
-    // Version badge V3.5 & 3-mode switch rendered
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('V3.5')
+    // Version badge V4.0 & 3-mode switch rendered
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('V4.0')
     await waitFor(() => {
       expect(screen.getByTestId('mode-shadow')).toBeInTheDocument()
     })
     expect(screen.getByTestId('mode-smart')).toBeInTheDocument()
     expect(screen.getByTestId('mode-strict')).toBeInTheDocument()
+    expect(screen.getByTestId('upstream-mode-mock')).toBeInTheDocument()
+    expect(screen.getByTestId('upstream-mode-live')).toBeInTheDocument()
 
     // Initial unauthenticated 401 opens AdminAuthModal and sets badge to 需管理令牌
     await waitFor(() => {
@@ -124,10 +129,10 @@ describe('App global auth modal, 3-mode selector, video V3.5 reconciliation & ha
     })
     expect(screen.getByTestId('btn-auth-badge')).toHaveTextContent('已解锁')
 
-    // Open V3.5 demo video modal and verify V3.5 sync banner
+    // Open V4.0 demo video modal and verify V4.0 reconciliation banner
     fireEvent.click(screen.getByTestId('btn-demo-video'))
-    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('V3.5')
-    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('71/71')
+    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('V4.0')
+    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('RootGuard')
 
     // Programmatic emitAuthRequired opens modal cleanly
     fireEvent.click(screen.getByTestId('btn-close-demo-modal'))

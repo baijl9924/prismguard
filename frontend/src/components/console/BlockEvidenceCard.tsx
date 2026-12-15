@@ -237,7 +237,7 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
       num: '1',
       title: '网关入口拦截',
       desc: '在路由转发前截获明文请求，未建立任何上游 TCP/TLS 连接',
-      meta: '0.01 ms',
+      meta: '路由前截获',
     },
     {
       num: '2',

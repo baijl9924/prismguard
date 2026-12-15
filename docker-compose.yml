@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: prismguard:3.5.0
+    image: prismguard:4.0.0
     container_name: prismguard-gateway
     restart: unless-stopped
     read_only: true
@@ -32,6 +32,11 @@ services:
       PRISM_MULTIMODAL_IMAGE_GUARD: "${PRISM_MULTIMODAL_IMAGE_GUARD:-audit}"
       PRISM_OSS_NER_BACKEND: "${PRISM_OSS_NER_BACKEND:-builtin_zero_shot}"
       PRISM_ARBITER_MODE: "${PRISM_ARBITER_MODE:-deterministic_local}"
+      PRISM_CONFORMAL_ALPHA: "${PRISM_CONFORMAL_ALPHA:-0.05}"
+      PRISM_CROSS_SESSION_BUDGET_LIMIT: "${PRISM_CROSS_SESSION_BUDGET_LIMIT:-3}"
+      PRISM_FPE_ENABLED: "${PRISM_FPE_ENABLED:-true}"
+      PRISM_MAX_JSON_BODY_BYTES: "${PRISM_MAX_JSON_BODY_BYTES:-2097152}"
+      PRISM_MAX_UPLOAD_BODY_BYTES: "${PRISM_MAX_UPLOAD_BODY_BYTES:-16777216}"
       # Strongly recommended for non-loopback / containerized deployments:
       PRISM_ADMIN_TOKEN: "${PRISM_ADMIN_TOKEN:-}"
       # Comma-separated browser origins allowed by CORS & CSRF guard (required behind reverse proxy):

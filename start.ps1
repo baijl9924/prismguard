@@ -1,4 +1,4 @@
-﻿# PrismGuard One-Click Launcher (Windows PowerShell — V3.5 Hardened)
+﻿# PrismGuard One-Click Launcher (Windows PowerShell — V4.0 Hardened)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
@@ -129,9 +129,11 @@ $UvicornArgs = @(
     "--app-dir", "backend",
     "--host", $HostAddr,
     "--port", "$Port",
-    "--proxy-headers",
     "--timeout-graceful-shutdown", "30"
 )
+if (-not [string]::IsNullOrWhiteSpace($env:PRISM_TRUSTED_PROXIES)) {
+    $UvicornArgs += @("--proxy-headers", "--forwarded-allow-ips", $env:PRISM_TRUSTED_PROXIES)
+}
 if ($Workers -gt 1) {
     $UvicornArgs += @("--workers", "$Workers")
 }

@@ -45,9 +45,38 @@ PEM_PRIVATE_KEY_RE = re.compile(
 )
 DB_DSN_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|jdbc:[a-z0-9]+)://"
-    r"[^/\s:@]+:[^/\s@]+@[^\s'\"\u4e00-\u9fff]+",
+    r"(?P<user>[^/\s:@]+):(?P<pwd>[^/\s@]+)@(?P<host>[^/\s'\"\u4e00-\u9fff:]+)(?::\d{2,5})?[^\s'\"\u4e00-\u9fff]*",
     re.IGNORECASE,
 )
+_LOCAL_TUTORIAL_HOSTS: frozenset[str] = frozenset(
+    {"localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0", "db", "postgres", "mysql", "redis", "mongo", "example.com"}
+)
+_DUMMY_DSN_USERS: frozenset[str] = frozenset(
+    {"user", "username", "admin", "root", "postgres", "postgresql", "mysql", "test", "dev", "demo", "guest", "sa", "app"}
+)
+_DUMMY_DSN_PWDS: frozenset[str] = frozenset(
+    {
+        "password", "passwd", "pass", "pwd", "1234", "12345", "123456", "12345678",
+        "postgres", "postgresql", "mysql", "root", "admin", "secret", "test", "dev",
+        "demo", "changeme", "example", "your_password", "your-password", "pass123",
+        "qwerty", "placeholder", "dummy", "local", "localhost",
+    }
+)
+
+
+def _is_tutorial_local_dsn(user: str, pwd: str, host: str) -> bool:
+    h = host.strip().lower()
+    if h not in _LOCAL_TUTORIAL_HOSTS:
+        return False
+    u = user.strip().lower()
+    p = pwd.strip().lower()
+    if p in _DUMMY_DSN_PWDS:
+        return True
+    if u in _DUMMY_DSN_USERS and (p == u or "example" in p or "placeholder" in p or "dummy" in p or "changeme" in p):
+        return True
+    return False
+
+
 JWT_RE = re.compile(
     r"(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}(?![A-Za-z0-9_])"
 )
@@ -55,8 +84,13 @@ EXTENDED_KEY_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
     r"sk-ant-[A-Za-z0-9_\-]{16,}|"
     r"sk-proj-[A-Za-z0-9_\-]{16,}|"
+    r"sk-live-[A-Za-z0-9_\-]{16,}|"
+    r"sk-or-v1-[A-Za-z0-9_\-]{16,}|"
+    r"sk-svcacct-[A-Za-z0-9_\-]{16,}|"
+    r"sk-admin-[A-Za-z0-9_\-]{16,}|"
     r"sk_live_[A-Za-z0-9]{16,}|"
     r"sk_test_[A-Za-z0-9]{16,}|"
+    r"SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}|"
     r"github_pat_[A-Za-z0-9_]{24,}|"
     r"gho_[A-Za-z0-9]{24,}|"
     r"glpat-[A-Za-z0-9_\-]{20,}|"
@@ -70,6 +104,39 @@ SECRET_ASSIGN_RE = re.compile(
     r"(?i)(?:api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key|password|passwd|auth[_-]?token|token|secret|bearer|密[钥匙]|口令|令牌)"
     r"[\s:=：\"']{1,6}(?P<val>[A-Za-z0-9_\-+/=!@#$%^&*]{16,128})"
 )
+BEARER_TOKEN_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?:authorization\s+)?bearer[ \t]+(?P<val>[A-Za-z0-9_\-+/=.]{16,128})(?![A-Za-z0-9_])"
+)
+_PLACEHOLDER_SECRET_RE = re.compile(
+    r"(?i)(?:example|placeholder|your[_-]|replace[_-]?with|changeme|dummy|insecure|xxxx|test[_-]?key|sample[_-]?key|fake[_-]?key|insert[_-]|redacted|todo[_-]|my[_-]?(?:api|secret|token))"
+)
+_CAMEL_CODE_IDENT_RE = re.compile(r"^(?:[a-z]{2,}(?:[A-Z][a-z]{1,}){2,}|(?:[A-Z][a-z]{1,}){3,})$")
+_SNAKE_CODE_IDENT_RE = re.compile(r"^[a-z]{2,}(?:_[a-z]{2,}){2,}$")
+
+
+def _is_real_high_entropy_secret(val: str, after_char: str) -> tuple[bool, float]:
+    """Filter out developer code identifiers (`fetchUserOAuthAccessToken(req)`) and placeholders."""
+    if after_char in ("(", "."):
+        return False, 0.0
+    if _PLACEHOLDER_SECRET_RE.search(val):
+        return False, 0.0
+    has_lower = any(c.islower() for c in val)
+    has_upper = any(c.isupper() for c in val)
+    has_digit = any(c.isdigit() for c in val)
+    has_sym = any(c in "_-+/=!@#$%^&*." for c in val)
+    # Reject camelCase / PascalCase function or variable identifiers with zero digits & zero symbols
+    if not has_digit and not has_sym:
+        if _CAMEL_CODE_IDENT_RE.fullmatch(val):
+            return False, 0.0
+    # Reject pure lowercase snake_case identifier names with zero digits/uppercase
+    if not has_digit and not has_upper and _SNAKE_CODE_IDENT_RE.fullmatch(val):
+        return False, 0.0
+    ent = shannon_entropy(val)
+    char_classes = sum([has_lower, has_upper, has_digit, has_sym])
+    # Pure alphabetic tokens with no digits/symbols must meet a stricter entropy floor
+    if not has_digit and not has_sym:
+        return (ent >= 4.25 and char_classes >= 2), ent
+    return (ent >= 3.70 and char_classes >= 2), ent
 BANK_CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ -]?){14,18}\d(?!\d)")
 BANK_CARD_CONTEXT_RE = re.compile(r"(卡号|银行卡|信用卡|账户|账号|收款|付款|对公|支付|card|visa|mastercard|unionpay|amex)", re.IGNORECASE)
 BANK_CARD_EXPLICIT_PREFIX_RE = re.compile(r"(?:卡号|银行卡号?|信用卡号?)[：:\s]{0,3}$")
@@ -96,7 +163,10 @@ EN_LABELED_PHONE_RE = re.compile(
     r"(?i)(?:phone|tel|telephone|mobile|cell)(?:\s+number)?\s*(?:is|:)?\s*(\+?\d{1,3}[\s\-.])?(\(?\d{3}\)?[\s\-.]\d{3}[\s\-.]\d{4})(?!\d)"
 )
 LABELED_SENSITIVE_ID_RE = re.compile(
-    r"(?i)(?:cvv(?:\s+code)?|imei|medical\s+record\s+number|patient\s+id|customer\s+id)\s*(?:is|:|#)?\s*([A-Za-z0-9\-]{3,24})(?![A-Za-z0-9_])"
+    r"(?i)(?<![A-Za-z0-9_])(?:cvv(?:\s+code)?|imei|medical\s+record\s+number|patient\s+id|customer\s+id)\s*(?:is\s+|:\s*|#\s*)([A-Za-z0-9\-]{3,24})(?![A-Za-z0-9_])"
+)
+_SQL_ID_STOPLIST: frozenset[str] = frozenset(
+    {"select", "from", "where", "group", "order", "limit", "join", "null", "true", "false", "as", "and", "or"}
 )
 _OCTET = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
 PUBLIC_LABELED_IPV4_RE = re.compile(
@@ -218,13 +288,16 @@ def scan_structured_secrets(
             "credential_api_key",
             "云厂商/平台API密钥(L0硬锁)",
             EXTENDED_KEY_RE,
-            "-" in scan_text or "_" in scan_text or "AIza" in scan_text or "LTAI" in scan_text,
+            "-" in scan_text or "_" in scan_text or "AIza" in scan_text or "LTAI" in scan_text or "SG." in scan_text,
         ),
     ]
     for cat, detail, pat, needed in checks:
         if not needed:
             continue
         for m in pat.finditer(scan_text):
+            if cat == "credential_db_dsn":
+                if _is_tutorial_local_dsn(m.group("user"), m.group("pwd"), m.group("host")):
+                    continue
             os_, oe_, mval = _to_orig(m.start(), m.end())
             if _overlaps(os_, oe_):
                 continue
@@ -241,35 +314,43 @@ def scan_structured_secrets(
                 )
             )
 
-    # 2. Context-gated Shannon entropy secret guard (C-level fast delimiter check avoids O(n) scan on prose)
-    if entropy_enabled and ("=" in scan_text or ":" in scan_text or "：" in scan_text):
-        for m in SECRET_ASSIGN_RE.finditer(scan_text):
-            val = m.group("val")
-            os_, oe_, mval = _to_orig(m.start("val"), m.end("val"))
-            if _overlaps(os_, oe_):
-                continue
-            ent = shannon_entropy(val)
-            char_classes = sum(
-                [
-                    any(c.islower() for c in val),
-                    any(c.isupper() for c in val),
-                    any(c.isdigit() for c in val),
-                    any(c in "_-+/=!@#$%^&*" for c in val),
-                ]
-            )
-            if ent >= 3.70 and char_classes >= 2:
-                seen.append((os_, oe_))
-                out.credential_hits.append(
-                    HitSpan(
-                        start=os_,
-                        end=oe_,
-                        text=mval,
-                        category="credential_high_entropy",
-                        source="L1_ENTROPY",
-                        detail=f"高熵凭据(H={ent:.2f} bits/char, L0硬锁)",
-                        locked=True,
+    # 2. Context-gated Shannon entropy secret guard (C-level fast keyword + delimiter check avoids O(n) scan on 32K prose)
+    scan_low_sec = ""
+    has_assign_delim = ("=" in scan_text or ":" in scan_text or "：" in scan_text)
+    if entropy_enabled and (has_assign_delim or "bearer" in scan_text or "Bearer" in scan_text or "BEARER" in scan_text):
+        scan_low_sec = scan_text.lower()
+        has_bearer_kw = "bearer" in scan_low_sec
+        has_secret_kw = has_assign_delim and any(
+            kw in scan_low_sec
+            for kw in ("key", "secret", "token", "pass", "bearer", "密钥", "密匙", "口令", "令牌")
+        )
+        entropy_pats = []
+        if has_secret_kw:
+            entropy_pats.append(SECRET_ASSIGN_RE)
+        if has_bearer_kw:
+            entropy_pats.append(BEARER_TOKEN_RE)
+        for epat in entropy_pats:
+            for m in epat.finditer(scan_text):
+                val = m.group("val")
+                os_, oe_, mval = _to_orig(m.start("val"), m.end("val"))
+                if _overlaps(os_, oe_):
+                    continue
+                after_slice = scan_text[m.end("val") :].lstrip(" \t")
+                after_ch = after_slice[0] if after_slice else ""
+                ok, ent = _is_real_high_entropy_secret(val, after_ch)
+                if ok:
+                    seen.append((os_, oe_))
+                    out.credential_hits.append(
+                        HitSpan(
+                            start=os_,
+                            end=oe_,
+                            text=mval,
+                            category="credential_high_entropy",
+                            source="L1_ENTROPY",
+                            detail=f"高熵凭据(H={ent:.2f} bits/char, L0硬锁)",
+                            locked=True,
+                        )
                     )
-                )
 
     # 3-5. Digit-bearing structured PII & RFC1918 IP checks (skip O(n) lookbehind sweeps when zero digits exist)
     if _HAS_DIGIT_RE.search(scan_text):
@@ -339,24 +420,25 @@ def scan_structured_secrets(
                     )
                 )
 
-        # 4C. Mainland China License Plate (7-char fuel + 8-char EV, >=2 digits prevents false prose matches)
-        for m in CN_LICENSE_PLATE_RE.finditer(scan_text):
-            plate_val = m.group(1)
-            os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-            if sum(ch.isdigit() for ch in plate_val) < 2 or _overlaps(os_, oe_):
-                continue
-            seen.append((os_, oe_))
-            out.pii_hits.append(
-                HitSpan(
-                    start=os_,
-                    end=oe_,
-                    text=mval,
-                    category="pii_license_plate_cn",
-                    source="L1_REGEX",
-                    detail="中国机动车号牌(PII)",
-                    locked=True,
+        # 4C. Mainland China License Plate (7-char fuel + 8-char EV, >=2 digits; skip pure-ASCII docs in 0.01ms!)
+        if not scan_text.isascii():
+            for m in CN_LICENSE_PLATE_RE.finditer(scan_text):
+                plate_val = m.group(1)
+                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
+                if sum(ch.isdigit() for ch in plate_val) < 2 or _overlaps(os_, oe_):
+                    continue
+                seen.append((os_, oe_))
+                out.pii_hits.append(
+                    HitSpan(
+                        start=os_,
+                        end=oe_,
+                        text=mval,
+                        category="pii_license_plate_cn",
+                        source="L1_REGEX",
+                        detail="中国机动车号牌(PII)",
+                        locked=True,
+                    )
                 )
-            )
 
         # 4D. Explicitly labeled Chinese residential/household street address
         if "地址" in scan_text or "住址" in scan_text:
@@ -387,6 +469,9 @@ def scan_structured_secrets(
                 out.pii_hits.append(
                     HitSpan(start=os_, end=oe_, text=mval, category="pii_ssn", source="L1_REGEX", detail="SSN社会保障号(L0硬锁)", locked=True)
                 )
+        # V4.0 FIX: Do NOT wrap EN_LABELED_PHONE_RE inside `if "-" in scan_text:` — supports space/dot formats!
+        scan_low_phone = scan_text.lower()
+        if ("phone" in scan_low_phone or "tel" in scan_low_phone or "mobile" in scan_low_phone or "cell" in scan_low_phone):
             for m in EN_LABELED_PHONE_RE.finditer(scan_text):
                 s_idx = m.start(1) if m.group(1) else m.start(2)
                 e_idx = m.end(2)
@@ -416,15 +501,18 @@ def scan_structured_secrets(
                 out.pii_hits.append(
                     HitSpan(start=os_, end=oe_, text=mval, category="pii_ip", source="L1_REGEX", detail="显式标注IPv4地址(PII)", locked=True)
                 )
-        for m in LABELED_SENSITIVE_ID_RE.finditer(scan_text):
-            val = m.group(1)
-            os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-            if not any(ch.isdigit() for ch in val) or _overlaps(os_, oe_):
-                continue
-            seen.append((os_, oe_))
-            out.pii_hits.append(
-                HitSpan(start=os_, end=oe_, text=mval, category="pii_sensitive_id", source="L1_REGEX", detail="显式标注敏感编号(CVV/IMEI/MRN)", locked=True)
-            )
+        if not scan_low_sec:
+            scan_low_sec = scan_text.lower()
+        if any(k in scan_low_sec for k in ("cvv", "imei", "medical record", "patient id", "customer id")):
+            for m in LABELED_SENSITIVE_ID_RE.finditer(scan_text):
+                val = m.group(1)
+                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
+                if val.lower() in _SQL_ID_STOPLIST or not any(ch.isdigit() for ch in val) or _overlaps(os_, oe_):
+                    continue
+                seen.append((os_, oe_))
+                out.pii_hits.append(
+                    HitSpan(start=os_, end=oe_, text=mval, category="pii_sensitive_id", source="L1_REGEX", detail="显式标注敏感编号(CVV/IMEI/MRN)", locked=True)
+                )
 
         # 5. Internal RFC1918 Private IPv4 (valid 0-255 octets) when accompanied by infra/server context
         if "." in scan_text and INFRA_CONTEXT_RE.search(scan_text):
@@ -454,8 +542,8 @@ def scan_structured_secrets(
 # ---------------------------------------------------------------------------
 
 # High-precision Chinese legal/enterprise suffix pattern (longest-first, stops at punctuation/clause particles)
-# V3.5: Include ASCII `,;:!?` because NFKC normalizes fullwidth `，：；！？` to ASCII punctuation!
-_CN_BOUNDARY_CHARS = r"的在与和将已于对向被就请，。、；：！？,;:\!\?（）()\[\]「」『』\"'\s0-9A-Za-z\-—"
+# V3.5/V4.0: Include ASCII `,;:!?` (NFKC normalized) + aspect particles `了着` (never inside real enterprise names)
+_CN_BOUNDARY_CHARS = r"的在与和将已于对向被就请了着，。、；：！？,;:\!\?（）()\[\]「」『』\"'\s0-9A-Za-z\-—"
 # Strong legal/corporate suffixes (unambiguous enterprise designators)
 _CN_STRONG_SUFFIXES = (
     r"股份有限公司|有限责任公司|技术有限公司|科技有限公司|集团有限公司|"
@@ -483,27 +571,168 @@ CN_ORG_RE = re.compile(
     r"(?!(?:电池|板|界面|效应|物理|材料|器件|机制|原理|结构|效率|极限|成本|金融|法|治理|章程|报告|年报|转型|行业|产业|市场|发电|电站|技术|方案|项目|汽车|整车|客车|车型|车企|快充|充电|芯片|晶圆|药业|生物))"
 )
 # Leading clause/verb/modifier prefixes trimmed from a matched Chinese org candidate
-CN_LEADING_TRIM_RE = re.compile(
-    r"^(?:请分析|请评估|请计算|请测算|请核对|请对比|请解释|请科普|请说明|请介绍|介绍一下|介绍下|据报道|报道称|获悉|披露|解释|科普|说明|介绍|一下|定义|阐述|综述|针对|围绕|关于|对于|根据|按照|对比|比较|相比|涉及|通过|利用|借助|采用|使用|基于|依托|投资|发展|推动|加快|布局|实现|发布|发给|汇报|报告|预计|拟定|帮我|请问|未公开|海外客户|国内客户|重要客户|重点客户|大客户|客户|国内|国产|今年|去年|明年|本年|当前|跨国|全资子|控股子|全资|合资|独资|母子|子|母|海外|国外|欧洲|中东|北美|欧美|亚太|某家|这家|那家|该家|本次|目前|主要|核心|大型|中型|小型|知名|头部|龙头|相关|下游|上游|公开|基本|加权|平均|问如何|如何|怎么|怎样|"
-    r"附件是我们|附件是我|附件是|附件为|附件|我们|咱们|你们|他们|她们|贵司|我司|自己|自身|对方|负责|分管|管理|对接|拓展|开拓|开发|服务于|面向|展会期间|展会|期间|参观了|参观|走访了|走访|拜访了|拜访|调研了|调研|考察了|考察|以及|还有|包括|包含|例如|比如|其中|同时|另外|此外|日前|近期|近日|昨天|今天|"
-    r"最初是一家|是一家|是由|且拥有|拥有多个|拥有|转售给|出售给|供应给|交付给|安装|曾超越|超越|旗下|主营|业务为|多个|一家|多家|几家|美国|英国|德国|日本|韩国|法国|中国|问|向|给|与|和|将|把|由|在|为|某|该|本|贵|我|你|他|是|且|并|曾|已)+"
+# V4.0 Wave 2: Separate non-country clause/grammatical trim from country-prefix trim so known public entities
+# starting with country/region names (`台湾积体电路制造股份有限公司`, `中国银行`) are NEVER mutilated!
+CN_LEADING_CLAUSE_TRIM_RE = re.compile(
+    r"^(?:请分析|请评估|请计算|请测算|请核对|请对比|请解释|请科普|请说明|请介绍|介绍一下|介绍下|分析|评估|计算|测算|核对|据报道|报道称|获悉|披露|解释|科普|说明|介绍|一下|定义|阐述|综述|针对|围绕|关于|对于|根据|按照|对比|比较|相比|涉及|通过|利用|借助|采用|使用|基于|依托|投资|发展|推动|加快|布局|实现|发布|发给|汇报|报告|预计|拟定|帮我|请问|未公开|海外客户|国内客户|重要客户|重点客户|大客户|客户|跨国|全资子|控股子|全资|合资|独资|母子|子|母|分|总|某家|这家|那家|该家|本次|目前|最主要|最核心|最重要|主要|核心|重要|最大|最小|最强|最早|最新|最高|最低|唯一|首家|首个|第一家|超大型|大型|中型|小型|知名|著名|闻名|顶尖|顶级|一流|领先|领军|头部|龙头|相关|下游|上游|公开|基本|加权|平均|问如何|如何|怎么|怎样|"
+    r"原称|前称|简称|又称|俗称|全称|曾称|改称|更名为|改名为|原名为|原名|前身为|最初名为|曾用名|随着|由于|因为|鉴于|尽管|虽然|并且|而且|以及|及|设有|设立|成立|创办|创建|创立|建立|组建|收购|并购|合并|拆分|剥离|下辖|下属|直属|所属|隶属|重返|回到|回归|离开|加入|退出|担任|出任|导致|使得|帮助|支持|取代|超过|代表|控制|掌控|领导|运营|仍是|乃是|"
+    r"无晶圆厂|无晶圆|无厂|纯代工|纯粹|纯|专门|专注|主营|另一家|多家|两家|三家|几家|数家|各大|不同|当地|本地|本土|外国|外资|私营|民营|国有|非上市|独立|新设|新建|新兴|全部|"
+    r"附件是我们|附件是我|附件是|附件为|附件|我们|咱们|你们|他们|她们|它们|贵司|我司|自己|自身|对方|负责|分管|管理|对接|拓展|开拓|开发|服务于|面向|展会期间|展会|期间|参观了|参观|走访了|走访|拜访了|拜访|调研了|调研|考察了|考察|还有|包括|包含|例如|比如|其中|同时|另外|另有|此外|日前|近期|近日|昨天|今天|今年|去年|明年|本年|当前|"
+    r"最初是一家|是一家|是一间|是一个|为一家|是由|且拥有|拥有多个|拥有|转售给|出售给|供应给|交付给|安装|曾超越|超越|旗下|业务为|已成为|成为|作为|属于|称为|大量|众多|许多|不少|各类|各种|诸多|所有|任何|一些|这些|那些|某些|各个|各家|每家|部分|其它|其他|其余|多个|一家|最|更|较|极|很|另|它|其|问|向|给|与|和|将|把|由|在|为|某|该|本|贵|我|你|他|是|且|并|而|或|曾|已|系|属)+"
 )
-# Pure verb/abstract/science stems that do NOT denote a real enterprise entity
+_CN_COUNTRY_TRIM_RE = re.compile(
+    r"^(?:中国台湾|中国香港|荷兰|德国|美国|英国|日本|韩国|法国|台湾|中国|瑞士|瑞典|芬兰|以色列|加拿大|澳大利亚|印度|新加坡|意大利|西班牙|欧洲|欧美|亚太|北美|中东|海外|国外|国内|国产|全球|世界|国际)+"
+)
+CN_LEADING_TRIM_RE = re.compile(
+    rf"(?:{CN_LEADING_CLAUSE_TRIM_RE.pattern[:-1]}|{_CN_COUNTRY_TRIM_RE.pattern[1:-1]})+"
+)
+_CN_INNER_ORG_CLAUSE_SPLIT_RE = re.compile(
+    r"^.*?(?:(?:公司|集团|企业)(?:为|是|的)|"
+    r"是一家|是一间|是一个|为一家|是全球|是中国|是美国|是日本|是德国|是荷兰|是韩国|是台湾|是欧洲|是世界|是国内|是行业|是领先|是著名|是知名|"
+    r"已成为|成为|作为|属于|称为|原称|前称|又称|简称|前身为|原名为|原名|最初名为|更名为|改名为|名为|叫做|设有|设立|创办|创立)"
+)
+# Pure verb/abstract/science/generic-industry stems that do NOT denote a real private enterprise entity
+# V4.0 Wave 2: Expanded with grammatical/superlative/fabless/modifier stoplist for zh.wikipedia >=85% pass rate!
 CN_ABSTRACT_STEM_RE = re.compile(
-    r"^(?:光伏|新能源|能源|电力|储能|半导体|芯片|硅片|硅料|单晶硅|多晶硅|钙钛矿|叠层|组件|电池|太阳能|风电|行业|产业|市场|商业|企业|客户|竞争|对手|合作|伙伴|全球|国际|国内|国产|跨国|全资|控股|合资|独资|子|母|国家|中国|美国|英国|德国|日本|韩国|法国|欧洲|欧美|亚太|海外|国外|绿色|清洁|综合|智慧|可再生|分布式|集中式|新型|传统|现代|未来|前沿|高科技|金融|民间|民营|社会|国有|央企|国企|外资|私募|风险|项目|产品|技术|研发|制造|生产|上市|重点|骨干|龙头|头部|大型|中型|小型|中小|知名|主流|普通|一般|其他|相关|分销|销售|贸易|采购|供应|投资|开发|运营|服务|工程|建设|汽车|业务|今年|去年|明年|本年|我们|咱们|你们|他们|自己|自身|对方|附件|负责|本|该|某|贵|我|你|他|电|光|热|水|气|基本|公开|加权|平均)+$"
+    r"^(?:光伏|新能源|能源|电力|储能|半导体|芯片|硅片|硅料|单晶硅|多晶硅|钙钛矿|叠层|组件|电池|太阳能|风电|行业|产业|市场|商业|企业|客户|竞争|对手|合作|伙伴|全球|国际|世界|国内|国产|跨国|全资子|控股子|全资|控股|参股|合资|独资|子|母|分|总|国家|中国|美国|英国|德国|荷兰|日本|韩国|法国|台湾|瑞士|瑞典|欧洲|欧美|亚太|北美|中东|海外|国外|绿色|清洁|综合|综合性|综合型|智慧|可再生|分布式|集中式|新型|新兴|传统|现代|未来|前沿|高科技|高新技术|科技型|创新型|多元化|金融|民间|民营|私营|社会|国有|央企|国企|外资|外企|私募|风险|项目|产品|技术|研发|制造|生产|上市|非上市|重点|骨干|龙头|头部|大型|超大型|巨型|中型|小型|中小|知名|著名|闻名|顶尖|顶级|一流|领军|主流|普通|一般|其它|其他|其余|相关|分销|销售|贸易|外贸|采购|供应|投资|开发|运营|服务|工程|建设|汽车|整车|业务|今年|去年|明年|本年|我们|咱们|你们|他们|它们|自己|自身|对方|附件|负责|本|该|某|贵|我|你|他|它|电|光|热|水|气|基本|公开|加权|平均|"
+    r"最重要|最主要|最核心|重要|主要|核心|最大|最小|最强|最早|最新|最高|最低|唯一|首家|首个|第一家|最|更|较|极|随着|以及|及|设有|设立|成立|创办|创建|创立|无晶圆厂|无晶圆|无厂|纯代工|晶圆代工|纯|纯粹|专业|专门|主营|集成电路|封测|封装|测试|电脑|个人电脑|计算机|消费电子|移动设备|通信设备|医疗器械|光刻机|汽车制造|飞机制造|"
+    r"初创|创业|独角兽|证券|保险|设计|软件|硬件|互联网|移动互联网|制药|医药|生物|医疗|生物医药|航空|航天|物流|快递|咨询|管理咨询|晶圆|代工|装备|设备|材料|化工|电子|微电子|通信|通讯|光刻|光学|仪器|精密|信息|网络|数据|云计算|人工智能|大模型|大数据|电商|跨境|银行|基金|信托|期货|地产|房地产|建筑|钢铁|煤炭|石油|石化|传媒|影视|游戏|教育|餐饮|零售|商贸|科技|实业|当地|本地|本土|外国|国营|外商|公众|私人|私有|数字|极具|最具|最有|价值|市值|第一|第二|第三|百强|五百强|姐妹|前身|空壳|领先|老牌|独立|附属|关联|下属|直属|旗下|成员|目标|同行|友商|代理|经销|第三方|上游|下游|各类|各种|不同|各大|多家|两家|三家|几家|数家|另一家|另|新设|新建)+$"
 )
 
 EN_ORG_RE = re.compile(
     r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9&\-]{1,}(?:\s+[A-Z][A-Za-z0-9&\-]{1,}){0,3}\s+"
     r"(?:Energy|Solar|Power|Semiconductor|Holdings|Group|Corp\.?|Inc\.?|GmbH|Ltd\.?|LLC|AG|SE|EPC|Tech))(?![A-Za-z0-9_])"
-    r"(?!\s+(?:Cells?|Panels?|Modules?|Wafers?|Arrays?|Radiation|Spectrum|Simulators?|Absorption|Absorbers?|Efficiency|Photovoltaics?|Systems?|Materials?|Devices?|Physics|Research|Science)(?![A-Za-z0-9_]))"
+    r"(?!\s+(?:Cells?|Panels?|Modules?|Wafers?|Arrays?|Radiation|Spectrum|Simulators?|Absorption|Absorbers?|Efficiency|Photovoltaics?|Systems?|Materials?|Devices?|Physics|Research|Science|"
+    r"Conversion|Point|Tracking|Density|Loss|Losses|Output|Input|Consumption|Dissipation|Generation|Transfer|Supply|Distribution|Factor|Budget|Level|Ratio|Limit|Limits|Gain|Drop|Decay|Shift|Gap|Barrier|Bands?|States?|Levels?|Diagram|Harvesting|Storage)(?![A-Za-z0-9_]))"
 )
 EN_GENERIC_ORG_STOPLIST = {
     "solar energy", "clean energy", "renewable energy", "green energy", "dark energy",
-    "solar power", "wind power", "nuclear power", "hydro power", "green power", "electric power",
+    "photon energy", "bandgap energy", "band gap energy", "thermal energy", "kinetic energy",
+    "potential energy", "binding energy", "activation energy", "ionization energy", "free energy",
+    "surface energy", "fermi energy", "electrical energy", "chemical energy", "mechanical energy",
+    "optical power", "solar power", "wind power", "nuclear power", "hydro power", "green power",
+    "electric power", "laser power", "output power", "input power", "peak power", "rated power",
+    "computing power", "processing power", "spectral power", "radiant power", "signal power",
+    "enhanced power", "maximum power", "minimum power", "average power", "total power",
+    "high power", "low power", "incident power", "absorbed power", "effective power",
+    "specific power", "nominal power", "power conversion", "power conversion efficiency",
     "power group", "working group", "control group", "study group", "focus group", "task group",
+    "security group", "research group", "experimental group", "treatment group", "age group",
+    "peer group", "user group", "interest group", "advisory group", "steering group",
+    "management group", "engineering group", "product group", "functional group", "space group",
+    "point group", "symmetry group",
     "deep tech", "big tech", "high tech", "clean tech", "green tech", "bio tech", "fin tech",
+    "perovskite solar", "silicon solar", "tandem solar", "organic solar", "thin-film solar",
+    "thin film solar", "bifacial solar", "commercial solar", "utility solar", "residential solar",
+    "rooftop solar", "passive solar", "active solar", "solar cell", "solar cells",
+    "compound semiconductor", "oxide semiconductor", "organic semiconductor",
+    "power semiconductor", "direct semiconductor", "indirect semiconductor",
+    "euv lithography", "duv lithography", "optical lithography", "hole transport",
+    "electron transport", "charge transport", "open circuit", "short circuit",
+    "fill factor", "quantum efficiency", "carrier lifetime", "surface passivation",
 }
+_EN_PHYSICS_ORG_HEADS: frozenset[str] = frozenset({"power", "energy", "solar", "semiconductor", "group"})
+_EN_PHYSICS_ADJ_WORDS: frozenset[str] = frozenset(
+    {
+        "enhanced", "improved", "superior", "elevated", "reduced", "maximum", "minimum", "optimal",
+        "nominal", "average", "total", "net", "high", "low", "ultra", "peak", "rated", "incident",
+        "absorbed", "emitted", "radiated", "reflected", "transmitted", "effective", "specific",
+        "relative", "absolute", "direct", "indirect", "active", "passive", "reactive", "apparent",
+        "static", "dynamic", "stable", "steady", "transient", "continuous", "pulsed", "coherent",
+        "spectral", "optical", "thermal", "electrical", "electric", "electronic", "magnetic",
+        "mechanical", "chemical", "kinetic", "potential", "internal", "external", "surface", "bulk",
+        "interfacial", "bandgap", "photon", "phonon", "electron", "exciton", "carrier", "charge",
+        "ionization", "binding", "activation", "cohesive", "formation", "defect", "recombination",
+        "conversion", "output", "input", "source", "light", "radiant", "luminous", "acoustic",
+        "nuclear", "atomic", "molecular", "quantum", "hybrid", "organic", "inorganic", "tandem",
+        "bifacial", "monofacial", "perovskite", "silicon", "thin-film", "amorphous", "crystalline",
+        "polycrystalline", "monocrystalline", "nanocrystalline", "commercial", "industrial",
+        "residential", "utility", "rooftop", "space", "point", "symmetry", "functional",
+        "experimental", "control", "treatment", "working", "research", "study", "focus", "task",
+        "security", "user", "peer", "age", "target", "test", "sample", "reference", "baseline",
+        "primary", "secondary", "main", "major", "minor", "single", "double", "triple", "multi",
+        "dual", "parasitic", "dark", "clean", "renewable", "green", "wind", "hydro", "laser",
+        "signal", "computing", "processing", "solar", "power", "energy",
+    }
+)
+_CHEM_FORMULA_RE = re.compile(r"^(?:[A-Z][a-z]?(?:\d+|[xXyY]\d?)?){2,}$")
+_CHEM_NON_FORMULA: frozenset[str] = frozenset({"B2B", "B2C", "C2C", "P2P", "G20", "G7", "W3C", "S3"})
+
+
+def _is_generic_en_physics_org(val: str) -> bool:
+    parts = [p for p in re.split(r"\s+", val.strip().lower()) if p]
+    if len(parts) < 2 or len(parts) > 4:
+        return False
+    if parts[-1] not in _EN_PHYSICS_ORG_HEADS:
+        return False
+    return all(w in _EN_PHYSICS_ADJ_WORDS for w in parts[:-1])
+
+
+def _is_chemical_formula(val: str) -> bool:
+    s = val.strip()
+    if len(s) < 3 or len(s) > 24 or s in _CHEM_NON_FORMULA:
+        return False
+    if not any(ch.isdigit() for ch in s):
+        return False
+    return bool(_CHEM_FORMULA_RE.fullmatch(s))
+
+
+# Context-aware Presidio gating patterns (academic papers & public equity Q&A without private contact PII)
+_PRESIDIO_ACADEMIC_CTX_RE = re.compile(
+    r"(?:arXiv|et\s+al\.|Authors?:|Abstract:|DOI:|proceedings|preprint|theorem|journal\s+of|"
+    r"university|institute\s+of|department\s+of|laboratory|photovoltaic|perovskite|lithography|"
+    r"shockley|queisser|ieee|springer|elsevier|published\s+in|references?:)",
+    re.IGNORECASE,
+)
+# Dedicated high-precision scientific paper abstract context for gating Presidio ORGANIZATION FPs
+# (chemical formulas, physics acronyms like PSS/HEL/OIHPs/HTL/ETL/NA, technical phrases) without affecting Nemotron/ai4privacy!
+_PRESIDIO_PAPER_ABSTRACT_RE = re.compile(
+    r"(?:arXiv|et\s+al\.|Abstract:|DOI:|preprint|proceedings|journal\s+of|published\s+in|theorem|"
+    r"we\s+(?:propose|present|demonstrate|investigate|study|report|show|introduce|develop|analyze|examine|achieve|observe|fabricate|synthesize|characterize)|"
+    r"in\s+this\s+(?:paper|work|study|article|letter|review)|"
+    r"power\s+conversion\s+efficienc|perovskite|photovoltaic|band\s*gap|lithography|heterojunction|"
+    r"recombination|nanostructure|thin[\s-]film|photoluminescence|quantum\s+(?:efficiency|dot|well|tunneling)|"
+    r"shockley|queisser|diffraction|spectr(?:um|a|oscopy)|wavelength|monolayer|semiconductor\s+(?:physics|device|material)|"
+    r"open-?circuit\s+voltage|short-?circuit\s+current|fill\s+factor|hole\s+transport|electron\s+transport|"
+    r"solar\s+cells?|state-of-the-art|neural\s+network|transformer|experimentally|theoretically|numerically)",
+    re.IGNORECASE,
+)
+_CORP_LEGAL_DESIGNATOR_RE = re.compile(
+    r"(?i)(?:\b(?:inc\.?|corp\.?|corporation|ltd\.?|limited|llc|gmbh|ag|se|plc|n\.v\.|holdings?|"
+    r"partners|capital|ventures|bank|motors|industries|technologies|solutions|enterprise|co\.?)\b)"
+)
+_PRESIDIO_PUBLIC_FIN_QA_RE = re.compile(
+    r"(?:stock\s+price|share\s+price|market\s+cap|dividend|p/e\s+ratio|etf\b|s&p\s*500|nasdaq|nyse|"
+    r"dow\s+jones|earnings\s+per\s+share|\beps\b|\bipo\b|sec\s+filing|10-k|10-q|annual\s+report|"
+    r"mutual\s+fund|index\s+fund|bull\s+market|bear\s+market|fed\s+rate|inflation|\bgdp\b|"
+    r"interest\s+rate|bond\s+yield|valuation|balance\s+sheet|income\s+statement|cash\s+flow|"
+    r"investing|investor|shareholder|stock\s+market|financial\s+statement|brokerage|401\(k\)|"
+    r"\bira\b|roth\s+ira|capital\s+gains|tax\s+deduct|mortgage|credit\s+score|wall\s+street|"
+    r"buffett|munger|graham|bogle|stocks?\b|shares?\b|equit(?:y|ies)|portfolio|trading|options?\b)",
+    re.IGNORECASE,
+)
+_PRESIDIO_CONFIDENTIAL_INTENT_RE = re.compile(
+    r"(?:confidential|proprietary|undisclosed|non-public|internal\s+only|secret|under\s+nda|do\s+not\s+share|"
+    r"unreleased|unannounced|laying\s+off|layoff|pre-announcement|m&a\s+term\s+sheet|未公开|未披露|内部|机密|绝密|保密|私下|暗折|底价|返点|特批)",
+    re.IGNORECASE,
+)
+_PRESIDIO_CONTACT_PII_TYPES: frozenset[str] = frozenset(
+    {"EMAIL_ADDRESS", "CREDIT_CARD", "PHONE_NUMBER", "IP_ADDRESS", "IBAN_CODE", "CRYPTO", "US_SSN"}
+)
+_PRESIDIO_PUBLIC_ACRONYMS: frozenset[str] = frozenset(
+    {
+        "gaap", "ifrs", "sec", "irs", "etf", "ira", "fifo", "lifo", "roi", "roe", "roa", "ebitda", "ebit",
+        "eps", "ipo", "gdp", "cpi", "ppi", "fed", "ecb", "imf", "wto", "nasdaq", "nyse", "sp500",
+        "topcon", "perc", "hjt", "ibc", "euv", "euvl", "duv", "cmos", "mosfet", "ald", "cvd", "pecvd", "lpcvd",
+        "stc", "am1.5", "uv", "ir", "led", "oled", "tft", "lcd", "dram", "nand", "sram", "soc", "asic",
+        "fpga", "gpu", "cpu", "tpu", "npu", "llm", "rag", "api", "sql", "http", "https", "tls", "ssl",
+        "pss", "hel", "oihp", "oihps", "htl", "etl", "na", "pce", "eqe", "iqe", "ito", "fto", "pedot",
+        "ptaa", "pcbm", "bcp", "xrd", "xps", "tem", "sem", "afm", "dft", "pl", "trpl", "pv", "psc", "pscs",
+        "opc", "ilt", "cdu", "ler", "lwr", "fwhm", "voc", "jsc", "ff", "perovskite", "perovskites",
+        "solar", "lithography", "euv lithography", "duv lithography", "photovoltaics", "photovoltaic",
+        "semiconductor", "semiconductors",
+    }
+)
 # Project codename: prefers ASCII/alphanumeric codenames (Phoenix-99, Alpha-X2) or short CJK token stopping before particles!
 UNSEEN_PROJECT_RE = re.compile(
     r"(?:项目代号|内部代号|专案代号|专案名|代号)[：:\s「『\"']?"
@@ -646,6 +875,8 @@ class OpenSourceNEREngine:
         text: str,
         backend: OssNerBackend,
         existing_spans: list[tuple[int, int]],
+        *,
+        has_private_l1_hits: bool | None = None,
     ) -> tuple[list[HitSpan], float]:
         t0 = time.perf_counter()
         # NEVER bypass entity/PII scanning on a public keyword — Fail-Closed!
@@ -659,7 +890,15 @@ class OpenSourceNEREngine:
         occupied = list(existing_spans)
         hits: list[HitSpan] = []
 
-        def _add(s: int, e: int, val: str, cat: str, detail: str) -> None:
+        def _add(
+            s: int,
+            e: int,
+            val: str,
+            cat: str,
+            detail: str,
+            *,
+            extra_meta: dict[str, Any] | None = None,
+        ) -> None:
             if idx_map is not None:
                 if not idx_map or e <= s:
                     return
@@ -671,7 +910,12 @@ class OpenSourceNEREngine:
             if me <= ms or any(not (me <= os_ or ms >= oe_) for os_, oe_ in occupied):
                 return
             occupied.append((ms, me))
-            pub_ent = cat in {"customer_entity", "pii_person", "pii_organization"} and is_public_entity(mval)
+            pub_ent = (cat in {"customer_entity", "pii_person", "pii_organization"} and is_public_entity(mval)) or bool(
+                (extra_meta or {}).get("is_public_entity")
+            )
+            meta_dict: dict[str, Any] = {"is_public_entity": pub_ent}
+            if extra_meta:
+                meta_dict.update(extra_meta)
             span_kwargs: dict[str, Any] = {
                 "start": ms,
                 "end": me,
@@ -682,10 +926,10 @@ class OpenSourceNEREngine:
                 "locked": False,
             }
             if "meta" in HitSpan.model_fields:
-                span_kwargs["meta"] = {"is_public_entity": pub_ent}
+                span_kwargs["meta"] = meta_dict
             span = HitSpan(**span_kwargs)
             if "meta" not in HitSpan.model_fields:
-                object.__setattr__(span, "meta", {"is_public_entity": pub_ent})
+                object.__setattr__(span, "meta", meta_dict)
             hits.append(span)
 
         if backend in {"builtin_zero_shot", "presidio", "gliner_onnx"}:
@@ -711,15 +955,62 @@ class OpenSourceNEREngine:
                         ],
                         score_threshold=0.65,
                     )
+                    # V4.0 Wave 2 Context-aware Presidio gating:
+                    # 1. In academic paper abstracts / public-finance Q&A WITHOUT private contact PII and WITHOUT
+                    #    confidential intent, bare PERSON hits must NOT wipe `has_public_exempt_cue` or trigger CLOAK.
+                    # 2. In verified scientific paper abstracts (`is_paper_abstract_ctx`), spaCy ORGANIZATION hits on
+                    #    physics acronyms / chemical formulas / non-corporate technical terms (`PSS`, `HEL`, `OIHPs`,
+                    #    `CH3NH3PbX3`, `HTL`, `ETL`, `NA`, `Perovskite`, `EUV Lithography`) without corporate legal
+                    #    designators are gated — preserving Nemotron (>=92%) & ai4privacy (>=78%) PII recall!
+                    has_presidio_contact_pii = any(r.entity_type in _PRESIDIO_CONTACT_PII_TYPES for r in results)
+                    # Only real private L1 hits (credentials, KB terms/entities, L1 PII, conf finance triggers)
+                    # disable academic/public-finance gating — NOT benign single `10nm` wavelengths or `$100` Q&A!
+                    has_existing_private = bool(existing_spans) if has_private_l1_hits is None else bool(has_private_l1_hits)
+                    no_priv_or_conf = (
+                        not has_presidio_contact_pii
+                        and not has_existing_private
+                        and not _PRESIDIO_CONFIDENTIAL_INTENT_RE.search(scan_text)
+                    )
+                    is_paper_abstract_ctx = no_priv_or_conf and bool(_PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text))
+                    is_academic_or_pubfin = is_paper_abstract_ctx or (
+                        no_priv_or_conf
+                        and bool(
+                            _PRESIDIO_ACADEMIC_CTX_RE.search(scan_text)
+                            or _PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text)
+                        )
+                    )
                     for r in results:
                         snippet = scan_text[r.start : r.end]
+                        snip_low = snippet.strip().lower()
+                        snip_parts = [p for p in re.split(r"[\s:/\-]+", snip_low) if p]
+                        all_pub_acronyms = bool(snip_parts) and all(p in _PRESIDIO_PUBLIC_ACRONYMS for p in snip_parts)
+                        if r.entity_type in {"ORGANIZATION", "PERSON"} and (
+                            snip_low in _PRESIDIO_PUBLIC_ACRONYMS
+                            or all_pub_acronyms
+                            or _is_chemical_formula(snippet)
+                            or (
+                                r.entity_type == "ORGANIZATION"
+                                and (snip_low in EN_GENERIC_ORG_STOPLIST or _is_generic_en_physics_org(snippet))
+                            )
+                        ):
+                            continue
                         cat = "customer_entity" if r.entity_type == "ORGANIZATION" else f"pii_{r.entity_type.lower()}"
+                        extra_meta: dict[str, Any] | None = None
+                        if r.entity_type == "PERSON" and is_academic_or_pubfin:
+                            extra_meta = {"presidio_bare_person_public_ctx": True, "is_public_entity": True}
+                        elif (
+                            r.entity_type == "ORGANIZATION"
+                            and is_paper_abstract_ctx
+                            and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet)
+                        ):
+                            extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
                         _add(
                             r.start,
                             r.end,
                             snippet,
                             cat,
                             f"Presidio({r.entity_type}, score={r.score:.2f})",
+                            extra_meta=extra_meta,
                         )
                 except Exception as exc:
                     self._presidio_last_error = f"{type(exc).__name__}: {exc}"
@@ -770,22 +1061,49 @@ class OpenSourceNEREngine:
             sub = text[w_start:w_end]
             for m in CN_ORG_RE.finditer(sub):
                 raw = m.group(1)
-                cleaned = CN_LEADING_TRIM_RE.sub("", raw)
+                cleaned = raw
+                # Preserve exact known public entities before stripping country/clause prefixes
+                # (e.g., `台湾积体电路制造股份有限公司` must NOT lose `台湾`!)
+                if not is_public_entity(cleaned):
+                    cleaned = CN_LEADING_CLAUSE_TRIM_RE.sub("", cleaned)
+                    if not is_public_entity(cleaned):
+                        split_cand = _CN_INNER_ORG_CLAUSE_SPLIT_RE.sub("", cleaned)
+                        if split_cand != cleaned:
+                            cleaned = CN_LEADING_CLAUSE_TRIM_RE.sub("", split_cand)
                 offset = len(raw) - len(cleaned)
                 if len(cleaned) < 4 or cleaned in GENERIC_PUBLIC_ORG_WORDS:
                     continue
-                # Strip suffix to verify a genuine proper-noun stem exists (rejects "投资新能源", "光伏科技")
+                # Strip suffix to verify a genuine proper-noun stem exists
                 stem = re.sub(rf"{_CN_ALL_SUFFIXES}+$", "", cleaned)
                 if len(stem) < 2 or CN_ABSTRACT_STEM_RE.match(stem):
                     continue
-                # If an arbitrary leading clause verb was glued to a known public entity suffix, trim to the exact public entity
+                # If not already recognized as public, probe country-prefix + clause trim:
+                # rejects generic country-modified phrases (`及日本设有制造子公司`, `美国半导体公司`)
+                # and promotes country-prefixed public entities (`荷兰阿斯麦公司`) without mangling
+                # genuine private customer names (`德国莱茵光伏科技有限公司`)!
                 if not is_public_entity(cleaned):
-                    pub_subs = find_public_entities(cleaned)
-                    for ps, pe, _ in pub_subs:
-                        if pe == len(cleaned) and (pe - ps) >= 4:
-                            offset += ps
-                            cleaned = cleaned[ps:pe]
-                            break
+                    country_trimmed = CN_LEADING_TRIM_RE.sub("", cleaned)
+                    ct_split = _CN_INNER_ORG_CLAUSE_SPLIT_RE.sub("", country_trimmed)
+                    if ct_split != country_trimmed:
+                        country_trimmed = CN_LEADING_TRIM_RE.sub("", ct_split)
+                    ct_stem = re.sub(rf"{_CN_ALL_SUFFIXES}+$", "", country_trimmed)
+                    if (
+                        len(country_trimmed) < 4
+                        or country_trimmed in GENERIC_PUBLIC_ORG_WORDS
+                        or len(ct_stem) < 2
+                        or CN_ABSTRACT_STEM_RE.match(ct_stem)
+                    ):
+                        continue
+                    if is_public_entity(country_trimmed):
+                        offset += len(cleaned) - len(country_trimmed)
+                        cleaned = country_trimmed
+                    elif not is_public_entity(stem):
+                        pub_subs = find_public_entities(cleaned)
+                        for ps, pe, _ in pub_subs:
+                            if (pe == len(cleaned) or cleaned[pe:] in {"公司", "集团", "股份", "有限公司", "控股"}) and (pe - ps) >= 2:
+                                offset += ps
+                                cleaned = cleaned[ps:]
+                                break
                 add_fn(
                     w_start + m.start(1) + offset,
                     w_start + m.end(1),
@@ -798,7 +1116,7 @@ class OpenSourceNEREngine:
         if _HAS_UPPER_ASCII_RE.search(text):
             for m in EN_ORG_RE.finditer(text):
                 val = m.group(1)
-                if val.lower() in EN_GENERIC_ORG_STOPLIST:
+                if val.lower() in EN_GENERIC_ORG_STOPLIST or _is_generic_en_physics_org(val):
                     continue
                 add_fn(
                     m.start(1),

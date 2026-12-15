@@ -1,4 +1,4 @@
-"""Pseudonym generators, business magnitude tiers, and 4-decimal CSPRNG scale pools."""
+"""Pseudonym generators, business magnitude tiers, provable error bounds, and 4-decimal CSPRNG scale pools."""
 
 from __future__ import annotations
 
@@ -71,6 +71,140 @@ _CUST_SUFFIXES: tuple[str, ...] = (
     "物流股份",
 )
 
+# Real listed company / famous brand / major city 2-char stem collisions excluded from CSPRNG generation
+_REAL_COMPANY_STEM_BLOCKLIST: frozenset[str] = frozenset(
+    {
+        "海康",
+        "海澜",
+        "海通",
+        "海航",
+        "海润",
+        "海河",
+        "海阳",
+        "海华",
+        "恒安",
+        "恒泰",
+        "恒通",
+        "恒盛",
+        "恒华",
+        "恒星",
+        "恒远",
+        "明阳",
+        "明泰",
+        "明峰",
+        "明朗",
+        "明通",
+        "长盈",
+        "长安",
+        "长光",
+        "长盛",
+        "长远",
+        "长河",
+        "长风",
+        "远光",
+        "远通",
+        "远达",
+        "远航",
+        "星宇",
+        "星河",
+        "星光",
+        "致远",
+        "柏林",
+        "南航",
+        "南通",
+        "南华",
+        "南海",
+        "南湾",
+        "东航",
+        "东华",
+        "东岳",
+        "东明",
+        "东海",
+        "东阳",
+        "东安",
+        "东盛",
+        "东峰",
+        "东光",
+        "博通",
+        "博泰",
+        "博宇",
+        "博远",
+        "博安",
+        "博星",
+        "博华",
+        "博达",
+        "嘉泽",
+        "嘉华",
+        "嘉泰",
+        "嘉盛",
+        "嘉安",
+        "嘉达",
+        "瑞康",
+        "瑞安",
+        "瑞华",
+        "瑞达",
+        "瑞通",
+        "瑞泰",
+        "瑞明",
+        "瑞峰",
+        "宏达",
+        "宏远",
+        "宏盛",
+        "宏华",
+        "宏泰",
+        "宏宇",
+        "宏明",
+        "宏光",
+        "宇通",
+        "荣盛",
+        "荣泰",
+        "荣华",
+        "荣安",
+        "启明",
+        "鸿远",
+        "鸿达",
+        "鸿华",
+        "鸿泰",
+        "盛达",
+        "盛通",
+        "盛华",
+        "盛泰",
+        "锦华",
+        "锦泰",
+        "锦盛",
+        "锦安",
+        "浩通",
+        "浩华",
+        "浩达",
+        "泽宇",
+        "泽华",
+        "泽达",
+        "景峰",
+        "景华",
+        "景泰",
+        "景明",
+        "云海",
+        "云峰",
+        "云达",
+        "云通",
+        "青峰",
+        "青阳",
+        "青岛",
+        "青海",
+        "辰光",
+        "铭泰",
+        "铭华",
+        "铭达",
+        "拓达",
+        "拓通",
+        "拓华",
+        "瀚海",
+        "衡阳",
+        "衡通",
+        "衡泰",
+    }
+)
+
 # Project space: 24 * 23+ distinct 2-char stems * 16 suffixes > 8,800 natural project names
 _PROJ_HEAD_CHARS: str = "北天启揽扶沧玉瑶青玄赤紫苍昊凌霄鸿飞景星明澄瑞恒"
 _PROJ_TAIL_CHARS: str = "辰枢明月摇溟衡光岚渊泽宇航翔远耀辉盛霖拓峰朗润安"
@@ -113,26 +247,32 @@ PSEUDONYM_PATTERN_RE: re.Pattern[str] = re.compile(
 
 
 def _generate_customer_pseudonym(existing: dict[str, str], original: str) -> str:
-    for _ in range(64):
+    for _ in range(128):
         c1 = secrets.choice(_CUST_HEAD_CHARS)
         c2 = secrets.choice(_CUST_TAIL_CHARS)
         if c1 == c2:
             continue
+        stem = f"{c1}{c2}"
+        if stem in _REAL_COMPANY_STEM_BLOCKLIST:
+            continue
         suf = secrets.choice(_CUST_SUFFIXES)
-        cand = f"{c1}{c2}{suf}"
+        cand = f"{stem}{suf}"
         if cand != original and cand not in existing:
             return cand
     return f"星澜伙伴{secrets.token_hex(3).upper()}集团"
 
 
 def _generate_project_pseudonym(existing: dict[str, str], original: str) -> str:
-    for _ in range(64):
+    for _ in range(128):
         c1 = secrets.choice(_PROJ_HEAD_CHARS)
         c2 = secrets.choice(_PROJ_TAIL_CHARS)
         if c1 == c2:
             continue
+        stem = f"{c1}{c2}"
+        if stem in _REAL_COMPANY_STEM_BLOCKLIST:
+            continue
         suf = secrets.choice(_PROJ_SUFFIXES)
-        cand = f"{c1}{c2}{suf}"
+        cand = f"{stem}{suf}"
         if cand != original and cand not in existing:
             return cand
     return f"星云专案{secrets.token_hex(3).upper()}工程"
@@ -162,7 +302,7 @@ _SAME_MAG_POOL: tuple[float, ...] = tuple(
 )
 
 
-# V3.1 Business Magnitude Tiers (strictly word-based labels with ZERO Arabic digits
+# V3.1/V4.0 Business Magnitude Tiers (strictly word-based labels with ZERO Arabic digits
 # so coarse tier annotations NEVER leak exact figures or collide with numeric regexes)
 CNY_MAGNITUDE_TIERS: tuple[tuple[float, float, str, str], ...] = (
     (0.0, 1e6, "百万以内体量", "百万以内体量"),
@@ -187,6 +327,35 @@ USD_MAGNITUDE_TIERS: tuple[tuple[float, float, str, str], ...] = (
     (1e9, 5e9, "数十亿美元巨头盘面", "数十亿美元巨头盘面"),
     (5e9, float("inf"), "超五十亿美元龙头盘面", "超五十亿美元头部龙头盘面"),
 )
+
+EUR_MAGNITUDE_TIERS: tuple[tuple[float, float, str, str], ...] = (
+    (0.0, 1e5, "十万欧元以内体量", "十万欧元以内体量"),
+    (1e5, 1e6, "数十万欧元级盘面", "数十万欧元级盘面"),
+    (1e6, 1e7, "数百万欧元级盘面", "数百万欧元级盘面"),
+    (1e7, 1e8, "数千万欧元级盘面", "数千万欧元级盘面"),
+    (1e8, 5e8, "亿欧元级规模盘面", "亿欧元级规模盘面"),
+    (5e8, 1e9, "准十亿欧元中坚盘面", "准十亿欧元中坚盘面"),
+    (1e9, 5e9, "数十亿欧元巨头盘面", "数十亿欧元巨头盘面"),
+    (5e9, float("inf"), "超五十亿欧元龙头盘面", "超五十亿欧元头部龙头盘面"),
+)
+
+HKD_MAGNITUDE_TIERS: tuple[tuple[float, float, str, str], ...] = (
+    (0.0, 1e6, "百万港元以内体量", "百万港元以内体量"),
+    (1e6, 1e7, "数百万港元级盘面", "数百万港元级盘面"),
+    (1e7, 1e8, "数千万港元级盘面", "数千万港元级盘面"),
+    (1e8, 1e9, "数亿港元级盘面", "数亿港元级盘面"),
+    (1e9, 1e10, "数十亿港元成长盘面", "数十亿港元成长盘面"),
+    (1e10, 1e11, "百亿港元级规模盘面", "百亿港元级规模盘面"),
+    (1e11, float("inf"), "千亿港元级龙头盘面", "千亿港元级行业龙头盘面"),
+)
+
+FX_TO_CNY_APPROX: dict[str, float] = {
+    "CNY": 1.0,
+    "HKD": 0.92,
+    "USD": 7.2,
+    "EUR": 7.8,
+    "GBP": 9.1,
+}
 
 UNIT_PRICE_FAMILIES = {"CNY_PER_W", "USD_PER_W"}
 
@@ -215,6 +384,20 @@ REPORTING_INTENT_RE = re.compile(
 )
 
 
+def total_restoration_error_bound(k: float, d_cloud: int = 2, d_out: int = 2) -> float:
+    """Exact mathematically provable worst-case absolute restoration error bound.
+
+    If a true value `x` is scaled to `x * k`, rounded by a cloud LLM to `d_cloud` decimals,
+    then inverse-scaled by `1 / k` and rounded for display to `d_out` decimals:
+        |round(round(x * k, d_cloud) / k, d_out) - x|
+            <= (0.5 * 10^(-d_cloud)) / |k| + 0.5 * 10^(-d_out)
+    """
+    abs_k = max(abs(float(k)), 1e-9)
+    half_cloud = 0.5 * (10.0 ** (-max(0, int(d_cloud))))
+    half_out = 0.5 * (10.0 ** (-max(0, int(d_out))))
+    return round((half_cloud / abs_k) + half_out, 6)
+
+
 def detect_reporting_intent(text: str) -> tuple[bool, list[str]]:
     """Detect whether the prompt requests executive reporting, qualitative evaluation,
     or strategic commentary where order-of-magnitude drift would distort advice."""
@@ -227,7 +410,14 @@ def classify_magnitude_tier(family: str, abs_base_val: float) -> tuple[float, fl
     """Return (low_inclusive, high_exclusive, short_label, full_label) for a financial quantity."""
     if family in UNIT_PRICE_FAMILIES:
         return (0.0, float("inf"), "单瓦报价档位", "组件单瓦报价档位（具体单价留存内网）")
-    tiers = CNY_MAGNITUDE_TIERS if family == "CNY" else USD_MAGNITUDE_TIERS
+    if family == "CNY":
+        tiers = CNY_MAGNITUDE_TIERS
+    elif family == "EUR":
+        tiers = EUR_MAGNITUDE_TIERS
+    elif family == "HKD":
+        tiers = HKD_MAGNITUDE_TIERS
+    else:
+        tiers = USD_MAGNITUDE_TIERS
     val = abs(abs_base_val)
     for lo, hi, short_lbl, full_lbl in tiers:
         if lo <= val < hi:
@@ -245,11 +435,11 @@ def generate_secure_scale_factor() -> float:
 def generate_same_magnitude_scale_factor(
     family_values: list[tuple[str, float]] | None = None,
 ) -> float:
-    """Generate a V3.5 Tier-Guarded Same-Magnitude 4-decimal scale factor in [0.7800, 0.9000] U [1.1000, 1.2400].
+    """Generate a V3.5/V4.0 Tier-Guarded Same-Magnitude 4-decimal scale factor in [0.7800, 0.9000] U [1.1000, 1.2400].
 
     Keyspace expanded from 28 (2-decimal) to 2,602 (4-decimal) to defeat brute-force factor recovery while:
     1. Always perturbing by at least +-10% (|k - 1.0| >= 0.10) so exact private numbers NEVER leak.
-    2. Strictly keeping macro financial amounts (CNY/USD/EUR) inside their original business magnitude tier.
+    2. Strictly keeping macro financial amounts (CNY/USD/EUR/HKD) inside their original business magnitude tier.
     3. Prioritizing the largest primary anchor when multiple amounts straddle a tier boundary.
     """
     if not family_values:
@@ -264,25 +454,27 @@ def generate_same_magnitude_scale_factor(
         return secrets.choice(_SAME_MAG_POOL)
 
     anchor_tiers = [
-        (val, classify_magnitude_tier(fam, val)[:2]) for fam, val in macro_anchors
+        (fam, val, classify_magnitude_tier(fam, val)[:2]) for fam, val in macro_anchors
     ]
 
     # 1. Strict pass via exact interval intersection + bisect over sorted 2,602-element pool
-    k_lo = max(lo / val for val, (lo, _hi) in anchor_tiers)
-    k_hi = min((hi / val) if hi != float("inf") else 10.0 for val, (_lo, hi) in anchor_tiers)
+    k_lo = max(lo / val for _fam, val, (lo, _hi) in anchor_tiers)
+    k_hi = min((hi / val) if hi != float("inf") else 10.0 for _fam, val, (_lo, hi) in anchor_tiers)
     if k_lo < k_hi:
         i_start = bisect.bisect_left(_SAME_MAG_POOL, k_lo)
         i_end = bisect.bisect_left(_SAME_MAG_POOL, k_hi)
         strict_valid = [
             k
             for k in _SAME_MAG_POOL[i_start:i_end]
-            if all(lo <= val * k < hi for val, (lo, hi) in anchor_tiers)
+            if all(lo <= val * k < hi for _fam, val, (lo, hi) in anchor_tiers)
         ]
         if strict_valid:
             return secrets.choice(strict_valid)
 
-    # 2. Primary-anchor priority pass: keep largest magnitude anchor in its tier & minimize crossings
-    primary_val, (p_lo, p_hi) = max(anchor_tiers, key=lambda item: item[0])
+    # 2. Primary-anchor priority pass (FX-normalized to CNY): keep largest anchor in its tier & minimize crossings
+    _pfam, primary_val, (p_lo, p_hi) = max(
+        anchor_tiers, key=lambda item: item[1] * FX_TO_CNY_APPROX.get(item[0], 1.0)
+    )
     pk_lo = p_lo / primary_val
     pk_hi = (p_hi / primary_val) if p_hi != float("inf") else 10.0
     pi_start = bisect.bisect_left(_SAME_MAG_POOL, pk_lo)
@@ -293,9 +485,8 @@ def generate_same_magnitude_scale_factor(
     search_space = primary_valid if primary_valid else _SAME_MAG_POOL
 
     def _crossing_count(k: float) -> int:
-        return sum(0 if (lo <= val * k < hi) else 1 for val, (lo, hi) in anchor_tiers)
+        return sum(0 if (lo <= val * k < hi) else 1 for _fam, val, (lo, hi) in anchor_tiers)
 
     min_cross = min(_crossing_count(k) for k in search_space)
     best_pool = [k for k in search_space if _crossing_count(k) == min_cross]
     return secrets.choice(best_pool)
-

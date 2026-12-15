@@ -150,11 +150,14 @@ export default function App() {
   )
   const [policy, setPolicy] = useState<PolicyConfig | null>(null)
   const [kbCount, setKbCount] = useState<number>(0)
+  const [appVersionLabel, setAppVersionLabel] = useState<string>('V4.0')
   const [demoAvailable, setDemoAvailable] = useState<boolean>(true)
   const [showDemoModal, setShowDemoModal] = useState<boolean>(false)
+  const [videoDurationSec, setVideoDurationSec] = useState<number | null>(null)
 
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null)
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false)
+  const [showLocalAuthPopover, setShowLocalAuthPopover] = useState<boolean>(false)
   const [authModalReason, setAuthModalReason] = useState<string | null>(null)
   const [authEpoch, setAuthEpoch] = useState<number>(0)
 
@@ -216,6 +219,10 @@ export default function App() {
       if (hRes.status === 'fulfilled') {
         const h = hRes.value
         setKbCount(h.kb_entries ?? 0)
+        if (typeof h.version === 'string' && h.version.trim()) {
+          const m = h.version.trim().match(/^v?(\d+\.\d+)/i)
+          if (m) setAppVersionLabel(`V${m[1]}`)
+        }
         if (typeof h.demo_video_available === 'boolean') {
           setDemoAvailable(h.demo_video_available)
         }
@@ -246,13 +253,16 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!showDemoModal) return
+    if (!showDemoModal && !showLocalAuthPopover) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowDemoModal(false)
+      if (e.key === 'Escape') {
+        setShowDemoModal(false)
+        setShowLocalAuthPopover(false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showDemoModal])
+  }, [showDemoModal, showLocalAuthPopover])
 
   const updatePolicy = useCallback(
     async (patch: Partial<PolicyConfig>) => {
@@ -338,21 +348,71 @@ export default function App() {
     policy ? (
       <div
         data-testid={compact ? 'upstream-status-mobile' : 'upstream-status'}
-        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[#F6F8FA] border border-[#E4E7EC] text-[12px] text-[#344054] whitespace-nowrap"
-        title={
-          policy.upstream_mode === 'live'
-            ? `当前直连云端大模型：${policy.upstream_model}`
-            : '未配置云端 API Key，当前使用本地仿真上游'
-        }
+        role="group"
+        aria-label="推理通道切换"
+        className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-md p-0.5 whitespace-nowrap"
       >
-        <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-            policy.upstream_mode === 'live' ? 'bg-[#0F766E]' : 'bg-[#D97706]'
+        <button
+          type="button"
+          data-testid={compact ? 'upstream-mode-mock-mobile' : 'upstream-mode-mock'}
+          onClick={() => {
+            if (policy.upstream_mode !== 'mock') {
+              void handleHeaderPolicyPatch({ upstream_mode: 'mock' })
+            }
+          }}
+          title="切换为本地确定性仿真上游（零外部费用，适合离线演练）"
+          className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+            policy.upstream_mode === 'mock'
+              ? 'bg-white text-[#92400E] border border-[#FDE68A] shadow-sm'
+              : 'text-[#475467] hover:text-[#111827] border border-transparent'
           }`}
-        />
-        <span className="font-mono text-[11.5px]">
-          {policy.upstream_mode === 'live' ? `云端 · ${policy.upstream_model}` : '本地仿真'}
-        </span>
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              policy.upstream_mode === 'mock' ? 'bg-[#D97706]' : 'bg-[#98A2B3]'
+            }`}
+          />
+          <span>{compact ? 'Mock' : '本地仿真'}</span>
+        </button>
+        <button
+          type="button"
+          data-testid={compact ? 'upstream-mode-live-mobile' : 'upstream-mode-live'}
+          disabled={!policy.has_live_api_key}
+          onClick={() => {
+            if (policy.has_live_api_key && policy.upstream_mode !== 'live') {
+              void handleHeaderPolicyPatch({ upstream_mode: 'live' })
+            }
+          }}
+          title={
+            policy.has_live_api_key
+              ? `一键切换直连云端大模型：${policy.upstream_model}`
+              : '未配置云端 UPSTREAM_API_KEY，请在服务端 .env 配置后启用云端 Live 通道'
+          }
+          className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+            policy.upstream_mode === 'live'
+              ? 'bg-[#0F766E] text-white border border-[#0F766E] shadow-sm'
+              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+          }`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              policy.upstream_mode === 'live'
+                ? 'bg-white'
+                : policy.has_live_api_key
+                  ? 'bg-[#0F766E]'
+                  : 'bg-[#98A2B3]'
+            }`}
+          />
+          <span>
+            {policy.upstream_mode === 'live'
+              ? compact
+                ? 'Live'
+                : `云端 Live · ${policy.upstream_model}`
+              : compact
+                ? 'Live'
+                : '云端 Live'}
+          </span>
+        </button>
       </div>
     ) : null
 
@@ -372,9 +432,9 @@ export default function App() {
             </span>
             <span
               data-testid="app-version-badge"
-              className="px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[10.5px] font-semibold text-[#1B4FD8] leading-none"
+              className="px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[12px] font-semibold text-[#1B4FD8] leading-none"
             >
-              V3.5
+              {appVersionLabel}
             </span>
           </div>
 
@@ -439,7 +499,7 @@ export default function App() {
               }`}
             >
               <span>工具接入</span>
-              <span className="px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] text-[10.5px] font-mono text-[#1B4FD8] leading-none">
+              <span className="px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] text-[12px] font-mono text-[#1B4FD8] leading-none">
                 MCP
               </span>
               {tab === 'integrations' && (
@@ -458,12 +518,12 @@ export default function App() {
                 data-testid="btn-demo-video"
                 onClick={() => setShowDemoModal(true)}
                 className="h-8 px-2.5 rounded-md bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                title="播放 91 秒宣传片（含 V3.5 版本与口径对账提示）"
+                title="播放官方产品实拍演示片（附 V4.0 实时基准口径说明）"
               >
                 <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                   <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
                 </svg>
-                <span>90s 宣传片</span>
+                <span>产品演示片</span>
               </button>
             )}
 
@@ -499,45 +559,104 @@ export default function App() {
           </button>
 
           {/* Global Admin Auth Lock Status Badge */}
-          <button
-            type="button"
-            data-testid="btn-auth-badge"
-            onClick={() => {
-              setAuthModalReason(null)
-              setShowAuthModal(true)
-            }}
-            title={
-              needsAdminUnlock
-                ? '需要输入 PRISM_ADMIN_TOKEN 解锁管理接口'
-                : authStatus?.auth_required
-                  ? '管理员令牌已认证（点击查看或退出）'
-                  : '演示环境开放管理访问（点击可配置 PRISM_ADMIN_TOKEN）'
-            }
-            className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              needsAdminUnlock
-                ? 'bg-[#FEF2F2] hover:bg-[#FEE2E2] border-[#FECACA] text-[#C81E1E]'
-                : authStatus?.auth_required
-                  ? 'bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
-                  : 'bg-white hover:bg-[#F6F8FA] border-[#E4E7EC] text-[#475467]'
-            }`}
-          >
-            {needsAdminUnlock ? (
-              <>
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>需管理令牌</span>
-              </>
-            ) : authStatus?.auth_required ? (
-              <>
-                <Unlock className="w-3.5 h-3.5 shrink-0" />
-                <span>已解锁</span>
-              </>
-            ) : (
-              <>
-                <Unlock className="w-3.5 h-3.5 shrink-0 text-[#667085]" />
-                <span className="hidden 2xl:inline">演示开放</span>
-              </>
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="btn-auth-badge"
+              onClick={() => {
+                if (authStatus && !authStatus.auth_required) {
+                  setShowLocalAuthPopover((v) => !v)
+                  setMobileControlsOpen(false)
+                } else {
+                  setAuthModalReason(null)
+                  setShowAuthModal(true)
+                }
+              }}
+              title={
+                needsAdminUnlock
+                  ? '需要输入 PRISM_ADMIN_TOKEN 解锁管理接口'
+                  : authStatus?.auth_required
+                    ? '管理员令牌已认证（点击查看或退出）'
+                    : '本地开发回环免鉴权模式（点击查看安全配置说明）'
+              }
+              className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                needsAdminUnlock
+                  ? 'bg-[#FEF2F2] hover:bg-[#FEE2E2] border-[#FECACA] text-[#C81E1E]'
+                  : authStatus?.auth_required
+                    ? 'bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
+                    : 'bg-white hover:bg-[#F6F8FA] border-[#E4E7EC] text-[#475467]'
+              }`}
+            >
+              {needsAdminUnlock ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>需管理令牌</span>
+                </>
+              ) : authStatus?.auth_required ? (
+                <>
+                  <Unlock className="w-3.5 h-3.5 shrink-0" />
+                  <span>已解锁</span>
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3.5 h-3.5 shrink-0 text-[#0F766E]" />
+                  <span className="hidden 2xl:inline">本地开发免鉴权</span>
+                </>
+              )}
+            </button>
+
+            {showLocalAuthPopover && authStatus && !authStatus.auth_required && (
+              <div
+                data-testid="local-dev-auth-popover"
+                role="dialog"
+                aria-label="本地开发免鉴权说明"
+                className="absolute right-0 top-[40px] z-40 w-[320px] bg-white border border-[#D0D5DD] rounded-[8px] shadow-xl p-3.5 space-y-2.5 text-[12px]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#111827]">
+                    <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <span>本地开发免鉴权</span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="关闭说明"
+                    onClick={() => setShowLocalAuthPopover(false)}
+                    className="p-0.5 text-[#667085] hover:text-[#111827]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-[#475467] leading-relaxed">
+                  当前通过本机回环地址访问且服务端未强制开启{' '}
+                  <code className="font-mono text-[#111827] bg-[#F6F8FA] px-1 rounded">
+                    PRISM_ADMIN_TOKEN
+                  </code>
+                  ，策略修改、词库热更新与审计导出可直接免密操作。
+                </p>
+                <p className="text-[#667085] leading-relaxed">
+                  生产环境部署至非回环地址时，建议在 <code className="font-mono">.env</code>{' '}
+                  配置 <code className="font-mono">PRISM_ADMIN_TOKEN</code> 与{' '}
+                  <code className="font-mono">PRISM_CLIENT_KEYS</code> 开启强制鉴权。
+                </p>
+                <div className="pt-1.5 border-t border-[#E4E7EC] flex items-center justify-between">
+                  <span className="font-mono text-[#0F766E]">
+                    {authStatus.client_is_loopback ? 'loopback: true' : 'dev mode'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLocalAuthPopover(false)
+                      setAuthModalReason(null)
+                      setShowAuthModal(true)
+                    }}
+                    className="text-[#1B4FD8] hover:underline font-medium"
+                  >
+                    高级：手动配置令牌
+                  </button>
+                </div>
+              </div>
             )}
-          </button>
+          </div>
         </div>
 
         {/* Collapsible Secondary Controls Popover for <1280px viewports */}
@@ -583,7 +702,7 @@ export default function App() {
                 <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                   <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
                 </svg>
-                <span>播放 90s 官方宣传片（附 V3.5 口径对账）</span>
+                <span>播放官方产品实拍演示片</span>
               </button>
             )}
           </div>
@@ -700,7 +819,7 @@ export default function App() {
         onLoggedOut={handleLoggedOut}
       />
 
-      {/* Cleanroom 99s V3.5 Official Promo Video Modal */}
+      {/* Cleanroom Official Promo Video Modal */}
       {showDemoModal && (
         <div
           data-testid="demo-video-modal"
@@ -708,7 +827,7 @@ export default function App() {
           onClick={() => setShowDemoModal(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="PrismGuard V3.5 官方实拍演示片"
+          aria-label={`PrismGuard ${appVersionLabel} 官方实拍演示片`}
         >
           <div
             className="w-full max-w-[1040px] bg-white rounded-[8px] border border-[#E4E7EC] shadow-2xl overflow-hidden"
@@ -718,13 +837,14 @@ export default function App() {
               <div className="flex items-center gap-2 min-w-0">
                 <PrismEmblem />
                 <span className="text-[13px] font-semibold text-[#111827] truncate">
-                  PrismGuard V3.5 官方实拍演示片（98.7 秒 · 1080p@30fps）
+                  PrismGuard {appVersionLabel} 官方实拍演示片
+                  {videoDurationSec != null ? `（${videoDurationSec.toFixed(1)} 秒 · 1080p）` : '（1080p 实拍）'}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <a
                   href="/demo/prismguard-v35-demo.mp4"
-                  download="PrismGuard_V35_Demo.mp4"
+                  download="PrismGuard_Demo.mp4"
                   className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] inline-flex items-center"
                 >
                   下载 MP4
@@ -740,15 +860,16 @@ export default function App() {
               </div>
             </div>
 
-            {/* V3.5 Live Sync Verification Strip */}
+            {/* V4.0 Live Sync Reconciliation Strip */}
             <div
               data-testid="video-v35-reconciliation-banner"
               className="px-4 py-2 bg-[#F0FDF4] border-b border-[#BBF7D0] text-[12px] text-[#065F46] flex items-center gap-2 leading-relaxed"
             >
               <Info className="w-4 h-4 text-[#0F766E] shrink-0" />
               <span>
-                <strong className="font-semibold text-[#064E3B]">V3.5 实拍终版同步：</strong>
-                覆盖 Shadow 影子审计、PDF/PPTX 与 5 层偷渡拦截、0.08ms 公开实体 Trie、71/71 红队回归、1,043 条公网留出集与 148 项双端测试，与「实测基准」实时 JSON 完全对齐。
+                <strong className="font-semibold text-[#064E3B]">{appVersionLabel} 实时口径对账：</strong>
+                演示片展示核心保形脱敏、403 入口阻断与多协议接入全链路；{appVersionLabel}{' '}
+                新增多轮会话防分片、RootGuard 跨会话自动升档 PAPILLON、Split Conformal 风险校准、Prϵϵmpt FPE 与 SHA-256 审计哈希链校验，所有实时评测数据以「实测基准」实时 JSON 为准。
               </span>
             </div>
 
@@ -758,6 +879,10 @@ export default function App() {
                 controls
                 autoPlay
                 playsInline
+                onLoadedMetadata={(e) => {
+                  const d = e.currentTarget.duration
+                  if (Number.isFinite(d) && d > 0) setVideoDurationSec(d)
+                }}
                 className="w-full h-full object-contain"
               />
             </div>

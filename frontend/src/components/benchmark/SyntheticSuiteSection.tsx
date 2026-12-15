@@ -1,8 +1,16 @@
 import { Info } from 'lucide-react'
-import { BenchmarkReport, fmtMs, fmtPct, fmtUsd, formatBaselineLabel } from './types'
+import {
+  BenchmarkReport,
+  ThirdPartyBenchmarkReport,
+  fmtMs,
+  fmtPct,
+  fmtUsd,
+  formatBaselineLabel,
+} from './types'
 
 interface Props {
   report: BenchmarkReport
+  thirdParty?: ThirdPartyBenchmarkReport | null
   pairedCommon: number
   minZeroCueRecall: number | null
   minZeroCueDocLenK: number | null
@@ -10,9 +18,8 @@ interface Props {
 
 export function SyntheticSuiteSection({
   report,
+  thirdParty,
   pairedCommon,
-  minZeroCueRecall,
-  minZeroCueDocLenK,
 }: Props) {
   const b = report.baselines
   const strict = b.prismguard_strict
@@ -24,6 +31,23 @@ export function SyntheticSuiteSection({
   const diffProbe = report.differential_probing_analysis
   const sseMatrix = report.sse_boundary_matrix
   const conc = report.concurrency_stress ?? []
+
+  const r2Builtin = thirdParty?.round2_dev_after_generalizable_fixes?.builtin ?? {}
+  const r3Builtin = thirdParty?.round3_strictly_heldout_unseen_split?.builtin ?? {}
+  const thirdPartyTotal =
+    Object.values(r2Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0) +
+    Object.values(r3Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+
+  const enPiiRates = [
+    r3Builtin['2_ai4privacy_200k_en_pii']?.rate,
+    r3Builtin['3_nvidia_nemotron_pii']?.rate,
+  ].filter((v): v is number => typeof v === 'number' && !Number.isNaN(v))
+  const enPiiRangeText =
+    enPiiRates.length >= 2
+      ? `英文自由 PII ${(Math.min(...enPiiRates) * 100).toFixed(0)}–${(Math.max(...enPiiRates) * 100).toFixed(0)}%`
+      : enPiiRates.length === 1
+        ? `英文自由 PII ${(enPiiRates[0] * 100).toFixed(1)}%`
+        : '英文自由 PII 详见下方留出集'
 
   const maxConc = conc.length > 0 ? conc[conc.length - 1] : null
   const costReductionPct =
@@ -62,7 +86,7 @@ export function SyntheticSuiteSection({
             }}
             className="font-medium text-[#1B4FD8] underline underline-offset-2 hover:text-[#1641B3]"
           >
-            1,043 条第三方公开真实网页语料评测
+            {thirdPartyTotal > 0 ? `${thirdPartyTotal.toLocaleString()} 条` : ''}第三方公开真实网页语料评测
           </button>
           ，如实披露未过滤真实场景下的召回率、误报率（FPR）与插件权衡。
         </div>
@@ -79,7 +103,7 @@ export function SyntheticSuiteSection({
             <span className="text-[12.5px] font-medium text-[#475467]">
               内部基准 F1（n={pairedCommon}）
             </span>
-            <span className="text-[11px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded">
+            <span className="text-[12px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded">
               同域回归
             </span>
           </div>
@@ -141,7 +165,7 @@ export function SyntheticSuiteSection({
             <span className="text-[12.5px] font-medium text-[#475467]">
               Smart 三级准确（n={pairedCommon}）
             </span>
-            <span className="text-[11px] text-[#667085]">内部回归</span>
+            <span className="text-[12px] text-[#667085]">内部回归</span>
           </div>
           <div className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]">
             {fmtPct(smart.three_class_accuracy, 2)}
@@ -225,8 +249,12 @@ export function SyntheticSuiteSection({
         <div className="px-5 py-3">
           <div className="text-[12px] font-medium text-[#92400E]">真实边界与弱项透明披露</div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-[13px] font-semibold text-[#92400E] tabular-nums">
-              英文自由 PII 27–62% · 16并发 P95 {maxConc ? `${maxConc.p95_ms.toFixed(0)}ms` : '155ms+'}
+            <span
+              data-testid="synthetic-weakness-disclosure"
+              className="text-[13px] font-semibold text-[#92400E] tabular-nums"
+            >
+              {enPiiRangeText}
+              {maxConc ? ` · ${maxConc.concurrency}并发 P95 ${maxConc.p95_ms.toFixed(0)}ms` : ''}
             </span>
             <button
               type="button"

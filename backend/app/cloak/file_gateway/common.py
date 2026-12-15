@@ -1,21 +1,21 @@
-"""Shared constants, data structures, unit inference, text decoding, and fast numeric helpers."""
+"""Shared constants, data structures, unit inference, OOXML serializer, text decoding, and fast numeric helpers."""
 
 from __future__ import annotations
 
 import base64
 import re
-import time
+import threading
 import uuid
 import xml.etree.ElementTree as _std_et
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from app.cloak.scaler import UNIT_SPECS, ConformalScaler
+from app.cloak.scaler import UNIT_SPECS, ConformalScaler, lookup_unit_spec
 from app.cloak.vault import (
     UNIT_PRICE_FAMILIES,
     SessionVault,
     classify_magnitude_tier,
-    detect_reporting_intent,
     generate_same_magnitude_scale_factor,
 )
 from app.config import NumericCloakProfile, RuntimePolicy
@@ -24,13 +24,12 @@ from app.engine.l1_scanner import L1ScanOutput
 from app.schemas import CloakMappingItem, HitSpan, InspectResult, LatencyBreakdown, PolicyMode
 
 
-# Register standard OOXML namespaces so ET.tostring never corrupts Office files with ns0: prefixes
-_OOXML_NAMESPACES: dict[str, str] = {
-    "": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+# Register ONLY truly prefixed OOXML namespaces globally.
+# NEVER register "ct", "pr", or "" globally — `_serialize_ooxml` preserves default namespaces cleanly!
+_OOXML_PREFIXED_NAMESPACES: dict[str, str] = {
     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
     "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-    "pr": "http://schemas.openxmlformats.org/package/2006/relationships",
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
     "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
     "dgm": "http://schemas.openxmlformats.org/drawingml/2006/diagram",
@@ -46,11 +45,36 @@ _OOXML_NAMESPACES: dict[str, str] = {
     "dcterms": "http://purl.org/dc/terms/",
     "dcmitype": "http://purl.org/dc/dcmitype/",
     "xsi": "http://www.w3.org/2001/XMLSchema-instance",
-    "ct": "http://schemas.openxmlformats.org/package/2006/content-types",
     "vt": "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes",
 }
-for _ns_prefix, _ns_uri in _OOXML_NAMESPACES.items():
+for _ns_prefix, _ns_uri in _OOXML_PREFIXED_NAMESPACES.items():
     _std_et.register_namespace(_ns_prefix, _ns_uri)
+
+_XML_SERIALIZE_LOCK = threading.Lock()
+_XML_SPACE_ATTR = "{http://www.w3.org/XML/1998/namespace}space"
+
+
+def _serialize_ooxml(root: Any) -> bytes:
+    """Thread-safe OOXML serializer preserving default namespaces (`<Types xmlns=...>`,
+    `<Relationships xmlns=...>`, `<worksheet xmlns=...>`) without `ct:`/`pr:`/`ns0:` corruption."""
+    root_ns = root.tag[1:].split("}", 1)[0] if isinstance(root.tag, str) and root.tag.startswith("{") else ""
+    with _XML_SERIALIZE_LOCK:
+        ns_map = getattr(_std_et, "_namespace_map", {})
+        had_mapping = root_ns in ns_map
+        prev_prefix = ns_map.get(root_ns)
+        # If root_ns is NOT one of the explicitly prefixed namespaces (w:, p:, a:, c:, cp:), emit it as default xmlns="..."
+        use_default = bool(root_ns) and not had_mapping
+        try:
+            if use_default:
+                ns_map[root_ns] = ""
+            return _std_et.tostring(root, encoding="utf-8", xml_declaration=True)
+        finally:
+            if use_default:
+                if had_mapping and prev_prefix is not None:
+                    ns_map[root_ns] = prev_prefix
+                else:
+                    ns_map.pop(root_ns, None)
+
 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 MB hard cap
 MAX_ZIP_UNCOMPRESSED_BYTES = 32 * 1024 * 1024  # 32 MB cumulative uncompressed cap
@@ -61,6 +85,7 @@ MAX_JSON_DEPTH = 64
 MAX_EMBEDDING_DEPTH = 3
 MAX_PDF_PAGES = 500
 MAX_PDF_DECOMPRESSED_BYTES = 4 * 1024 * 1024
+HEADER_SCAN_MAX_ROWS = 30
 
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pdf", ".pptx"}
 
@@ -74,6 +99,7 @@ _DEDUP_NUM_RE = re.compile(
 )
 
 _CORE_PROP_TAGS = {"title", "subject", "creator", "keywords", "description", "lastModifiedBy"}
+_APP_PROP_TEXT_TAGS = {"Company", "Manager", "Template", "HyperlinkBase", "lpstr", "lpwstr"}
 _PDF_NAME_HEX_RE = re.compile(rb"#([0-9A-Fa-f]{2})")
 _PDF_STREAM_RE = re.compile(rb"stream\r?\n(.*?)\r?\n?endstream", re.DOTALL)
 _PDF_HEX_STR_RE = re.compile(rb"<([0-9A-Fa-f\s]{2,4096})>")
@@ -98,33 +124,92 @@ _IMMUNE_HEADER_HINTS = (
     "编号",
     "序号",
     "id",
+    "人数",
+    "员工数",
+    "数量",
+    "天数",
+    "账期",
 )
-_EXPLICIT_UNIT_HINTS = ("亿美元", "万美元", "亿元", "万元", "元/w", "元/瓦", "usd/w", "美元", "欧元", "人民币")
+_EXPLICIT_UNIT_HINTS = (
+    "亿美元", "万美元", "亿欧元", "万欧元", "亿港元", "亿港币", "万港元", "万港币",
+    "亿元", "万元", "元/w", "元/瓦", "分/w", "usd/w", "美元", "欧元", "港币", "港元", "人民币",
+)
 _FIN_HEADER_UNITS = (
     ("亿美元", "亿美元"),
     ("万美元", "万美元"),
+    ("亿欧元", "亿欧元"),
+    ("万欧元", "万欧元"),
+    ("亿港元", "亿港元"),
+    ("亿港币", "亿港币"),
+    ("万港元", "万港元"),
+    ("万港币", "万港币"),
     ("亿元", "亿元"),
     ("万元", "万元"),
     ("元/w", "元/W"),
     ("元/瓦", "元/W"),
+    ("分/w", "分/W"),
+    ("分/瓦", "分/W"),
     ("单瓦", "元/W"),
+    ("usd/w", "USD/W"),
     ("美元", "美元"),
     ("usd", "美元"),
     ("欧元", "欧元"),
     ("eur", "欧元"),
+    ("港币", "港币"),
+    ("港元", "港元"),
+    ("hkd", "港币"),
     ("亿", "亿元"),
     ("万", "万元"),
     ("人民币", "元"),
+    ("营业收入", "亿元"),
+    ("主营业务收入", "亿元"),
+    ("营业成本", "亿元"),
+    ("主营业务成本", "亿元"),
+    ("净利润", "亿元"),
+    ("净利", "亿元"),
+    ("毛利额", "亿元"),
+    ("毛利", "亿元"),
+    ("销售额", "亿元"),
+    ("销售收入", "亿元"),
+    ("营业额", "亿元"),
     ("营收", "亿元"),
     ("收入", "亿元"),
     ("成本", "亿元"),
     ("利润", "亿元"),
-    ("毛利", "亿元"),
+    ("经营现金流", "亿元"),
+    ("自由现金流", "亿元"),
+    ("现金流", "亿元"),
+    ("估值", "亿元"),
+    ("总资产", "亿元"),
+    ("净资产", "亿元"),
+    ("总负债", "亿元"),
+    ("负债", "亿元"),
+    ("研发费用", "亿元"),
+    ("管理费用", "亿元"),
+    ("销售费用", "亿元"),
+    ("财务费用", "亿元"),
+    ("资本开支", "亿元"),
+    ("总价", "万元"),
+    ("总金额", "万元"),
     ("报价", "元/W"),
+    ("底价", "元/W"),
+    ("单价", "元/W"),
     ("合同额", "亿元"),
     ("金额", "万元"),
     ("预算", "万元"),
     ("revenue", "亿元"),
+    ("net income", "亿元"),
+    ("gross profit", "亿元"),
+    ("operating profit", "亿元"),
+    ("cash flow", "亿元"),
+    ("cashflow", "亿元"),
+    ("valuation", "亿元"),
+    ("assets", "亿元"),
+    ("liabilities", "亿元"),
+    ("turnover", "亿元"),
+    ("ebitda", "亿元"),
+    ("capex", "亿元"),
+    ("opex", "亿元"),
     ("cost", "亿元"),
     ("profit", "亿元"),
     ("price", "元/W"),
@@ -133,9 +218,16 @@ _FIN_HEADER_UNITS = (
     ("salary", "万元"),
 )
 
+_BANNER_UNIT_RE = re.compile(
+    r"(?:单位|unit|指标|科目|项目)\s*[：:（(]?\s*(亿美元|万美元|亿欧元|万欧元|亿元|万元|美元|欧元|港币|元/W|元/w|USD/W)"
+    r"|[（(]\s*(亿美元|万美元|亿欧元|万欧元|亿元|万元|美元|欧元|港币|元/W|元/w)\s*[）)]",
+    re.IGNORECASE,
+)
+
 _JSON_FIN_KEY_RE = re.compile(
     r"(revenue|cost|profit|price|budget|amount|salary|sales|income|expense|spend|ebitda|turnover|rebate|payment|"
-    r"营收|收入|成本|利润|毛利|净利|报价|底价|金额|预算|合同额|薪资|薪酬|工资|回款|返利|返点|折让|单价|支出|费用|销售额)",
+    r"cashflow|cash_flow|valuation|assets|liabilities|capex|opex|"
+    r"营收|收入|成本|利润|毛利|净利|报价|底价|金额|预算|合同额|薪资|薪酬|工资|回款|返利|返点|折让|单价|支出|费用|销售额|现金流|估值|总资产|负债|总价)",
     re.IGNORECASE,
 )
 _JSON_IMMUNE_KEY_RE = re.compile(
@@ -179,14 +271,20 @@ class _XlsxInfo:
     shared_strings: list[str] = field(default_factory=list)
     sheet_header_rows: dict[str, int] = field(default_factory=dict)
     sheet_col_units: dict[str, dict[str, str]] = field(default_factory=dict)
+    sheet_row_units: dict[str, dict[int, str]] = field(default_factory=dict)
+    sheet_row_label_col: dict[str, str] = field(default_factory=dict)
+    sheet_immune_cols: dict[str, set[str]] = field(default_factory=dict)
     preview_rows: list[str] = field(default_factory=list)
     all_family_values: list[tuple[str, float]] = field(default_factory=list)
     worksheet_parts: list[str] = field(default_factory=list)
     shared_strings_part: str | None = None
     workbook_part: str | None = None
+    workbook_rels_part: str | None = None
     calc_chain_part: str | None = None
     content_types_part: str | None = None
     comment_parts: list[str] = field(default_factory=list)
+    threaded_comment_parts: list[str] = field(default_factory=list)
+    person_parts: list[str] = field(default_factory=list)
     drawing_parts: list[str] = field(default_factory=list)
     chart_parts: list[str] = field(default_factory=list)
     pivot_def_parts: list[str] = field(default_factory=list)
@@ -194,6 +292,7 @@ class _XlsxInfo:
     rels_parts: list[str] = field(default_factory=list)
     core_props_part: str | None = None
     custom_props_part: str | None = None
+    app_props_part: str | None = None
     embedding_parts: list[str] = field(default_factory=list)
     media_parts: list[str] = field(default_factory=list)
 
@@ -208,6 +307,7 @@ class _OoxmlPackageMeta:
     rels_parts: list[str] = field(default_factory=list)
     core_props_part: str | None = None
     custom_props_part: str | None = None
+    app_props_part: str | None = None
 
 
 def _norm_zip_path(name: str) -> str:
@@ -239,7 +339,6 @@ def _decode_text_bytes(raw: bytes) -> str:
     """Decode text bytes prioritizing UTF-32/UTF-16/UTF-8 BOMs before UTF-8/GB18030 fallback."""
     if not raw:
         return ""
-    # Check UTF-32 BOMs BEFORE UTF-16 BOMs (UTF-32-LE starts with \xff\xfe\x00\x00!)
     if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
         try:
             return raw.decode("utf-32")
@@ -256,7 +355,6 @@ def _decode_text_bytes(raw: bytes) -> str:
         except UnicodeDecodeError:
             pass
 
-    # Heuristic for BOM-less UTF-16LE / UTF-16BE (Excel Unicode exports sometimes omit BOM)
     sample = raw[:256]
     if len(sample) >= 8 and len(raw) % 2 == 0 and b"\x00" in sample:
         even_zeros = sum(1 for i in range(0, len(sample), 2) if sample[i] == 0)
@@ -288,11 +386,15 @@ def _cloaked_name(filename: str, force_ext: str | None = None) -> str:
     return f"{stem}_prism_cloaked{ext}"
 
 
+def _is_immune_header(header: str) -> bool:
+    h = header.strip().lower()
+    if not h:
+        return False
+    return any(imm in h for imm in _IMMUNE_HEADER_HINTS)
 
-# ---------------------------------------------------------------------------
 
 def _infer_header_unit(header: str) -> str | None:
-    """Detect whether a spreadsheet column header denotes a linear financial quantity and its unit."""
+    """Detect whether a spreadsheet column header or row metric label denotes a linear financial quantity."""
     h = header.strip().lower()
     if not h:
         return None
@@ -302,6 +404,20 @@ def _infer_header_unit(header: str) -> str | None:
         if kw in h:
             return unit
     return None
+
+
+def _infer_banner_unit(text: str) -> str | None:
+    m = _BANNER_UNIT_RE.search(text or "")
+    if not m:
+        return None
+    raw_u = m.group(1) or m.group(2) or ""
+    if not raw_u:
+        return None
+    if raw_u.lower() == "元/w":
+        return "元/W"
+    if raw_u.lower() == "usd/w":
+        return "USD/W"
+    return raw_u
 
 
 def _has_explicit_unit(header: str) -> bool:
@@ -333,7 +449,10 @@ def _infer_json_key_unit(key: str) -> str | None:
         return "美元"
     if "eur" in kl or "欧元" in kl:
         return "欧元"
-    if any(w in kl for w in ("revenue", "cost", "profit", "营收", "收入", "成本", "利润", "毛利", "净利", "合同额")):
+    if any(
+        w in kl
+        for w in ("revenue", "cost", "profit", "cashflow", "valuation", "assets", "liabilities", "营收", "收入", "成本", "利润", "毛利", "净利", "合同额", "现金流", "估值", "资产", "负债")
+    ):
         return "亿元"
     if any(w in kl for w in ("price", "报价", "底价", "单价")):
         return "元/W"
@@ -349,8 +468,6 @@ def _format_like(orig_str: str, scaled_val: float) -> str:
     if has_comma:
         return f"{scaled_val:,.{dec}f}"
     return f"{scaled_val:.{dec}f}"
-
-
 
 
 def _fast_l1_oss_scan(
@@ -429,7 +546,8 @@ def _scale_pure_numeric_cell_fast(
     k = vault.scale_factor
     scaled_val = orig_val * k
     formatted = _format_like(num_token, scaled_val)
-    family, mult = UNIT_SPECS.get(unit, ("CNY", 1.0))
+    spec = lookup_unit_spec(unit) or UNIT_SPECS.get(unit, ("CNY", 1.0))
+    family, mult = spec
     orig_dec = len(clean_num.split(".")[1]) if "." in clean_num else 0
 
     vault.active_families.add(family)
@@ -455,7 +573,6 @@ def _scale_pure_numeric_cell_fast(
         tier_label=tier_label,
     )
     return formatted, [mapping]
-
 
 
 def _make_fail_closed_block(
@@ -507,7 +624,6 @@ def _make_fail_closed_block(
         cloaked_bytes=b"",
         content_type=content_type,
     )
-
 
 
 def encode_cloaked_download_b64(data: bytes) -> str:

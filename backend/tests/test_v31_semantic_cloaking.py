@@ -290,13 +290,14 @@ def test_v31_policy_api_openai_header_and_mcp_zero_leak():
         assert "48.6" not in raw_check and "38.2" not in raw_check and "10.4" not in raw_check
         assert data["effective_numeric_profile"] == "tier_symbolic"
         assert "数十亿成长盘面" in data["magnitude_tier"]
+        # V4.0 Zero-Token-Leak: MCP tool_result omits restore_token; local trusted /api/v1/restore restores scoped MCP session
+        assert "restore_token" not in data
 
         # Local trusted restore reconstructs [[FIN_1]], [[FIN_2]], [[FIN_DIFF]] from SQLite WAL Vault!
         rest_r = client.post(
             "/api/v1/restore",
             json={
                 "session_id": data["session_id"],
-                "restore_token": data["restore_token"],
                 "text": "汇报结论：营收[[FIN_1]]，成本[[FIN_2]]，盈利缺口[[FIN_DIFF]]。",
             },
         )

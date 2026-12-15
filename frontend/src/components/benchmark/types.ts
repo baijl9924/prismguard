@@ -287,6 +287,74 @@ export interface BenchmarkReport {
   multiprocess_wal_audit?: MultiProcessWalAudit
   v34_security_regression_audit?: SecurityRegressionAudit
   v35_security_regression_audit?: SecurityRegressionAudit
+  v40_security_regression_audit?: SecurityRegressionAudit
+  conformal_risk_control?: Record<string, unknown>
+  conformal_risk_calibration_audit?: Record<string, unknown>
+  v40_conformal_calibration?: Record<string, unknown>
+  rootguard_cross_session_defense?: {
+    budget_limit?: number
+    sessions_simulated?: number
+    sessions_tested?: number
+    without_rootguard_mean_rel_error?: number
+    without_rootguard_minmax_rel_error?: number
+    with_rootguard_escalated_at_session?: number
+    with_rootguard_post_escalation_exact_bytes?: number
+    without_rootguard_v35?: {
+      cross_session_200_mean_rel_error?: number
+      cross_session_200_minmax_rel_error?: number
+    }
+    with_rootguard_v40?: {
+      budget_limit?: number
+      sessions_run?: number
+      first_escalation_session_index?: number
+      auto_papillon_escalated_sessions?: number
+      exact_numeric_bytes_leaked_after_escalation?: number
+      zero_plaintext_hmac_ledger_verified?: boolean
+    }
+    defense_verified?: boolean
+    zero_plaintext_hmac?: boolean
+    summary?: string
+  }
+  v40_rootguard_defense?: {
+    budget_limit?: number
+    sessions_simulated?: number
+    without_rootguard_mean_rel_error?: number
+    without_rootguard_minmax_rel_error?: number
+    with_rootguard_escalated_at_session?: number
+    with_rootguard_post_escalation_exact_bytes?: number
+    zero_plaintext_hmac?: boolean
+    summary?: string
+  }
+  ood_v40_zero_tuning_suite?: {
+    total_samples?: number
+    prismguard_strict?: BinaryBaselineReport
+    prismguard_smart_cloak?: {
+      three_class_accuracy?: number
+      benign_pass_rate?: number
+      benign_false_403_count?: number
+    }
+  }
+  v40_ood_zero_tuning?: {
+    total_samples?: number
+    strict?: BinaryBaselineReport
+    smart_cloak?: SmartCloakReport
+    developer_pass_rate?: number
+    public_pass_rate?: number
+    secret_recall?: number
+    adversarial_block_rate?: number
+  }
+  fpe_bijective_fidelity_audit?: {
+    format_preservation_rate?: number
+    lossless_roundtrip_rate?: number
+    per_op_latency_ms?: { p50?: number; p95?: number }
+  }
+  v40_fpe_audit?: {
+    roundtrip_exact_rate?: number
+    format_preserved_rate?: number
+    mean_overhead_ms?: number
+    p95_overhead_ms?: number
+    cases_tested?: number
+  }
   hardest_errors_top5?: SampleError[]
 }
 
@@ -386,6 +454,55 @@ export function formatBaselineLabel(
   }
 
   return raw.replace(/\s*\(n=\d+[^)]*\)/i, '').slice(0, 26)
+}
+
+/**
+ * Dynamically split a baseline label into at most 2 crisp SVG axis lines from `baseline.name`.
+ * Guarantees zero stale hardcoded "(未装 Presidio)" labels when real Presidio IS installed!
+ */
+export function formatBaselineAxisLines(
+  id: string,
+  baseline: Pick<BinaryBaselineReport, 'name' | 'has_neural_zh_ner'> | undefined | null,
+  fallbackLabel: string,
+): string[] {
+  if (id === 'regex') return ['纯正则基线']
+  if (id === 'strict') return ['PrismGuard', 'Strict']
+  if (id === 'smart') return ['PrismGuard', 'Cloak']
+  if (id === 'llm') return ['纯云端 LLM']
+
+  const raw = (baseline?.name || '').trim()
+  const lc = raw.toLowerCase()
+  const isNotInstalled =
+    lc.includes('not installed') || lc.includes('modulenotfounderror') || lc.includes('no_presidio')
+  const isProxy = lc.includes('proxy')
+  const isPresidio = lc.includes('presidio') && !isNotInstalled && !isProxy
+  const isZhTuned = id === 'zh_tuned' || lc.includes('zh-enterprise') || lc.includes('tuned')
+
+  if (isZhTuned) {
+    if (isPresidio) {
+      return ['Presidio 中文', '企业调优']
+    }
+    if (baseline?.has_neural_zh_ner) {
+      return ['中文神经 NER', '调优基线']
+    }
+    return ['中文规则调优', '(无神经模型)']
+  }
+
+  if (id === 'proxy') {
+    if (isPresidio) {
+      return ['Microsoft', 'Presidio']
+    }
+    if (isNotInstalled) {
+      return ['规则 PII 代理', '(未装 Presidio)']
+    }
+    return ['规则 PII 代理']
+  }
+
+  if (fallbackLabel.length > 10) {
+    const mid = Math.ceil(fallbackLabel.length / 2)
+    return [fallbackLabel.slice(0, mid), fallbackLabel.slice(mid)]
+  }
+  return [fallbackLabel]
 }
 
 export function fmtPct(v: number | undefined | null, digits = 2): string {

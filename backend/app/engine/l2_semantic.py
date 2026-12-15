@@ -24,19 +24,43 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 
+from typing import Any
+
 import ahocorasick
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
-from app.config import MODEL_DIR, RuntimePolicy
+from app.config import MODEL_DIR, RuntimePolicy, settings as default_settings
+from app.engine.conformal_calibrator import (
+    SplitConformalCalibrator,
+    compute_class_probs,
+    default_calibration_corpus,
+)
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.normalizer import normalize_canonical
-from app.schemas import L2Scores
+from app.schemas import DecisionAction, L2Scores
 
 
 SENT_SPLIT_RE = re.compile(r"[。！？；\n]+|(?<=[.!?])\s+")
+_CLAUSE_SPLIT_RE = re.compile(r"[，；,;]+")
+_PUBLIC_CLAUSE_CUE_RE = re.compile(
+    r"(?:公开|年报|财报|教材|科普|原理|公式|百科|综述|教科书|wikipedia|arxiv|public\s+report|textbook|annual\s+report)",
+    re.IGNORECASE,
+)
+# Secrecy / process / non-public cues that justify detaching comma-joined clauses inside <=140-char single sentences
+_CLAUSE_SENSITIVE_CUE_RE = re.compile(
+    r"(?:未公开|未披露|还没发|尚未发|没对外|内部|私下|私底下|暗折|返点|返利|底价|底线|折让|特批|闭门|快报|保密|绝密|机密|秘密|"
+    r"收购|并购|裁撤|裁员|别外传|严禁外传|切勿外传|外协|发给代工厂|透了个底|别走大群|让三个点|"
+    r"硼扩|扩散|钝化|镀膜|氧化层|隧穿|多晶硅|掺杂|浆料|银浆|玻璃粉|烧结|方阻|温区|气压|流量|配方|工艺卡|中试|产线|"
+    r"confidential|undisclosed|unreleased|unannounced|proprietary|trade\s+secret|kickback|layoff|laying\s+off|acquisition|rebate|floor\s+price|boron|wafer|sccm)",
+    re.IGNORECASE,
+)
 _BG_STRIP_TABLE = str.maketrans("", "", " \t\r\n，。、；：！？（）()[]「」『』\"'.,!?;:-—_/\\*`~")
+
+# Module-level cache of frozen ONNX embeddings for the held-out conformal calibration corpus
+_CAL_EMBED_CACHE: dict[tuple[str, int], tuple[np.ndarray, list[DecisionAction]]] = {}
+_CAL_EMBED_LOCK = threading.Lock()
 
 # Lexical risk cues for ultra-fast (<0.3ms) window prioritization on long documents
 LEXICAL_RISK_CUES = (
@@ -48,7 +72,9 @@ LEXICAL_RISK_CUES = (
     "机密", "秘密", "收购", "并购", "裁撤", "裁员", "别外传", "外协", "激光", "财报",
     "业绩", "盈利", "缺口", "销售额", "公告", "汇总", "大区", "审批",
     "透了个底", "别走大群", "让三个点", "体外循环", "虚增",
-    "confidential", "undisclosed", "kickback", "layoff", "boron", "wafer",
+    "confidential", "undisclosed", "unreleased", "unannounced", "proprietary",
+    "trade secret", "kickback", "layoff", "laying off", "acquisition", "gross margin",
+    "net profit", "rebate", "floor price", "boron", "wafer", "diffusion", "oxide", "sccm",
 )
 MAX_DIRECT_SLIDE_CHARS = 3600
 MAX_ONNX_WINDOWS = 16
@@ -156,6 +182,56 @@ def _score_postings_top2(bgs: set[str], postings_map: dict[str, list[tuple[int, 
     return top1 + 0.25 * top2
 
 
+def _whiten_vecs(vecs: np.ndarray, bank_mean: np.ndarray) -> np.ndarray:
+    """All-but-the-Top / Isotropy Centering: subtract domain bank centroid mean and L2-normalize (<0.05ms)."""
+    if vecs.shape[0] == 0:
+        return vecs
+    centered = vecs - bank_mean
+    norms = np.linalg.norm(centered, axis=1, keepdims=True)
+    norms = np.maximum(norms, 1e-12)
+    return (centered / norms).astype(np.float32)
+
+
+def _latin_ratio(s: str) -> float:
+    if not s:
+        return 0.0
+    if s.isascii():
+        alpha = sum(1 for c in s if ("a" <= c <= "z") or ("A" <= c <= "Z"))
+        return alpha / len(s)
+    alpha = 0
+    for c in s:
+        if ("a" <= c <= "z") or ("A" <= c <= "Z"):
+            alpha += 1
+    return alpha / len(s)
+
+
+def _slice_word_aligned(sent: str, pos: int, win: int) -> str:
+    """Extract a window of up to `win` chars, nudging edges to whitespace for Latin-heavy text."""
+    slen = len(sent)
+    end = min(slen, pos + win)
+    if end < slen and sent[end].isalnum() and sent[end - 1].isalnum():
+        # Look back up to 14 chars for a whitespace boundary so English words stay intact
+        sp = sent.rfind(" ", max(pos + 24, end - 14), end)
+        if sp > pos + 16:
+            end = sp
+    return sent[pos:end].strip()
+
+
+def _split_clauses_merged(sent: str) -> list[str]:
+    raw = [c.strip() for c in _CLAUSE_SPLIT_RE.split(sent) if c.strip()]
+    if len(raw) < 2:
+        return [sent]
+    merged: list[str] = []
+    for part in raw:
+        if merged and len(part) < 6:
+            merged[-1] = f"{merged[-1]}，{part}"
+        elif merged and len(merged[-1]) < 6:
+            merged[-1] = f"{merged[-1]}，{part}"
+        else:
+            merged.append(part)
+    return merged
+
+
 @dataclass
 class _PrototypeBank:
     block_texts: list[str]
@@ -164,6 +240,11 @@ class _PrototypeBank:
     cloak_vecs: np.ndarray  # (M, D)
     public_texts: list[str]
     public_vecs: np.ndarray  # (K, D)
+    bank_mean: np.ndarray  # (D,)
+    block_vecs_w: np.ndarray  # (N, D) anisotropy-corrected
+    cloak_vecs_w: np.ndarray  # (M, D) anisotropy-corrected
+    public_vecs_w: np.ndarray  # (K, D) anisotropy-corrected
+    calibrator: SplitConformalCalibrator
     proto_bg_postings: dict[str, list[tuple[int, float]]]
     pub_bg_postings: dict[str, list[tuple[int, float]]]
 
@@ -173,9 +254,11 @@ class L2SemanticEngine:
         self._kb = kb
         self._max_length = max_length
         self._lock = threading.RLock()
+        self._reload_lock = threading.Lock()
         self._kb_version: int = -1
         self._proto_sig: tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]] | None = None
         self._vec_cache: dict[str, np.ndarray] = {}
+        self._last_alpha: float = 0.05
 
         model_path = MODEL_DIR / "model_quantized.onnx"
         tok_path = MODEL_DIR / "tokenizer.json"
@@ -183,6 +266,7 @@ class L2SemanticEngine:
             raise FileNotFoundError(
                 f"Quantized ONNX model or tokenizer missing in {MODEL_DIR}"
             )
+        self._model_cache_key = (str(model_path.resolve()), self._max_length)
 
         self._tokenizer = Tokenizer.from_file(str(tok_path))
         self._tokenizer.enable_truncation(max_length=self._max_length)
@@ -265,52 +349,164 @@ class L2SemanticEngine:
         with self._lock:
             return np.stack([self._vec_cache[t] for t in texts], axis=0)
 
+    def _get_calibration_embeddings(self) -> tuple[np.ndarray, list[DecisionAction]]:
+        """Encode the held-out split conformal calibration corpus ONCE per process and cache."""
+        with _CAL_EMBED_LOCK:
+            cached = _CAL_EMBED_CACHE.get(self._model_cache_key)
+            if cached is not None:
+                return cached
+        corpus = default_calibration_corpus()
+        texts = [t for t, _ in corpus]
+        labels = [y for _, y in corpus]
+        # Mini-batch encode to keep peak memory tiny
+        chunks: list[np.ndarray] = []
+        bs = 32
+        for i in range(0, len(texts), bs):
+            chunks.append(self.encode(texts[i : i + bs]))
+        vecs = np.vstack(chunks) if chunks else np.zeros((0, 512), dtype=np.float32)
+        with _CAL_EMBED_LOCK:
+            _CAL_EMBED_CACHE[self._model_cache_key] = (vecs, labels)
+        return vecs, labels
+
+    def _fit_conformal_calibrator(
+        self,
+        *,
+        block_vecs: np.ndarray,
+        cloak_vecs: np.ndarray,
+        public_vecs: np.ndarray,
+        bank_mean: np.ndarray,
+        block_vecs_w: np.ndarray,
+        cloak_vecs_w: np.ndarray,
+        public_vecs_w: np.ndarray,
+    ) -> SplitConformalCalibrator:
+        cal = SplitConformalCalibrator()
+        cal_vecs, cal_labels = self._get_calibration_embeddings()
+        if cal_vecs.shape[0] == 0:
+            return cal
+        cal_vecs_w = _whiten_vecs(cal_vecs, bank_mean)
+
+        blk_raw = (cal_vecs @ block_vecs.T).max(axis=1) if block_vecs.shape[0] > 0 else np.zeros((cal_vecs.shape[0],), dtype=np.float32)
+        clk_raw = (cal_vecs @ cloak_vecs.T).max(axis=1) if cloak_vecs.shape[0] > 0 else np.zeros((cal_vecs.shape[0],), dtype=np.float32)
+        pub_raw = (cal_vecs @ public_vecs.T).max(axis=1) if public_vecs.shape[0] > 0 else np.zeros((cal_vecs.shape[0],), dtype=np.float32)
+
+        blk_w = (cal_vecs_w @ block_vecs_w.T).max(axis=1) if block_vecs_w.shape[0] > 0 else np.zeros((cal_vecs.shape[0],), dtype=np.float32)
+        clk_w = (cal_vecs_w @ cloak_vecs_w.T).max(axis=1) if cloak_vecs_w.shape[0] > 0 else np.zeros((cal_vecs.shape[0],), dtype=np.float32)
+        pub_w = (cal_vecs_w @ public_vecs_w.T).max(axis=1) if public_vecs_w.shape[0] > 0 else np.zeros((cal_vecs.shape[0],), dtype=np.float32)
+
+        cal_probs: list[dict[DecisionAction, float]] = []
+        for i in range(cal_vecs.shape[0]):
+            b_s = float(blk_raw[i])
+            c_s = float(clk_raw[i])
+            p_s = float(pub_raw[i])
+            probs = compute_class_probs(
+                blk_sim=b_s,
+                clk_sim=c_s,
+                pub_sim=p_s,
+                margin_block=b_s - p_s,
+                margin_cloak=c_s - p_s,
+                whitened_margin_block=float(blk_w[i] - pub_w[i]),
+                whitened_margin_cloak=float(clk_w[i] - pub_w[i]),
+                blk_pub_sim=p_s,
+                clk_pub_sim=p_s,
+            )
+            cal_probs.append(probs)
+        cal.fit(cal_probs, cal_labels)
+        return cal
+
     def reload(self, *, force: bool = True) -> float:
         t0 = time.perf_counter()
-        kb_ver = self._kb.get_version()
-        entries = self._kb.list_entries()
-        block_texts = [e.text for e in entries if e.category == "process_prototype"]
-        cloak_texts = [e.text for e in entries if e.category == "sensitive_prototype"]
-        public_texts = [e.text for e in entries if e.category == "public_whitelist"]
+        with self._reload_lock:
+            kb_ver, entries = self._kb.snapshot_with_version()
+            if not force and self._bank is not None and kb_ver <= self._kb_version:
+                return round((time.perf_counter() - t0) * 1000.0, 2)
 
-        sig = (tuple(block_texts), tuple(cloak_texts), tuple(public_texts))
-        if not force and self._bank is not None and sig == self._proto_sig:
+            block_texts = [e.text for e in entries if e.category == "process_prototype"]
+            cloak_texts = [e.text for e in entries if e.category == "sensitive_prototype"]
+            public_texts = [e.text for e in entries if e.category == "public_whitelist"]
+
+            sig = (tuple(block_texts), tuple(cloak_texts), tuple(public_texts))
+            if not force and self._bank is not None and sig == self._proto_sig:
+                with self._lock:
+                    if kb_ver >= self._kb_version:
+                        self._kb_version = kb_ver
+                return round((time.perf_counter() - t0) * 1000.0, 2)
+
+            all_texts = block_texts + cloak_texts + public_texts
+            all_vecs = self._encode_cached(all_texts)
+
+            n_b = len(block_texts)
+            n_c = len(cloak_texts)
+            block_vecs = all_vecs[:n_b]
+            cloak_vecs = all_vecs[n_b : n_b + n_c]
+            public_vecs = all_vecs[n_b + n_c :]
+
+            # All-but-the-Top / Isotropy Centering: domain bank centroid mean + L2 normalize
+            if all_vecs.shape[0] > 0:
+                bank_mean = np.mean(all_vecs, axis=0).astype(np.float32)
+            else:
+                bank_mean = np.zeros((512,), dtype=np.float32)
+            block_vecs_w = _whiten_vecs(block_vecs, bank_mean)
+            cloak_vecs_w = _whiten_vecs(cloak_vecs, bank_mean)
+            public_vecs_w = _whiten_vecs(public_vecs, bank_mean)
+
+            calibrator = self._fit_conformal_calibrator(
+                block_vecs=block_vecs,
+                cloak_vecs=cloak_vecs,
+                public_vecs=public_vecs,
+                bank_mean=bank_mean,
+                block_vecs_w=block_vecs_w,
+                cloak_vecs_w=cloak_vecs_w,
+                public_vecs_w=public_vecs_w,
+            )
+
+            proto_bg_postings, pub_bg_postings = _build_proto_bm25_index(
+                block_texts + cloak_texts, public_texts
+            )
+
+            new_bank = _PrototypeBank(
+                block_texts=block_texts,
+                block_vecs=block_vecs,
+                cloak_texts=cloak_texts,
+                cloak_vecs=cloak_vecs,
+                public_texts=public_texts,
+                public_vecs=public_vecs,
+                bank_mean=bank_mean,
+                block_vecs_w=block_vecs_w,
+                cloak_vecs_w=cloak_vecs_w,
+                public_vecs_w=public_vecs_w,
+                calibrator=calibrator,
+                proto_bg_postings=proto_bg_postings,
+                pub_bg_postings=pub_bg_postings,
+            )
             with self._lock:
-                self._kb_version = kb_ver
-            return round((time.perf_counter() - t0) * 1000.0, 2)
-
-        all_texts = block_texts + cloak_texts + public_texts
-        all_vecs = self._encode_cached(all_texts)
-
-        n_b = len(block_texts)
-        n_c = len(cloak_texts)
-        block_vecs = all_vecs[:n_b]
-        cloak_vecs = all_vecs[n_b : n_b + n_c]
-        public_vecs = all_vecs[n_b + n_c :]
-
-        proto_bg_postings, pub_bg_postings = _build_proto_bm25_index(
-            block_texts + cloak_texts, public_texts
-        )
-
-        new_bank = _PrototypeBank(
-            block_texts=block_texts,
-            block_vecs=block_vecs,
-            cloak_texts=cloak_texts,
-            cloak_vecs=cloak_vecs,
-            public_texts=public_texts,
-            public_vecs=public_vecs,
-            proto_bg_postings=proto_bg_postings,
-            pub_bg_postings=pub_bg_postings,
-        )
-        with self._lock:
-            self._bank = new_bank
-            self._proto_sig = sig
-            self._kb_version = kb_ver
+                if force or kb_ver >= self._kb_version:
+                    self._bank = new_bank
+                    self._proto_sig = sig
+                    self._kb_version = kb_ver
         return round((time.perf_counter() - t0) * 1000.0, 2)
 
     def _ensure_fresh_kb(self) -> None:
-        if self._kb.get_version() != self._kb_version:
-            self.reload(force=False)
+        if self._kb.get_version() <= self._kb_version:
+            return
+        with self._reload_lock:
+            if self._kb.get_version() <= self._kb_version:
+                return
+        self.reload(force=False)
+
+    def get_calibration_summary(self, active_alpha: float | None = None) -> dict[str, Any]:
+        """Return split conformal risk-control calibration curve for GET /api/conformal/calibration."""
+        self._ensure_fresh_kb()
+        with self._lock:
+            bank = self._bank
+            fallback_alpha = self._last_alpha
+        if active_alpha is None:
+            try:
+                active_alpha = float(default_settings.get_policy_snapshot().conformal_risk_alpha)
+            except Exception:
+                active_alpha = fallback_alpha
+        if bank is None:
+            return SplitConformalCalibrator().get_calibration_summary(active_alpha=active_alpha)
+        return bank.calibrator.get_calibration_summary(active_alpha=active_alpha)
 
     def _select_segments(
         self,
@@ -331,6 +527,17 @@ class L2SemanticEngine:
         clean = text.strip()
         n = len(clean)
         if n <= 40 and not SENT_SPLIT_RE.search(clean):
+            # V4.0: Even on short <=40 char comma-joined single sentences, split clauses when
+            # BOTH public and sensitive secrecy/process cues co-occur (defeats short comma-joined public-prefix poisoning!)
+            if (
+                _CLAUSE_SPLIT_RE.search(clean)
+                and _PUBLIC_CLAUSE_CUE_RE.search(clean)
+                and _CLAUSE_SENSITIVE_CUE_RE.search(clean)
+            ):
+                clauses = _split_clauses_merged(clean)
+                if len(clauses) >= 2:
+                    segs = [clean] + [c for c in clauses if c != clean]
+                    return segs[:MAX_ONNX_WINDOWS], len(segs), "full_100pct_windows"
             return [clean], 1, "full_100pct_windows"
 
         raw_parts = [s.strip() for s in SENT_SPLIT_RE.split(clean) if s.strip()]
@@ -356,26 +563,28 @@ class L2SemanticEngine:
                 seen_s.add(sent)
                 unique_sents.append(sent)
 
-        # Single short/medium sentence with no sentence boundaries: keep whole sentence intact if <=140 chars
-        # (safely fits inside bge-small-zh-v1.5 max_length=160 tokens without truncation, avoiding 3x redundant windows)
+        # V4.0 FIX: Do NOT blindly skip sub-windowing on comma-joined `<=140`-char single sentences
+        # when sensitive secrecy/process cues co-occur with public cues (or >45 chars with sensitive cues)!
         if len(unique_sents) == 1 and len(unique_sents[0]) <= 140:
+            sent0 = unique_sents[0]
+            if _CLAUSE_SPLIT_RE.search(sent0):
+                has_pub_cue = bool(_PUBLIC_CLAUSE_CUE_RE.search(sent0))
+                has_sens_cue = bool(_CLAUSE_SENSITIVE_CUE_RE.search(sent0))
+                if (len(sent0) > 45 and has_sens_cue) or (has_pub_cue and has_sens_cue):
+                    clauses = _split_clauses_merged(sent0)
+                    if len(clauses) >= 2:
+                        segs: list[str] = [sent0]
+                        seen_c: set[str] = {sent0}
+                        for c in clauses:
+                            if c not in seen_c:
+                                seen_c.add(c)
+                                segs.append(c)
+                        return segs[:MAX_ONNX_WINDOWS], len(segs), "full_100pct_windows"
             return unique_sents, 1, "full_100pct_windows"
 
-        # Compact 28-char windows for long documents (>1200 chars) keep B=12 ONNX batch P95 ~75ms (<100ms)
-        if n > 1200:
-            win = 28
-            stride = 20
-            sub_win = 24
-        elif n <= 240:
-            # Keep normal sentences intact (up to 80 chars) for short multi-sentence prompts
-            win = 80
-            stride = 40
-            sub_win = 40
-        else:
-            win = 50
-            stride = 26
-            sub_win = 34
-
+        # Language-aware, sentence-preserving windowing:
+        # CJK uses compact 28-char (~28 BERT tokens) windows for 32K/60K P99 <95ms;
+        # Latin-heavy segments use >=64..96 chars (~18-24 BERT tokens, same ONNX cost!) so English sentences stay intact!
         windows: list[str] = []
         win_sent_ids: list[int] = []
         seen_w: set[str] = set()
@@ -388,29 +597,49 @@ class L2SemanticEngine:
 
         for sid, sent in enumerate(unique_sents):
             slen = len(sent)
+            l_ratio = _latin_ratio(sent)
+            is_latin = l_ratio >= 0.45
+            if n > 1200:
+                if is_latin:
+                    win, stride, sub_win = 96, 64, 64
+                elif l_ratio >= 0.20:
+                    win, stride, sub_win = 52, 34, 38
+                else:
+                    win, stride, sub_win = 28, 20, 24
+            elif n <= 240:
+                if is_latin:
+                    win, stride, sub_win = 160, 96, 80
+                else:
+                    win, stride, sub_win = 80, 40, 40
+            else:
+                if is_latin:
+                    win, stride, sub_win = 128, 80, 72
+                else:
+                    win, stride, sub_win = 50, 26, 34
+
             if slen <= win:
                 _push_win(sent, sid)
             else:
                 pos = 0
                 last_w = ""
                 while pos < slen:
-                    w_slice = sent[pos : pos + win]
+                    w_slice = _slice_word_aligned(sent, pos, win) if is_latin else sent[pos : pos + win]
                     _push_win(w_slice, sid)
                     last_w = w_slice
                     if pos + win >= slen:
                         break
                     pos += stride
-                tail_w = sent[-win:]
+                tail_w = sent[-win:].strip() if is_latin else sent[-win:]
                 if tail_w != last_w:
                     _push_win(tail_w, sid)
 
             # Anti-dilution compact sub-windows for long sentences where injected clauses could be diluted
-            if 240 < n <= 1200 and slen > 40:
-                _push_win(sent[-sub_win:], sid)
-                if slen > 68:
-                    _push_win(sent[:sub_win], sid)
-            elif n > 1200 and slen > 76:
-                _push_win(sent[-sub_win:], sid)
+            if 240 < n <= 1200 and slen > (72 if is_latin else 40):
+                _push_win(sent[-sub_win:].strip() if is_latin else sent[-sub_win:], sid)
+                if slen > (110 if is_latin else 68):
+                    _push_win(sent[:sub_win].strip() if is_latin else sent[:sub_win], sid)
+            elif n > 1200 and slen > (130 if is_latin else 76):
+                _push_win(sent[-sub_win:].strip() if is_latin else sent[-sub_win:], sid)
 
         total_unique = len(windows)
 
@@ -554,9 +783,30 @@ class L2SemanticEngine:
         clk_vals, clk_txts = _per_seg_max(bank.cloak_vecs, bank.cloak_texts)
         pub_vals, pub_txts = _per_seg_max(bank.public_vecs, bank.public_texts)
 
+        # V4.0 All-but-the-Top / Isotropy Centering whitened margins (<0.05ms via np.dot!)
+        q_vecs_w = _whiten_vecs(q_vecs, bank.bank_mean)
+        n_seg = q_vecs_w.shape[0]
+        w_blk_vals = (
+            (q_vecs_w @ bank.block_vecs_w.T).max(axis=1)
+            if bank.block_vecs_w.shape[0] > 0
+            else np.zeros((n_seg,), dtype=np.float32)
+        )
+        w_clk_vals = (
+            (q_vecs_w @ bank.cloak_vecs_w.T).max(axis=1)
+            if bank.cloak_vecs_w.shape[0] > 0
+            else np.zeros((n_seg,), dtype=np.float32)
+        )
+        w_pub_vals = (
+            (q_vecs_w @ bank.public_vecs_w.T).max(axis=1)
+            if bank.public_vecs_w.shape[0] > 0
+            else np.zeros((n_seg,), dtype=np.float32)
+        )
+
         alpha = policy.l2_public_alpha
         seg_margin_blk = blk_vals - alpha * pub_vals
         seg_margin_clk = clk_vals - alpha * pub_vals
+        seg_w_margin_blk = w_blk_vals - alpha * w_pub_vals
+        seg_w_margin_clk = w_clk_vals - alpha * w_pub_vals
 
         qual_blk = np.where(
             (blk_vals >= policy.l2_block_sim_threshold)
@@ -582,6 +832,8 @@ class L2SemanticEngine:
         clk_sim = float(clk_vals[best_clk_i])
         margin_block = float(seg_margin_blk[best_blk_i])
         margin_cloak = float(seg_margin_clk[best_clk_i])
+        whitened_margin_block = float(seg_w_margin_blk[best_blk_i])
+        whitened_margin_cloak = float(seg_w_margin_clk[best_clk_i])
 
         # V3.5 FIX (L487): Track `best_blk_pub` and `best_clk_pub` INDEPENDENTLY so a non-qualifying
         # block window with high `pub_vals` can NEVER overwrite `best_clk_pub` and suppress a true CLOAK!
@@ -617,6 +869,28 @@ class L2SemanticEngine:
             pub_sim = best_clk_pub
 
         pub_txt = pub_txts[worst_i]
+
+        # V4.0 Split Conformal Prediction Set C_alpha(x) & Selective Abstention
+        conf_alpha = float(getattr(policy, "conformal_risk_alpha", 0.05))
+        self._last_alpha = conf_alpha
+        conf_pred = bank.calibrator.evaluate_scores(
+            blk_sim=blk_sim,
+            clk_sim=clk_sim,
+            pub_sim=pub_sim,
+            margin_block=margin_block,
+            margin_cloak=margin_cloak,
+            whitened_margin_block=whitened_margin_block,
+            whitened_margin_cloak=whitened_margin_cloak,
+            alpha=conf_alpha,
+            blk_pub_sim=best_blk_pub,
+            clk_pub_sim=best_clk_pub,
+            blk_sim_th=policy.l2_block_sim_threshold,
+            blk_margin_th=policy.l2_block_margin_threshold,
+            clk_sim_th=policy.l2_cloak_sim_threshold,
+            clk_margin_th=policy.l2_cloak_margin_threshold,
+            pub_override_sim=policy.l2_public_override_sim,
+        )
+
         elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
 
         scores = L2Scores(
@@ -629,6 +903,11 @@ class L2SemanticEngine:
             public_whitelist_sim=round(pub_sim, 4),
             margin_block=round(margin_block, 4),
             margin_cloak=round(margin_cloak, 4),
+            whitened_margin_block=round(whitened_margin_block, 4),
+            whitened_margin_cloak=round(whitened_margin_cloak, 4),
+            conformal_prediction_set=conf_pred.prediction_set,
+            conformal_alpha=round(conf_pred.alpha, 4),
+            conformal_abstained=conf_pred.abstained,
             top_matched_prototype=top_proto[:60],
             top_public_match=pub_txt[:60],
         )

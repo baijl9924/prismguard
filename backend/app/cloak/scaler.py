@@ -1,17 +1,21 @@
-"""Dimension-Aware Conformal Numeric & Entity Scaler (V3.5 Semantic-Preserving Edition).
+"""Dimension-Aware Conformal Numeric, FPE & Entity Scaler (V4.0 Research-Grade Privacy Algebra).
 
-Supports 4 numeric cloaking profiles:
+Supports 4 numeric cloaking profiles + V4.0 Privacy Algebra:
 - `auto_intent`: Intent-adaptive (executive reporting/commentary -> `same_magnitude`; pure math -> `wide_anonymous`)
 - `wide_anonymous`: Classic wide anti-differential factor k in [0.35, 0.78] U [1.28, 2.65] (4-decimal precision)
 - `same_magnitude`: Tier-guarded narrow-band perturbation (+-10%..24%, 4-decimal) that NEVER crosses business scale tiers
 - `tier_symbolic`: PAPILLON-inspired coarse-tier symbolic delegation (0 exact amounts egress + local exact arithmetic)
+- Prϵϵmpt-style 6-round Feistel FPE for format-dependent enterprise identifiers (cards, phones, CN IDs, SSNs, alnum IDs)
+- RootGuard / DP3 Cross-Session Privacy Budget auto-escalation to `tier_symbolic` once exposures >= budget_limit
 
-V3.5 fixes:
-- Strict local-clause anchor role classification (NEVER crosses commas/semicolons to misclassify 预付款 as 营收).
-- Strict operating-cost (COGS) & same-subject pairing for gross margin (rejects generic 采购/支出/研发费用 & cross-region pairs).
-- Prohibits absurd revenue+cost+profit sums when a profit anchor is present.
-- Unified base-unit cross-unit pairing within the same currency family (e.g. 100亿元 + 5000万元).
-- Full colloquial Chinese financial unit extraction (42个亿, 35个亿, 120万块, 0.63块/W) + range-hyphen negative guard.
+V4.0 fixes:
+- Shorthand CNY (`亏损4.5亿`, `返利500万`), PV `分/W`/`分/瓦`, multi-currency (`$12M`, `$1.5B`, `¥8000万`, `€5M`, `万欧元`, `港币`),
+  case-insensitive `元/w`/`usd/w`/`美分/w`, and Chinese numerals (`一点二亿元`, `三千万`).
+- Negative lookahead excludes `/` so `50元/kg` and `0.63元/w` never detach `50元` from `/kg` or `/w`.
+- Range cloaking (`0.61-0.64元/W`, `80-100亿元`, `80万-120万元`, `100亿元-137亿元`) cloaks BOTH bounds with identical `k`.
+- Overlapping span tie-breaker `(start, -(end - start))` + automatic shortened company name cloaking (`华光光伏有限公司` -> `华光光伏`).
+- Negative sign preservation in `tier_symbolic` (`-3.2亿元` -> `-[[FIN_1]]（亏损/负值数亿级盘面）`), signed `下降|降幅|减少` pct slots,
+  monotonic `tier_symbolic` upgrade across turns, no bogus `FIN_SUM` for `revenue + cost + other`, EUR/HKD tiers, and FX-normalized primary anchor.
 """
 
 from __future__ import annotations
@@ -19,9 +23,11 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
+from app.cloak.fpe import is_fpe_eligible
 from app.cloak.vault import (
+    FX_TO_CNY_APPROX,
     UNIT_PRICE_FAMILIES,
     SessionVault,
     classify_magnitude_tier,
@@ -44,33 +50,160 @@ UNIT_SPECS: dict[str, tuple[str, float]] = {
     "人民币": ("CNY", 1.0),
     "元": ("CNY", 1.0),
     "元/W": ("CNY_PER_W", 1.0),
+    "元/w": ("CNY_PER_W", 1.0),
     "元/瓦": ("CNY_PER_W", 1.0),
     "块/W": ("CNY_PER_W", 1.0),
+    "块/w": ("CNY_PER_W", 1.0),
     "块/瓦": ("CNY_PER_W", 1.0),
+    "分/W": ("CNY_PER_W", 0.01),
+    "分/w": ("CNY_PER_W", 0.01),
+    "分/瓦": ("CNY_PER_W", 0.01),
     "亿美元": ("USD", 1e8),
     "百万美元": ("USD", 1e6),
     "万美元": ("USD", 1e4),
     "美元": ("USD", 1.0),
+    "美金": ("USD", 1.0),
     "USD/W": ("USD_PER_W", 1.0),
+    "usd/w": ("USD_PER_W", 1.0),
+    "Usd/W": ("USD_PER_W", 1.0),
     "美分/W": ("USD_PER_W", 0.01),
+    "美分/w": ("USD_PER_W", 0.01),
     "美分/瓦": ("USD_PER_W", 0.01),
+    "亿欧元": ("EUR", 1e8),
+    "百万欧元": ("EUR", 1e6),
+    "万欧元": ("EUR", 1e4),
     "欧元": ("EUR", 1.0),
+    "亿港元": ("HKD", 1e8),
+    "亿港币": ("HKD", 1e8),
+    "万港元": ("HKD", 1e4),
+    "万港币": ("HKD", 1e4),
+    "港元": ("HKD", 1.0),
+    "港币": ("HKD", 1.0),
 }
 
+# Lowercased lookup table for case-insensitive unit matching (e.g. "uSd/W", "元/W")
+_UNIT_SPECS_LOWER: dict[str, tuple[str, float]] = {k.lower(): v for k, v in UNIT_SPECS.items()}
+
+# Shorthand units (context-gated in scaler, restorable in StreamRestorer)
+SHORTHAND_UNIT_SPECS: dict[str, tuple[str, float]] = {
+    "亿": ("CNY", 1e8),
+    "万": ("CNY", 1e4),
+}
+
+# Prefix currency symbol specs: (symbol_upper) -> (family, unit_price_family)
+_PREFIX_SYM_FAMILIES: dict[str, tuple[str, str]] = {
+    "$": ("USD", "USD_PER_W"),
+    "US$": ("USD", "USD_PER_W"),
+    "¥": ("CNY", "CNY_PER_W"),
+    "￥": ("CNY", "CNY_PER_W"),
+    "€": ("EUR", "EUR"),
+    "HK$": ("HKD", "HKD"),
+}
+_PREFIX_SUF_MULT: dict[str, float] = {
+    "": 1.0,
+    "k": 1e3,
+    "thousand": 1e3,
+    "m": 1e6,
+    "million": 1e6,
+    "b": 1e9,
+    "billion": 1e9,
+    "千": 1e3,
+    "万": 1e4,
+    "亿": 1e8,
+    "/w": 1.0,
+}
+
+
+def lookup_unit_spec(unit: str) -> tuple[str, float] | None:
+    """Case-insensitive unit lookup across standard and shorthand unit tables."""
+    spec = UNIT_SPECS.get(unit)
+    if spec is not None:
+        return spec
+    spec = _UNIT_SPECS_LOWER.get(unit.lower())
+    if spec is not None:
+        return spec
+    return SHORTHAND_UNIT_SPECS.get(unit)
+
+
 _SORTED_SCALER_UNITS = sorted(UNIT_SPECS.keys(), key=len, reverse=True)
+_UNIT_ALT_CI = "|".join(re.escape(u) for u in _SORTED_SCALER_UNITS)
+
+# Negative lookahead excludes `/` so `50元/kg` NEVER detaches `50元` from `/kg`!
 SCALER_FINANCE_NUM_RE = re.compile(
     r"(?<![A-Za-z0-9_.])"
     r"(?P<sign>-?)"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?P<sep>\s*)"
-    rf"(?P<unit>{'|'.join(re.escape(u) for u in _SORTED_SCALER_UNITS)})"
-    r"(?![A-Za-z%‰])"
+    rf"(?P<unit>{_UNIT_ALT_CI})"
+    r"(?![A-Za-z%‰/])",
+    re.IGNORECASE,
 )
-# Preceding character immediately before '-' that indicates a numeric range (e.g. "80万-120万元"), NOT a negative sign
-_RANGE_HYPHEN_BEFORE_RE = re.compile(r"[\d万亿千元块美欧W瓦]\s*$")
+
+# Shared-unit range pattern: `0.61-0.64元/W`, `80-100亿元`, `80万-120万元`, `0.61~0.64元/w`
+SCALER_RANGE_FIN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])"
+    r"(?P<lo_sign>-?)"
+    r"(?P<lo_num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?P<lo_unit>亿|万|千)?"
+    r"(?P<dash>\s*[-~–—至到]\s*)"
+    r"(?P<hi_num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?P<sep>\s*)"
+    rf"(?P<unit>{_UNIT_ALT_CI})"
+    r"(?![A-Za-z%‰/])",
+    re.IGNORECASE,
+)
+
+# Shorthand Chinese financial numbers without `元` (context-gated!): `亏损4.5亿`, `返利500万`
+SCALER_SHORTHAND_FIN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])"
+    r"(?P<sign>-?)"
+    r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?P<sep>\s*)"
+    r"(?P<unit>亿|万)"
+    r"(?![元块美欧港W瓦A-Za-z%‰/吨斤克米次人名户台件套片张股份条个家倍年月日小时公厘像字])"
+)
+
+# Prefix-symbol multi-currency: `$12M`, `$1.5B`, `$0.115/W`, `¥8000万`, `€5M`, `HK$50M`
+SCALER_PREFIX_FIN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])"
+    r"(?P<sign>-?)"
+    r"(?P<sym>HK\$|US\$|\$|¥|￥|€)"
+    r"(?P<sep>\s*)"
+    r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?P<suf_sep>\s*)"
+    r"(?P<suf>billion|million|thousand|亿|万|千|/W|/w|[BMK])?"
+    r"(?![A-Za-z0-9_%‰/])",
+    re.IGNORECASE,
+)
+
+# Chinese numerals with financial units: `一点二亿元`, `三千万`, `负三点二亿元`, `零点六八元/W`
+_CN_NUM_UNIT_RE = re.compile(
+    r"(?P<sign>负)?"
+    r"(?P<cn>[零〇一二两三四五六七八九十百千点]{1,10}(?:[亿万][零〇一二两三四五六七八九十百千]{1,6})?)"
+    r"(?P<unit>亿元人民币|亿元|万元人民币|万元|千元|元/[Ww瓦]|分/[Ww瓦]|亿美元|万美元|美元|亿欧元|万欧元|欧元|亿港元|亿港币|万港元|万港币|港元|港币|元|亿|万)"
+    r"(?![元块美欧港W瓦A-Za-z%‰/别不要分致定般起同下个人次家台件套片张股条倍年月日小时])",
+    re.IGNORECASE,
+)
+
+_SHORTHAND_FIN_CUE_RE = re.compile(
+    r"(?:亏损|盈利|返利|返点|折让|营收|收入|成本|利润|毛利|净利|报价|合同|订单|预算|估值|融资|投资|回款|"
+    r"现金流|薪资|薪酬|总额|合计|支出|费用|缺口|差额|预付|定金|赔付|售价|采购|销售|投入|收益|盈余|补贴|"
+    r"分红|罚款|资产|负债|市值|借款|贷款|授信|余额|增量|底价|价格|金额|资金|净亏|大亏|赚了|亏了|赔了|花掉|"
+    r"营收额|成交额|营业额|利润额|毛利额|净利额|营收目标|revenue|profit|cost|loss|rebate|budget|price|sales)",
+    re.IGNORECASE,
+)
+
+# Preceding character immediately before '-' that indicates a numeric range (e.g. "80万-120万元", "100亿元-137亿元")
+_RANGE_HYPHEN_BEFORE_RE = re.compile(r"[\d万亿千元块美欧港W瓦BMK]\s*$")
 
 # Context check right before a number to avoid accidentally scaling list numbers or dates
 DATE_OR_VERSION_PREFIX_RE = re.compile(r"(20\d{2}|19\d{2}|v\d+\.|Q[1-4]|第)$")
+
+# Local external-benchmark context cue in user prompt (marks `NumericAnchor.from_external_cue=True`)
+_PROMPT_EXTERNAL_CUE_RE = re.compile(
+    r"(?:行业平均|行业均价|市场均价|行业参考|公开市场|行业标准|大盘均价|行业水平|公开报价|市场报价|"
+    r"行业中位数|业内平均|市场参考|参考区间|同行|友商|竞品|竞争对手|去年披露|公开财报|公开年报|外部披露)"
+)
 
 # Extract user-mentioned percentages (e.g. 7%, 13.5%, 15%, 18％) for dynamic provenance & PAPILLON slots
 USER_PCT_RE = re.compile(r"(?<![A-Za-z0-9_.])(?P<val>\d+(?:\.\d+)?)\s*[%％]")
@@ -79,12 +212,39 @@ _NON_GROWTH_PCT_BEFORE_RE = re.compile(
 )
 _GROWTH_PCT_CUE_RE = re.compile(
     r"(?:增长|增速|同比|环比|提升|上浮|下浮|降幅|涨幅|增幅|变动|预测|目标|递增|提高|扩张|上调|下调|"
-    r"增加|减少|下降|上升|敏感|折让|返点|返利|波动|增厚|缩减|growth|increase|yoy|cagr)",
+    r"增加|减少|下降|上升|下滑|缩减|萎缩|降低|敏感|折让|返点|返利|波动|增厚|"
+    r"growth|increase|decrease|decline|drop|fall|yoy|cagr)",
+    re.IGNORECASE,
+)
+_DECLINE_PCT_CUE_RE = re.compile(
+    r"(?:下降|降幅|减少|缩减|下调|下浮|下滑|萎缩|降低|跌|折让|decline|decrease|drop|fall|down|cut|reduc)",
     re.IGNORECASE,
 )
 
+# Corporate legal suffixes for deriving shortened mentions within the same text (`华光光伏有限公司` -> `华光光伏`)
+_CORP_SHORT_SUFFIXES: tuple[str, ...] = (
+    "股份有限公司",
+    "有限责任公司",
+    "集团有限公司",
+    "控股有限公司",
+    "有限公司",
+    "科技股份",
+    "产业集团",
+    "实业集团",
+    "集团",
+    "股份",
+    "公司",
+)
+_GENERIC_SHORT_ENTITY_STOPLIST: frozenset[str] = frozenset(
+    {
+        "中国", "国际", "科技", "信息", "发展", "投资", "建设", "集团", "控股", "能源", "电子",
+        "软件", "网络", "数据", "商业", "贸易", "实业", "制造", "服务", "管理", "金融", "证券",
+        "银行", "保险", "医疗", "医药", "教育", "文化", "传媒", "地产", "汽车", "化工", "材料",
+        "环保", "物流", "通信", "光伏", "储能", "新能源", "半导体", "人工智能", "供应链", "企业",
+    }
+)
+
 # Semantic role cues for PAPILLON financial anchors (checked STRICTLY within local clause — NEVER across commas/semicolons!)
-# Operating cost ("cost") requires explicit COGS / operating / manufacturing cost terms (NOT generic 采购/支出/研发费用).
 _ROLE_PATTERNS: tuple[tuple[Literal["revenue", "cost", "profit", "other"], re.Pattern[str]], ...] = (
     (
         "other",
@@ -123,6 +283,85 @@ _SUBJECT_CUE_RE = re.compile(
     r"[A-Za-z0-9一二三四五甲乙丙丁]{1,3}(?:事业部|大区|片区|工厂|基地|分部|分公司|子公司|产线|项目部))"
 )
 
+_CN_DIGIT_MAP: dict[str, int] = {
+    "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+    "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+_CN_UNIT_MAP: dict[str, int] = {"十": 10, "百": 100, "千": 1000}
+
+
+def _parse_cn_section(s: str) -> float | None:
+    """Parse a Chinese numeral below 10,000, supporting decimals like `一点二` or `四点八六`."""
+    if not s:
+        return None
+    if "点" in s:
+        parts = s.split("点")
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            return None
+        int_part = _parse_cn_section(parts[0])
+        if int_part is None:
+            return None
+        frac_digits: list[str] = []
+        for ch in parts[1]:
+            if ch not in _CN_DIGIT_MAP:
+                return None
+            frac_digits.append(str(_CN_DIGIT_MAP[ch]))
+        return float(f"{int(round(int_part))}.{''.join(frac_digits)}")
+
+    # Reject single bare "一" / "二" without decimal or unit unless unambiguous
+    total = 0
+    cur_digit = 0
+    has_any = False
+    for ch in s:
+        if ch in _CN_DIGIT_MAP:
+            cur_digit = _CN_DIGIT_MAP[ch]
+            has_any = True
+        elif ch in _CN_UNIT_MAP:
+            u = _CN_UNIT_MAP[ch]
+            if cur_digit == 0 and (ch == "十" and not has_any):
+                cur_digit = 1
+            elif cur_digit == 0:
+                return None
+            total += cur_digit * u
+            cur_digit = 0
+            has_any = True
+        else:
+            return None
+    total += cur_digit
+    return float(total) if has_any else None
+
+
+def _parse_cn_numeral(cn_str: str) -> tuple[float, int] | None:
+    """Parse Chinese numeral (`一点二` -> (1.2, 1), `三千` -> (3000.0, 0), `十二` -> (12.0, 0))."""
+    if not cn_str:
+        return None
+    if "点" in cn_str:
+        val = _parse_cn_section(cn_str)
+        if val is None:
+            return None
+        dec = len(cn_str.split("点", 1)[1])
+        return val, dec
+    # Handle compound like `一亿两千` (before `万`)
+    if "亿" in cn_str:
+        p = cn_str.split("亿", 1)
+        a = _parse_cn_section(p[0])
+        b = _parse_cn_section(p[1]) if p[1] else 0.0
+        if a is None or b is None:
+            return None
+        # `一亿两千` + `万` -> 12000万
+        return a * 10000.0 + b, 0
+    if "万" in cn_str:
+        p = cn_str.split("万", 1)
+        a = _parse_cn_section(p[0])
+        b = _parse_cn_section(p[1]) if p[1] else 0.0
+        if a is None or b is None:
+            return None
+        return a * 10000.0 + b, 0
+    val = _parse_cn_section(cn_str)
+    if val is None:
+        return None
+    return val, 0
+
 
 def _classify_anchor_role(
     scan_text: str, start: int, end: int
@@ -137,7 +376,6 @@ def _classify_anchor_role(
         best_len = -1
         for role, pat in _ROLE_PATTERNS:
             for m in pat.finditer(ctx):
-                # Prefer closest match to the number; on exact tie prefer longer specific phrase (e.g. 采购成本 > 成本)
                 if m.end() > best_end or (m.end() == best_end and (m.end() - m.start()) > best_len):
                     best_end = m.end()
                     best_len = m.end() - m.start()
@@ -148,7 +386,6 @@ def _classify_anchor_role(
     if before_hit is not None:
         return before_hit
 
-    # NEVER fall back across commas/semicolons to `before_win`! Only check local suffix within the same clause.
     after_win = scan_text[end : min(len(scan_text), end + 12)]
     after_local = _LOCAL_SEP_RE.split(after_win)[0]
     best_role: Literal["revenue", "cost", "profit", "other"] = "other"
@@ -191,7 +428,10 @@ def _are_compatible_rev_cost_pair(
 
 
 def _extract_user_percentages(scan_text: str) -> tuple[list[float], list[float]]:
-    """Return (all_pct_fractions, growth_change_pct_values) extracted from prompt text."""
+    """Return `(all_pct_fractions, signed_change_pct_values)` extracted from prompt text.
+
+    Respects `下降|降幅|减少|下调|缩减|decline|decrease` cues by returning `-pct_val`!
+    """
     all_fracs: list[float] = []
     growth_pcts: list[float] = []
     for m in USER_PCT_RE.finditer(scan_text):
@@ -207,23 +447,26 @@ def _extract_user_percentages(scan_text: str) -> tuple[list[float], list[float]]
 
         before = scan_text[max(0, m.start() - 14) : m.start()]
         after = scan_text[m.end() : min(len(scan_text), m.end() + 10)]
-        if _NON_GROWTH_PCT_BEFORE_RE.search(before):
+        before_local = _LOCAL_SEP_RE.split(before)[-1]
+        after_local = _LOCAL_SEP_RE.split(after)[0]
+        if _NON_GROWTH_PCT_BEFORE_RE.search(before_local):
             continue
-        if pct_val <= 200.0 and (_GROWTH_PCT_CUE_RE.search(before) or _GROWTH_PCT_CUE_RE.search(after)):
-            if all(abs(pct_val - g) >= 1e-4 for g in growth_pcts):
-                growth_pcts.append(pct_val)
+        if pct_val <= 200.0 and (_GROWTH_PCT_CUE_RE.search(before_local) or _GROWTH_PCT_CUE_RE.search(after_local)):
+            signed_val = -pct_val if (_DECLINE_PCT_CUE_RE.search(before_local) or _DECLINE_PCT_CUE_RE.search(after_local)) else pct_val
+            if all(abs(signed_val - g) >= 1e-4 for g in growth_pcts):
+                growth_pcts.append(signed_val)
     return all_fracs, growth_pcts
 
 
 def _pct_slot_suffix(pct_val: float) -> str:
-    rounded = round(pct_val, 2)
+    rounded = round(abs(pct_val), 2)
     if abs(rounded - round(rounded)) < 1e-6:
         return str(int(round(rounded)))
     return f"{rounded:g}".replace(".", "_")
 
 
 def _pct_display(pct_val: float) -> str:
-    rounded = round(pct_val, 2)
+    rounded = round(abs(pct_val), 2)
     if abs(rounded - round(rounded)) < 1e-6:
         return f"{int(round(rounded))}%"
     return f"{rounded:g}%"
@@ -258,10 +501,25 @@ class _FinCandidate:
     subject: str = ""
     scan_start: int = 0
     scan_end: int = 0
+    prefix_sym: str = ""
+    suffix_sep: str = ""
+    from_external_cue: bool = False
+    # For shared-unit range cloaking (e.g. `0.61-0.64元/W`, `80-100亿元`, `80万-120万元`)
+    range_lo_val: float | None = None
+    range_lo_decimals: int = 0
+    range_lo_commas: bool = False
+    range_lo_unit: str = ""
+    range_lo_mult: float = 1.0
+    range_lo_surface: str = ""
+    range_dash: str = ""
 
     @property
     def base_val(self) -> float:
         return self.orig_val * self.mult
+
+    @property
+    def fx_norm_base_val(self) -> float:
+        return abs(self.base_val) * FX_TO_CNY_APPROX.get(self.family, 1.0)
 
 
 def format_scaled_number(val: float, orig_decimals: int, use_commas: bool) -> str:
@@ -269,7 +527,6 @@ def format_scaled_number(val: float, orig_decimals: int, use_commas: bool) -> st
     max_dec = 4
     rounded = round(val, max_dec)
     raw = f"{rounded:.{max_dec}f}"
-    # Trim redundant trailing zeros past at least 2 decimals (or 0 if exact integer >= 100)
     if "." in raw:
         int_part, frac_part = raw.split(".")
         frac_trimmed = frac_part.rstrip("0")
@@ -284,6 +541,31 @@ def format_scaled_number(val: float, orig_decimals: int, use_commas: bool) -> st
     return f"{int(raw):,}" if use_commas else raw
 
 
+def _has_local_external_cue(scan_text: str, pos: int) -> bool:
+    before = scan_text[max(0, pos - 24) : pos]
+    local = _LOCAL_SEP_RE.split(before)[-1]
+    return bool(_PROMPT_EXTERNAL_CUE_RE.search(local))
+
+
+def _has_shorthand_fin_context(scan_text: str, start: int, end: int, l1_out: L1ScanOutput) -> bool:
+    win = scan_text[max(0, start - 24) : min(len(scan_text), end + 16)]
+    local_before = _SENTENCE_SEP_RE.split(scan_text[max(0, start - 28) : start])[-1]
+    if _SHORTHAND_FIN_CUE_RE.search(local_before) or _SHORTHAND_FIN_CUE_RE.search(win):
+        return True
+    if l1_out.has_finance_context or bool(l1_out.finance_trigger_hits):
+        return True
+    return False
+
+
+# Format-dependent enterprise IDs & context-cued CN IDs for Prϵϵmpt FPE (when L1 didn't already emit a hit)
+_FPE_ENTERPRISE_ID_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:EMP|ORD|INV|PRJ|PO|SO|CNT|CUST|STAFF|ACCT)-[A-Z0-9]{2,}(?:-[A-Z0-9]{2,})*(?![A-Za-z0-9_-])"
+)
+_FPE_CTX_CN_ID_RE = re.compile(
+    r"(?:身份证(?:号码|号)?|证件(?:号码|号))\s*[:：]?\s*(?P<id>[1-8]\d{5}(?:19|20)\d{6}\d{3}[0-9Xx])(?![0-9A-Za-z])"
+)
+
+
 class ConformalScaler:
     def cloak_text(
         self,
@@ -293,13 +575,52 @@ class ConformalScaler:
         *,
         numeric_profile: NumericCloakProfile = "wide_anonymous",
         append_delegation_brief: bool = True,
+        policy: Any = None,
+        fpe_enabled: bool | None = None,
+        cross_session_budget_limit: int | None = None,
+        budget_accountant: Any = None,
     ) -> CloakResult:
         t0 = time.perf_counter()
         spans: list[_ReplacementSpan] = []
 
-        # 1. Entity, PII & locked finance classification triggers (natural neutral pseudonyms)
-        for hit in l1_out.entity_hits + l1_out.pii_hits + l1_out.finance_trigger_hits:
-            alias = vault.get_or_create_alias(hit.text, hit.category)
+        # Resolve V4.0 Prϵϵmpt FPE setting
+        if fpe_enabled is not None:
+            use_fpe = bool(fpe_enabled)
+        elif policy is not None:
+            use_fpe = bool(getattr(policy, "fpe_enabled", True))
+        else:
+            try:
+                from app.config import settings
+
+                use_fpe = bool(getattr(settings.policy, "fpe_enabled", True))
+            except Exception:
+                use_fpe = True
+
+        # 1. Entity, PII (with Prϵϵmpt FPE) & locked finance triggers — longest span wins on overlap!
+        raw_hits = list(l1_out.entity_hits) + list(l1_out.pii_hits) + list(l1_out.finance_trigger_hits)
+        raw_hits.sort(key=lambda h: (h.start, -(h.end - h.start)))
+
+        fpe_token_count = 0
+        cloaked_corp_stems: list[tuple[str, str, str]] = []  # (short_orig, short_alias, category)
+        accepted_ranges: list[tuple[int, int]] = []
+
+        for hit in raw_hits:
+            if any(not (hit.end <= rs or hit.start >= re_) for rs, re_ in accepted_ranges):
+                continue
+            accepted_ranges.append((hit.start, hit.end))
+
+            used_fpe = False
+            if use_fpe and is_fpe_eligible(hit.text, hit.category):
+                alias, used_fpe = vault.get_or_create_fpe_alias(hit.text, hit.category)
+            else:
+                alias = vault.get_or_create_alias(hit.text, hit.category)
+
+            if used_fpe:
+                fpe_token_count += 1
+                map_kind: Literal["entity", "numeric", "symbolic", "fpe"] = "fpe"
+            else:
+                map_kind = "entity"
+
             spans.append(
                 _ReplacementSpan(
                     start=hit.start,
@@ -307,7 +628,7 @@ class ConformalScaler:
                     original=hit.text,
                     replacement=alias,
                     mapping=CloakMappingItem(
-                        kind="entity",
+                        kind=map_kind,
                         original=hit.text,
                         cloaked=alias,
                         category=hit.category,
@@ -315,7 +636,89 @@ class ConformalScaler:
                 )
             )
 
-        # 2. Pre-collect user percentage hints & linear financial candidates (zero-width smuggling immune)
+            # Derive shortened company mention within the same text (`华光光伏有限公司` -> `华光光伏`)
+            if (
+                not used_fpe
+                and not hit.category.startswith("pii_")
+                and hit.category != "finance_trigger"
+                and len(hit.text) >= 5
+            ):
+                for suf in _CORP_SHORT_SUFFIXES:
+                    if hit.text.endswith(suf):
+                        stem = hit.text[: -len(suf)].strip()
+                        if len(stem) >= 2 and stem not in _GENERIC_SHORT_ENTITY_STOPLIST and stem != hit.text:
+                            pref_short = alias[:4] if (len(alias) >= 5 and all("\u4e00" <= c <= "\u9fff" for c in alias[:4])) else alias
+                            cloaked_corp_stems.append((stem, pref_short, hit.category))
+                        break
+
+        # 1b. Supplement uncovered format-dependent enterprise IDs (EMP-/ORD-/INV-/PRJ-) & context-cued CN IDs under FPE
+        if use_fpe:
+            extra_fpe_hits: list[tuple[int, int, str, str]] = []
+            for m_eid in _FPE_ENTERPRISE_ID_RE.finditer(text):
+                tok = m_eid.group(0)
+                if sum(1 for c in tok if c.isdigit()) >= 3:
+                    extra_fpe_hits.append((m_eid.start(), m_eid.end(), tok, "pii_sensitive_id"))
+            for m_cid in _FPE_CTX_CN_ID_RE.finditer(text):
+                extra_fpe_hits.append((m_cid.start("id"), m_cid.end("id"), m_cid.group("id"), "pii_id_cn"))
+            extra_fpe_hits.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+            for es, ee, etok, ecat in extra_fpe_hits:
+                if any(not (ee <= rs or es >= re_) for rs, re_ in accepted_ranges):
+                    continue
+                if not is_fpe_eligible(etok, ecat):
+                    continue
+                accepted_ranges.append((es, ee))
+                alias, used_fpe = vault.get_or_create_fpe_alias(etok, ecat)
+                if used_fpe:
+                    fpe_token_count += 1
+                    map_kind_e: Literal["entity", "numeric", "symbolic", "fpe"] = "fpe"
+                else:
+                    map_kind_e = "entity"
+                spans.append(
+                    _ReplacementSpan(
+                        start=es,
+                        end=ee,
+                        original=etok,
+                        replacement=alias,
+                        mapping=CloakMappingItem(
+                            kind=map_kind_e,
+                            original=etok,
+                            cloaked=alias,
+                            category=ecat,
+                        ),
+                    )
+                )
+
+        # Cloak uncovered shortened mentions of already-cloaked company names in this same text
+        if cloaked_corp_stems:
+            # Prefer longer stems first
+            cloaked_corp_stems.sort(key=lambda x: len(x[0]), reverse=True)
+            seen_stems: set[str] = set()
+            for stem, pref_short, cat in cloaked_corp_stems:
+                if stem in seen_stems:
+                    continue
+                seen_stems.add(stem)
+                for m_st in re.finditer(re.escape(stem), text):
+                    ms, me = m_st.start(), m_st.end()
+                    if any(not (me <= rs or ms >= re_) for rs, re_ in accepted_ranges):
+                        continue
+                    accepted_ranges.append((ms, me))
+                    short_alias = vault.register_derived_short_alias(stem, pref_short, cat)
+                    spans.append(
+                        _ReplacementSpan(
+                            start=ms,
+                            end=me,
+                            original=stem,
+                            replacement=short_alias,
+                            mapping=CloakMappingItem(
+                                kind="entity",
+                                original=stem,
+                                cloaked=short_alias,
+                                category=cat,
+                            ),
+                        )
+                    )
+
+        # 2. Pre-collect user percentage hints & financial candidates (zero-width smuggling immune)
         scan_text, idx_map = _strip_zw_with_map(text)
         all_pct_fracs, growth_pcts = _extract_user_percentages(scan_text)
         for pct_frac in all_pct_fracs:
@@ -323,17 +726,177 @@ class ConformalScaler:
 
         orig_len = len(text)
         fin_candidates: list[_FinCandidate] = []
+        claimed_fin_ranges: list[tuple[int, int]] = []
+
+        def _overlaps_any(s: int, e: int) -> bool:
+            if any(not (e <= rs or s >= re_) for rs, re_ in accepted_ranges):
+                return True
+            if any(not (e <= fs or s >= fe) for fs, fe in claimed_fin_ranges):
+                return True
+            return False
+
+        # 2a. Shared-unit ranges FIRST (`0.61-0.64元/W`, `80-100亿元`, `80万-120万元`)
+        for rm in SCALER_RANGE_FIN_RE.finditer(scan_text):
+            m_start = rm.start()
+            m_end = rm.end()
+            lo_sign = rm.group("lo_sign") or ""
+            if lo_sign == "-" and _RANGE_HYPHEN_BEFORE_RE.search(scan_text[max(0, m_start - 4) : m_start]):
+                lo_sign = ""
+                m_start = rm.start("lo_num")
+
+            s, e = _map_span(m_start, m_end, idx_map, orig_len)
+            if _overlaps_any(s, e):
+                continue
+
+            prefix_slice = scan_text[max(0, m_start - 6) : m_start]
+            if DATE_OR_VERSION_PREFIX_RE.search(prefix_slice):
+                continue
+
+            unit = rm.group("unit")
+            spec = lookup_unit_spec(unit)
+            if spec is None:
+                continue
+            family, mult = spec
+
+            lo_raw = rm.group("lo_num")
+            lo_u = rm.group("lo_unit") or ""
+            dash = rm.group("dash")
+            hi_raw = rm.group("hi_num")
+            sep = rm.group("sep") or ""
+
+            lo_clean = lo_raw.replace(",", "")
+            hi_clean = hi_raw.replace(",", "")
+            lo_val = float(f"{lo_sign}{lo_clean}")
+            hi_val = float(hi_clean)
+
+            # Avoid matching arithmetic subtraction formulas like `毛利 = 100 - 80亿元`
+            before_clause_local = _LOCAL_SEP_RE.split(scan_text[max(0, m_start - 20) : m_start])[-1]
+            if "=" in before_clause_local and "-" in dash and lo_val > hi_val:
+                continue
+
+            # Determine lower-bound multiplier when `80万-120万元` or `80万-1.2亿元`
+            if lo_u == "万":
+                lo_mult = 1e4
+            elif lo_u == "亿":
+                lo_mult = 1e8
+            elif lo_u == "千":
+                lo_mult = 1e3
+            else:
+                lo_mult = mult
+
+            lo_dec = len(lo_clean.split(".")[1]) if "." in lo_clean else 0
+            hi_dec = len(hi_clean.split(".")[1]) if "." in hi_clean else 0
+            lo_unit_full = f"{lo_u}元" if (lo_u and family == "CNY") else unit
+            lo_surf = f"{lo_sign}{lo_raw}{lo_u or unit}" if lo_u else f"{lo_sign}{lo_raw}{sep}{unit}"
+            raw_surface = text[s:e]
+            _, _, short_tier, full_tier = classify_magnitude_tier(family, max(abs(lo_val * lo_mult), abs(hi_val * mult)))
+            role = _classify_anchor_role(scan_text, m_start, m_end)
+            subject = _extract_local_subject(scan_text, m_start)
+            ext_cue = _has_local_external_cue(scan_text, m_start)
+
+            claimed_fin_ranges.append((s, e))
+            fin_candidates.append(
+                _FinCandidate(
+                    start=s,
+                    end=e,
+                    sign="",
+                    raw_num=hi_raw,
+                    sep=sep,
+                    unit=unit,
+                    family=family,
+                    mult=mult,
+                    use_commas="," in hi_raw,
+                    orig_decimals=hi_dec,
+                    orig_val=hi_val,
+                    raw_surface=raw_surface,
+                    short_tier=short_tier,
+                    full_tier=full_tier,
+                    role=role,
+                    subject=subject,
+                    scan_start=m_start,
+                    scan_end=m_end,
+                    from_external_cue=ext_cue,
+                    range_lo_val=lo_val,
+                    range_lo_decimals=lo_dec,
+                    range_lo_commas="," in lo_raw,
+                    range_lo_unit=lo_u,
+                    range_lo_mult=lo_mult,
+                    range_lo_surface=lo_surf if lo_u != "" else f"{lo_sign}{lo_raw}{sep}{unit}",
+                    range_dash=dash,
+                )
+            )
+            _ = lo_unit_full
+
+        # 2b. Prefix-symbol multi-currency (`$12M`, `$1.5B`, `$0.115/W`, `¥8000万`, `€5M`, `HK$50M`)
+        for pm in SCALER_PREFIX_FIN_RE.finditer(scan_text):
+            m_start = pm.start()
+            m_end = pm.end()
+            sign = pm.group("sign") or ""
+            if sign == "-" and _RANGE_HYPHEN_BEFORE_RE.search(scan_text[max(0, m_start - 4) : m_start]):
+                sign = ""
+                m_start = pm.start("sym")
+
+            s, e = _map_span(m_start, m_end, idx_map, orig_len)
+            if _overlaps_any(s, e):
+                continue
+
+            sym = pm.group("sym")
+            suf = pm.group("suf") or ""
+            suf_l = suf.lower()
+            if suf_l not in _PREFIX_SUF_MULT:
+                continue
+            fam_std, fam_w = _PREFIX_SYM_FAMILIES.get(sym.upper(), ("USD", "USD_PER_W"))
+            family = fam_w if suf_l == "/w" else fam_std
+            mult = _PREFIX_SUF_MULT[suf_l]
+
+            raw_num = pm.group("num")
+            clean_num = raw_num.replace(",", "")
+            orig_decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+            orig_val = float(f"{sign}{clean_num}")
+            raw_surface = text[s:e]
+            _, _, short_tier, full_tier = classify_magnitude_tier(family, orig_val * mult)
+            role = _classify_anchor_role(scan_text, m_start, m_end)
+            subject = _extract_local_subject(scan_text, m_start)
+            ext_cue = _has_local_external_cue(scan_text, m_start)
+
+            claimed_fin_ranges.append((s, e))
+            fin_candidates.append(
+                _FinCandidate(
+                    start=s,
+                    end=e,
+                    sign=sign,
+                    raw_num=raw_num,
+                    sep=pm.group("sep") or "",
+                    unit=suf,
+                    family=family,
+                    mult=mult,
+                    use_commas="," in raw_num,
+                    orig_decimals=orig_decimals,
+                    orig_val=orig_val,
+                    raw_surface=raw_surface,
+                    short_tier=short_tier,
+                    full_tier=full_tier,
+                    role=role,
+                    subject=subject,
+                    scan_start=m_start,
+                    scan_end=m_end,
+                    prefix_sym=sym,
+                    suffix_sep=pm.group("suf_sep") or "",
+                    from_external_cue=ext_cue,
+                )
+            )
+
+        # 2c. Standard suffix-unit financial numbers (case-insensitive `元/w`, `分/W`, `usd/w`, `万欧元`, `港币`, etc.)
         for m in SCALER_FINANCE_NUM_RE.finditer(scan_text):
             m_start = m.start()
             m_end = m.end()
             sign = m.group("sign") or ""
-            # Guard against range hyphens (e.g. "80万-120万元" -> keep positive 120万元!)
             if sign == "-" and _RANGE_HYPHEN_BEFORE_RE.search(scan_text[max(0, m_start - 4) : m_start]):
                 sign = ""
                 m_start = m.start("num")
 
             s, e = _map_span(m_start, m_end, idx_map, orig_len)
-            if any(not (e <= sp.start or s >= sp.end) for sp in spans):
+            if _overlaps_any(s, e):
                 continue
 
             prefix_slice = scan_text[max(0, m_start - 6) : m_start]
@@ -343,10 +906,11 @@ class ConformalScaler:
             raw_num = m.group("num")
             sep = m.group("sep") or ""
             unit = m.group("unit")
-            if unit not in UNIT_SPECS:
+            spec = lookup_unit_spec(unit)
+            if spec is None:
                 continue
 
-            family, mult = UNIT_SPECS[unit]
+            family, mult = spec
             use_commas = "," in raw_num
             clean_num = raw_num.replace(",", "")
             orig_decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
@@ -355,6 +919,9 @@ class ConformalScaler:
             _, _, short_tier, full_tier = classify_magnitude_tier(family, orig_val * mult)
             role = _classify_anchor_role(scan_text, m_start, m_end)
             subject = _extract_local_subject(scan_text, m_start)
+            ext_cue = _has_local_external_cue(scan_text, m_start)
+
+            claimed_fin_ranges.append((s, e))
             fin_candidates.append(
                 _FinCandidate(
                     start=s,
@@ -375,24 +942,191 @@ class ConformalScaler:
                     subject=subject,
                     scan_start=m_start,
                     scan_end=m_end,
+                    from_external_cue=ext_cue,
                 )
             )
 
-        # 3. Resolve effective V3.1 numeric profile & primary magnitude tier
+        # 2d. Shorthand financial numbers (`亏损4.5亿`, `返利500万` — strictly financial-context gated)
+        for sm in SCALER_SHORTHAND_FIN_RE.finditer(scan_text):
+            m_start = sm.start()
+            m_end = sm.end()
+            sign = sm.group("sign") or ""
+            if sign == "-" and _RANGE_HYPHEN_BEFORE_RE.search(scan_text[max(0, m_start - 4) : m_start]):
+                sign = ""
+                m_start = sm.start("num")
+
+            s, e = _map_span(m_start, m_end, idx_map, orig_len)
+            if _overlaps_any(s, e):
+                continue
+
+            prefix_slice = scan_text[max(0, m_start - 6) : m_start]
+            if DATE_OR_VERSION_PREFIX_RE.search(prefix_slice):
+                continue
+            if not _has_shorthand_fin_context(scan_text, m_start, m_end, l1_out):
+                continue
+
+            unit = sm.group("unit")
+            family, mult = SHORTHAND_UNIT_SPECS[unit]
+            raw_num = sm.group("num")
+            sep = sm.group("sep") or ""
+            clean_num = raw_num.replace(",", "")
+            orig_decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+            orig_val = float(f"{sign}{clean_num}")
+            raw_surface = text[s:e]
+            _, _, short_tier, full_tier = classify_magnitude_tier(family, orig_val * mult)
+            role = _classify_anchor_role(scan_text, m_start, m_end)
+            subject = _extract_local_subject(scan_text, m_start)
+            ext_cue = _has_local_external_cue(scan_text, m_start)
+
+            claimed_fin_ranges.append((s, e))
+            fin_candidates.append(
+                _FinCandidate(
+                    start=s,
+                    end=e,
+                    sign=sign,
+                    raw_num=raw_num,
+                    sep=sep,
+                    unit=unit,
+                    family=family,
+                    mult=mult,
+                    use_commas="," in raw_num,
+                    orig_decimals=orig_decimals,
+                    orig_val=orig_val,
+                    raw_surface=raw_surface,
+                    short_tier=short_tier,
+                    full_tier=full_tier,
+                    role=role,
+                    subject=subject,
+                    scan_start=m_start,
+                    scan_end=m_end,
+                    from_external_cue=ext_cue,
+                )
+            )
+
+        # 2e. Chinese numerals (`一点二亿元`, `三千万`, `负三点二亿元`, `零点六八元/W`)
+        for cm in _CN_NUM_UNIT_RE.finditer(scan_text):
+            m_start = cm.start()
+            m_end = cm.end()
+            s, e = _map_span(m_start, m_end, idx_map, orig_len)
+            if _overlaps_any(s, e):
+                continue
+
+            cn_str = cm.group("cn")
+            unit = cm.group("unit")
+            # For bare shorthand `亿`/`万` without `元`, require financial context and >=2 Chinese numeral chars
+            if unit in SHORTHAND_UNIT_SPECS:
+                if len(cn_str) < 2 and cn_str not in {"一", "二", "两", "三", "四", "五", "六", "七", "八", "九"}:
+                    continue
+                if not _has_shorthand_fin_context(scan_text, m_start, m_end, l1_out):
+                    continue
+                if cn_str in {"千", "一"} and unit == "万":
+                    # Avoid idiom `一万` / `千万` without preceding digit
+                    continue
+
+            parsed = _parse_cn_numeral(cn_str)
+            if parsed is None:
+                continue
+            mag_val, orig_decimals = parsed
+            if mag_val == 0.0:
+                continue
+            sign = "-" if cm.group("sign") else ""
+            orig_val = -mag_val if sign == "-" else mag_val
+
+            spec = lookup_unit_spec(unit)
+            if spec is None:
+                continue
+            family, mult = spec
+            raw_surface = text[s:e]
+            _, _, short_tier, full_tier = classify_magnitude_tier(family, orig_val * mult)
+            role = _classify_anchor_role(scan_text, m_start, m_end)
+            subject = _extract_local_subject(scan_text, m_start)
+            ext_cue = _has_local_external_cue(scan_text, m_start)
+
+            claimed_fin_ranges.append((s, e))
+            fin_candidates.append(
+                _FinCandidate(
+                    start=s,
+                    end=e,
+                    sign=sign,
+                    raw_num=f"{mag_val:g}",
+                    sep="",
+                    unit=unit,
+                    family=family,
+                    mult=mult,
+                    use_commas=False,
+                    orig_decimals=orig_decimals,
+                    orig_val=orig_val,
+                    raw_surface=raw_surface,
+                    short_tier=short_tier,
+                    full_tier=full_tier,
+                    role=role,
+                    subject=subject,
+                    scan_start=m_start,
+                    scan_end=m_end,
+                    from_external_cue=ext_cue,
+                )
+            )
+
+        fin_candidates.sort(key=lambda c: c.start)
+
+        # 3. Resolve effective numeric profile (monotonic: NEVER downgrade tier_symbolic; allow UPGRADE!)
         reporting_intent, _ = detect_reporting_intent(text)
         effective_profile: Literal["wide_anonymous", "same_magnitude", "tier_symbolic"]
-        if vault.factor_locked and vault.numeric_profile in {"wide_anonymous", "same_magnitude", "tier_symbolic"}:
+        if vault.numeric_profile == "tier_symbolic" or numeric_profile == "tier_symbolic":
+            effective_profile = "tier_symbolic"
+        elif vault.factor_locked and vault.numeric_profile in {"wide_anonymous", "same_magnitude"}:
             effective_profile = vault.numeric_profile  # type: ignore[assignment]
         elif numeric_profile == "auto_intent":
             effective_profile = "same_magnitude" if (reporting_intent and fin_candidates) else "wide_anonymous"
         else:
             effective_profile = numeric_profile
 
+        # 3.5 V4.0 RootGuard / DP3 Cross-Session Privacy Budget Accounting
+        privacy_budget_escalated = False
+        privacy_budget_max_exposures = 0
+        budget_active = (
+            cross_session_budget_limit is not None
+            or policy is not None
+            or budget_accountant is not None
+            or bool(getattr(vault, "_privacy_budget_active", False))
+        )
+        eff_budget_limit = 3
+        if cross_session_budget_limit is not None:
+            eff_budget_limit = max(0, int(cross_session_budget_limit))
+        elif policy is not None:
+            eff_budget_limit = max(0, int(getattr(policy, "cross_session_budget_limit", 3)))
+        else:
+            try:
+                from app.config import settings
+
+                eff_budget_limit = max(0, int(getattr(settings.policy, "cross_session_budget_limit", 3)))
+            except Exception:
+                eff_budget_limit = 3
+
+        acct = budget_accountant if budget_accountant is not None else getattr(vault, "_budget_accountant", None)
+        if fin_candidates and effective_profile != "tier_symbolic" and budget_active and acct is not None and eff_budget_limit > 0:
+            budget_anchors: list[tuple[str, float]] = []
+            for cand in fin_candidates:
+                budget_anchors.append((cand.family, cand.base_val))
+                if cand.range_lo_val is not None:
+                    budget_anchors.append((cand.family, cand.range_lo_val * cand.range_lo_mult))
+            b_dec = acct.check_and_record_exposures(
+                session_id=vault.session_id,
+                anchors=budget_anchors,
+                budget_limit=eff_budget_limit,
+            )
+            privacy_budget_max_exposures = b_dec.max_exposures
+            eff_budget_limit = b_dec.budget_limit
+            if b_dec.escalate_to_papillon:
+                effective_profile = "tier_symbolic"
+                privacy_budget_escalated = True
+
+        # Pick FX-normalized primary anchor for magnitude tier labeling
         primary_cand: _FinCandidate | None = None
         if fin_candidates:
             macro_cands = [c for c in fin_candidates if c.family not in UNIT_PRICE_FAMILIES]
             primary_cand = (
-                max(macro_cands, key=lambda c: abs(c.base_val))
+                max(macro_cands, key=lambda c: c.fx_norm_base_val)
                 if macro_cands
                 else fin_candidates[0]
             )
@@ -407,28 +1141,80 @@ class ConformalScaler:
             # PAPILLON-inspired Coarse-Tier Symbolic Delegation (0 exact amounts leave intranet)
             vault.numeric_profile = "tier_symbolic"
             vault.factor_locked = True
+            vault._dirty = True
             allocated_slots: list[tuple[_FinCandidate, str]] = []
             for cand in fin_candidates:
-                slot = vault.allocate_symbolic_slot(cand.raw_surface)
-                allocated_slots.append((cand, slot))
-                replacement = f"{slot}（{cand.short_tier}）"
-                spans.append(
-                    _ReplacementSpan(
-                        start=cand.start,
-                        end=cand.end,
-                        original=cand.raw_surface,
-                        replacement=replacement,
-                        mapping=CloakMappingItem(
-                            kind="symbolic",
+                if cand.range_lo_val is not None:
+                    lo_is_neg = cand.range_lo_val < 0
+                    lo_slot_text = cand.range_lo_surface.lstrip("-").strip()
+                    hi_slot_text = f"{cand.raw_num}{cand.sep}{cand.unit}"
+                    slot_lo = vault.allocate_symbolic_slot(lo_slot_text)
+                    slot_hi = vault.allocate_symbolic_slot(hi_slot_text)
+                    allocated_slots.append((cand, slot_hi))
+                    lo_prefix = "-" if lo_is_neg else ""
+                    replacement = f"{lo_prefix}{slot_lo}{cand.range_dash}{slot_hi}（{cand.short_tier}）"
+                    spans.append(
+                        _ReplacementSpan(
+                            start=cand.start,
+                            end=cand.end,
                             original=cand.raw_surface,
-                            cloaked=slot,
-                            unit=cand.unit,
-                            factor=None,
-                            category=cand.family,
-                            tier_label=cand.short_tier,
-                        ),
+                            replacement=replacement,
+                            mapping=CloakMappingItem(
+                                kind="symbolic",
+                                original=cand.raw_surface,
+                                cloaked=f"{lo_prefix}{slot_lo}{cand.range_dash}{slot_hi}",
+                                unit=cand.unit,
+                                factor=None,
+                                category=cand.family,
+                                tier_label=cand.short_tier,
+                            ),
+                        )
                     )
-                )
+                elif cand.orig_val < 0:
+                    # Preserve negative sign in tier_symbolic: `-3.2亿元` -> `-[[FIN_1]]（亏损/负值数亿级盘面）`
+                    pos_surf = cand.raw_surface.lstrip("-负").strip()
+                    slot = vault.allocate_symbolic_slot(pos_surf)
+                    allocated_slots.append((cand, f"-{slot}"))
+                    neg_tier = f"亏损/负值{cand.short_tier}"
+                    replacement = f"-{slot}（{neg_tier}）"
+                    spans.append(
+                        _ReplacementSpan(
+                            start=cand.start,
+                            end=cand.end,
+                            original=cand.raw_surface,
+                            replacement=replacement,
+                            mapping=CloakMappingItem(
+                                kind="symbolic",
+                                original=cand.raw_surface,
+                                cloaked=f"-{slot}",
+                                unit=cand.unit,
+                                factor=None,
+                                category=cand.family,
+                                tier_label=neg_tier,
+                            ),
+                        )
+                    )
+                else:
+                    slot = vault.allocate_symbolic_slot(cand.raw_surface)
+                    allocated_slots.append((cand, slot))
+                    replacement = f"{slot}（{cand.short_tier}）"
+                    spans.append(
+                        _ReplacementSpan(
+                            start=cand.start,
+                            end=cand.end,
+                            original=cand.raw_surface,
+                            replacement=replacement,
+                            mapping=CloakMappingItem(
+                                kind="symbolic",
+                                original=cand.raw_surface,
+                                cloaked=slot,
+                                unit=cand.unit,
+                                factor=None,
+                                category=cand.family,
+                                tier_label=cand.short_tier,
+                            ),
+                        )
+                    )
 
             if append_delegation_brief and len(text.strip()) >= 12 and primary_cand is not None:
                 delegation_footer = self._build_papillon_brief(
@@ -442,51 +1228,113 @@ class ConformalScaler:
             # Linear Conformal Scaling (wide_anonymous or same_magnitude with tier boundary guard)
             if fin_candidates and not vault.factor_locked:
                 if effective_profile == "same_magnitude":
-                    vault.scale_factor = generate_same_magnitude_scale_factor(
-                        [(c.family, c.base_val) for c in fin_candidates]
-                    )
+                    all_fv: list[tuple[str, float]] = []
+                    for c in fin_candidates:
+                        all_fv.append((c.family, c.base_val))
+                        if c.range_lo_val is not None:
+                            all_fv.append((c.family, c.range_lo_val * c.range_lo_mult))
+                    vault.scale_factor = generate_same_magnitude_scale_factor(all_fv)
                 vault.numeric_profile = effective_profile
                 vault.factor_locked = True
+                vault._dirty = True
 
             k = vault.scale_factor
             scale_factor_out = k if fin_candidates else vault.scale_factor
             for cand in fin_candidates:
-                scaled_val = cand.orig_val * k
-                scaled_num_str = format_scaled_number(scaled_val, cand.orig_decimals, cand.use_commas)
-                replacement = f"{scaled_num_str}{cand.sep}{cand.unit}"
+                if cand.range_lo_val is not None:
+                    # Cloak BOTH lower and upper range bounds with the EXACT SAME factor k!
+                    scaled_lo = cand.range_lo_val * k
+                    scaled_hi = cand.orig_val * k
+                    lo_str = format_scaled_number(scaled_lo, cand.range_lo_decimals, cand.range_lo_commas)
+                    hi_str = format_scaled_number(scaled_hi, cand.orig_decimals, cand.use_commas)
+                    replacement = f"{lo_str}{cand.range_lo_unit}{cand.range_dash}{hi_str}{cand.sep}{cand.unit}"
 
-                vault.record_numeric_anchor(
-                    family=cand.family,
-                    orig_base=cand.base_val,
-                    scaled_base=scaled_val * cand.mult,
-                    orig_decimals=cand.orig_decimals,
-                    orig_text=cand.raw_surface,
-                    orig_display=cand.orig_val,
-                    scaled_display=scaled_val,
-                    unit=cand.unit,
-                )
-                active_currency_scaled = True
-
-                spans.append(
-                    _ReplacementSpan(
-                        start=cand.start,
-                        end=cand.end,
-                        original=cand.raw_surface,
-                        replacement=replacement,
-                        mapping=CloakMappingItem(
-                            kind="numeric",
-                            original=cand.raw_surface,
-                            cloaked=replacement,
-                            unit=cand.unit,
-                            factor=k,
-                            category=cand.family,
-                            tier_label=cand.short_tier if effective_profile == "same_magnitude" else "",
-                        ),
+                    lo_unit_key = cand.range_lo_unit if cand.range_lo_unit else cand.unit
+                    vault.record_numeric_anchor(
+                        family=cand.family,
+                        orig_base=cand.range_lo_val * cand.range_lo_mult,
+                        scaled_base=scaled_lo * cand.range_lo_mult,
+                        orig_decimals=cand.range_lo_decimals,
+                        orig_text=cand.range_lo_surface,
+                        orig_display=cand.range_lo_val,
+                        scaled_display=scaled_lo,
+                        unit=lo_unit_key,
+                        from_external_cue=cand.from_external_cue,
                     )
-                )
+                    vault.record_numeric_anchor(
+                        family=cand.family,
+                        orig_base=cand.base_val,
+                        scaled_base=scaled_hi * cand.mult,
+                        orig_decimals=cand.orig_decimals,
+                        orig_text=f"{cand.raw_num}{cand.sep}{cand.unit}",
+                        orig_display=cand.orig_val,
+                        scaled_display=scaled_hi,
+                        unit=cand.unit,
+                        from_external_cue=cand.from_external_cue,
+                    )
+                    active_currency_scaled = True
+                    spans.append(
+                        _ReplacementSpan(
+                            start=cand.start,
+                            end=cand.end,
+                            original=cand.raw_surface,
+                            replacement=replacement,
+                            mapping=CloakMappingItem(
+                                kind="numeric",
+                                original=cand.raw_surface,
+                                cloaked=replacement,
+                                unit=cand.unit,
+                                factor=k,
+                                category=cand.family,
+                                tier_label=cand.short_tier if effective_profile == "same_magnitude" else "",
+                            ),
+                        )
+                    )
+                else:
+                    scaled_val = cand.orig_val * k
+                    if cand.prefix_sym:
+                        neg_p = "-" if scaled_val < 0 else ""
+                        mag_str = format_scaled_number(abs(scaled_val), cand.orig_decimals, cand.use_commas)
+                        replacement = f"{neg_p}{cand.prefix_sym}{cand.sep}{mag_str}{cand.suffix_sep}{cand.unit}"
+                        anchor_unit = f"{cand.prefix_sym}{cand.unit}"
+                    else:
+                        scaled_num_str = format_scaled_number(scaled_val, cand.orig_decimals, cand.use_commas)
+                        replacement = f"{scaled_num_str}{cand.sep}{cand.unit}"
+                        anchor_unit = cand.unit
 
-        # Sort spans and apply non-overlapping replacement
-        spans.sort(key=lambda sp: sp.start)
+                    vault.record_numeric_anchor(
+                        family=cand.family,
+                        orig_base=cand.base_val,
+                        scaled_base=scaled_val * cand.mult,
+                        orig_decimals=cand.orig_decimals,
+                        orig_text=cand.raw_surface,
+                        orig_display=cand.orig_val,
+                        scaled_display=scaled_val,
+                        unit=anchor_unit,
+                        from_external_cue=cand.from_external_cue,
+                    )
+                    active_currency_scaled = True
+
+                    spans.append(
+                        _ReplacementSpan(
+                            start=cand.start,
+                            end=cand.end,
+                            original=cand.raw_surface,
+                            replacement=replacement,
+                            mapping=CloakMappingItem(
+                                kind="numeric",
+                                original=cand.raw_surface,
+                                cloaked=replacement,
+                                unit=anchor_unit,
+                                factor=k,
+                                category=cand.family,
+                                tier_label=cand.short_tier if effective_profile == "same_magnitude" else "",
+                            ),
+                        )
+                    )
+
+        # Sort spans by (start, -length) so longer spans always beat shorter prefixes!
+        spans.sort(key=lambda sp: (sp.start, -(sp.end - sp.start)))
         out_parts: list[str] = []
         cursor = 0
         mappings: list[CloakMappingItem] = []
@@ -514,6 +1362,10 @@ class ConformalScaler:
             effective_profile=effective_profile,
             magnitude_tier=vault.magnitude_tier,
             reporting_intent=reporting_intent,
+            privacy_budget_escalated=privacy_budget_escalated,
+            privacy_budget_max_exposures=privacy_budget_max_exposures,
+            privacy_budget_limit=eff_budget_limit,
+            fpe_token_count=fpe_token_count,
             cloak_ms=elapsed_ms,
         )
 
@@ -528,7 +1380,6 @@ class ConformalScaler:
     ) -> str:
         """Build a zero-exact-number PAPILLON delegation brief containing ONLY coarse magnitude
         tiers, semantically verified base-unit ratios, and locally pre-computed symbolic slots."""
-        # Group by currency family (NOT unit!) so cross-unit same-currency pairs (e.g. 100亿元 + 5000万元) pair seamlessly!
         grouped: dict[str, list[_FinCandidate]] = {}
         for cand, _ in allocated_slots:
             if cand.family not in UNIT_PRICE_FAMILIES:
@@ -546,6 +1397,12 @@ class ConformalScaler:
         input_slots = [slot for _, slot in allocated_slots]
         extra_pcts = [p for p in (growth_pcts or []) if abs(p - 10.0) > 1e-4][:2]
 
+        def _fmt_slot_val(v: float, sep: str, unit: str, prefix_sym: str = "") -> str:
+            if prefix_sym:
+                neg_s = "-" if v < 0 else ""
+                return f"{neg_s}{prefix_sym}{abs(v):.2f}{unit}"
+            return f"{v:.2f}{sep}{unit}"
+
         def _register_extra_pct_slots(
             base_val: float,
             inc_base_val: float,
@@ -553,30 +1410,40 @@ class ConformalScaler:
             sep: str,
             unit: str,
             derived_slots: list[str],
+            prefix_sym: str = "",
         ) -> str:
             clauses: list[str] = []
             for p in extra_pcts:
                 suf = _pct_slot_suffix(p)
                 inc_v = (inc_base_val * (p / 100.0)) / disp_mult
                 proj_v = (base_val * (1.0 + p / 100.0)) / disp_mult
-                s_inc = vault.register_symbolic_slot(f"FIN_INC{suf}", f"{inc_v:.2f}{sep}{unit}")
-                s_proj = vault.register_symbolic_slot(f"FIN_PROJ{suf}", f"{proj_v:.2f}{sep}{unit}")
-                derived_slots.extend([s_inc, s_proj])
-                clauses.append(
-                    f"按 {_pct_display(p)} 增长折算增量占位符为 {s_inc}、目标规模占位符为 {s_proj}"
-                )
+                if p < 0:
+                    s_dec = vault.register_symbolic_slot(f"FIN_DEC{suf}", _fmt_slot_val(inc_v, sep, unit, prefix_sym))
+                    s_proj = vault.register_symbolic_slot(f"FIN_PROJ_DEC{suf}", _fmt_slot_val(proj_v, sep, unit, prefix_sym))
+                    derived_slots.extend([s_dec, s_proj])
+                    clauses.append(
+                        f"按 {_pct_display(p)} 降幅折算变动占位符为 {s_dec}、目标规模占位符为 {s_proj}"
+                    )
+                else:
+                    s_inc = vault.register_symbolic_slot(f"FIN_INC{suf}", _fmt_slot_val(inc_v, sep, unit, prefix_sym))
+                    s_proj = vault.register_symbolic_slot(f"FIN_PROJ{suf}", _fmt_slot_val(proj_v, sep, unit, prefix_sym))
+                    derived_slots.extend([s_inc, s_proj])
+                    clauses.append(
+                        f"按 {_pct_display(p)} 增长折算增量占位符为 {s_inc}、目标规模占位符为 {s_proj}"
+                    )
             return ("；" + "；".join(clauses)) if clauses else ""
 
         if primary_group is not None:
-            # Choose display unit from largest-magnitude anchor (or revenue anchor in rev/cost pair)
             anchor_ref = max(primary_group, key=lambda c: abs(c.base_val))
             sep = anchor_ref.sep
             unit = anchor_ref.unit
             disp_mult = anchor_ref.mult
+            pref_sym = anchor_ref.prefix_sym
 
             rev_cands = [c for c in primary_group if c.role == "revenue"]
             cost_cands = [c for c in primary_group if c.role == "cost"]
             has_profit = any(c.role == "profit" for c in primary_group)
+            has_rev_and_cost = bool(rev_cands) and bool(cost_cands)
 
             is_rev_cost_pair = (
                 len(rev_cands) == 1
@@ -603,15 +1470,15 @@ class ConformalScaler:
                 out_unit = rev_c.unit
                 out_sep = rev_c.sep
                 out_mult = rev_c.mult
+                out_pref = rev_c.prefix_sym
                 diff_disp = diff_base / out_mult
                 inc10_disp = inc10_base / out_mult
 
-                # NEVER compute revenue+cost+profit FIN_SUM!
-                slot_diff = vault.register_symbolic_slot("FIN_DIFF", f"{diff_disp:.2f}{out_sep}{out_unit}")
-                slot_inc10 = vault.register_symbolic_slot("FIN_INC10", f"{inc10_disp:.2f}{out_sep}{out_unit}")
+                slot_diff = vault.register_symbolic_slot("FIN_DIFF", _fmt_slot_val(diff_disp, out_sep, out_unit, out_pref))
+                slot_inc10 = vault.register_symbolic_slot("FIN_INC10", _fmt_slot_val(inc10_disp, out_sep, out_unit, out_pref))
                 derived_slots.append(slot_diff)
                 wan_clause = ""
-                if rev_c.family == "CNY" and out_unit in {"亿元", "亿元人民币", "个亿"}:
+                if rev_c.family == "CNY" and out_unit in {"亿元", "亿元人民币", "个亿", "亿"}:
                     slot_diff_wan = vault.register_symbolic_slot(
                         "FIN_DIFF_WAN", f"{diff_base / 1e4:,.0f}万元"
                     )
@@ -619,7 +1486,7 @@ class ConformalScaler:
                     wan_clause = f"（折合万元占位符 {slot_diff_wan}）"
                 derived_slots.append(slot_inc10)
                 extra_pct_clause = _register_extra_pct_slots(
-                    rev_base, diff_base, out_mult, out_sep, out_unit, derived_slots
+                    rev_base, diff_base, out_mult, out_sep, out_unit, derived_slots, out_pref
                 )
 
                 all_slots_text = "、".join(input_slots + derived_slots)
@@ -634,38 +1501,51 @@ class ConformalScaler:
                     "切勿自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
                 )
 
-            # When a multi-anchor group includes a profit anchor (e.g. revenue + R&D expense + profit),
-            # NEVER fabricate an additive sum across incompatible P&L lines!
-            if has_profit:
-                ref_base = anchor_ref.base_val
+            # NEVER fabricate an additive [[FIN_SUM]] across incompatible P&L lines (e.g. revenue + cost + R&D expense,
+            # or any multi-anchor group containing a profit anchor)!
+            if has_profit or has_rev_and_cost:
+                ref_base = rev_cands[0].base_val if len(rev_cands) == 1 else anchor_ref.base_val
                 ratios_txt = " / ".join(
                     f"{(c.base_val / ref_base * 100.0) if abs(ref_base) > 1e-12 else 0.0:.2f}%"
                     for c in primary_group
                 )
+                margin_note = ""
+                if (
+                    len(rev_cands) == 1
+                    and len(cost_cands) == 1
+                    and _are_compatible_rev_cost_pair(rev_cands[0], cost_cands[0], scan_text)
+                ):
+                    diff_b = rev_cands[0].base_val - cost_cands[0].base_val
+                    m_pct = (diff_b / rev_cands[0].base_val * 100.0) if abs(rev_cands[0].base_val) > 1e-12 else 0.0
+                    slot_diff = vault.register_symbolic_slot(
+                        "FIN_DIFF", _fmt_slot_val(diff_b / disp_mult, sep, unit, pref_sym)
+                    )
+                    derived_slots.append(slot_diff)
+                    margin_note = f"，毛利占位符 {slot_diff}（毛利率 {m_pct:.2f}%）"
                 inc10_disp = (ref_base * 0.10) / disp_mult
                 proj10_disp = (ref_base * 1.10) / disp_mult
-                slot_inc10 = vault.register_symbolic_slot("FIN_INC10", f"{inc10_disp:.2f}{sep}{unit}")
-                slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", f"{proj10_disp:.2f}{sep}{unit}")
+                slot_inc10 = vault.register_symbolic_slot("FIN_INC10", _fmt_slot_val(inc10_disp, sep, unit, pref_sym))
+                slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", _fmt_slot_val(proj10_disp, sep, unit, pref_sym))
                 derived_slots.extend([slot_inc10, slot_proj10])
                 extra_pct_clause = _register_extra_pct_slots(
-                    ref_base, ref_base, disp_mult, sep, unit, derived_slots
+                    ref_base, ref_base, disp_mult, sep, unit, derived_slots, pref_sym
                 )
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
                     f"- 主体体量档位：{primary_cand.full_tier}\n"
-                    f"- 本地精确预计算：共 {len(primary_group)} 项损益关联指标，相对最大主项的比例分别为 {ratios_txt}；"
+                    f"- 本地精确预计算：共 {len(primary_group)} 项损益关联指标，相对主项的比例分别为 {ratios_txt}{margin_note}；"
                     f"按主项 10% 增长折算增量占位符为 {slot_inc10}、目标主项占位符为 {slot_proj10}{extra_pct_clause}。\n"
                     f"- 回复要求：请严格立足“{primary_cand.short_tier}”体量与各项相对比例（{ratios_txt}）"
                     f"撰写经营分析与管理层建议，凡提及具体金额处请原样保留占位符 {all_slots_text}，"
-                    "切勿将营收/成本/利润跨口径相加或自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
+                    "切勿将营收/成本/费用/利润跨口径相加或自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
                 )
 
-            # Same-role or non-rev/cost multi-anchor comparison in unified base units: NEVER fabricate 成本占比 / 毛利率!
+            # Same-role or non-rev/cost multi-anchor comparison in unified base units
             base_vals = [c.base_val for c in primary_group]
             total_sum_base = sum(base_vals)
             slot_sum = vault.register_symbolic_slot(
-                "FIN_SUM", f"{(total_sum_base / disp_mult):.2f}{sep}{unit}"
+                "FIN_SUM", _fmt_slot_val(total_sum_base / disp_mult, sep, unit, pref_sym)
             )
             derived_slots.append(slot_sum)
 
@@ -673,7 +1553,7 @@ class ConformalScaler:
                 a_base, b_base = base_vals[0], base_vals[1]
                 diff_base = abs(a_base - b_base)
                 slot_diff = vault.register_symbolic_slot(
-                    "FIN_DIFF", f"{(diff_base / disp_mult):.2f}{sep}{unit}"
+                    "FIN_DIFF", _fmt_slot_val(diff_base / disp_mult, sep, unit, pref_sym)
                 )
                 derived_slots.append(slot_diff)
                 share_a = (a_base / total_sum_base * 100.0) if abs(total_sum_base) > 1e-12 else 0.0
@@ -681,11 +1561,11 @@ class ConformalScaler:
                 ratio_ab = (a_base / b_base) if abs(b_base) > 1e-12 else 0.0
                 inc10_disp = (total_sum_base * 0.10) / disp_mult
                 proj10_disp = (total_sum_base * 1.10) / disp_mult
-                slot_inc10 = vault.register_symbolic_slot("FIN_INC10", f"{inc10_disp:.2f}{sep}{unit}")
-                slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", f"{proj10_disp:.2f}{sep}{unit}")
+                slot_inc10 = vault.register_symbolic_slot("FIN_INC10", _fmt_slot_val(inc10_disp, sep, unit, pref_sym))
+                slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", _fmt_slot_val(proj10_disp, sep, unit, pref_sym))
                 derived_slots.extend([slot_inc10, slot_proj10])
                 extra_pct_clause = _register_extra_pct_slots(
-                    total_sum_base, total_sum_base, disp_mult, sep, unit, derived_slots
+                    total_sum_base, total_sum_base, disp_mult, sep, unit, derived_slots, pref_sym
                 )
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
@@ -699,10 +1579,9 @@ class ConformalScaler:
                     "切勿自行编造数字或臆测收支差额，内网网关将在流式返回时无损回填真实精确值。"
                 )
 
-            # >= 3 same-currency macro anchors (non-rev/cost pair, no profit line)
             diff_base = max(base_vals) - min(base_vals)
             slot_diff = vault.register_symbolic_slot(
-                "FIN_DIFF", f"{(diff_base / disp_mult):.2f}{sep}{unit}"
+                "FIN_DIFF", _fmt_slot_val(diff_base / disp_mult, sep, unit, pref_sym)
             )
             derived_slots.append(slot_diff)
             shares_txt = " / ".join(
@@ -711,11 +1590,11 @@ class ConformalScaler:
             )
             inc10_disp = (total_sum_base * 0.10) / disp_mult
             proj10_disp = (total_sum_base * 1.10) / disp_mult
-            slot_inc10 = vault.register_symbolic_slot("FIN_INC10", f"{inc10_disp:.2f}{sep}{unit}")
-            slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", f"{proj10_disp:.2f}{sep}{unit}")
+            slot_inc10 = vault.register_symbolic_slot("FIN_INC10", _fmt_slot_val(inc10_disp, sep, unit, pref_sym))
+            slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", _fmt_slot_val(proj10_disp, sep, unit, pref_sym))
             derived_slots.extend([slot_inc10, slot_proj10])
             extra_pct_clause = _register_extra_pct_slots(
-                total_sum_base, total_sum_base, disp_mult, sep, unit, derived_slots
+                total_sum_base, total_sum_base, disp_mult, sep, unit, derived_slots, pref_sym
             )
             all_slots_text = "、".join(input_slots + derived_slots)
             return (
@@ -729,13 +1608,19 @@ class ConformalScaler:
                 "切勿自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
             )
 
-        # Single-amount delegation (e.g. "300亿元同比增长10%" vs "30亿元同比增长10%")
+        # Single-amount delegation
         qtr_val = primary_cand.orig_val / 4.0
         inc10_val = primary_cand.orig_val * 0.10
         proj10_val = primary_cand.orig_val * 1.10
-        slot_qtr = vault.register_symbolic_slot("FIN_QTR", f"{qtr_val:.2f}{primary_cand.sep}{primary_cand.unit}")
-        slot_inc10 = vault.register_symbolic_slot("FIN_INC10", f"{inc10_val:.2f}{primary_cand.sep}{primary_cand.unit}")
-        slot_proj10 = vault.register_symbolic_slot("FIN_PROJ10", f"{proj10_val:.2f}{primary_cand.sep}{primary_cand.unit}")
+        slot_qtr = vault.register_symbolic_slot(
+            "FIN_QTR", _fmt_slot_val(qtr_val, primary_cand.sep, primary_cand.unit, primary_cand.prefix_sym)
+        )
+        slot_inc10 = vault.register_symbolic_slot(
+            "FIN_INC10", _fmt_slot_val(inc10_val, primary_cand.sep, primary_cand.unit, primary_cand.prefix_sym)
+        )
+        slot_proj10 = vault.register_symbolic_slot(
+            "FIN_PROJ10", _fmt_slot_val(proj10_val, primary_cand.sep, primary_cand.unit, primary_cand.prefix_sym)
+        )
         derived_slots = [slot_qtr, slot_inc10, slot_proj10]
         extra_pct_clause = _register_extra_pct_slots(
             primary_cand.base_val,
@@ -744,6 +1629,7 @@ class ConformalScaler:
             primary_cand.sep,
             primary_cand.unit,
             derived_slots,
+            primary_cand.prefix_sym,
         )
         all_slots_text = "、".join(input_slots + derived_slots)
         return (

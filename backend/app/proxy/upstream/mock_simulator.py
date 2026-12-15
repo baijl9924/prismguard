@@ -53,7 +53,7 @@ _ALL_PSEUDONYMS_RE = re.compile(
 )
 _SYM_SLOT_RE = re.compile(r"\[\[FIN_[A-Z0-9_]+\]\]")
 _TIER_LINE_RE = re.compile(r"主体体量档位：([^\n]+)")
-_MARGIN_LINE_RE = re.compile(r"毛利率/差额比率为\s*([0-9.]+%)")
+_MARGIN_LINE_RE = re.compile(r"(?:差额比率/毛利率为|毛利率/差额比率为|毛利率(?:为)?)\s*([0-9.]+%)")
 _GROWTH_RE = re.compile(r"(?:同比增长|同比|增速|增长)\s*([0-9.]+%)")
 
 

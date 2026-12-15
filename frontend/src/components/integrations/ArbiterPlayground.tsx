@@ -215,7 +215,7 @@ export function ArbiterPlayground() {
           <div className="p-3 rounded-[5px] bg-[#F6F8FA] border border-[#E4E7EC]">
             <div className="text-[12px] font-medium text-[#475467] mb-1.5 flex items-center justify-between">
               <span>零真值暴露脱敏骨架（仅此骨架允许进入 AI 仲裁）</span>
-              <span className="font-mono text-[11px] text-[#0F766E]">
+              <span className="font-mono text-[12px] text-[#0F766E]">
                 LOCKED 永不解封 · GRAY 可评估放行
               </span>
             </div>

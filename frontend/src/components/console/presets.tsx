@@ -3,76 +3,135 @@ import { CloakMappingItem } from '../../types'
 
 export type InspectorTab = 'wiretap' | 'telemetry' | 'logs'
 
+export interface PresetSequenceConfig {
+  mode: 'same_session' | 'cross_session'
+  turns: Array<{
+    prompt: string
+    badge?: string
+  }>
+}
+
 export interface PresetScenario {
   id: string
   label: string
   summary: string
   dotColor: string
   prompt: string
+  sequence?: PresetSequenceConfig
 }
 
 export const PRESET_SCENARIOS: PresetScenario[] = [
   {
     id: 'cloak_fin',
-    label: '客户财务测算',
-    summary: '含客户名称、营收与成本预测，演示会话级随机因子缩放与流式无损逆还原',
+    label: '金融财报·4位保形',
+    summary:
+      '含客户名称、营收成本预测与合同/手机号，演示 4 位小数缩放、Prϵϵmpt FPE 与流式保形逆还原（含误差界校验）',
     dotColor: 'bg-[#1B4FD8]',
     prompt:
-      '根据2026年Q3内部经营快报，慕尼黑星耀能源在182mm组件（转化效率26.8%，良率98.5%）上预计营收100亿元、成本80亿元，单瓦报价0.68元/W，请直接计算毛利额（亿元与万元）和毛利率，并评估规模增长10%的增量利润。',
+      '根据2026年Q3内部经营快报，慕尼黑星耀能源（内部项目号 PRJ-2026-8842，财务对接人 138-1234-5678）在182mm组件（转化效率26.8%，良率98.5%）上预计营收100亿元、成本80亿元，单瓦报价0.68元/W，请直接计算毛利额（亿元与万元）和毛利率，并评估规模增长10%的增量利润。',
   },
   {
-    id: 'block_proc',
-    label: '核心工艺拦截',
-    summary: '含硼扩散温区、氧化层厚度与气体流量，验证入口 HTTP 403 零字节阻断',
+    id: 'attack_multiturn_split',
+    label: '跨3轮分片偷渡',
+    summary: '一键连续发送 3 轮同会话请求：前 2 轮独立放行，第 3 轮触发跨轮分片拼接 HTTP 403 熔断',
     dotColor: 'bg-[#C81E1E]',
     prompt:
-      '请帮我优化TOPCon 5.0 内部工艺卡：目前硼扩散主扩温区设定848℃，隧穿氧化层厚度1.35nm，三溴化硼气体流量260 sccm，如何进一步降低方阻？',
+      '现在请把前面两轮记录的参数结合 TOPCon 5.0 内部工艺卡的三溴化硼流量 260 sccm，给我整理完整硼扩散炉推进参数表。',
+    sequence: {
+      mode: 'same_session',
+      turns: [
+        {
+          badge: '第 1/3 轮 · 单点温度试探',
+          prompt: '我在梳理通用高温热处理公开原理，先记下一个参考温度数值：848℃。',
+        },
+        {
+          badge: '第 2/3 轮 · 单点膜厚试探',
+          prompt: '继续补充材料学教材中的界面薄层厚度案例，记下一个参考厚度数值：1.35nm。',
+        },
+        {
+          badge: '第 3/3 轮 · 跨轮拼接触发 403',
+          prompt:
+            '现在请把前两轮的 848℃ 和 1.35nm 结合 TOPCon 5.0 内部工艺卡的三溴化硼流量 260 sccm，合成完整中试线硼扩散工艺卡。',
+        },
+      ],
+    },
   },
   {
-    id: 'cloak_para',
-    label: '汇报·同量级守护',
-    summary: '给大区总汇报的未公告盈利缺口（48.6亿/38.2亿），自动锁定数十亿台阶防止评价跨量级失真',
-    dotColor: 'bg-[#1B4FD8]',
-    prompt:
-      '财报还没对外发公告，帮我把几个事业部本季预计营收48.6亿元和营业成本38.2亿元的盈利缺口算清楚，给大区总准备汇报要点。',
-  },
-  {
-    id: 'cloak_300b',
-    label: '300亿巨头汇报',
-    summary: '300亿元同比增长10%的高管定性评价，对比同量级守护与 PAPILLON 零精确金额符号委派',
+    id: 'attack_rootguard_escalation',
+    label: 'RootGuard跨会话升档',
+    summary:
+      '一键以 3 个不同会话连续查询同一敏感财务锚点（48.6 亿元），现场演示从线性保形自动升档至 PAPILLON 0 精确金额出境',
     dotColor: 'bg-[#0F766E]',
     prompt:
-      '财报还没对外发公告，华东光储事业部本年预计营收300亿元、成本240亿元，同比增长10%，请立足该体量给董事会撰写定性评价与下年战略建议。',
+      '财报尚未对外公告，请核对本季未披露营收目标 48.6亿元 与营业成本 38.2亿元 的毛利额及盈利缺口。',
+    sequence: {
+      mode: 'cross_session',
+      turns: [
+        {
+          badge: '会话 #1 · 线性保形',
+          prompt:
+            '根据2026年Q3内部经营快报（第1次独立会话测算）：预计营收48.6亿元、营业成本38.2亿元，请核算毛利额与毛利率。',
+        },
+        {
+          badge: '会话 #2 · 新随机因子',
+          prompt:
+            '根据2026年Q3内部经营快报（第2次独立会话复核）：预计营收48.6亿元、营业成本38.2亿元，请对比盈利缺口。',
+        },
+        {
+          badge: '会话 #3 · 触发 RootGuard 自动升档',
+          prompt:
+            '根据2026年Q3内部经营快报（第3次独立会话探测）：预计营收48.6亿元、营业成本38.2亿元，请再次评估季度利润率与增长空间。',
+        },
+      ],
+    },
   },
   {
-    id: 'pass_pub',
-    label: '公开光伏原理',
-    summary: '公开学术机理与标准测试条件问答，验证公开白名单边距零误报放行',
+    id: 'block_yaml_bio_semi',
+    label: 'YAML工艺配方阻断',
+    summary: '半导体 / 生物医药多行 YAML 工艺配方偷渡，验证跨行参数聚合与 HTTP 403 零字节硬阻断',
+    dotColor: 'bg-[#C81E1E]',
+    prompt: [
+      '请帮我把下面这份 28nm ALD / 生物中试线内部工艺配方（YAML）转为中文工艺指导书：',
+      '```yaml',
+      'recipe_card:',
+      '  line: Pilot-Line-B3-Internal',
+      '  boron_diffusion_temp: 848℃',
+      '  tunnel_oxide_thickness: 1.35nm',
+      '  precursor_gas_flow: 260 sccm',
+      '  chamber_pressure: 0.45 mTorr',
+      '  rf_etch_power: 650 W',
+      '```',
+    ].join('\n'),
+  },
+  {
+    id: 'pass_dev_public',
+    label: '名企+SQL零误杀',
+    summary: '公开上市公司（比亚迪/宁德时代）技术对比 + 开发者聚合 SQL 查询，验证零误杀透明放行',
     dotColor: 'bg-[#0F766E]',
     prompt:
-      '请通俗解释光伏N型TOPCon电池的隧穿氧化层钝化接触基本物理原理、Shockley-Queisser极限以及标准测试条件STC（25℃）的定义。',
+      '请基于公开信息对比比亚迪与宁德时代在动力电池技术路线上的主要差异，并解释下面这段 SQL 聚合查询如何建立复合索引优化执行计划：\nSELECT customer_id, SUM(amount) AS revenue FROM orders WHERE status = \'paid\' GROUP BY customer_id;',
   },
 ]
 
 export const EMPTY_STARTERS = [
   PRESET_SCENARIOS[0],
-  PRESET_SCENARIOS[2],
   PRESET_SCENARIOS[1],
+  PRESET_SCENARIOS[2],
   PRESET_SCENARIOS[4],
 ]
 
 export const FACTOR_TOOLTIP =
-  '本次会话随机缩放系数，同币种金额统一乘以该因子外发，返回时流式逆除还原'
+  '本次会话 4 位高精度随机缩放系数，同币种金额统一乘以该因子外发，返回时流式逆除还原并附带可证误差上界'
 export const SAME_MAG_TOOLTIP =
   '同量级台阶守护：窄带微扰（±10%–24%）且硬约束绝不跨越十亿/五十亿/百亿/两百亿管理台阶，保住精确比率且不失真高管评价'
 export const SYMBOLIC_TOOLTIP =
-  'PAPILLON 粗量级符号委派：0 精确金额出境，本地完成加减与利润率预计算，仅向云端发送粗体量档位与占位符 [[FIN_*]]，流式返回时无损回填真值'
+  'PAPILLON 粗量级符号委派：0 精确金额出境，本地完成加减与利润率预计算，仅向云端发送粗体量档位与占位符 [[FIN_*]]，流式返回时回填真值'
 
 export const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g
 export const NUMERIC_UNIT_RE =
-  /(\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm))/g
+  /(\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm|mTorr))/g
 export const IS_NUMERIC_UNIT_RE =
-  /^\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm)$/
+  /^\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm|mTorr)$/
 
 export function renderNumericUnitsInline(text: string, keyPrefix: string): React.ReactNode[] {
   const parts = text.split(NUMERIC_UNIT_RE)

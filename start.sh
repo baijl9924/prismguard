@@ -128,9 +128,11 @@ UVICORN_ARGS=(
   --app-dir backend
   --host "$HOST"
   --port "$PORT"
-  --proxy-headers
   --timeout-graceful-shutdown 30
 )
+if [ -n "${PRISM_TRUSTED_PROXIES:-}" ]; then
+  UVICORN_ARGS+=(--proxy-headers --forwarded-allow-ips "${PRISM_TRUSTED_PROXIES}")
+fi
 if [[ "$WORKERS" =~ ^[0-9]+$ ]] && [ "$WORKERS" -gt 1 ]; then
   UVICORN_ARGS+=(--workers "$WORKERS")
 fi

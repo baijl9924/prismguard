@@ -1,4 +1,4 @@
-"""In-memory per-session conformal state, alias bijection, and O(log K) arithmetic provenance."""
+"""In-memory per-session conformal state, FPE & alias bijection, and O(log K) signed arithmetic provenance."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
+from app.cloak.fpe import derive_session_fpe_key, fpe_encrypt_token, is_fpe_eligible
 from app.cloak.vault.scales import (
     _FINANCE_TRIGGER_NEUTRAL_MAP,
     _generate_customer_pseudonym,
@@ -16,7 +18,8 @@ from app.cloak.vault.scales import (
 )
 
 
-# Bounds preventing O(N^2 * |pct|) event-loop freeze on large spreadsheets/chats
+# Bounds preventing O(N^2 * |pct|) event-loop freeze & unbounded memory growth on large spreadsheets/chats
+MAX_NUMERIC_ANCHORS = 512
 MAX_DERIVED_ANCHORS = 16
 MAX_DERIVED_USER_PCTS = 8
 _FULL_PAIRWISE_PCT_ANCHOR_LIMIT = 12
@@ -26,7 +29,7 @@ _ITEM0 = operator.itemgetter(0)
 
 @dataclass
 class NumericAnchor:
-    family: str  # e.g., "CNY", "CNY_PER_W", "USD", "USD_PER_W", "EUR"
+    family: str  # e.g., "CNY", "CNY_PER_W", "USD", "USD_PER_W", "EUR", "HKD"
     orig_base: float
     scaled_base: float
     orig_decimals: int
@@ -35,6 +38,7 @@ class NumericAnchor:
     scaled_display: float = 0.0
     unit: str = ""
     orig_use_commas: bool = False
+    from_external_cue: bool = False
 
 
 @dataclass
@@ -45,6 +49,8 @@ class SessionVault:
     last_used_at: float = field(default_factory=time.time)
     entity_to_alias: dict[str, str] = field(default_factory=dict)
     alias_to_entity: dict[str, str] = field(default_factory=dict)
+    fpe_aliases: set[str] = field(default_factory=set)
+    fpe_token_categories: dict[str, str] = field(default_factory=dict)
     active_families: set[str] = field(default_factory=set)
     numeric_anchors: list[NumericAnchor] = field(default_factory=list)
     numeric_profile: str = "wide_anonymous"
@@ -62,13 +68,29 @@ class SessionVault:
     _ip_idx: int = 0
     _sym_idx: int = 0
     _db_version: int = 0
+    _dirty: bool = field(default=False, repr=False, compare=False)
+    _fpe_master_key: bytes | None = field(default=None, repr=False, compare=False)
+    _budget_accountant: Any = field(default=None, repr=False, compare=False)
+    _privacy_budget_active: bool = field(default=False, repr=False, compare=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
-    _derived_cache: dict[str, tuple[tuple[int, int], list[float], list[tuple[float, str]]]] = field(
+    _derived_cache: dict[str, tuple[tuple[int, int, int], list[float], list[tuple[float, str]]]] = field(
         default_factory=dict, repr=False, compare=False
     )
+    _anchor_epoch: int = field(default=0, repr=False, compare=False)
 
     def touch(self) -> None:
         self.last_used_at = time.time()
+
+    def _resolve_fpe_session_key(self) -> bytes:
+        master = self._fpe_master_key
+        if not master:
+            try:
+                from app.config import settings
+
+                master = settings.session_hmac_secret
+            except Exception:
+                master = b"prismguard-ephemeral-fpe-master-key"
+        return derive_session_fpe_key(master, self.session_id)
 
     def _next_cgnat_ip(self, original: str) -> str:
         """Allocate a valid RFC 6598 CGNAT IPv4 address in 100.64.0.0/10 (4.16M capacity, zero invalid suffixes)."""
@@ -81,7 +103,6 @@ class SessionVault:
             cand = f"100.{o2}.{o3}.{o4}"
             if cand != original and cand not in self.alias_to_entity:
                 return cand
-        # Fallback within 100.64.0.0/10 via CSPRNG if sequential space was somehow pre-occupied
         while True:
             o2 = 64 + secrets.randbelow(64)
             o3 = secrets.randbelow(256)
@@ -96,7 +117,6 @@ class SessionVault:
             self.touch()
             for existing_slot, existing_val in self.symbolic_slots.items():
                 if existing_slot.startswith(f"[[{prefix}_") and existing_val == real_text:
-                    # Only reuse numeric index slots like [[FIN_1]], not derived slots like [[FIN_DIFF]]
                     suffix = existing_slot[len(prefix) + 3 : -2]
                     if suffix.isdigit():
                         return existing_slot
@@ -106,6 +126,7 @@ class SessionVault:
                 self._sym_idx += 1
                 slot = f"[[{prefix}_{self._sym_idx}]]"
             self.symbolic_slots[slot] = real_text
+            self._dirty = True
             return slot
 
     def register_symbolic_slot(self, base_name: str, real_text: str) -> str:
@@ -115,14 +136,65 @@ class SessionVault:
             cand = f"[[{base_name}]]"
             if cand not in self.symbolic_slots or self.symbolic_slots[cand] == real_text:
                 self.symbolic_slots[cand] = real_text
+                self._dirty = True
                 return cand
             idx = 2
             while True:
                 cand_n = f"[[{base_name}_{idx}]]"
                 if cand_n not in self.symbolic_slots or self.symbolic_slots[cand_n] == real_text:
                     self.symbolic_slots[cand_n] = real_text
+                    self._dirty = True
                     return cand_n
                 idx += 1
+
+    def get_or_create_fpe_alias(self, original: str, category: str) -> tuple[str, bool]:
+        """Cloak format-dependent identifiers with Prϵϵmpt 6-round Feistel FPE when eligible.
+
+        Returns `(alias, used_fpe)`. Strictly bijective and deterministically invertible locally.
+        """
+        with self._lock:
+            self.touch()
+            if original in self.entity_to_alias:
+                existing = self.entity_to_alias[original]
+                return existing, (existing in self.fpe_aliases)
+
+            if not is_fpe_eligible(original, category):
+                return self.get_or_create_alias(original, category), False
+
+            skey = self._resolve_fpe_session_key()
+            cand = fpe_encrypt_token(original, category, skey)
+            attempt = 1
+            while (cand == original or cand in self.alias_to_entity) and attempt <= 16:
+                cand = fpe_encrypt_token(original, category, skey, tweak_extra=f":{attempt}".encode("ascii"))
+                attempt += 1
+
+            if cand == original or cand in self.alias_to_entity:
+                return self.get_or_create_alias(original, category), False
+
+            self.entity_to_alias[original] = cand
+            self.alias_to_entity[cand] = original
+            self.fpe_aliases.add(cand)
+            self.fpe_token_categories[cand] = category
+            self._dirty = True
+            return cand, True
+
+    def register_derived_short_alias(self, short_original: str, preferred_short_alias: str, category: str) -> str:
+        """Register a consistent shortened alias (e.g. '华光光伏' -> '东澜光电') linked to a full company alias."""
+        with self._lock:
+            self.touch()
+            if short_original in self.entity_to_alias:
+                return self.entity_to_alias[short_original]
+            if (
+                preferred_short_alias
+                and preferred_short_alias != short_original
+                and preferred_short_alias not in self.alias_to_entity
+                and preferred_short_alias not in self.entity_to_alias
+            ):
+                self.entity_to_alias[short_original] = preferred_short_alias
+                self.alias_to_entity[preferred_short_alias] = short_original
+                self._dirty = True
+                return preferred_short_alias
+            return self.get_or_create_alias(short_original, category)
 
     def get_or_create_alias(self, original: str, category: str) -> str:
         with self._lock:
@@ -202,12 +274,12 @@ class SessionVault:
                 alias = _generate_customer_pseudonym(self.alias_to_entity, original)
                 self._cust_idx += 1
 
-            # Safety guard against accidental collision on any non-structured fallback
             while alias in self.alias_to_entity:
                 alias = f"{alias}_{secrets.token_hex(2)}"
 
             self.entity_to_alias[original] = alias
             self.alias_to_entity[alias] = original
+            self._dirty = True
             return alias
 
     def record_numeric_anchor(
@@ -220,19 +292,27 @@ class SessionVault:
         orig_display: float = 0.0,
         scaled_display: float = 0.0,
         unit: str = "",
+        from_external_cue: bool = False,
     ) -> None:
         with self._lock:
             self.touch()
             self.active_families.add(family)
-            # P2-4: Deduplicate repeated anchors across multi-turn replays
-            for existing in self.numeric_anchors:
+            for idx, existing in enumerate(self.numeric_anchors):
                 if (
                     existing.family == family
                     and existing.orig_text == orig_text
                     and abs(existing.orig_base - orig_base) < 1e-9
                     and existing.unit == unit
                 ):
+                    if from_external_cue and not existing.from_external_cue:
+                        existing.from_external_cue = True
+                        self._dirty = True
+                    # Refresh LRU recency
+                    if idx != len(self.numeric_anchors) - 1:
+                        self.numeric_anchors.append(self.numeric_anchors.pop(idx))
                     return
+            if len(self.numeric_anchors) >= MAX_NUMERIC_ANCHORS:
+                del self.numeric_anchors[0]
             self.numeric_anchors.append(
                 NumericAnchor(
                     family=family,
@@ -244,9 +324,12 @@ class SessionVault:
                     scaled_display=scaled_display,
                     unit=unit,
                     orig_use_commas="," in orig_text,
+                    from_external_cue=from_external_cue,
                 )
             )
+            self._anchor_epoch += 1
             self._derived_cache.pop(family, None)
+            self._dirty = True
 
     def match_scaled_surface(
         self,
@@ -270,10 +353,35 @@ class SessionVault:
                 if rel < best_rel:
                     best_rel = rel
                     best = anc
+            if best is not None:
+                return best
+            # Signed-magnitude fallback (e.g. negative anchor -3.2 echoed positively after '亏损')
+            abs_cand = abs(candidate_val)
+            best_rel = tolerance
+            for anc in self.numeric_anchors:
+                if family is not None and anc.family != family:
+                    continue
+                if anc.scaled_display == 0.0:
+                    continue
+                denom = max(abs(anc.scaled_display), 1e-9)
+                rel = abs(abs_cand - abs(anc.scaled_display)) / denom
+                if rel < best_rel:
+                    best_rel = rel
+                    best = anc
             return best
 
-    def snap_to_anchor(self, family: str, candidate_real_base: float, tolerance: float = 0.005) -> NumericAnchor | None:
-        """If inverse-scaled value is within 0.5% of an original input anchor, snap to exact value."""
+    def snap_to_anchor(
+        self,
+        family: str,
+        candidate_real_base: float,
+        tolerance: float = 0.005,
+        *,
+        allow_abs_fallback: bool = True,
+    ) -> NumericAnchor | None:
+        """If inverse-scaled value is within 0.5% of an original input anchor, snap to exact value.
+
+        Tries exact signed match first, then falls back to magnitude match (handles '亏损5.22亿元' <-> '-3.2亿元').
+        """
         with self._lock:
             best: NumericAnchor | None = None
             best_rel = tolerance
@@ -285,35 +393,48 @@ class SessionVault:
                 if rel < best_rel:
                     best_rel = rel
                     best = anc
+            if best is not None or not allow_abs_fallback:
+                return best
+            abs_cand = abs(candidate_real_base)
+            best_rel = tolerance
+            for anc in self.numeric_anchors:
+                if anc.family != family:
+                    continue
+                denom = max(abs(anc.orig_base), 1e-9)
+                rel = abs(abs_cand - abs(anc.orig_base)) / denom
+                if rel < best_rel:
+                    best_rel = rel
+                    best = anc
             return best
 
     def record_pct_hint(self, pct_fraction: float) -> None:
         """Record a user-mentioned percentage fraction (e.g. 0.07 for 7%, 0.135 for 13.5%)."""
-        if not (0.0 < pct_fraction <= 10.0):
+        mag = abs(float(pct_fraction))
+        if not (0.0 < mag <= 10.0):
             return
         with self._lock:
             self.touch()
-            if any(abs(existing - pct_fraction) < 1e-6 for existing in self.user_pct_hints):
+            if any(abs(existing - mag) < 1e-6 for existing in self.user_pct_hints):
                 return
             if len(self.user_pct_hints) < 32:
-                self.user_pct_hints.append(round(pct_fraction, 6))
+                self.user_pct_hints.append(round(mag, 6))
                 self._derived_cache.clear()
+                self._dirty = True
 
     def _get_derived_candidates_sorted(
         self, family: str
     ) -> tuple[list[float], list[tuple[float, str]]]:
-        """Build or fetch cached sorted linear derivations for `family`.
+        """Build or fetch cached sorted linear derivations for `family` (signed + abs-safe).
 
-        Bounded to latest <= 24 anchors and <= 8 user pct hints + O(log K) binary search,
-        reducing N=200, pct=15 latency from 5,314ms down to < 2ms (cold) and < 0.02ms (warm).
+        Bounded to latest <= 16 anchors and <= 8 user pct hints + O(log K) binary search,
+        keeping N=200, pct=15 latency < 2ms (cold) and < 0.02ms (warm).
         """
         with self._lock:
-            cache_key = (len(self.numeric_anchors), len(self.user_pct_hints))
+            cache_key = (len(self.numeric_anchors), len(self.user_pct_hints), self._anchor_epoch)
             cached = self._derived_cache.get(family)
             if cached is not None and cached[0] == cache_key:
                 return cached[1], cached[2]
 
-            # Deduplicate keeping most recent distinct anchor magnitudes, capped at MAX_DERIVED_ANCHORS (24)
             fam_vals_rev: list[float] = []
             seen_vals: set[float] = set()
             for anc in reversed(self.numeric_anchors):
@@ -383,8 +504,11 @@ class SessionVault:
             for j in range(i + 1, n_vals):
                 b = vals[j]
                 diff = abs(a - b)
+                signed_diff = a - b
                 append((a + b, "pairwise_sum"))
                 append((diff, "pairwise_diff"))
+                if signed_diff < -1e-12:
+                    append((signed_diff, "pairwise_diff"))
                 append(((a + b) * 0.5, "pairwise_mean"))
                 if diff > 1e-12:
                     append((diff * 0.25, "diff_quarter"))
@@ -418,7 +542,7 @@ class SessionVault:
         sorted_keys = [item[0] for item in cands]
 
         with self._lock:
-            if (len(self.numeric_anchors), len(self.user_pct_hints)) == cache_key:
+            if (len(self.numeric_anchors), len(self.user_pct_hints), self._anchor_epoch) == cache_key:
                 self._derived_cache[family] = (cache_key, sorted_keys, cands)
         return sorted_keys, cands
 
@@ -437,7 +561,8 @@ class SessionVault:
     ) -> tuple[float | None, str, float]:
         """Precision-propagated forward-rounding snapping for LLM-derived financial numbers.
 
-        Uses O(log K) binary search over the cached sorted derivation table.
+        Queries BOTH signed and abs-magnitude keys in O(log K) binary search so negative anchors
+        (e.g. '-3.2亿元' -> '-0.8亿元' or '亏损0.8亿元') snap accurately.
         """
         abs_k = max(abs(k), 1e-9)
         half_ulp = 0.5 * (10.0 ** (-llm_decimals)) if llm_decimals > 0 else 0.5
@@ -453,29 +578,34 @@ class SessionVault:
             return None, "", prop_err
 
         window_disp = prop_err * 1.15 + 1e-9
-        lo_base = (abs_real - window_disp) * unit_mult
-        hi_base = (abs_real + window_disp) * unit_mult
-        start_idx = bisect.bisect_left(sorted_keys, lo_base)
-        end_idx = bisect.bisect_right(sorted_keys, hi_base)
+        # Query BOTH positive (+abs_real) and negative (-abs_real) windows in sorted_keys!
+        query_ranges = [
+            ((abs_real - window_disp) * unit_mult, (abs_real + window_disp) * unit_mult),
+            ((-abs_real - window_disp) * unit_mult, (-abs_real + window_disp) * unit_mult),
+        ]
 
         matches: list[tuple[float, float, str]] = []
-        for idx in range(start_idx, end_idx):
-            cand_base, label = sorted_cands[idx]
-            cand_disp = cand_base / unit_mult
-            err = abs(cand_disp - abs_real)
-            if err > window_disp:
-                continue
-            # Forward-rounding consistency: scaling cand_disp * k and rounding to llm_decimals
-            # (accepting both IEEE round-half-to-even and standard LLM decimal round-half-up at exact midpoints!)
-            scaled_exact = cand_disp * abs_k
-            fwd_even = round(scaled_exact, llm_decimals)
-            if abs(fwd_even - abs_llm) <= ulp_tol or abs(scaled_exact - abs_llm) <= half_ulp + 1e-9:
-                matches.append((err, cand_base * sign_mult, label))
+        seen_idx: set[int] = set()
+        for lo_base, hi_base in query_ranges:
+            start_idx = bisect.bisect_left(sorted_keys, lo_base)
+            end_idx = bisect.bisect_right(sorted_keys, hi_base)
+            for idx in range(start_idx, end_idx):
+                if idx in seen_idx:
+                    continue
+                seen_idx.add(idx)
+                cand_base, label = sorted_cands[idx]
+                cand_abs_disp = abs(cand_base) / unit_mult
+                err = abs(cand_abs_disp - abs_real)
+                if err > window_disp:
+                    continue
+                scaled_exact = cand_abs_disp * abs_k
+                fwd_even = round(scaled_exact, llm_decimals)
+                if abs(fwd_even - abs_llm) <= ulp_tol or abs(scaled_exact - abs_llm) <= half_ulp + 1e-9:
+                    matches.append((err, abs(cand_base) * sign_mult, label))
 
         if not matches:
             return None, "", prop_err
 
-        # Deduplicate mathematically identical candidate values (within 1e-4 relative)
         matches.sort(key=lambda x: x[0])
         distinct: list[tuple[float, float, str]] = [matches[0]]
         for item in matches[1:]:
@@ -489,19 +619,21 @@ class SessionVault:
     def verify_arithmetic_provenance(
         self, family: str, candidate_real_base: float, tolerance: float = 0.015
     ) -> tuple[bool, str]:
-        """Check whether an inverse-scaled number is mathematically traceable to input anchors in `family`."""
+        """Check whether an inverse-scaled number (signed OR unsigned) is traceable to anchors in `family`."""
         sorted_keys, sorted_cands = self._get_derived_candidates_sorted(family)
         if not sorted_cands:
             return False, ""
         target = abs(candidate_real_base)
-        lo_base = target / (1.0 + tolerance) - 1e-9
-        hi_base = target / max(1e-9, 1.0 - tolerance) + 1e-9
-        start_idx = bisect.bisect_left(sorted_keys, lo_base)
-        end_idx = bisect.bisect_right(sorted_keys, hi_base)
-        for idx in range(start_idx, end_idx):
-            cand_base, label = sorted_cands[idx]
-            denom = max(abs(cand_base), 1e-9)
-            if abs(target - cand_base) / denom <= tolerance:
-                return True, label
+        lo_pos = target / (1.0 + tolerance) - 1e-9
+        hi_pos = target / max(1e-9, 1.0 - tolerance) + 1e-9
+        # Query both positive and negative keys in sorted_keys so negative anchors verify cleanly!
+        for lo_base, hi_base in ((lo_pos, hi_pos), (-hi_pos, -lo_pos)):
+            start_idx = bisect.bisect_left(sorted_keys, lo_base)
+            end_idx = bisect.bisect_right(sorted_keys, hi_base)
+            for idx in range(start_idx, end_idx):
+                cand_base, label = sorted_cands[idx]
+                cand_abs = abs(cand_base)
+                denom = max(cand_abs, 1e-9)
+                if abs(target - cand_abs) / denom <= tolerance:
+                    return True, label
         return False, ""
-

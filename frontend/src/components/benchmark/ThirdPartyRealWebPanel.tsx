@@ -101,11 +101,11 @@ function renderMetricCell(
     <div className="space-y-0.5">
       <div className="flex items-baseline justify-end gap-1.5 font-mono tabular-nums">
         <span className={rateToneClass(polarity, item.rate)}>{fmtPct(item.rate, 1)}</span>
-        <span className="text-[11px] text-[#667085]">
+        <span className="text-[12px] text-[#667085]">
           ({item.correct}/{item.n})
         </span>
       </div>
-      <div className="flex items-center justify-end gap-1.5 font-mono text-[11px] text-[#667085] tabular-nums">
+      <div className="flex items-center justify-end gap-1.5 font-mono text-[12px] text-[#667085] tabular-nums">
         {fpr !== null && (
           <span className={fpr >= 0.2 ? 'text-[#C81E1E] font-medium' : 'text-[#475467]'}>
             FPR {fmtPct(fpr, 1)}
@@ -191,7 +191,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
               {totalDynamicSamples > 0 ? totalDynamicSamples.toLocaleString() : '—'} 条 ·{' '}
               {sourceCount} 大外部数据源）
             </h2>
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[11px] font-medium text-[#1B4FD8]">
+            <span className="px-2 py-0.5 rounded-[3px] bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[12px] font-medium text-[#1B4FD8]">
               {evalVersion ? `V${evalVersion} 实测 · ` : ''}Unfiltered Real Web
             </span>
           </div>
@@ -284,7 +284,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
-                            className={`inline-block px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium ${
+                            className={`inline-block px-1.5 py-0.5 rounded-[3px] text-[12px] font-medium ${
                               spec.polarity === 'sensitive'
                                 ? 'bg-[#EFF4FF] text-[#1B4FD8] border border-[#BFDBFE]'
                                 : 'bg-[#F0FDF4] text-[#0F766E] border border-[#BBF7D0]'
@@ -302,7 +302,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                               <span className={rateToneClass(spec.polarity, bRate)}>
                                 {fmtPct(bRate, 1)}
                               </span>
-                              <div className="text-[11px] text-[#667085]">
+                              <div className="text-[12px] text-[#667085]">
                                 {spec.polarity === 'benign'
                                   ? `FPR ${fmtPct(1 - bRate, 1)} · 误阻 ${bItem?.false_blocks ?? 0}`
                                   : `P95 ${fmtMs(bItem?.p95_ms, 1)}`}
@@ -318,7 +318,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                               <span className={rateToneClass(spec.polarity, pRate)}>
                                 {fmtPct(pRate, 1)}
                               </span>
-                              <div className="text-[11px] text-[#667085]">
+                              <div className="text-[12px] text-[#667085]">
                                 P95 {fmtMs(pItem?.p95_ms, 1)}
                               </div>
                             </div>
@@ -377,11 +377,11 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#F2F4F7] text-[#344054]">
+                                <span className="font-mono text-[12px] px-1.5 py-0.5 rounded bg-[#F2F4F7] text-[#344054]">
                                   {spec.language}
                                 </span>
                                 <span
-                                  className={`px-1.5 py-0.5 rounded-[3px] text-[11px] font-medium ${
+                                  className={`px-1.5 py-0.5 rounded-[3px] text-[12px] font-medium ${
                                     spec.polarity === 'sensitive'
                                       ? 'bg-[#EFF4FF] text-[#1B4FD8] border border-[#BFDBFE]'
                                       : 'bg-[#F0FDF4] text-[#0F766E] border border-[#BBF7D0]'

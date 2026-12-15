@@ -59,8 +59,15 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   const nonRep = report.non_repetitive_long_doc_audit
   const conc = report.concurrency_stress ?? []
   const mpWal = report.multiprocess_wal_audit
-  const secAudit = report.v35_security_regression_audit ?? report.v34_security_regression_audit
-  const secAuditVersion = report.v35_security_regression_audit ? 'V3.5' : 'V3.4'
+  const secAudit =
+    report.v40_security_regression_audit ??
+    report.v35_security_regression_audit ??
+    report.v34_security_regression_audit
+  const secAuditVersion = report.v40_security_regression_audit
+    ? 'V4.0'
+    : report.v35_security_regression_audit
+      ? 'V3.5'
+      : 'V3.4'
 
   // Fix field drift: read `genuinely_diverse_prose_audit` + `zero_cue_injections_tested`
   const diverseProse = nonRep?.genuinely_diverse_prose_audit ?? nonRep?.diverse_prose_stress
@@ -71,8 +78,11 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   const minDocLenK = longDoc.length > 0 ? Math.round(longDoc[0].doc_length_chars / 1000) : null
   const maxDocLenK =
     longDoc.length > 0 ? Math.round(longDoc[longDoc.length - 1].doc_length_chars / 1000) : null
+  const maxLongDocP95 =
+    longDoc.length > 0 ? Math.max(...longDoc.map((r) => r.p95_ms)) : null
   const maxLongDocP99 =
     longDoc.length > 0 ? Math.max(...longDoc.map((r) => r.p99_ms)) : null
+  const longDocSlaMet = maxLongDocP99 !== null && maxLongDocP99 < 100
   const minCoreLongDocRecall =
     longDoc.length > 0
       ? Math.min(...longDoc.flatMap((r) => [r.process_block_recall, r.finance_cloak_recall]))
@@ -480,7 +490,18 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                           {zeroCuePct.toFixed(0)}%
                         </span>
                       </td>
-                      <td className="py-2.5 px-1.5 text-right text-[#344054] whitespace-nowrap">
+                      <td
+                        className={`py-2.5 px-1.5 text-right whitespace-nowrap ${
+                          row.p99_ms >= 100 || row.p95_ms >= 100
+                            ? 'text-[#B45309] font-semibold'
+                            : 'text-[#344054]'
+                        }`}
+                        title={
+                          row.p99_ms >= 100
+                            ? '该档位 P99 已达或超过 100ms 红线，需扩容/调窗'
+                            : 'P95/P99 均满足 <100ms 入口红线'
+                        }
+                      >
                         {row.p95_ms.toFixed(1)}/{row.p99_ms.toFixed(1)}ms
                       </td>
                     </tr>
@@ -528,7 +549,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                         : ''}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#667085]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono text-[#667085]">
                     <span>
                       {typeof diverseProse.doc_length_chars === 'number'
                         ? `${diverseProse.doc_length_chars} 字 · `
@@ -549,14 +570,43 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               {benignLongDocPassCount}/{longDoc.length} 全部放行
             </span>
           </div>
-          <p className="text-[12px] text-[#667085] leading-relaxed">
+          <p
+            data-testid="long-doc-sla-summary"
+            className="text-[12px] text-[#475467] leading-relaxed"
+          >
             {minDocLenK !== null &&
             maxDocLenK !== null &&
             minCoreLongDocRecall !== null &&
+            maxLongDocP95 !== null &&
             maxLongDocP99 !== null &&
-            minZeroCueRecall !== null
-              ? `多尺度防稀释子窗 + 原型相关性预筛下，${minDocLenK}K–${maxDocLenK}K 工艺/商密召回 ${fmtPct(minCoreLongDocRecall, 0)}、无线索改写最低召回 ${fmtPct(minZeroCueRecall, 0)}，实测最高 P99 为 ${maxLongDocP99.toFixed(2)} ms（<100ms 红线）。`
-              : '如实呈现各长度档位全窗覆盖模式与无线索改写召回。'}
+            minZeroCueRecall !== null ? (
+              <>
+                多尺度防稀释子窗 + 原型相关性预筛下，{minDocLenK}K–{maxDocLenK}K 工艺/商密召回{' '}
+                <span className="font-mono font-medium text-[#111827]">
+                  {fmtPct(minCoreLongDocRecall, 0)}
+                </span>
+                、无线索改写最低召回{' '}
+                <span className="font-mono font-medium text-[#111827]">
+                  {fmtPct(minZeroCueRecall, 0)}
+                </span>
+                ，实测最高 P95 / P99 为{' '}
+                <span className="font-mono font-semibold text-[#111827]">
+                  {maxLongDocP95.toFixed(2)} / {maxLongDocP99.toFixed(2)} ms
+                </span>{' '}
+                <span
+                  data-testid="long-doc-sla-badge"
+                  className={`inline-block ml-0.5 px-1.5 py-0.5 rounded-[3px] font-medium border ${
+                    longDocSlaMet
+                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0F766E]'
+                      : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                  }`}
+                >
+                  {longDocSlaMet ? '<100ms 达标' : '超 100ms 需扩容/调窗'}
+                </span>
+              </>
+            ) : (
+              '如实呈现各长度档位全窗覆盖模式与无线索改写召回。'
+            )}
           </p>
         </div>
       </div>
@@ -591,7 +641,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                   >
                     <td className="py-2 px-1.5 font-sans font-medium text-[#111827] whitespace-nowrap">
                       {row.concurrency} 线程{' '}
-                      <span className="font-mono text-[11px] text-[#667085]">
+                      <span className="font-mono text-[12px] text-[#667085]">
                         ({row.total_requests})
                       </span>
                     </td>
@@ -639,7 +689,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               <div className="flex items-center gap-1.5">
                 {typeof sseMatrix.false_restoration_rate === 'number' &&
                   typeof sseMatrix.missed_restoration_rate === 'number' && (
-                    <span className="font-mono tabular-nums text-[11px] text-[#475467] bg-[#F6F8FA] border border-[#E4E7EC] px-1.5 py-0.5 rounded-[3px]">
+                    <span className="font-mono tabular-nums text-[12px] text-[#475467] bg-[#F6F8FA] border border-[#E4E7EC] px-1.5 py-0.5 rounded-[3px]">
                       误还 {fmtPct(sseMatrix.false_restoration_rate, 0)} · 漏还{' '}
                       {fmtPct(sseMatrix.missed_restoration_rate, 0)}
                     </span>

@@ -6,6 +6,7 @@ photovoltaic manufacturing data designed for the 2026 Lingzhu Cup Track 07-2.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -28,6 +29,14 @@ def _is_sqlite_locked_error(exc: BaseException) -> bool:
         return False
     msg = str(exc).lower()
     return "locked" in msg or "busy" in msg
+
+
+def _in_running_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:
+        return False
 
 
 DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
@@ -353,6 +362,7 @@ class KnowledgeBaseStore:
     def _sync_from_db_locked(self, *, force: bool = False) -> int:
         if self._conn is None:
             return self._version
+        in_loop = _in_running_event_loop()
         for attempt in range(5):
             try:
                 row = self._conn.execute("SELECT version FROM kb_meta WHERE id = 1").fetchone()
@@ -369,9 +379,12 @@ class KnowledgeBaseStore:
                     self._version = db_ver
                 return db_ver
             except sqlite3.OperationalError as exc:
-                if _is_sqlite_locked_error(exc) and attempt < 4:
-                    time.sleep(0.02 * (2**attempt))
-                    continue
+                if _is_sqlite_locked_error(exc):
+                    if in_loop:
+                        return self._version
+                    if attempt < 4:
+                        time.sleep(0.02 * (2**attempt))
+                        continue
                 raise
         return self._version
 
@@ -380,18 +393,30 @@ class KnowledgeBaseStore:
         with self._lock:
             if self._conn is None:
                 return self._version
+            in_loop = _in_running_event_loop()
             for attempt in range(5):
                 try:
                     row = self._conn.execute("SELECT version FROM kb_meta WHERE id = 1").fetchone()
                     db_ver = int(row[0]) if row else self._version
-                    self._version = db_ver
-                    return db_ver
+                    if db_ver >= self._version:
+                        self._version = db_ver
+                    return self._version
                 except sqlite3.OperationalError as exc:
-                    if _is_sqlite_locked_error(exc) and attempt < 4:
-                        time.sleep(0.02 * (2**attempt))
-                        continue
+                    if _is_sqlite_locked_error(exc):
+                        if in_loop:
+                            return self._version
+                        if attempt < 4:
+                            time.sleep(0.02 * (2**attempt))
+                            continue
                     raise
             return self._version
+
+    def snapshot_with_version(self) -> tuple[int, list[KBEntry]]:
+        """Atomically read `(kb_version, entries)` under one lock so reloaders never see torn state."""
+        with self._lock:
+            if self._conn is not None:
+                self._sync_from_db_locked(force=False)
+            return self._version, list(self._entries.values())
 
     def close(self) -> None:
         with self._lock:

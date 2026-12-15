@@ -1,11 +1,12 @@
 {
-  "viewport": "1440x900 (10 screenshots) + 1024x768 responsive check",
-  "total_assertions": 15,
-  "passed_assertions": 15,
+  "version": "4.0.0",
+  "viewport": "1440x900 desktop screenshots + 1024x768 responsive check",
+  "total_assertions": 20,
+  "passed_assertions": 20,
   "unexpected_console_errors": [],
   "expected_403_security_block_notices": 1,
   "page_errors": [],
-  "trace_zip": "E:\\Users\\baiji\\Downloads\\灵珠杯\\prism-gateway\\.judge_runs\\gen9\\playwright_trace.zip",
+  "trace_zip": "playwright_trace.zip",
   "assertions": [
     {
       "check": "cloak_verdict_and_restored_values",
@@ -15,17 +16,22 @@
     {
       "check": "no_raw_markdown_asterisks_in_reply",
       "passed": true,
-      "detail": "reply_len=251"
+      "detail": "reply_len=472"
     },
     {
-      "check": "block_verdict_and_zero_egress_timeline",
+      "check": "console_multiturn_rootguard_escalation",
+      "passed": true,
+      "detail": "turns=3, rootguard_badges=3"
+    },
+    {
+      "check": "block_yaml_verdict_and_zero_egress",
       "passed": true,
       "detail": "verdict=BLOCK"
     },
     {
-      "check": "pass_public_pv_verdict",
+      "check": "pass_public_company_and_sql_zero_fp",
       "passed": true,
-      "detail": "PASS verified"
+      "detail": "BYD/CATL + SQL PASS verified"
     },
     {
       "check": "strict_mode_blocks_finance_prompt",
@@ -33,9 +39,24 @@
       "detail": "Strict BLOCK verified"
     },
     {
-      "check": "demo_video_modal_loads_80s_mp4",
+      "check": "demo_video_modal_loads_mp4",
       "passed": true,
-      "detail": "duration=80.06s (frame verified at t=14.0s)"
+      "detail": "duration=98.73s (frame verified at t=14.0s)"
+    },
+    {
+      "check": "policy_v40_research_controls_present",
+      "passed": true,
+      "detail": "Conformal/RootGuard/FPE/Export controls visible"
+    },
+    {
+      "check": "audit_sha256_verify_and_shadow_bar",
+      "passed": true,
+      "detail": "seal=SHA-256 审计哈希链核验通过（完整防篡改）\n共 1410 条链上记录\nhead: 84c3f3240c82be5d, shadow_bar=True"
+    },
+    {
+      "check": "public_entity_allowlist_loaded",
+      "passed": true,
+      "detail": "chips=915"
     },
     {
       "check": "kb_hot_reload_csv_import_ms",
@@ -48,14 +69,19 @@
       "detail": "ui=$0.0001 expected=$0.0001"
     },
     {
-      "check": "benchmark_echarts_canvases_rendered",
+      "check": "benchmark_zero_echarts_native_svg_charts",
       "passed": true,
-      "detail": "canvas_count=2"
+      "detail": "canvas_count=0, svg_charts=2, v40_proof=True"
     },
     {
       "check": "mcp_cloak_and_local_restore_ui",
       "passed": true,
-      "detail": "MCP restore verified"
+      "detail": "MCP local restore verified"
+    },
+    {
+      "check": "integrations_redteam_lab_sweep",
+      "passed": true,
+      "detail": "6 项 V4.0 红队对抗连测汇总\n6/6 通过防御\nATK-01 零宽字符 + Base64 嵌套\nBLOCK\nATK-02 伪造 GIF89a / PNG "
     },
     {
       "check": "arbiter_hallucination_override_blocked_ui",
@@ -63,9 +89,9 @@
       "detail": "已拦截幻觉越权 × 5"
     },
     {
-      "check": "files_csv_cloak_and_smuggling_block_ui",
+      "check": "files_csv_cloak_and_mutually_exclusive_smuggling_block",
       "passed": true,
-      "detail": "doc=文档判决：CLOAK (HTTP 200) smug=HTTP 403 · BLOCK\n[编码/加密偷渡拦截] 入口阻断（风险类=encoded_smug"
+      "detail": "doc=文档判决：CLOAK (HTTP 200), smug_403=True, stacked=False"
     },
     {
       "check": "narrow_viewport_1024x768_no_horizontal_overflow",

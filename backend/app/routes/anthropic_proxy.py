@@ -48,10 +48,13 @@ from app.routes.proxy_helpers import (
     detect_encrypted_document_in_messages,
     detect_forged_image_in_messages,
     make_tool_call_restorer,
+    remember_signed_thinking,
     resolve_upstream_model,
     restore_text_with_vault,
     restore_tool_arguments,
     restore_tool_calls,
+    restore_tool_name,
+    sanitize_session_id_header,
 )
 from app.routes.security import (
     enforce_rate_limit,
@@ -74,6 +77,17 @@ router = APIRouter()
 
 
 
+def _collect_count_tokens_segments(body: dict[str, Any]) -> list[str]:
+    segs: list[str] = []
+    if body.get("system") is not None:
+        _collect_json_strings(body.get("system"), segs)
+    for m in body.get("messages") or []:
+        if isinstance(m, dict):
+            segs.extend(_extract_message_inspect_segments(m))
+    segs.extend(_extract_tools_and_schema_segments(body))
+    return segs
+
+
 @router.post(
     "/v1/messages/count_tokens",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
@@ -89,13 +103,8 @@ async def anthropic_count_tokens(request: Request):
             content={"type": "error", "error": {"type": "invalid_request_error", "message": str(exc)}},
         )
 
-    segs: list[str] = []
-    if body.get("system") is not None:
-        _collect_json_strings(body.get("system"), segs)
-    for m in body.get("messages") or []:
-        if isinstance(m, dict):
-            segs.extend(_extract_message_inspect_segments(m))
-    segs.extend(_extract_tools_and_schema_segments(body))
+    # Offload PDF decompression/extraction in document blocks off the asyncio event loop
+    segs = await asyncio.to_thread(_collect_count_tokens_segments, body)
     est_tokens = max(1, sum(len(s) for s in segs) // 2)
     return {"input_tokens": est_tokens}
 
@@ -154,6 +163,7 @@ async def anthropic_messages_proxy(request: Request):
             unified_messages.append({"role": m.get("role", "user"), "content": m.get("content", "")})
 
     session_id = _derive_conversation_session_id(request, unified_messages, fallback_prefix="anth")
+    safe_session_hdr = sanitize_session_id_header(session_id)
     eff_mode = resolve_effective_mode(request, request.headers.get("x-prismguard-mode"), pol.mode)
     num_prof_hdr = request.headers.get("x-prismguard-numeric-profile")
     eff_num_profile: NumericCloakProfile = (
@@ -165,11 +175,11 @@ async def anthropic_messages_proxy(request: Request):
     eff_img_guard = resolve_effective_image_guard(
         request, request.headers.get("x-prismguard-image-guard"), pol.multimodal_image_guard
     )
-    multimodal_img_count = _count_multimodal_images(unified_messages)
+    multimodal_img_count = await asyncio.to_thread(_count_multimodal_images, unified_messages)
     shadow_would_override = ""
 
-    # P0 Encrypted PDF document check inside Anthropic `document` blocks
-    enc_doc_reason = detect_encrypted_document_in_messages(unified_messages)
+    # P0 Encrypted PDF document check inside Anthropic `document` blocks (including nested tool_result!)
+    enc_doc_reason = await asyncio.to_thread(detect_encrypted_document_in_messages, unified_messages)
     if enc_doc_reason:
         if eff_mode == "shadow":
             shadow_would_override = "BLOCK"
@@ -208,8 +218,10 @@ async def anthropic_messages_proxy(request: Request):
                 },
             )
 
-    # P0 Forged image check
-    forged_img_reason = detect_forged_image_in_messages(unified_messages)
+    # P0 Forged image & PNG tEXt/iTXt / JPEG COM/EXIF metadata stego check
+    forged_img_reason = await asyncio.to_thread(
+        detect_forged_image_in_messages, unified_messages, l1_scanner=rt.l1
+    )
     if forged_img_reason:
         if eff_mode == "shadow":
             shadow_would_override = "BLOCK"
@@ -291,16 +303,22 @@ async def anthropic_messages_proxy(request: Request):
             )
 
     msg_segments: list[str] = []
+    msg_roles: list[str] = []
     for m in unified_messages:
-        msg_segments.extend(_extract_message_inspect_segments(m))
+        m_role = str(m.get("role") or "user").strip().lower()
+        m_segs = _extract_message_inspect_segments(m)
+        msg_segments.extend(m_segs)
+        msg_roles.extend([m_role] * len(m_segs))
     meta_segments = _extract_tools_and_schema_segments(body)
     inspect_segments = msg_segments + meta_segments
 
     inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
-        inspect_segments,
+        msg_segments,
         pol,
         eff_mode,
         async_client=rt.upstream.get_async_client(),
+        meta_segments=meta_segments,
+        segment_roles=msg_roles,
     )
     inspect_res, shadow_would_action = apply_shadow_mode(inspect_res, eff_mode)
     if shadow_would_override and eff_mode == "shadow":
@@ -308,14 +326,15 @@ async def anthropic_messages_proxy(request: Request):
     msg_per_seg = per_seg[: len(msg_segments)]
     meta_per_seg = per_seg[len(msg_segments) :]
 
-    eff_upstream = rt.upstream.effective_mode(upstream_hdr)
+    native_configured = rt.upstream.is_native_anthropic_configured()
+    eff_upstream = rt.upstream.effective_mode(upstream_hdr, for_anthropic=native_configured)
 
     base_headers: dict[str, str] = {
         "request-id": inspect_res.request_id,
         "X-PrismGuard-Request-Id": inspect_res.request_id,
         "X-PrismGuard-Decision": inspect_res.action,
         "X-PrismGuard-Mode": inspect_res.mode,
-        "X-PrismGuard-Session": session_id,
+        "X-PrismGuard-Session": safe_session_hdr,
         "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
     }
     if multimodal_img_count > 0:
@@ -356,6 +375,9 @@ async def anthropic_messages_proxy(request: Request):
 
     forward_messages = [dict(m) for m in unified_messages]
     cloaked_raw_tools = body.get("tools")
+    cloaked_raw_tool_choice = body.get("tool_choice")
+    cloaked_stop_sequences = body.get("stop_sequences")
+    cloaked_metadata = body.get("metadata")
     vault_for_restore: SessionVault | None = None
     restorer: StreamRestorer | None = None
     cloaked_preview = last_user_text
@@ -389,6 +411,16 @@ async def anthropic_messages_proxy(request: Request):
                     oai_tools = _translate_anthropic_tools(cloaked_raw_tools)
                     if oai_tools is not None:
                         extra_params["tools"] = oai_tools
+                if "tool_choice" in schema_overrides:
+                    cloaked_raw_tool_choice = schema_overrides["tool_choice"]
+                    oai_tc = _translate_anthropic_tool_choice(cloaked_raw_tool_choice)
+                    if oai_tc is not None:
+                        extra_params["tool_choice"] = oai_tc
+                if "stop_sequences" in schema_overrides:
+                    cloaked_stop_sequences = schema_overrides["stop_sequences"]
+                    extra_params["stop"] = cloaked_stop_sequences
+                if "metadata" in schema_overrides:
+                    cloaked_metadata = schema_overrides["metadata"]
             cloak_ms = round(msg_cloak_ms + schema_cloak_ms, 3)
             total_mappings = msg_mappings + schema_mappings
             if total_mappings == 0:
@@ -441,11 +473,20 @@ async def anthropic_messages_proxy(request: Request):
             audit_risk_cat = "multimodal_image_unscanned"
         audit_hits.append({"category": "multimodal_image_unscanned", "count": multimodal_img_count})
 
+    def _is_method_monkeypatched(obj: Any, name: str) -> bool:
+        if name not in getattr(obj, "__dict__", {}):
+            return False
+        inst_val = obj.__dict__[name]
+        cls_val = getattr(type(obj), name, None)
+        if cls_val is None:
+            return True
+        return getattr(inst_val, "__func__", None) is not cls_val
+
     use_native_anthropic = (
         eff_upstream == "live"
         and rt.upstream.is_native_anthropic_configured()
-        and "complete_chat" not in rt.upstream.__dict__
-        and "stream_chat_deltas" not in rt.upstream.__dict__
+        and not _is_method_monkeypatched(rt.upstream, "complete_chat")
+        and not _is_method_monkeypatched(rt.upstream, "stream_chat_deltas")
     )
 
     await asyncio.to_thread(
@@ -467,7 +508,7 @@ async def anthropic_messages_proxy(request: Request):
         shadow_would_action=shadow_would_action or None,
     )
 
-    # Native Anthropic upstream passthrough (preserves thinking, cache_control, document, is_error 100% verbatim!)
+    # Native Anthropic upstream passthrough (preserves thinking, signature, redacted_thinking, cache_control, document, is_error!)
     if use_native_anthropic:
         native_payload = dict(body)
         if raw_system is not None and forward_messages and forward_messages[0].get("role") == "system":
@@ -477,24 +518,55 @@ async def anthropic_messages_proxy(request: Request):
             native_payload["messages"] = forward_messages
         if cloaked_raw_tools is not None:
             native_payload["tools"] = cloaked_raw_tools
+        if cloaked_raw_tool_choice is not None:
+            native_payload["tool_choice"] = cloaked_raw_tool_choice
+        if cloaked_stop_sequences is not None:
+            native_payload["stop_sequences"] = cloaked_stop_sequences
+        if cloaked_metadata is not None:
+            native_payload["metadata"] = cloaked_metadata
         anth_ver = request.headers.get("anthropic-version")
+        anth_beta = request.headers.get("anthropic-beta")
 
         if stream:
             async def _native_anth_sse() -> AsyncIterator[str]:
                 total_restores = 0
                 block_restorers: dict[int, Any] = {}
+                block_types: dict[int, str] = {}
+                block_raw_thinking: dict[int, list[str]] = {}
+                block_sig_parts: dict[int, list[str]] = {}
                 try:
                     async for ev_name, obj in rt.upstream.stream_anthropic_native(
-                        native_payload, anthropic_version=anth_ver
+                        native_payload, anthropic_version=anth_ver, anthropic_beta=anth_beta
                     ):
-                        if vault_for_restore is not None and ev_name == "content_block_delta":
+                        if await request.is_disconnected():
+                            break
+                        if ev_name == "content_block_start":
+                            b_idx = int(obj.get("index", 0) or 0)
+                            cb = obj.get("content_block")
+                            if isinstance(cb, dict):
+                                cb_type = str(cb.get("type") or "text")
+                                block_types[b_idx] = cb_type
+                                if vault_for_restore is not None and cb_type == "tool_use" and isinstance(cb.get("name"), str):
+                                    restored_nm, nm_cnt = restore_tool_name(cb["name"], vault_for_restore)
+                                    if nm_cnt:
+                                        total_restores += nm_cnt
+                                        obj2 = dict(obj)
+                                        cb2 = dict(cb)
+                                        cb2["name"] = restored_nm
+                                        obj2["content_block"] = cb2
+                                        yield _sse_event(ev_name, obj2)
+                                        continue
+                        elif vault_for_restore is not None and ev_name == "content_block_delta":
                             b_idx = int(obj.get("index", 0) or 0)
                             delta = obj.get("delta") or {}
                             dtype = delta.get("type")
                             if dtype in {"text_delta", "thinking_delta"}:
+                                block_types.setdefault(b_idx, "thinking" if dtype == "thinking_delta" else "text")
                                 field_k = "text" if dtype == "text_delta" else "thinking"
                                 raw_piece = delta.get(field_k, "")
                                 if isinstance(raw_piece, str) and raw_piece:
+                                    if dtype == "thinking_delta":
+                                        block_raw_thinking.setdefault(b_idx, []).append(raw_piece)
                                     r_inst = block_restorers.get(b_idx)
                                     if r_inst is None:
                                         r_inst = StreamRestorer(vault_for_restore)
@@ -508,7 +580,28 @@ async def anthropic_messages_proxy(request: Request):
                                         obj2["delta"] = d2
                                         yield _sse_event(ev_name, obj2)
                                     continue
+                            elif dtype == "signature_delta":
+                                # Flush pending thinking_delta BEFORE yielding signature_delta!
+                                r_inst = block_restorers.pop(b_idx, None)
+                                if r_inst is not None and not isinstance(r_inst, ToolCallStreamRestorerAdapter):
+                                    rem, tr = r_inst.flush()
+                                    total_restores += len(tr)
+                                    if rem:
+                                        yield _sse_event(
+                                            "content_block_delta",
+                                            {
+                                                "type": "content_block_delta",
+                                                "index": b_idx,
+                                                "delta": {"type": "thinking_delta", "thinking": rem},
+                                            },
+                                        )
+                                sig_piece = delta.get("signature", "")
+                                if isinstance(sig_piece, str) and sig_piece:
+                                    block_sig_parts.setdefault(b_idx, []).append(sig_piece)
+                                yield _sse_event(ev_name, obj)
+                                continue
                             elif dtype == "input_json_delta":
+                                block_types.setdefault(b_idx, "tool_use")
                                 raw_p = delta.get("partial_json", "")
                                 if isinstance(raw_p, str) and raw_p:
                                     r_inst = block_restorers.get(b_idx)
@@ -526,9 +619,10 @@ async def anthropic_messages_proxy(request: Request):
                                     continue
                         elif vault_for_restore is not None and ev_name == "content_block_stop":
                             b_idx = int(obj.get("index", 0) or 0)
+                            b_type = block_types.pop(b_idx, "text")
                             r_inst = block_restorers.pop(b_idx, None)
                             if r_inst is not None:
-                                if isinstance(r_inst, ToolCallStreamRestorerAdapter):
+                                if isinstance(r_inst, ToolCallStreamRestorerAdapter) or b_type == "tool_use":
                                     rem, cnt = r_inst.flush()
                                     total_restores += cnt
                                     if rem:
@@ -538,6 +632,18 @@ async def anthropic_messages_proxy(request: Request):
                                                 "type": "content_block_delta",
                                                 "index": b_idx,
                                                 "delta": {"type": "input_json_delta", "partial_json": rem},
+                                            },
+                                        )
+                                elif b_type == "thinking":
+                                    rem, tr = r_inst.flush()
+                                    total_restores += len(tr)
+                                    if rem:
+                                        yield _sse_event(
+                                            "content_block_delta",
+                                            {
+                                                "type": "content_block_delta",
+                                                "index": b_idx,
+                                                "delta": {"type": "thinking_delta", "thinking": rem},
                                             },
                                         )
                                 else:
@@ -552,6 +658,14 @@ async def anthropic_messages_proxy(request: Request):
                                                 "delta": {"type": "text_delta", "text": rem},
                                             },
                                         )
+                            raw_t_parts = block_raw_thinking.pop(b_idx, None)
+                            sig_parts = block_sig_parts.pop(b_idx, None)
+                            if raw_t_parts and sig_parts:
+                                remember_signed_thinking(
+                                    vault_for_restore.session_id,
+                                    "".join(sig_parts),
+                                    "".join(raw_t_parts),
+                                )
                         yield _sse_event(ev_name, obj)
                 except UpstreamStreamError as uerr:
                     yield _sse_event(
@@ -562,13 +676,30 @@ async def anthropic_messages_proxy(request: Request):
                         },
                     )
                     return
-                if total_restores > 0:
-                    await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+                finally:
+                    # Flush any open restorers for clean audit accounting even on early client disconnect
+                    for _b_idx, r_inst in list(block_restorers.items()):
+                        try:
+                            if isinstance(r_inst, ToolCallStreamRestorerAdapter):
+                                _, cnt = r_inst.flush()
+                                total_restores += cnt
+                            else:
+                                _, tr = r_inst.flush()
+                                total_restores += len(tr)
+                        except Exception:
+                            pass
+                    if total_restores > 0:
+                        try:
+                            await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+                        except Exception:
+                            pass
 
             return StreamingResponse(_native_anth_sse(), media_type="text/event-stream", headers=base_headers)
 
         try:
-            native_resp = await rt.upstream.complete_anthropic_native(native_payload, anthropic_version=anth_ver)
+            native_resp = await rt.upstream.complete_anthropic_native(
+                native_payload, anthropic_version=anth_ver, anthropic_beta=anth_beta
+            )
         except UpstreamStreamError as uerr:
             http_status = uerr.status_code if (uerr.status_code is not None and 400 <= uerr.status_code < 500) else 502
             return JSONResponse(
@@ -595,48 +726,251 @@ async def anthropic_messages_proxy(request: Request):
             total_restores = 0
             out_chars = 0
             next_block_idx = 0
+            thinking_block_idx: int | None = None
+            thinking_block_closed = False
+            reasoning_restorer: StreamRestorer | None = (
+                StreamRestorer(vault_for_restore) if vault_for_restore is not None else None
+            )
             text_block_idx: int | None = None
             text_block_closed = False
             tool_block_map: dict[int, int] = {}
             tool_restorers: dict[int, ToolCallStreamRestorerAdapter] = {}
             upstream_usage: dict[str, Any] | None = None
             final_finish_reason = "stop"
+            stream_errored = False
 
-            yield _sse_event(
-                "message_start",
-                {
-                    "type": "message_start",
-                    "message": {
-                        "id": msg_id,
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [],
-                        "model": model,
-                        "stop_reason": None,
-                        "stop_sequence": None,
-                        "usage": {"input_tokens": in_tok, "output_tokens": 0},
-                    },
-                },
-            )
+            def _close_thinking_events() -> list[str]:
+                nonlocal thinking_block_idx, thinking_block_closed, next_block_idx, total_restores, out_chars
+                evs: list[str] = []
+                if thinking_block_closed:
+                    return evs
+                if reasoning_restorer is not None:
+                    rem_rc, tr_rc = reasoning_restorer.flush()
+                    total_restores += len(tr_rc)
+                    if rem_rc:
+                        if thinking_block_idx is None:
+                            thinking_block_idx = next_block_idx
+                            next_block_idx += 1
+                            evs.append(
+                                _sse_event(
+                                    "content_block_start",
+                                    {
+                                        "type": "content_block_start",
+                                        "index": thinking_block_idx,
+                                        "content_block": {"type": "thinking", "thinking": ""},
+                                    },
+                                )
+                            )
+                        out_chars += len(rem_rc)
+                        evs.append(
+                            _sse_event(
+                                "content_block_delta",
+                                {
+                                    "type": "content_block_delta",
+                                    "index": thinking_block_idx,
+                                    "delta": {"type": "thinking_delta", "thinking": rem_rc},
+                                },
+                            )
+                        )
+                if thinking_block_idx is not None:
+                    evs.append(_sse_event("content_block_stop", {"type": "content_block_stop", "index": thinking_block_idx}))
+                thinking_block_closed = True
+                return evs
 
             try:
-                async for ev in rt.upstream.stream_chat_events(
-                    upstream_messages,
-                    model=upstream_model_id,
-                    session_id=session_id,
-                    upstream_mode_override=upstream_hdr,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    allow_fallback_mock=False,
-                    extra_params=extra_params,
-                ):
-                    if ev.type == "content_delta" and ev.text:
-                        if restorer is not None:
-                            out_txt, traces = restorer.feed(ev.text)
-                            total_restores += len(traces)
-                        else:
-                            out_txt = ev.text
-                        if out_txt:
+                yield _sse_event(
+                    "message_start",
+                    {
+                        "type": "message_start",
+                        "message": {
+                            "id": msg_id,
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [],
+                            "model": model,
+                            "stop_reason": None,
+                            "stop_sequence": None,
+                            "usage": {"input_tokens": in_tok, "output_tokens": 0},
+                        },
+                    },
+                )
+
+                try:
+                    async for ev in rt.upstream.stream_chat_events(
+                        upstream_messages,
+                        model=upstream_model_id,
+                        session_id=session_id,
+                        upstream_mode_override=upstream_hdr,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        allow_fallback_mock=False,
+                        extra_params=extra_params,
+                    ):
+                        if await request.is_disconnected():
+                            break
+                        if ev.type == "reasoning_delta" and ev.text:
+                            if reasoning_restorer is not None:
+                                out_rc, traces = reasoning_restorer.feed(ev.text)
+                                total_restores += len(traces)
+                            else:
+                                out_rc = ev.text
+                            if out_rc:
+                                if thinking_block_idx is None:
+                                    thinking_block_idx = next_block_idx
+                                    next_block_idx += 1
+                                    yield _sse_event(
+                                        "content_block_start",
+                                        {
+                                            "type": "content_block_start",
+                                            "index": thinking_block_idx,
+                                            "content_block": {"type": "thinking", "thinking": ""},
+                                        },
+                                    )
+                                out_chars += len(out_rc)
+                                yield _sse_event(
+                                    "content_block_delta",
+                                    {
+                                        "type": "content_block_delta",
+                                        "index": thinking_block_idx,
+                                        "delta": {"type": "thinking_delta", "thinking": out_rc},
+                                    },
+                                )
+                        elif ev.type == "content_delta" and ev.text:
+                            if thinking_block_idx is not None and not thinking_block_closed:
+                                for cev in _close_thinking_events():
+                                    yield cev
+                            if restorer is not None:
+                                out_txt, traces = restorer.feed(ev.text)
+                                total_restores += len(traces)
+                            else:
+                                out_txt = ev.text
+                            if out_txt:
+                                if text_block_idx is None:
+                                    text_block_idx = next_block_idx
+                                    next_block_idx += 1
+                                    yield _sse_event(
+                                        "content_block_start",
+                                        {
+                                            "type": "content_block_start",
+                                            "index": text_block_idx,
+                                            "content_block": {"type": "text", "text": ""},
+                                        },
+                                    )
+                                out_chars += len(out_txt)
+                                yield _sse_event(
+                                    "content_block_delta",
+                                    {
+                                        "type": "content_block_delta",
+                                        "index": text_block_idx,
+                                        "delta": {"type": "text_delta", "text": out_txt},
+                                    },
+                                )
+                        elif ev.type == "tool_call_delta" and ev.tool_call is not None:
+                            if thinking_block_idx is not None and not thinking_block_closed:
+                                for cev in _close_thinking_events():
+                                    yield cev
+                            # Flush & close any active/pending text block before starting tool_use blocks
+                            if not text_block_closed:
+                                if restorer is not None:
+                                    rem_txt, traces = restorer.flush()
+                                    total_restores += len(traces)
+                                    if rem_txt:
+                                        if text_block_idx is None:
+                                            text_block_idx = next_block_idx
+                                            next_block_idx += 1
+                                            yield _sse_event(
+                                                "content_block_start",
+                                                {
+                                                    "type": "content_block_start",
+                                                    "index": text_block_idx,
+                                                    "content_block": {"type": "text", "text": ""},
+                                                },
+                                            )
+                                        out_chars += len(rem_txt)
+                                        yield _sse_event(
+                                            "content_block_delta",
+                                            {
+                                                "type": "content_block_delta",
+                                                "index": text_block_idx,
+                                                "delta": {"type": "text_delta", "text": rem_txt},
+                                            },
+                                        )
+                                if text_block_idx is not None:
+                                    yield _sse_event(
+                                        "content_block_stop",
+                                        {"type": "content_block_stop", "index": text_block_idx},
+                                    )
+                                text_block_closed = True
+
+                            tc = ev.tool_call
+                            tc_idx = int(tc.get("index", 0) or 0)
+                            fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                            if tc_idx not in tool_block_map:
+                                blk_idx = next_block_idx
+                                next_block_idx += 1
+                                tool_block_map[tc_idx] = blk_idx
+                                tc_id = str(tc.get("id") or f"toolu_{uuid.uuid4().hex[:12]}")
+                                raw_tc_name = str(fn.get("name") or "")
+                                tc_name, nm_cnt = restore_tool_name(raw_tc_name, vault_for_restore)
+                                total_restores += nm_cnt
+                                yield _sse_event(
+                                    "content_block_start",
+                                    {
+                                        "type": "content_block_start",
+                                        "index": blk_idx,
+                                        "content_block": {
+                                            "type": "tool_use",
+                                            "id": tc_id,
+                                            "name": tc_name,
+                                            "input": {},
+                                        },
+                                    },
+                                )
+                                if vault_for_restore is not None:
+                                    tool_restorers[tc_idx] = make_tool_call_restorer(vault_for_restore)
+
+                            blk_idx = tool_block_map[tc_idx]
+                            raw_arg = fn.get("arguments")
+                            if isinstance(raw_arg, str) and raw_arg:
+                                if tc_idx in tool_restorers:
+                                    restored_arg, cnt = tool_restorers[tc_idx].feed(raw_arg)
+                                    total_restores += cnt
+                                else:
+                                    restored_arg = raw_arg
+                                if restored_arg:
+                                    out_chars += len(restored_arg)
+                                    yield _sse_event(
+                                        "content_block_delta",
+                                        {
+                                            "type": "content_block_delta",
+                                            "index": blk_idx,
+                                            "delta": {"type": "input_json_delta", "partial_json": restored_arg},
+                                        },
+                                    )
+                        elif ev.type == "usage" and ev.usage is not None:
+                            upstream_usage = ev.usage
+                        elif ev.type == "finish_reason" and ev.finish_reason:
+                            final_finish_reason = ev.finish_reason
+                except UpstreamStreamError as uerr:
+                    stream_errored = True
+                    yield _sse_event(
+                        "error",
+                        {
+                            "type": "error",
+                            "error": {"type": "api_error", "code": uerr.reason_code, "message": str(uerr)},
+                        },
+                    )
+                    return
+
+                if not thinking_block_closed:
+                    for cev in _close_thinking_events():
+                        yield cev
+
+                if not text_block_closed:
+                    if restorer is not None:
+                        rem, traces = restorer.flush()
+                        total_restores += len(traces)
+                        if rem:
                             if text_block_idx is None:
                                 text_block_idx = next_block_idx
                                 next_block_idx += 1
@@ -648,171 +982,58 @@ async def anthropic_messages_proxy(request: Request):
                                         "content_block": {"type": "text", "text": ""},
                                     },
                                 )
-                            out_chars += len(out_txt)
+                            out_chars += len(rem)
                             yield _sse_event(
                                 "content_block_delta",
                                 {
                                     "type": "content_block_delta",
                                     "index": text_block_idx,
-                                    "delta": {"type": "text_delta", "text": out_txt},
+                                    "delta": {"type": "text_delta", "text": rem},
                                 },
                             )
-                    elif ev.type == "tool_call_delta" and ev.tool_call is not None:
-                        # Flush & close any active/pending text block before starting tool_use blocks
-                        if not text_block_closed:
-                            if restorer is not None:
-                                rem_txt, traces = restorer.flush()
-                                total_restores += len(traces)
-                                if rem_txt:
-                                    if text_block_idx is None:
-                                        text_block_idx = next_block_idx
-                                        next_block_idx += 1
-                                        yield _sse_event(
-                                            "content_block_start",
-                                            {
-                                                "type": "content_block_start",
-                                                "index": text_block_idx,
-                                                "content_block": {"type": "text", "text": ""},
-                                            },
-                                        )
-                                    out_chars += len(rem_txt)
-                                    yield _sse_event(
-                                        "content_block_delta",
-                                        {
-                                            "type": "content_block_delta",
-                                            "index": text_block_idx,
-                                            "delta": {"type": "text_delta", "text": rem_txt},
-                                        },
-                                    )
-                            if text_block_idx is not None:
-                                yield _sse_event(
-                                    "content_block_stop",
-                                    {"type": "content_block_stop", "index": text_block_idx},
-                                )
-                            text_block_closed = True
+                    if text_block_idx is not None:
+                        yield _sse_event("content_block_stop", {"type": "content_block_stop", "index": text_block_idx})
 
-                        tc = ev.tool_call
-                        tc_idx = int(tc.get("index", 0) or 0)
-                        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
-                        if tc_idx not in tool_block_map:
-                            blk_idx = next_block_idx
-                            next_block_idx += 1
-                            tool_block_map[tc_idx] = blk_idx
-                            tc_id = str(tc.get("id") or f"toolu_{uuid.uuid4().hex[:12]}")
-                            tc_name = str(fn.get("name") or "")
+                for tc_idx in sorted(tool_block_map):
+                    blk_idx = tool_block_map[tc_idx]
+                    if tc_idx in tool_restorers:
+                        rem_arg, cnt = tool_restorers[tc_idx].flush()
+                        total_restores += cnt
+                        if rem_arg:
+                            out_chars += len(rem_arg)
                             yield _sse_event(
-                                "content_block_start",
+                                "content_block_delta",
                                 {
-                                    "type": "content_block_start",
+                                    "type": "content_block_delta",
                                     "index": blk_idx,
-                                    "content_block": {
-                                        "type": "tool_use",
-                                        "id": tc_id,
-                                        "name": tc_name,
-                                        "input": {},
-                                    },
+                                    "delta": {"type": "input_json_delta", "partial_json": rem_arg},
                                 },
                             )
-                            if vault_for_restore is not None:
-                                tool_restorers[tc_idx] = make_tool_call_restorer(vault_for_restore)
+                    yield _sse_event("content_block_stop", {"type": "content_block_stop", "index": blk_idx})
 
-                        blk_idx = tool_block_map[tc_idx]
-                        raw_arg = fn.get("arguments")
-                        if isinstance(raw_arg, str) and raw_arg:
-                            if tc_idx in tool_restorers:
-                                restored_arg, cnt = tool_restorers[tc_idx].feed(raw_arg)
-                                total_restores += cnt
-                            else:
-                                restored_arg = raw_arg
-                            if restored_arg:
-                                out_chars += len(restored_arg)
-                                yield _sse_event(
-                                    "content_block_delta",
-                                    {
-                                        "type": "content_block_delta",
-                                        "index": blk_idx,
-                                        "delta": {"type": "input_json_delta", "partial_json": restored_arg},
-                                    },
-                                )
-                    elif ev.type == "usage" and ev.usage is not None:
-                        upstream_usage = ev.usage
-                    elif ev.type == "finish_reason" and ev.finish_reason:
-                        final_finish_reason = ev.finish_reason
-            except UpstreamStreamError as uerr:
+                anth_stop_reason = _map_finish_reason_to_anthropic(
+                    final_finish_reason, has_tool_use=bool(tool_block_map)
+                )
+                out_tok = (
+                    int(upstream_usage.get("completion_tokens", 0))
+                    if (upstream_usage and upstream_usage.get("completion_tokens") is not None)
+                    else max(1, out_chars // 2)
+                )
                 yield _sse_event(
-                    "error",
+                    "message_delta",
                     {
-                        "type": "error",
-                        "error": {"type": "api_error", "code": uerr.reason_code, "message": str(uerr)},
+                        "type": "message_delta",
+                        "delta": {"stop_reason": anth_stop_reason, "stop_sequence": None},
+                        "usage": {"output_tokens": out_tok},
                     },
                 )
-                return
-
-            if not text_block_closed:
-                if restorer is not None:
-                    rem, traces = restorer.flush()
-                    total_restores += len(traces)
-                    if rem:
-                        if text_block_idx is None:
-                            text_block_idx = next_block_idx
-                            next_block_idx += 1
-                            yield _sse_event(
-                                "content_block_start",
-                                {
-                                    "type": "content_block_start",
-                                    "index": text_block_idx,
-                                    "content_block": {"type": "text", "text": ""},
-                                },
-                            )
-                        out_chars += len(rem)
-                        yield _sse_event(
-                            "content_block_delta",
-                            {
-                                "type": "content_block_delta",
-                                "index": text_block_idx,
-                                "delta": {"type": "text_delta", "text": rem},
-                            },
-                        )
-                if text_block_idx is not None:
-                    yield _sse_event("content_block_stop", {"type": "content_block_stop", "index": text_block_idx})
-
-            for tc_idx in sorted(tool_block_map):
-                blk_idx = tool_block_map[tc_idx]
-                if tc_idx in tool_restorers:
-                    rem_arg, cnt = tool_restorers[tc_idx].flush()
-                    total_restores += cnt
-                    if rem_arg:
-                        out_chars += len(rem_arg)
-                        yield _sse_event(
-                            "content_block_delta",
-                            {
-                                "type": "content_block_delta",
-                                "index": blk_idx,
-                                "delta": {"type": "input_json_delta", "partial_json": rem_arg},
-                            },
-                        )
-                yield _sse_event("content_block_stop", {"type": "content_block_stop", "index": blk_idx})
-
-            if total_restores > 0:
-                await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
-
-            anth_stop_reason = _map_finish_reason_to_anthropic(
-                final_finish_reason, has_tool_use=bool(tool_block_map)
-            )
-            out_tok = (
-                int(upstream_usage.get("completion_tokens", 0))
-                if (upstream_usage and upstream_usage.get("completion_tokens") is not None)
-                else max(1, out_chars // 2)
-            )
-            yield _sse_event(
-                "message_delta",
-                {
-                    "type": "message_delta",
-                    "delta": {"stop_reason": anth_stop_reason, "stop_sequence": None},
-                    "usage": {"output_tokens": out_tok},
-                },
-            )
-            yield _sse_event("message_stop", {"type": "message_stop"})
+                yield _sse_event("message_stop", {"type": "message_stop"})
+            finally:
+                if not stream_errored and total_restores > 0:
+                    try:
+                        await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+                    except Exception:
+                        pass
 
         return StreamingResponse(_anthropic_sse_gen(), media_type="text/event-stream", headers=base_headers)
 

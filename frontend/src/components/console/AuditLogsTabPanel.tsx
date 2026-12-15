@@ -245,7 +245,7 @@ export const AuditLogsTabPanel = React.memo(function AuditLogsTabPanel({
                                 {hits.map((h, idx) => (
                                   <span
                                     key={idx}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[11px] text-[#344054]"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#344054]"
                                   >
                                     {h.source ? (
                                       <span className="text-[#1B4FD8] font-semibold">

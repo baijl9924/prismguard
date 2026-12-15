@@ -1,4 +1,4 @@
-"""SQLite WAL Audit Store (V3.5 Hardened: Monotonic Counters + SHA-256 Tamper-Evident Chain + Search/Export)."""
+"""SQLite WAL Audit Store (V4.0 Hardened: Monotonic Counters + SHA-256 Chain w/ Upstream Binding + Shadow Summary)."""
 
 from __future__ import annotations
 
@@ -28,6 +28,13 @@ _PRUNE_CHECK_INTERVAL = 256
 _GENESIS_HASH = "0" * 64
 _CAT_SANITIZE_RE = re.compile(r"[^A-Z0-9]+")
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_SENSITIVE_PREVIEW_SECRET_RE = re.compile(
+    r"(?:sk-(?:proj-|live-|svcacct-|admin-|or-v1-)?[A-Za-z0-9_-]{16,}|"
+    r"AKIA[0-9A-Z]{16}|"
+    r"-----BEGIN\s+[A-Z0-9 ]*PRIVATE\s+KEY-----|"
+    r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@]+:[^\s/@]+@)"
+)
+_SENSITIVE_ROUTE_PREFIXES = ("file:", "file-inline:", "embeddings:", "mcp:prism_safe_read_file")
 
 
 def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
@@ -80,7 +87,7 @@ def _sanitize_hits_summary(hits_summary: list[dict[str, Any]]) -> list[dict[str,
     return sanitized
 
 
-def _compute_row_hash(
+def _compute_row_hash_legacy(
     *,
     prev_hash: str,
     req_id: str,
@@ -106,6 +113,44 @@ def _compute_row_hash(
             shadow_would_action,
             risk_category,
             hit_count,
+            prompt_preview,
+            cloaked_preview,
+            hits_summary_json,
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _compute_row_hash(
+    *,
+    prev_hash: str,
+    req_id: str,
+    timestamp: str,
+    session_id: str,
+    mode: str,
+    action: str,
+    shadow_would_action: str,
+    risk_category: str,
+    hit_count: int,
+    prompt_preview: str,
+    cloaked_preview: str,
+    hits_summary_json: str,
+    upstream_mode: str = "",
+) -> str:
+    canonical = json.dumps(
+        [
+            prev_hash,
+            req_id,
+            timestamp,
+            session_id,
+            mode,
+            action,
+            shadow_would_action,
+            risk_category,
+            hit_count,
+            upstream_mode,
             prompt_preview,
             cloaked_preview,
             hits_summary_json,
@@ -346,6 +391,14 @@ class AuditStore:
         elif mode == "shadow" and shadow_act in {"BLOCK", "CLOAK"}:
             safe_prompt = f"[影子审计·模拟 {shadow_act}，{len(safe_hits)} 处敏感特征原文不落盘]"
             safe_cloaked = f"[SHADOW PASSTHROUGH - WOULD {shadow_act}]"
+        elif (
+            upstream_mode.startswith(_SENSITIVE_ROUTE_PREFIXES)
+            or risk_category != "benign"
+            or _SENSITIVE_PREVIEW_SECRET_RE.search(prompt_preview or "")
+        ):
+            # V4.0: Never persist raw 140-char user/document/embedding plaintext on sensitive routes
+            safe_prompt = f"[敏感通道审计元数据，原文不落盘 ({upstream_mode or action})]"
+            safe_cloaked = "[REDACTED_PREVIEW]"
 
         hits_json = json.dumps(safe_hits, ensure_ascii=False)
         l1_r = round(l1_ms, 3)
@@ -380,6 +433,7 @@ class AuditStore:
                                 prompt_preview=safe_prompt,
                                 cloaked_preview=safe_cloaked,
                                 hits_summary_json=hits_json,
+                                upstream_mode=upstream_mode,
                             )
                             # Strictly append-only INSERT (never INSERT OR REPLACE) to preserve hash chain integrity!
                             conn.execute(
@@ -474,12 +528,18 @@ class AuditStore:
             backoff: float | None = None
             with self._lock:
                 try:
-                    with closing(self._connect()) as conn:
-                        conn.execute(
-                            "UPDATE audit_logs SET restore_count = ? WHERE id = ?",
-                            (restore_count, req_id),
-                        )
-                        conn.commit()
+                    with closing(self._connect(isolation_level=None)) as conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            conn.execute(
+                                "UPDATE audit_logs SET restore_count = ? WHERE id = ?",
+                                (restore_count, req_id),
+                            )
+                            conn.execute("COMMIT")
+                        except Exception:
+                            if conn.in_transaction:
+                                conn.execute("ROLLBACK")
+                            raise
                     return
                 except sqlite3.OperationalError as exc:
                     if _is_sqlite_lock_error(exc) and attempt < max_attempts - 1:
@@ -679,8 +739,9 @@ class AuditStore:
             )
         return buf.getvalue()
 
-    def verify_hash_chain(self, limit: int | None = None) -> tuple[bool, int, str]:
-        """Verify SHA-256 tamper-evident hash chain across persisted audit rows (oldest -> newest)."""
+    def verify_hash_chain_detailed(self, limit: int | None = None) -> dict[str, Any]:
+        """Verify SHA-256 tamper-evident hash chain and return structured forensic telemetry."""
+        verified_at = datetime.now(timezone.utc).isoformat()
         with self._lock, closing(self._connect()) as conn:
             if limit is not None:
                 rows = conn.execute(
@@ -697,32 +758,127 @@ class AuditStore:
                 ).fetchall()
 
         if not rows:
-            return True, 0, "empty_chain"
+            return {
+                "valid": True,
+                "total_rows": 0,
+                "head_hash": _GENESIS_HASH,
+                "broken_row_id": None,
+                "detail": "empty_chain",
+                "verified_at": verified_at,
+            }
 
         expected_prev: str | None = None
+        last_hash = _GENESIS_HASH
         for idx, r in enumerate(rows):
             prev_h = str(r["prev_hash"] or "")
             stored_h = str(r["row_hash"] or "")
+            row_id = str(r["id"])
             if expected_prev is not None and prev_h != expected_prev:
-                return False, idx, f"broken_link_at:{r['id']}"
-            recomputed = _compute_row_hash(
-                prev_hash=prev_h,
-                req_id=str(r["id"]),
-                timestamp=str(r["timestamp"]),
-                session_id=str(r["session_id"]),
-                mode=str(r["mode"]),
-                action=str(r["action"]),
-                shadow_would_action=str(r["shadow_would_action"] or ""),
-                risk_category=str(r["risk_category"]),
-                hit_count=int(r["hit_count"]),
-                prompt_preview=str(r["prompt_preview"]),
-                cloaked_preview=str(r["cloaked_preview"]),
-                hits_summary_json=str(r["hits_summary_json"]),
+                return {
+                    "valid": False,
+                    "total_rows": idx,
+                    "head_hash": last_hash,
+                    "broken_row_id": row_id,
+                    "detail": f"broken_link_at:{row_id}",
+                    "verified_at": verified_at,
+                }
+            common_kwargs = {
+                "prev_hash": prev_h,
+                "req_id": row_id,
+                "timestamp": str(r["timestamp"]),
+                "session_id": str(r["session_id"]),
+                "mode": str(r["mode"]),
+                "action": str(r["action"]),
+                "shadow_would_action": str(r["shadow_would_action"] or ""),
+                "risk_category": str(r["risk_category"]),
+                "hit_count": int(r["hit_count"]),
+                "prompt_preview": str(r["prompt_preview"]),
+                "cloaked_preview": str(r["cloaked_preview"]),
+                "hits_summary_json": str(r["hits_summary_json"]),
+            }
+            recomputed_v4 = _compute_row_hash(
+                **common_kwargs,
+                upstream_mode=str(r["upstream_mode"] or ""),
             )
-            if recomputed != stored_h:
-                return False, idx, f"hash_mismatch_at:{r['id']}"
+            recomputed_legacy = _compute_row_hash_legacy(**common_kwargs)
+            if stored_h not in {recomputed_v4, recomputed_legacy}:
+                return {
+                    "valid": False,
+                    "total_rows": idx,
+                    "head_hash": last_hash,
+                    "broken_row_id": row_id,
+                    "detail": f"hash_mismatch_at:{row_id}",
+                    "verified_at": verified_at,
+                }
             expected_prev = stored_h
-        return True, len(rows), "ok"
+            last_hash = stored_h
+
+        return {
+            "valid": True,
+            "total_rows": len(rows),
+            "head_hash": last_hash,
+            "broken_row_id": None,
+            "detail": "ok",
+            "verified_at": verified_at,
+        }
+
+    def verify_hash_chain(self, limit: int | None = None) -> tuple[bool, int, str]:
+        """Verify SHA-256 tamper-evident hash chain across persisted audit rows (oldest -> newest)."""
+        res = self.verify_hash_chain_detailed(limit=limit)
+        return bool(res["valid"]), int(res["total_rows"]), str(res["detail"])
+
+    def get_shadow_summary(self) -> dict[str, Any]:
+        """Return Shadow Mode dry-run impact breakdown across persisted audit rows."""
+        with self._lock, closing(self._connect()) as conn:
+            agg = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS shadow_total,
+                    COALESCE(SUM(CASE WHEN UPPER(shadow_would_action) = 'BLOCK' THEN 1 ELSE 0 END), 0) AS would_block,
+                    COALESCE(SUM(CASE WHEN UPPER(shadow_would_action) = 'CLOAK' THEN 1 ELSE 0 END), 0) AS would_cloak,
+                    COALESCE(SUM(CASE WHEN UPPER(shadow_would_action) IN ('', 'PASS') THEN 1 ELSE 0 END), 0) AS would_pass
+                FROM audit_logs
+                WHERE mode = 'shadow' OR shadow_would_action != ''
+                """
+            ).fetchone()
+            recent = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_recent,
+                    COALESCE(SUM(CASE WHEN mode = 'shadow' OR shadow_would_action != '' THEN 1 ELSE 0 END), 0) AS shadow_recent
+                FROM (
+                    SELECT mode, shadow_would_action FROM audit_logs ORDER BY timestamp DESC, rowid DESC LIMIT 1000
+                )
+                """
+            ).fetchone()
+
+        shadow_total = int(agg["shadow_total"]) if agg else 0
+        would_block = int(agg["would_block"]) if agg else 0
+        would_cloak = int(agg["would_cloak"]) if agg else 0
+        would_pass = int(agg["would_pass"]) if agg else 0
+        total_recent = int(recent["total_recent"]) if recent else 0
+        shadow_recent = int(recent["shadow_recent"]) if recent else 0
+        recent_rate = round(shadow_recent / total_recent, 4) if total_recent > 0 else 0.0
+        return {
+            "shadow_total": shadow_total,
+            "would_block": would_block,
+            "would_cloak": would_cloak,
+            "would_pass": would_pass,
+            "recent_shadow_rate": recent_rate,
+        }
+
+    def probe_writable(self) -> bool:
+        """Probe SQLite audit store readability and writability (for /readyz)."""
+        with self._lock, closing(self._connect(isolation_level=None)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute("SELECT total_requests FROM audit_counters WHERE id = 1").fetchone()
+                conn.execute("COMMIT")
+                return True
+            except Exception:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
 
     def get_metrics(self) -> dict[str, Any]:
         with self._lock, closing(self._connect()) as conn:

@@ -50,18 +50,19 @@ export const MappingTable = React.memo(function MappingTable({
         ) : (
           cloaked.scale_factor != null && (
             <span
+              data-testid="mapping-scale-factor"
               title={
                 cloaked.effective_profile === 'same_magnitude'
                   ? SAME_MAG_TOOLTIP
                   : FACTOR_TOOLTIP
               }
-              className="group/fbadge relative cursor-help text-[12px] font-medium text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-2 py-0.5 rounded tabular-nums shrink-0"
+              className="group/fbadge relative cursor-help text-[12px] font-medium text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-2 py-0.5 rounded font-mono tabular-nums shrink-0"
             >
               {cloaked.effective_profile === 'same_magnitude' ? '同量级微扰' : '保形因子'}{' '}
-              {cloaked.scale_factor.toFixed(2)}
+              {cloaked.scale_factor.toFixed(4)}
               <span
                 role="tooltip"
-                className="pointer-events-none invisible opacity-0 group-hover/fbadge:visible group-hover/fbadge:opacity-100 transition-opacity duration-150 absolute right-0 bottom-full mb-2 z-40 w-[248px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-normal text-[12px] text-[#344054] leading-[1.55]"
+                className="pointer-events-none invisible opacity-0 group-hover/fbadge:visible group-hover/fbadge:opacity-100 transition-opacity duration-150 absolute right-0 bottom-full mb-2 z-40 w-[248px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
               >
                 {cloaked.effective_profile === 'same_magnitude'
                   ? SAME_MAG_TOOLTIP
@@ -72,6 +73,32 @@ export const MappingTable = React.memo(function MappingTable({
         )}
       </div>
 
+      {cloaked.privacy_budget_escalated && (
+        <div
+          data-testid="rootguard-escalation-banner"
+          className="mb-2.5 px-3 py-2 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[12px] text-[#065F46] flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            <strong className="font-semibold">RootGuard 跨会话隐私预算自动升档：</strong>
+            相同财务锚点
+            <span className="font-mono font-semibold mx-1">
+              累计暴露 {cloaked.privacy_budget_max_exposures ?? cloaked.privacy_budget_limit ?? 3} 次 ≥ 预算阈值{' '}
+              {cloaked.privacy_budget_limit ?? 3} 次
+            </span>
+            ，已自动切换至 <strong>PAPILLON 符号委派（0 精确金额出境）</strong>。
+          </span>
+        </div>
+      )}
+
+      {(cloaked.fpe_token_count ?? 0) > 0 && (
+        <div className="mb-2.5 px-3 py-1.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] text-[12px] text-[#1E3A8A] flex items-center justify-between gap-2">
+          <span>Prϵϵmpt 格式保持加密（FPE）已保护结构化标识符，保持原始格式可无损双射还原</span>
+          <span className="font-mono font-semibold shrink-0">
+            FPE ×{cloaked.fpe_token_count}
+          </span>
+        </div>
+      )}
+
       {cloaked.magnitude_tier &&
         (cloaked.effective_profile === 'same_magnitude' ||
           cloaked.effective_profile === 'tier_symbolic') && (
@@ -81,7 +108,7 @@ export const MappingTable = React.memo(function MappingTable({
               <strong className="font-medium text-[#111827]">{cloaked.magnitude_tier}</strong>
             </span>
             {cloaked.reporting_intent && (
-              <span className="text-[11px] font-medium text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded">
+              <span className="text-[12px] font-medium text-[#1B4FD8] bg-[#EFF4FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded">
                 已识别高管汇报意图
               </span>
             )}
@@ -169,18 +196,29 @@ export const MappingTable = React.memo(function MappingTable({
                   </td>
                   <td
                     className={`py-2 px-3 break-all ${
-                      m.kind === 'symbolic'
+                      m.kind === 'symbolic' || m.kind === 'fpe'
                         ? 'text-[#0F766E] font-medium'
                         : isActive
                           ? 'text-[#1B4FD8] font-semibold'
                           : 'text-[#1B4FD8] font-medium'
                     }`}
                   >
-                    <span className={cloakIsNum || m.kind === 'symbolic' ? 'font-mono' : 'font-sans'}>
+                    <span
+                      className={
+                        cloakIsNum || m.kind === 'symbolic' || m.kind === 'fpe'
+                          ? 'font-mono'
+                          : 'font-sans'
+                      }
+                    >
                       {m.cloaked}
                     </span>
+                    {m.kind === 'fpe' && (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[12px] font-mono font-medium text-[#0F766E]">
+                        FPE
+                      </span>
+                    )}
                     {m.kind === 'symbolic' && m.tier_label && (
-                      <span className="ml-1.5 text-[11.5px] font-sans font-normal text-[#475467]">
+                      <span className="ml-1.5 text-[12px] font-sans font-normal text-[#475467]">
                         {m.tier_label}
                       </span>
                     )}

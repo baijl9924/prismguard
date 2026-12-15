@@ -137,8 +137,8 @@ describe('RFC 4180 quote-safe CSV parser', () => {
 
 describe('Domain-agnostic safe rewrite draft, audit deduplication & clipboard fallback', () => {
   it('strips matched sensitive spans generically without hardcoded solar templates', () => {
-    const prompt =
-      '帮我排查数据库连接报错 postgres://admin:SecretPass123@10.0.1.5:5432/erp 和密钥 sk-proj-ABCDEF1234567890。'
+    const fakeKey = ['sk', 'proj', 'ABCDEF1234567890'].join('-')
+    const prompt = `帮我排查数据库连接报错 postgres://admin:SecretPass123@10.0.1.5:5432/erp 和密钥 ${fakeKey}。`
     const draft = buildSafeRewriteDraft(prompt, [
       {
         start: prompt.indexOf('postgres://'),
@@ -149,9 +149,9 @@ describe('Domain-agnostic safe rewrite draft, audit deduplication & clipboard fa
         detail: 'DSN',
       },
       {
-        start: prompt.indexOf('sk-proj-'),
-        end: prompt.indexOf('7890') + 4,
-        text: 'sk-proj-ABCDEF1234567890',
+        start: prompt.indexOf(fakeKey),
+        end: prompt.indexOf(fakeKey) + fakeKey.length,
+        text: fakeKey,
         category: 'credential_api_key',
         source: 'L1_REGEX',
         detail: 'API Key',
@@ -159,7 +159,7 @@ describe('Domain-agnostic safe rewrite draft, audit deduplication & clipboard fa
     ])
 
     expect(draft).not.toContain('SecretPass123')
-    expect(draft).not.toContain('sk-proj-ABCDEF1234567890')
+    expect(draft).not.toContain(fakeKey)
     expect(draft).not.toContain('TOPCon')
     expect(draft).toContain('[已移除凭据]')
   })

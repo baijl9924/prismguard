@@ -98,7 +98,7 @@ export const TelemetryTabPanel = React.memo(function TelemetryTabPanel({
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5 mt-3 font-mono text-[11.5px] tabular-nums">
           {stageCards.map((st) => (
             <div key={st.label} className="bg-white border border-[#E4E7EC] rounded px-2 py-1.5">
-              <div className="font-sans text-[11px] text-[#475467] flex items-center gap-1">
+              <div className="font-sans text-[12px] text-[#475467] flex items-center gap-1">
                 <span className={`w-1.5 h-1.5 rounded-sm ${st.color} shrink-0`} />
                 {st.label}
               </div>
@@ -151,7 +151,47 @@ export const TelemetryTabPanel = React.memo(function TelemetryTabPanel({
             <span className="font-sans text-[#475467]">margin_cloak</span>
             <span className="text-[#111827] font-medium">{l2.margin_cloak.toFixed(3)}</span>
           </div>
+          {typeof l2.whitened_margin_block === 'number' && (
+            <div className="bg-white border border-[#E4E7EC] rounded px-2.5 py-2 flex items-center justify-between">
+              <span className="font-sans text-[#475467]">白化 margin_block</span>
+              <span className="text-[#1B4FD8] font-medium">
+                {l2.whitened_margin_block.toFixed(3)}
+              </span>
+            </div>
+          )}
+          {typeof l2.whitened_margin_cloak === 'number' && (
+            <div className="bg-white border border-[#E4E7EC] rounded px-2.5 py-2 flex items-center justify-between">
+              <span className="font-sans text-[#475467]">白化 margin_cloak</span>
+              <span className="text-[#1B4FD8] font-medium">
+                {l2.whitened_margin_cloak.toFixed(3)}
+              </span>
+            </div>
+          )}
         </div>
+
+        {Array.isArray(l2.conformal_prediction_set) && l2.conformal_prediction_set.length > 0 && (
+          <div
+            data-testid="telemetry-conformal-set"
+            className="bg-white border border-[#BFDBFE] rounded-md px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px]"
+          >
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-[#111827]">Split Conformal 预测集 C(x)</span>
+              <span className="font-mono font-semibold text-[#1B4FD8]">
+                [{l2.conformal_prediction_set.join(', ')}]
+              </span>
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[#475467] tabular-nums">
+              {typeof l2.conformal_alpha === 'number' && (
+                <span>α={l2.conformal_alpha.toFixed(3)}</span>
+              )}
+              {l2.conformal_abstained && (
+                <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-sans font-medium">
+                  歧义弃权 → 骨架仲裁
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         {(l2.top_matched_prototype || l2.top_public_match) && (
           <div className="bg-white border border-[#E4E7EC] rounded-md p-3 space-y-1.5 text-[12px]">

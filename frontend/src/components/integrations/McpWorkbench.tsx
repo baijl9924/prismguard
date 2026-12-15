@@ -294,10 +294,12 @@ export function McpWorkbench({ onMetaChange }: Props) {
 
   const runLocalRestore = useCallback(async () => {
     if (!mcpLastSession || !mcpLastCloaked) return
-    const payload = {
+    const payload: { session_id: string; text: string; restore_token?: string } = {
       session_id: mcpLastSession,
-      restore_token: mcpLastToken,
       text: mcpLastCloaked,
+    }
+    if (mcpLastToken) {
+      payload.restore_token = mcpLastToken
     }
     setMcpLoading(true)
     setMcpEndpointLabel('Local Trusted Restore → POST /api/v1/restore')
@@ -449,7 +451,7 @@ export function McpWorkbench({ onMetaChange }: Props) {
             <span>
               保形因子{' '}
               <strong className="font-mono tabular-nums text-[#111827]">
-                ×{parsedView.scaleFactor}
+                ×{parsedView.scaleFactor.toFixed(4)}
               </strong>
             </span>
           )}
@@ -479,7 +481,7 @@ export function McpWorkbench({ onMetaChange }: Props) {
         <div className="flex flex-col gap-3 flex-1 min-h-0">
           <div className="px-3 py-2 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[5px] flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#D0D5DD] font-mono text-[11px] font-semibold text-[#1B4FD8] shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#D0D5DD] font-mono text-[12px] font-semibold text-[#1B4FD8] shrink-0">
                 {mcpMeta?.action || 'MCP Ready'}
               </span>
               <span className="text-[#475467] truncate">{mcpEndpointLabel}</span>
@@ -496,7 +498,7 @@ export function McpWorkbench({ onMetaChange }: Props) {
           <div className="flex flex-col flex-1 min-h-[240px] border border-[#E4E7EC] rounded-[5px] overflow-hidden">
             <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] text-[12px] font-medium text-[#475467] flex items-center justify-between gap-2">
               <span className="truncate">结构化工具载荷（脱敏商用视图）</span>
-              <span className="font-mono text-[11px] text-[#0F766E] shrink-0">Structured View</span>
+              <span className="font-mono text-[12px] text-[#0F766E] shrink-0">Structured View</span>
             </div>
             <div data-testid="mcp-response-pre" className="flex-1 p-3.5 bg-white overflow-auto">
               {parsedView?.kind === 'tools' && parsedView.tools ? (
@@ -514,7 +516,7 @@ export function McpWorkbench({ onMetaChange }: Props) {
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono font-semibold text-[#1B4FD8]">{tool.name}</span>
                           {zh && (
-                            <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] text-[10.5px] font-medium text-[#344054] shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] text-[12px] font-medium text-[#344054] shrink-0">
                               {zh.badge}
                             </span>
                           )}
@@ -581,24 +583,24 @@ export function McpWorkbench({ onMetaChange }: Props) {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px] font-mono">
                     <div className="p-2 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px]">
-                      <span className="text-[#667085] text-[11px] block">会话 ID</span>
+                      <span className="text-[#667085] text-[12px] block">会话 ID</span>
                       <span className="text-[#111827] break-all">
                         {parsedView.sessionId ?? '—'}
                       </span>
                     </div>
                     <div className="p-2 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px]">
-                      <span className="text-[#667085] text-[11px] block">保形策略 / 量级</span>
+                      <span className="text-[#667085] text-[12px] block">保形策略 / 量级</span>
                       <span data-testid="mcp-effective-profile" className="text-[#111827]">
                         {parsedView.effectiveProfile ?? '—'}
                         {typeof parsedView.scaleFactor === 'number'
-                          ? ` · ×${parsedView.scaleFactor}`
+                          ? ` · ×${parsedView.scaleFactor.toFixed(4)}`
                           : parsedView.magnitudeTier
                             ? ` · ${parsedView.magnitudeTier}`
                             : ' · 因子密存本地'}
                       </span>
                     </div>
                     <div className="p-2 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px]">
-                      <span className="text-[#667085] text-[11px] block">脱敏映射数</span>
+                      <span className="text-[#667085] text-[12px] block">脱敏映射数</span>
                       <span className="text-[#0F766E] font-semibold">
                         {parsedView.mappingCount ?? '—'} 项
                       </span>
@@ -618,16 +620,16 @@ export function McpWorkbench({ onMetaChange }: Props) {
                     </div>
                     <div className="flex items-center gap-1.5">
                       {parsedView.riskCategory && (
-                        <span className="px-1.5 py-0.5 rounded bg-white border border-[#FECACA] font-mono text-[11px] text-[#991B1B]">
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-[#FECACA] font-mono text-[12px] text-[#991B1B]">
                           {parsedView.riskCategory}
                         </span>
                       )}
                       {parsedView.errorCode !== undefined && (
-                        <span className="px-1.5 py-0.5 rounded bg-white border border-[#FECACA] font-mono text-[11px] text-[#C81E1E]">
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-[#FECACA] font-mono text-[12px] text-[#C81E1E]">
                           code {parsedView.errorCode}
                         </span>
                       )}
-                      <span className="px-1.5 py-0.5 rounded bg-[#C81E1E] text-white font-mono text-[11px] font-semibold">
+                      <span className="px-1.5 py-0.5 rounded bg-[#C81E1E] text-white font-mono text-[12px] font-semibold">
                         {parsedView.action || 'BLOCK'}
                       </span>
                     </div>
@@ -649,7 +651,7 @@ export function McpWorkbench({ onMetaChange }: Props) {
           <div className="flex flex-col min-h-[260px] border border-[#E4E7EC] rounded-[5px] overflow-hidden">
             <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] text-[12px] font-medium text-[#475467] flex items-center justify-between gap-2">
               <span className="truncate">{mcpEndpointLabel}</span>
-              <span className="font-mono text-[11px] shrink-0">{mcpMeta?.action ?? ''}</span>
+              <span className="font-mono text-[12px] shrink-0">{mcpMeta?.action ?? ''}</span>
             </div>
             <pre className="flex-1 p-3 text-[12px] font-mono leading-relaxed text-[#111827] bg-white overflow-auto whitespace-pre-wrap break-all">
               {mcpRequestText}
@@ -661,7 +663,7 @@ export function McpWorkbench({ onMetaChange }: Props) {
               <button
                 type="button"
                 onClick={() => setMcpViewMode('parsed')}
-                className="px-2 py-0.5 rounded bg-[#EFF4FF] text-[#1B4FD8] text-[11px] font-medium shrink-0"
+                className="px-2 py-0.5 rounded bg-[#EFF4FF] text-[#1B4FD8] text-[12px] font-medium shrink-0"
               >
                 返回结构化视图
               </button>

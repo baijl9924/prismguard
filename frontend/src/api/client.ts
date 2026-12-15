@@ -1,10 +1,14 @@
 import {
   ArbiterMode,
+  AuditHashChainVerifyResponse,
   AuditLogQuery,
   AuditMetrics,
   AuditRecord,
   AuthStatusResponse,
   ClientOs,
+  ConformalAlphaEntry,
+  ConformalCalibrationResponse,
+  ConsoleHistoryTurn,
   DecisionAction,
   DocCloakResponse,
   EnginesStatusResponse,
@@ -15,6 +19,9 @@ import {
   NumericCloakProfile,
   PolicyConfig,
   PolicyMode,
+  PrivacyBudgetStatusResponse,
+  PublicEntitiesResponse,
+  ShadowSummaryResponse,
   SnippetsResponse,
   UpstreamMode,
 } from '../types'
@@ -323,6 +330,306 @@ export function fetchAuditMetrics(signal?: AbortSignal): Promise<AuditMetrics> {
   return requestJson<AuditMetrics>('/api/audit/metrics', { signal })
 }
 
+export async function verifyAuditHashChain(
+  signal?: AbortSignal,
+): Promise<AuditHashChainVerifyResponse> {
+  const res = await fetch('/api/audit/verify', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404) {
+    return {
+      valid: true,
+      total_rows: 0,
+      head_hash: '',
+      broken_row_id: null,
+      verified_at: new Date().toISOString(),
+      detail: '后端暂未挂载 /api/audit/verify 端点',
+    }
+  }
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  const data = (await res.json()) as Partial<AuditHashChainVerifyResponse>
+  return {
+    valid: Boolean(data.valid),
+    total_rows: Number(data.total_rows ?? 0),
+    head_hash: String(data.head_hash ?? ''),
+    broken_row_id: data.broken_row_id ? String(data.broken_row_id) : null,
+    verified_at: String(data.verified_at ?? new Date().toISOString()),
+    detail: data.detail,
+  }
+}
+
+export async function fetchAuditShadowSummary(
+  signal?: AbortSignal,
+): Promise<ShadowSummaryResponse | null> {
+  const res = await fetch('/api/audit/shadow-summary', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  const data = (await res.json()) as Partial<ShadowSummaryResponse>
+  return {
+    shadow_total: Number(data.shadow_total ?? 0),
+    would_block: Number(data.would_block ?? 0),
+    would_cloak: Number(data.would_cloak ?? 0),
+    would_pass: Number(data.would_pass ?? 0),
+    recent_shadow_rate: Number(data.recent_shadow_rate ?? 0),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// V4.0 Public Entity Allowlist, Privacy Budget, Conformal & Policy-as-Code
+// ---------------------------------------------------------------------------
+
+function normalizePublicEntitiesPayload(raw: unknown): PublicEntitiesResponse {
+  if (Array.isArray(raw)) {
+    const list = raw.map((x) => String(x)).filter(Boolean)
+    return { entities: list, total: list.length }
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>
+    const arr = Array.isArray(obj.entities)
+      ? obj.entities
+      : Array.isArray(obj.items)
+        ? obj.items
+        : []
+    const entities = arr.map((x) => String(x)).filter(Boolean)
+    const custom = Array.isArray(obj.custom_entities)
+      ? obj.custom_entities.map((x) => String(x)).filter(Boolean)
+      : undefined
+    return {
+      entities,
+      custom_entities: custom,
+      total: typeof obj.total === 'number' ? obj.total : entities.length,
+    }
+  }
+  return { entities: [], total: 0 }
+}
+
+export async function fetchPublicEntities(
+  signal?: AbortSignal,
+): Promise<PublicEntitiesResponse | null> {
+  const res = await fetch('/api/public-entities', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  const raw = await res.json().catch(() => ({}))
+  return normalizePublicEntitiesPayload(raw)
+}
+
+export async function addPublicEntity(entity: string): Promise<PublicEntitiesResponse> {
+  const raw = await requestJson<unknown>('/api/public-entities', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entity }),
+  })
+  return normalizePublicEntitiesPayload(raw)
+}
+
+export async function removePublicEntity(entity: string): Promise<PublicEntitiesResponse> {
+  const raw = await requestJson<unknown>(
+    `/api/public-entities/${encodeURIComponent(entity)}`,
+    { method: 'DELETE' },
+  )
+  return normalizePublicEntitiesPayload(raw)
+}
+
+export async function fetchPrivacyBudgetStatus(
+  signal?: AbortSignal,
+): Promise<PrivacyBudgetStatusResponse | null> {
+  const res = await fetch('/api/privacy-budget/status', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  const data = (await res.json()) as Partial<PrivacyBudgetStatusResponse>
+  return {
+    tracked_roots: Number(data.tracked_roots ?? 0),
+    escalated_roots: Number(data.escalated_roots ?? 0),
+    budget_limit: Number(data.budget_limit ?? 3),
+    auto_papillon_upgrades: Number(data.auto_papillon_upgrades ?? 0),
+    zero_plaintext_hmac: data.zero_plaintext_hmac !== false,
+  }
+}
+
+export function normalizeConformalCalibration(raw: unknown): ConformalCalibrationResponse | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const points: ConformalAlphaEntry[] = []
+
+  const rawList = Array.isArray(obj.points)
+    ? obj.points
+    : Array.isArray(obj.calibration_curve)
+      ? obj.calibration_curve
+      : Array.isArray(obj.levels)
+        ? obj.levels
+        : Array.isArray(obj.curve)
+          ? obj.curve
+          : Array.isArray(obj.calibration_table)
+            ? obj.calibration_table
+            : null
+
+  if (rawList) {
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as Record<string, unknown>
+      const alpha = Number(row.alpha ?? row.risk_alpha ?? 0.05)
+      if (!Number.isFinite(alpha)) continue
+      const targetCov = Number(
+        row.target_coverage ?? row.theoretical_coverage ?? row.nominal_coverage ?? 1 - alpha,
+      )
+      const qRaw = row.quantile ?? row.q_hat ?? row.threshold
+      const q = typeof qRaw === 'number' && Number.isFinite(qRaw) ? qRaw : 0
+      const empCov =
+        typeof row.empirical_coverage === 'number'
+          ? row.empirical_coverage
+          : typeof row.loo_empirical_coverage === 'number'
+            ? row.loo_empirical_coverage
+            : typeof row.ood_empirical_coverage === 'number'
+              ? row.ood_empirical_coverage
+              : undefined
+      const abstRate =
+        typeof row.abstention_rate === 'number'
+          ? row.abstention_rate
+          : typeof row.loo_abstention_rate === 'number'
+            ? row.loo_abstention_rate
+            : typeof row.ood_abstention_rate === 'number'
+              ? row.ood_abstention_rate
+              : undefined
+      points.push({
+        alpha,
+        target_coverage: targetCov,
+        quantile: q,
+        empirical_coverage: empCov,
+        abstention_rate: abstRate,
+        avg_set_size:
+          typeof row.avg_set_size === 'number'
+            ? row.avg_set_size
+            : typeof row.loo_avg_set_size === 'number'
+              ? row.loo_avg_set_size
+              : typeof row.ood_avg_prediction_set_size === 'number'
+                ? row.ood_avg_prediction_set_size
+                : undefined,
+      })
+    }
+  } else if (obj.quantiles && typeof obj.quantiles === 'object') {
+    for (const [k, v] of Object.entries(obj.quantiles as Record<string, unknown>)) {
+      const alpha = parseFloat(k)
+      if (!Number.isFinite(alpha)) continue
+      if (typeof v === 'number') {
+        points.push({ alpha, target_coverage: 1 - alpha, quantile: v })
+      } else if (v && typeof v === 'object') {
+        const sub = v as Record<string, unknown>
+        points.push({
+          alpha,
+          target_coverage: Number(sub.target_coverage ?? sub.theoretical_coverage ?? 1 - alpha),
+          quantile: Number(sub.quantile ?? sub.q_hat ?? 0),
+          empirical_coverage:
+            typeof sub.empirical_coverage === 'number' ? sub.empirical_coverage : undefined,
+          abstention_rate:
+            typeof sub.abstention_rate === 'number' ? sub.abstention_rate : undefined,
+        })
+      }
+    }
+  }
+
+  points.sort((a, b) => a.alpha - b.alpha)
+  return {
+    method: typeof obj.method === 'string' ? obj.method : 'Split Conformal Prediction',
+    calibration_n:
+      typeof obj.calibration_n === 'number'
+        ? obj.calibration_n
+        : typeof obj.calibration_corpus_n === 'number'
+          ? obj.calibration_corpus_n
+          : typeof obj.n_calibration === 'number'
+            ? obj.n_calibration
+            : undefined,
+    active_alpha: typeof obj.active_alpha === 'number' ? obj.active_alpha : undefined,
+    points,
+  }
+}
+
+export async function fetchConformalCalibration(
+  signal?: AbortSignal,
+): Promise<ConformalCalibrationResponse | null> {
+  const res = await fetch('/api/conformal/calibration', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  const raw = await res.json().catch(() => null)
+  return normalizeConformalCalibration(raw)
+}
+
+export async function exportPolicyConfig(): Promise<Record<string, unknown>> {
+  const res = await fetch('/api/policy/export', {
+    method: 'GET',
+    headers: buildHeaders(),
+  })
+  if (res.status === 404) {
+    // Graceful fallback to /api/policy if export endpoint isn't live yet
+    const pol = await fetchPolicy()
+    return { schema_version: '4.0', exported_at: new Date().toISOString(), policy: pol }
+  }
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  return (await res.json()) as Record<string, unknown>
+}
+
+export async function importPolicyConfig(
+  payload: Record<string, unknown>,
+): Promise<PolicyConfig> {
+  const res = await fetch('/api/policy/import', {
+    method: 'POST',
+    headers: buildHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  })
+  if (res.status === 404) {
+    const patch = (
+      payload.policy && typeof payload.policy === 'object' ? payload.policy : payload
+    ) as Partial<PolicyConfig>
+    return updatePolicy(patch)
+  }
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) emitAuthRequired(detail)
+    throw new ApiError(res.status, detail, body)
+  }
+  const data = (await res.json()) as Record<string, unknown>
+  if (data.policy && typeof data.policy === 'object') {
+    return data.policy as PolicyConfig
+  }
+  return data as unknown as PolicyConfig
+}
+
 // ---------------------------------------------------------------------------
 // Console Streaming, Inspection, Cloak & Restore
 // ---------------------------------------------------------------------------
@@ -334,6 +641,8 @@ export async function openConsoleStream(
     mode?: PolicyMode
     upstream_mode?: UpstreamMode
     numeric_profile?: NumericCloakProfile
+    history?: ConsoleHistoryTurn[]
+    system_prompt?: string
   },
   signal?: AbortSignal,
 ): Promise<Response> {

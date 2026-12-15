@@ -23,6 +23,7 @@ import sqlite3
 import struct
 import time
 import urllib.parse
+import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -986,19 +987,25 @@ def test_v34_openai_tools_forwarding_and_tool_calls_restoration_sync_and_stream(
     old_url = settings.policy.upstream_base_url
     old_mode = settings.policy.upstream_mode
     old_key = settings.upstream_api_key
+    old_budget = settings.policy.cross_session_budget_limit
     with TestClient(app) as client:
         rt = get_runtime()
         old_client = rt.upstream._client
         try:
-            settings.policy.upstream_base_url = "https://api.openai.com/v1"
-            settings.policy.upstream_mode = "live"
+            settings.update_policy(
+                {
+                    "upstream_base_url": "https://api.openai.com/v1",
+                    "upstream_mode": "live",
+                    "cross_session_budget_limit": 0,
+                }
+            )
             settings.upstream_api_key = "test-openai-mock-key"
             rt.upstream._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_handler))
 
             # 1. Non-streaming OpenAI tool call
             r_sync = client.post(
                 "/v1/chat/completions",
-                headers={"x-prismguard-session": "oai_tools_sync_v34"},
+                headers={"x-prismguard-session": f"oai_tools_sync_v34_{uuid.uuid4().hex[:8]}"},
                 json={
                     "model": "gpt-4o",
                     "stream": False,
@@ -1034,7 +1041,7 @@ def test_v34_openai_tools_forwarding_and_tool_calls_restoration_sync_and_stream(
             # 2. Streaming OpenAI tool call
             r_stream = client.post(
                 "/v1/chat/completions",
-                headers={"x-prismguard-session": "oai_tools_stream_v34"},
+                headers={"x-prismguard-session": f"oai_tools_stream_v34_{uuid.uuid4().hex[:8]}"},
                 json={
                     "model": "gpt-4o",
                     "stream": True,
@@ -1070,8 +1077,13 @@ def test_v34_openai_tools_forwarding_and_tool_calls_restoration_sync_and_stream(
             assert "100" in streamed_args and "亿元" in streamed_args, f"Streamed tool_calls revenue not restored: {streamed_args}"
         finally:
             rt.upstream._client = old_client
-            settings.policy.upstream_base_url = old_url
-            settings.policy.upstream_mode = old_mode
+            settings.update_policy(
+                {
+                    "upstream_base_url": old_url,
+                    "upstream_mode": old_mode,
+                    "cross_session_budget_limit": old_budget,
+                }
+            )
             settings.upstream_api_key = old_key
 
 
@@ -1208,19 +1220,25 @@ def test_v34_anthropic_messages_tools_translation_and_tool_use_emission():
     old_url = settings.policy.upstream_base_url
     old_mode = settings.policy.upstream_mode
     old_key = settings.upstream_api_key
+    old_budget = settings.policy.cross_session_budget_limit
     with TestClient(app) as client:
         rt = get_runtime()
         old_client = rt.upstream._client
         try:
-            settings.policy.upstream_base_url = "https://api.openai.com/v1"
-            settings.policy.upstream_mode = "live"
+            settings.update_policy(
+                {
+                    "upstream_base_url": "https://api.openai.com/v1",
+                    "upstream_mode": "live",
+                    "cross_session_budget_limit": 0,
+                }
+            )
             settings.upstream_api_key = "test-anth-mock-key"
             rt.upstream._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_handler))
 
             # 1. Non-streaming Anthropic /v1/messages
             r_sync = client.post(
                 "/v1/messages",
-                headers={"x-prismguard-session": "anth_tools_sync_v34"},
+                headers={"x-prismguard-session": f"anth_tools_sync_v34_{uuid.uuid4().hex[:8]}"},
                 json={
                     "model": "claude-sonnet-4-5",
                     "max_tokens": 512,
@@ -1255,7 +1273,7 @@ def test_v34_anthropic_messages_tools_translation_and_tool_use_emission():
             # 2. Streaming Anthropic /v1/messages
             r_stream = client.post(
                 "/v1/messages",
-                headers={"x-prismguard-session": "anth_tools_stream_v34"},
+                headers={"x-prismguard-session": f"anth_tools_stream_v34_{uuid.uuid4().hex[:8]}"},
                 json={
                     "model": "claude-sonnet-4-5",
                     "max_tokens": 512,
@@ -1288,8 +1306,13 @@ def test_v34_anthropic_messages_tools_translation_and_tool_use_emission():
             assert "100" in joined_input, f"Anthropic streamed tool_use input did not restore amount: {joined_input}"
         finally:
             rt.upstream._client = old_client
-            settings.policy.upstream_base_url = old_url
-            settings.policy.upstream_mode = old_mode
+            settings.update_policy(
+                {
+                    "upstream_base_url": old_url,
+                    "upstream_mode": old_mode,
+                    "cross_session_budget_limit": old_budget,
+                }
+            )
             settings.upstream_api_key = old_key
 
 

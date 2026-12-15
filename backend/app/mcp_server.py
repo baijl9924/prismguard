@@ -75,8 +75,20 @@ DENIED_SUBSTRINGS = (
     "shadow",
     "token.json",
     "auth.json",
+    "api_key",
+    "apikey",
+    "kubeconfig",
+    "docker-compose",
+    "dotenv",
+    "netrc",
+    "pgpass",
+    "oauth",
+    "jwt",
+    "cert",
+    "tfvars",
 )
 DENIED_MULTI_SUFFIXES = {".bak", ".old", ".orig", ".swp", ".tmp", ".pem", ".key", ".p12", ".pfx", ".env", ".db", ".sqlite", ".sqlite3"}
+_UNIFIED_SAFE_FILE_ERROR = "L0硬锁阻断：目标路径不可访问、命中安全策略白名单/黑名单限制或超出安全上限，外发 0 字节"
 
 
 MCP_TOOLS: list[dict[str, Any]] = [
@@ -164,8 +176,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
         "description": (
             "End-to-end zero-leak LLM call: inspect prompt & system_prompt -> block recipes/keys -> "
             "conformally cloak -> call upstream LLM -> returns conformally cloaked answer plus session_id "
-            "& restore_token for local restoration via POST /api/v1/restore (set PRISM_MCP_ALLOW_SAFE_ASK_RESTORE=true "
-            "only in strictly local harnesses to restore inside MCP output)."
+            "for local restoration via POST /api/v1/restore (restore_token is omitted from MCP output by default; "
+            "set PRISM_MCP_ALLOW_SAFE_ASK_RESTORE=true only in strictly local harnesses to restore inside MCP output)."
         ),
         "inputSchema": {
             "type": "object",
@@ -202,16 +214,16 @@ MCP_RESOURCES: list[dict[str, Any]] = [
 
 
 def _safe_open_and_read_file(raw_path: str) -> tuple[str | None, str, str]:
-    """TOCTOU-resistant safe workspace reader.
+    """TOCTOU-resistant safe workspace reader with unified non-oracle denial messages.
     Returns (file_name, content, error_message). On error, file_name is None.
     """
     if not raw_path or "\x00" in raw_path:
-        return None, "", "非法文件路径"
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
     raw = Path(raw_path)
     # Reject explicit hidden segments in raw input immediately
     if any(part.startswith(".") and part not in {".", ".."} for part in raw.parts):
-        return None, "", "L0硬锁阻断：禁止通过 MCP 读取隐藏文件或隐藏目录（如 .env / .git / .ssh / .npmrc），外发 0 字节"
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
     candidates: list[Path] = [raw] if raw.is_absolute() else [root / raw for root in settings.mcp_allowed_roots]
 
@@ -234,26 +246,22 @@ def _safe_open_and_read_file(raw_path: str) -> tuple[str | None, str, str]:
             break
 
     if resolved is None or matched_root is None:
-        return None, "", "路径越权拦截：仅允许读取授权工作区目录内已存在的普通文本文件（禁止路径穿越与符号链接逃逸）"
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
     # Reject any hidden dot-segment in canonical path relative to root (e.g. symlink target inside .git)
     rel_parts = resolved.relative_to(matched_root).parts
     if any(part.startswith(".") for part in rel_parts):
-        return None, "", f"L0硬锁阻断：禁止读取隐藏路径或敏感目录文件（{resolved.name}），外发 0 字节"
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
-    # V3.5 P0 Fix: Check DENIED_SUBSTRINGS across ALL relative path segments (including parent dir names like secrets/config.yaml!)
+    # Check DENIED_SUBSTRINGS across ALL relative path segments (including parent dir names)
     if any(sub in seg.lower() for seg in rel_parts for sub in DENIED_SUBSTRINGS):
-        return (
-            None,
-            "",
-            f"L0硬锁阻断：路径或父目录命中敏感词黑名单（{resolved.name}），禁止读取，外发 0 字节",
-        )
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
-    # Block internal gateway state directory (KB / audit SQLite / vaults DB) and gateway source code (P2-1)
+    # Block internal gateway state directory (KB / audit SQLite / vaults DB) and gateway source code
     for blocked_dir in (DATA_DIR.resolve(), (REPO_ROOT / "backend" / "app").resolve()):
         try:
             resolved.relative_to(blocked_dir)
-            return None, "", "L0硬锁阻断：禁止通过 MCP 读取网关内部状态、词库或安全内核源码目录，外发 0 字节"
+            return None, "", _UNIFIED_SAFE_FILE_ERROR
         except ValueError:
             pass
 
@@ -264,25 +272,21 @@ def _safe_open_and_read_file(raw_path: str) -> tuple[str | None, str, str]:
         or any(sfx in DENIED_MULTI_SUFFIXES for sfx in suffixes_lower)
         or resolved.suffix.lower() not in ALLOWED_SAFE_EXTENSIONS
     ):
-        return (
-            None,
-            "",
-            f"L0硬锁阻断：文件类型或命名不在安全文本白名单内（{resolved.name}），禁止读取，外发 0 字节",
-        )
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
-    # Atomic open (O_NOFOLLOW where supported) + fstat + bounded read (eliminates TOCTOU & OOM)
+    # Atomic open (O_NOFOLLOW where supported) + fstat + bounded read (eliminates TOCTOU, OOM, and size oracles)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(str(resolved), flags)
     except OSError:
-        return None, "", "无法安全打开目标文件（拒绝符号链接或无权访问）"
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            return None, "", "目标路径不是普通文件"
+            return None, "", _UNIFIED_SAFE_FILE_ERROR
         if st.st_size > MAX_SAFE_FILE_BYTES:
-            return None, "", f"文件过大触发 Fail-Closed 保护（{st.st_size} 字节 > {MAX_SAFE_FILE_BYTES} 字节安全上限）"
+            return None, "", _UNIFIED_SAFE_FILE_ERROR
         chunks: list[bytes] = []
         total = 0
         while total <= MAX_SAFE_FILE_BYTES:
@@ -292,13 +296,13 @@ def _safe_open_and_read_file(raw_path: str) -> tuple[str | None, str, str]:
             chunks.append(chunk)
             total += len(chunk)
         if total > MAX_SAFE_FILE_BYTES:
-            return None, "", f"文件读取超限触发 Fail-Closed 保护（>{MAX_SAFE_FILE_BYTES} 字节）"
+            return None, "", _UNIFIED_SAFE_FILE_ERROR
         raw_bytes = b"".join(chunks)
     finally:
         os.close(fd)
 
     if b"\x00" in raw_bytes:
-        return None, "", "检测到二进制文件，拒绝未经清洗读取"
+        return None, "", _UNIFIED_SAFE_FILE_ERROR
 
     return resolved.name, raw_bytes.decode("utf-8", errors="replace"), ""
 
@@ -386,7 +390,7 @@ class PrismMCPDispatcher:
             uri = params.get("uri")
             if not isinstance(uri, str) or not uri.strip():
                 return _jsonrpc_error(req_id, -32602, "Invalid params: missing string 'uri'")
-            return await self._handle_resource_read(req_id, uri)
+            return await self._handle_resource_read(req_id, uri, request=request)
 
         if method == "tools/call":
             tool_name = params.get("name")
@@ -399,7 +403,10 @@ class PrismMCPDispatcher:
 
         return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
-    async def _handle_resource_read(self, req_id: Any, uri: str) -> dict[str, Any]:
+    async def _handle_resource_read(self, req_id: Any, uri: str, *, request: Any = None) -> dict[str, Any]:
+        from app.routes.proxy_helpers import resolve_tenant_id
+        from app.routes.security import is_valid_admin_token
+
         if uri == "prismguard://policy":
             pol = settings.get_policy_snapshot()
             kb_entries = len(await asyncio.to_thread(self.rt.kb.list_entries))
@@ -420,8 +427,24 @@ class PrismMCPDispatcher:
                 },
             }
         if uri == "prismguard://audit/recent":
-            logs = await asyncio.to_thread(self.rt.audit.list_logs, 20)
-            # P0-2 Strict zero-content & zero-session-harvesting telemetry:
+            # V4.0 Multi-tenant audit scoping: when PRISM_CLIENT_KEYS is enabled, scope to caller tenant or require admin
+            multi_tenant = bool(getattr(settings, "client_keys", []) or [])
+            tenant_prefix: str | None = None
+            if multi_tenant and not is_valid_admin_token(request):
+                tenant_id, _ = resolve_tenant_id(request)
+                if not tenant_id:
+                    return _jsonrpc_error(
+                        req_id,
+                        -32001,
+                        "Admin token or tenant client key required to read prismguard://audit/recent in multi-tenant mode",
+                    )
+                tenant_prefix = f"{tenant_id}:"
+
+            fetch_limit = 200 if tenant_prefix else 20
+            logs = await asyncio.to_thread(self.rt.audit.list_logs, fetch_limit)
+            if tenant_prefix:
+                logs = [r for r in logs if str(r.session_id).startswith(tenant_prefix)][:20]
+            # Strict zero-content & zero-session-harvesting telemetry:
             # NEVER expose prompt_preview, cloaked_preview, OR raw session_id across sessions!
             safe_logs = [
                 {
@@ -601,7 +624,7 @@ class PrismMCPDispatcher:
                     "result": _ok_tool_result({"error": "cross_channel_session_blocked", "message": str(exc)}, is_error=True),
                 }
             cloak_res = await asyncio.to_thread(
-                self.rt.scaler.cloak_text, text, l1_out, vault, numeric_profile=eff_np
+                self.rt.scaler.cloak_text, text, l1_out, vault, numeric_profile=eff_np, policy=pol
             )
             # Fail-Closed invariant: NEVER claim CLOAK while sending unmasked plaintext (0 mappings)!
             if len(cloak_res.mappings) == 0:
@@ -641,10 +664,10 @@ class PrismMCPDispatcher:
                 "effective_numeric_profile": cloak_res.effective_profile,
                 "magnitude_tier": cloak_res.magnitude_tier,
                 "latency_ms": res.latency.model_dump(),
-                "note": "Raw values stay strictly in local SQLite WAL SessionVault. Use local POST /api/v1/restore with session_id + restore_token to restore without exposing secrets to cloud MCP hosts.",
+                "note": "Raw values stay strictly in local SQLite WAL SessionVault. Restore locally via POST /api/v1/restore with session_id (authenticated via tenant client key or local admin); restore_token is omitted from MCP tool output to prevent cloud LLM leakage.",
             }
-            # P0 restore_token theft defense: emit restore_token ONLY when Vault is newly created!
-            if is_new:
+            # V4.0 Zero-Token-Leak Default: NEVER leak restore_token into untrusted cloud LLM contexts unless explicitly opted in!
+            if is_new and settings.mcp_emit_restore_token:
                 cloak_out["restore_token"] = vault.restore_token
             return {
                 "jsonrpc": "2.0",
@@ -780,7 +803,7 @@ class PrismMCPDispatcher:
                         "result": _ok_tool_result({"error": "cross_channel_session_blocked", "message": str(exc)}, is_error=True),
                     }
                 cloak_res = await asyncio.to_thread(
-                    self.rt.scaler.cloak_text, content, l1_out, vault, numeric_profile=eff_np
+                    self.rt.scaler.cloak_text, content, l1_out, vault, numeric_profile=eff_np, policy=pol
                 )
                 if len(cloak_res.mappings) == 0:
                     res.action = "BLOCK"
@@ -816,9 +839,9 @@ class PrismMCPDispatcher:
                     "effective_numeric_profile": cloak_res.effective_profile,
                     "magnitude_tier": cloak_res.magnitude_tier,
                     "latency_ms": res.latency.model_dump(),
-                    "note": "File content conformally cloaked locally. Raw values stay strictly in local vault.",
+                    "note": "File content conformally cloaked locally. Raw values stay strictly in local vault; restore locally via POST /api/v1/restore with tenant auth.",
                 }
-                if is_new:
+                if is_new and settings.mcp_emit_restore_token:
                     file_out["restore_token"] = vault.restore_token
                 return {
                     "jsonrpc": "2.0",
@@ -924,6 +947,7 @@ class PrismMCPDispatcher:
                         vault,
                         numeric_profile=eff_np,
                         append_delegation_brief=False,
+                        policy=pol,
                     )
                     if len(csys.mappings) == 0:
                         res.action = "BLOCK"
@@ -948,7 +972,7 @@ class PrismMCPDispatcher:
                     cloak_ms_total += csys.cloak_ms
                 if usr_res.action == "CLOAK":
                     cusr = await asyncio.to_thread(
-                        self.rt.scaler.cloak_text, prompt, l1_usr, vault, numeric_profile=eff_np
+                        self.rt.scaler.cloak_text, prompt, l1_usr, vault, numeric_profile=eff_np, policy=pol
                     )
                     if len(cusr.mappings) == 0:
                         res.action = "BLOCK"
@@ -1012,10 +1036,10 @@ class PrismMCPDispatcher:
                 "security_notice": (
                     "Restored locally (PRISM_MCP_ALLOW_SAFE_ASK_RESTORE=true). Do not forward externally."
                     if restored_in_mcp
-                    else "Answer stays conformally cloaked for MCP zero-leak safety. Restore locally via POST /api/v1/restore with session_id + restore_token."
+                    else "Answer stays conformally cloaked for MCP zero-leak safety. Restore locally via POST /api/v1/restore with session_id and local/tenant auth."
                 ),
             }
-            if vault_restore_token is not None:
+            if vault_restore_token is not None and settings.mcp_emit_restore_token:
                 payload_out["restore_token"] = vault_restore_token
             if eff_mode == "shadow":
                 payload_out["shadow_mode"] = True

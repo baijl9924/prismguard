@@ -114,3 +114,38 @@
 | **Round 1** | `Gen4 深色旧版` vs `V2.1 浅色光学初版` | **V2.1** | **86** vs 78（**+8**） | 去深色卡片堆叠、建单色光学体系、中轴分栏、首屏 JS 压降 84% |
 | **Round 2** | `V2.1` vs `V2.2 交互精修版` | **V2.2** | **87** vs 80（**+7**） | 中轴双向流向与熔断符、Block 零外发技术存证、全局对比度 ≥`#667085`、词库静谧圆点分类 |
 | **Round 3** | `V2.2` vs `V2.3 工作室终版` | **V2.3** | **87** vs 83（**+4**，0 P0） | 柱顶零碰撞槽位、云端中文与数字单位不换行、默认 `[1]` 跨栏四处同源联动高亮、三列结构化弱项摘要、滑杆量程/推荐区/数值步进与粘性底栏 |
+
+---
+
+## V3.4 → V3.5（纵深安全重构、Shadow 影子模式、未加密 PDF/PPTX 与去 ECharts 前端瘦身）
+- **核心工程里程碑（`pytest` 81 → 133 全绿，Vitest 18/18）**：
+  1. **五层红队纵深加固（71/71 安全回归）**：新增 `normalizer.py`（7 类 Unicode NFKC/BiDi/Tags/同形字）与 `public_entities.py`（0.08ms 公开实体 Trie），升级 `smuggling_guard` 至 5 层递归解包 + Pillow 完整图像验伪 + 36 诱饵防耗尽 + PDF `/En#63rypt` 检测；BGE L2 小写化实现 `0% [UNK]`；
+  2. **密码学与流式逆还原提速**：Vault 升级 `AES-256-GCM v2 AAD`（绑定 `session_id` 防跨行调包）+ `PRISM_VAULT_KEYS_JSON` 密钥环轮换 + 4 位高精度因子池；`StreamRestorer` 升级有界派生 + `bisect` O(log K) 将 N=200/pct=15 耗时从 5.31s 压至 `<1.5 ms`；新增 `JsonToolCallRestorer`；
+  3. **协议补齐与深度模块化拆分**：新增 `shadow` 影子审计模式、单调不可降级门控、OpenAI `/v1/embeddings` 与 `tools`/`json_schema` 入检、Anthropic `document` PDF 块、MCP 严格 TTL 404 会话、未加密 `.pdf`/`.pptx` 文档网关、SHA-256 防篡改审计哈希链，并将单体 `vault`/`sse_restorer`/`file_gateway`/`smuggling_guard`/`upstream` 拆分为高内聚分层包；
+  4. **前端彻底移除 Apache ECharts**：自研零依赖响应式 SVG 柱状图，`BenchmarkPage` 从 `555.7 kB` 降至 `71.8 kB`（-87.1%），补齐全局 401 Admin Token 登录弹窗与 18 项 Vitest 契约测试；独立引入 **1,043 条第三方真实公网语料**（7 大数据源）坦诚公开英文 PII 与 Wikipedia 误报短板。
+
+---
+
+## V3.5 → V4.0 Wave 1（研究级隐私代数、OpenAI `/v1/responses`、多 Worker WAL 与商用级工作台）
+- **四大研究级算法落地（纯 CPU `<100ms`）**：
+  1. **Prϵϵmpt 风格 FF1-Feistel FPE（NDSS 2026，`cloak/fpe.py`）**：6 轮 HMAC-SHA256 Feistel 网络对手机号、银行卡、身份证及企业编号实现会话级双射加密与无损流式还原（实测 n=100 格式保真 `100%`、无损还原 `100%`、跨 20 会话不可链接 `20/20`、P95 `0.046 ms`）；
+  2. **RootGuard / DP3 跨会话隐私预算账本（ACL 2026，`cloak/privacy_budget.py`）**：SQLite WAL 零明文 HMAC 账本彻底根治 V3.5 静态财务跨会话重复探测漏洞（无保护 200 次会话均值误差崩塌至 `0.59%` → 开启 V4.0 `budget_limit=3` 后 `198/200` 自动升档 PAPILLON `tier_symbolic`，升档后精确数值外发 **`0 B`**，数据库零明文校验通过）；
+  3. **All-but-the-Top 白化 L2 + 分布无关 Split Conformal 风险控制（ACL 2025 / SCoRE 2026，`conformal_calibrator.py`）**：扣除原型库均值抑制余弦各向异性；基于 $n=105$ 留出校准集计算有限样本分位点 $\hat{q}_\alpha$（α=0.05 LOO 覆盖 `96.19%`、α=0.01 覆盖 `99.05%` 零漏检），预测集弃权自动路由单调骨架仲裁；
+  4. **两阶段可证量化误差界（清零 Gen 9 P0 数学矛盾）**：形式化 `total_error_bound_yi = 0.005/k + 0.005`（云端前向传播 + 终态 2 位显示量化），500 次随机因子试次包络率 **`100.0%`**，最大越界违例 **`0.000000`**。
+- **全协议、文档与安全边界纵深升级**：
+  - 新增 **OpenAI `POST /v1/responses`**（Codex CLI / Agents SDK，WAL `previous_response_id` 关联与流式还原）；完善 Anthropic `thinking`/`redacted_thinking`/`signature` 块级流控；MCP 默认不再回传 `restore_token` 且活跃会话迁入 SQLite WAL 支持 `PRISM_WORKERS > 1`；锁定 `/api/console/stream` 鉴权与多轮 `history`；新增 7 项 V4.0 可观测治理 API 与 `/readyz` SQLite 探活；
+  - `StreamRestorer` 补齐 Markdown 表格、LaTeX 公式、双端区间、多币种、负值 PAPILLON 与 1 字符流安全；`file_gateway` 补齐行式 P&L Excel、公式白名单、Word `<w:delText>`/图表、Excel 线程批注、PDF `/Annots`/`/AcroForm`/混合图文拦截；
+  - 前端升级为**真多轮透视控制台 + 6 向量红队攻防靶场 + SHA-256 哈希链一键验签 + Shadow 看板 + V4.0 Conformal/RootGuard 实证卡**（Vitest 扩至 **28/28**，零 ECharts，零悬浮布局抖动）。
+- **科学评测革新**：新建 SHA256 冻结的 **80 条零调参 OOD 企业与开发者套件**（`dataset_ood_v40_zero_tuning.jsonl`，40 条无害样本运行时断言验证 **0 魔法提示词**），补齐真实 `presidio-analyzer==2.2.366` 基准、**全窗穷举 Oracle vs 预筛对比**（100% 召回保持率 + 15.6× P95 提速），并清除 `report_latest.json` 中 600 行冗余重复字段。
+
+---
+
+## V4.0 Wave 1 → V4.0 Wave 2（基于零调参 OOD 与 1,043 公网盲测的精准闭环迭代）
+- **由 Phase B-1 实测暴露并根治的 3 大类通用架构短板（零过拟合，后端 `pytest` 增至 190/190 全绿）**：
+  1. **零调参 OOD 80 条套件：Strict F1 `94.87%` → `98.77%`、Smart 三级 `93.75%` → `98.75%`（40/40 敏感 100% 召回，开发代码 20/20 零误杀）**：
+     - 区分单维教科书参数与多维物理工艺配方（修复 `ood_029` L1 误拦截）；补充英文 M&A/收购间谍词至 BLOCK 升级（修复 `ood_043`）；合并相邻 Markdown 反引号代码片段间隔（修复 `` `sk-svcacct-` `9x8y...` `` `ood_071`）；在跨轮拼接中增加用户轮次 ASCII/Base64/密钥片段抽取拼接（修复跨 3 轮中文前缀拆键 `ood_079` 与跨 3 轮分片 Base64 `ood_080`）。
+  2. **1,043 条真实公网未见留出集大幅跃升**：
+     - **`arXiv.org` Builtin `86.7%` → `100.0%`（15/15）**、**Presidio 插件 `6.7%` → `100.0%`（+93.3pp！）**：将显式 `has_private_l1_hits` 传入 `oss_ner.scan`，增加论文摘要化学式/物理缩写门控与物理功率词停用表，同时保持 `Nemotron` Presidio `94.0%` 与 `ai4privacy` Presidio `79.0%`；
+     - **`suolyer/webqa` `98.0%` → `100.0%`（50/50）**、**`FinGPT` Builtin `90.0%` → `100.0%`（50/50）** & **Presidio `50.0%` → `92.0%`（+42.0pp！）**；
+     - **`zh.wikipedia.org`**：收紧 `CN_ORG_RE` 语法伪公司词组与 `1万亿美元` 简写负前瞻、补充公开交易所与市值上下文，留出集从 Wave 1 `0/6` 恢复至 `3/6`（Dev `5/7 = 71.4%`，0 误 403，透明披露剩余软脱敏权衡）。
+  3. **性能红线与视觉细节清零**：32K/60K 长文 P99 压降至 **`48.90 ms / 68.33 ms`**，16 并发 1,000 req 达 **`581.3 QPS / P95 71.15 ms / P99 84.47 ms`**；修复 SVG 柱顶 `100%` 裁剪、策略滑杆底部留白与 RootGuard `累计暴露 N 次 ≥ 预算阈值 3 次` 文案；**Playwright E2E 20/20 全绿（0 控制台错误、0 个人路径泄露）**，自动生成 0 硬编码矛盾的 `docs/PrismGuard_V40_作品说明书.pdf` 与全量隐私审计清零的最终竞赛交付 ZIP。

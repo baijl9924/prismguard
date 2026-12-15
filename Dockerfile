@@ -18,7 +18,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PRISM_ROOT=/app \
     PRISM_HOST=0.0.0.0 \
-    PRISM_PORT=8080
+    PRISM_PORT=8080 \
+    PRISM_WORKERS=1
 
 WORKDIR /app
 
@@ -49,4 +50,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3)" || exit 1
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--timeout-graceful-shutdown", "30"]
+CMD ["sh", "-c", "set -- python -m uvicorn app.main:app --host \"${PRISM_HOST:-0.0.0.0}\" --port \"${PRISM_PORT:-8080}\" --timeout-graceful-shutdown 30; if [ -n \"${PRISM_TRUSTED_PROXIES:-}\" ]; then set -- \"$@\" --proxy-headers --forwarded-allow-ips \"${PRISM_TRUSTED_PROXIES}\"; fi; if [ \"${PRISM_WORKERS:-1}\" -gt 1 ] 2>/dev/null; then set -- \"$@\" --workers \"${PRISM_WORKERS}\"; fi; exec \"$@\""]

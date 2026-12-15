@@ -7,14 +7,17 @@ from app.routes.proxy_helpers.media_guard import (
     _count_multimodal_images,
     _count_multimodal_images_in_obj,
     _extract_document_block_text,
+    _extract_openai_file_bytes,
     _extract_pdf_text_safe,
     _is_binary_image_data,
     _is_encrypted_pdf_bytes,
     _is_pdf_document_source,
     _is_pure_base64_blob,
+    _is_scanned_or_image_only_pdf_bytes,
     _is_valid_binary_image_bytes,
     detect_encrypted_document_in_messages,
     detect_forged_image_in_messages,
+    extract_image_metadata_texts,
 )
 from app.routes.proxy_helpers.message_cloak import (
     _cloak_messages_with_inspected,
@@ -25,6 +28,8 @@ from app.routes.proxy_helpers.message_cloak import (
     _extract_last_user_content,
     _extract_message_inspect_segments,
     _extract_tools_and_schema_segments,
+    lookup_signed_thinking,
+    remember_signed_thinking,
 )
 from app.routes.proxy_helpers.session_restore import (
     VALID_NUMERIC_PROFILES,
@@ -39,6 +44,7 @@ from app.routes.proxy_helpers.session_restore import (
     apply_shadow_mode,
     audit_record_safe,
     extract_openai_extra_params,
+    get_or_create_ascii_tool_alias,
     make_tool_call_restorer,
     namespace_session_id,
     resolve_tenant_id,
@@ -46,6 +52,8 @@ from app.routes.proxy_helpers.session_restore import (
     restore_text_with_vault,
     restore_tool_arguments,
     restore_tool_calls,
+    restore_tool_name,
+    sanitize_session_id_header,
 )
 
 __all__ = [
@@ -69,12 +77,18 @@ __all__ = [
     "audit_record_safe",
     "detect_encrypted_document_in_messages",
     "detect_forged_image_in_messages",
+    "extract_image_metadata_texts",
     "extract_openai_extra_params",
+    "get_or_create_ascii_tool_alias",
+    "lookup_signed_thinking",
     "make_tool_call_restorer",
     "namespace_session_id",
+    "remember_signed_thinking",
     "resolve_tenant_id",
     "resolve_upstream_model",
     "restore_text_with_vault",
     "restore_tool_arguments",
     "restore_tool_calls",
+    "restore_tool_name",
+    "sanitize_session_id_header",
 ]
