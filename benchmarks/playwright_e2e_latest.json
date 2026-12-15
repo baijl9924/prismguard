@@ -1,8 +1,8 @@
 {
   "version": "4.0.0",
   "viewport": "1440x900 desktop screenshots + 1024x768 responsive check",
-  "total_assertions": 20,
-  "passed_assertions": 20,
+  "total_assertions": 24,
+  "passed_assertions": 24,
   "unexpected_console_errors": [],
   "expected_403_security_block_notices": 1,
   "page_errors": [],
@@ -16,12 +16,22 @@
     {
       "check": "no_raw_markdown_asterisks_in_reply",
       "passed": true,
-      "detail": "reply_len=472"
+      "detail": "reply_len=282"
+    },
+    {
+      "check": "four_decimal_scale_factor_display",
+      "passed": true,
+      "detail": "seam_factor=k=1.3156"
+    },
+    {
+      "check": "console_per_request_cost_savings_badge",
+      "passed": true,
+      "detail": "badge=网关成本 $0.0008/千次 vs 纯LLM $0.0652 · 降本 98.8%"
     },
     {
       "check": "console_multiturn_rootguard_escalation",
       "passed": true,
-      "detail": "turns=3, rootguard_badges=3"
+      "detail": "turns=3, rootguard_badges=1"
     },
     {
       "check": "block_yaml_verdict_and_zero_egress",
@@ -41,7 +51,7 @@
     {
       "check": "demo_video_modal_loads_mp4",
       "passed": true,
-      "detail": "duration=98.73s (frame verified at t=14.0s)"
+      "detail": "duration=94.72s (frame verified at t=14.0s)"
     },
     {
       "check": "policy_v40_research_controls_present",
@@ -51,12 +61,17 @@
     {
       "check": "audit_sha256_verify_and_shadow_bar",
       "passed": true,
-      "detail": "seal=SHA-256 审计哈希链核验通过（完整防篡改）\n共 1410 条链上记录\nhead: 84c3f3240c82be5d, shadow_bar=True"
+      "detail": "seal=SHA-256 审计哈希链核验通过（完整防篡改）\n共 2985 条链上记录\nhead: 3dfd7581ebe63517, shadow_bar=True"
+    },
+    {
+      "check": "audit_topic07_labeled_export_button_visible",
+      "passed": true,
+      "detail": "btn-export-audit-labeled visible"
     },
     {
       "check": "public_entity_allowlist_loaded",
       "passed": true,
-      "detail": "chips=915"
+      "detail": "chips=969"
     },
     {
       "check": "kb_hot_reload_csv_import_ms",
@@ -72,6 +87,11 @@
       "check": "benchmark_zero_echarts_native_svg_charts",
       "passed": true,
       "detail": "canvas_count=0, svg_charts=2, v40_proof=True"
+    },
+    {
+      "check": "benchmark_long_doc_4t_concurrency_card_visible",
+      "passed": true,
+      "detail": "long_doc_4t_card=True"
     },
     {
       "check": "mcp_cloak_and_local_restore_ui",

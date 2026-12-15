@@ -119,15 +119,15 @@ export const BlockIncidentCard = React.memo(function BlockIncidentCard({
   const safeDraft = buildSafeRewriteDraft(activePrompt ?? '', inspect?.hits ?? [])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div
         data-testid="block-incident-card"
         className="border border-[#FECACA] rounded-md overflow-hidden bg-white"
       >
-        <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 py-3 flex items-center justify-between gap-3">
+        <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="w-4 h-4 text-[#C81E1E] shrink-0" />
-            <span className="text-[14px] font-semibold text-[#991B1B] truncate">
+            <span className="text-[13.5px] font-semibold text-[#991B1B] truncate">
               请求已在入口阻断（0 字节外发）
             </span>
           </div>
@@ -136,8 +136,8 @@ export const BlockIncidentCard = React.memo(function BlockIncidentCard({
           </span>
         </div>
 
-        <div className="px-4 py-4 space-y-3.5">
-          <p className="text-[14px] text-[#111827] leading-[1.65]">{blockedReason}</p>
+        <div className="px-4 py-2.5 space-y-2">
+          <p className="text-[13px] text-[#111827] leading-snug">{blockedReason}</p>
 
           {inspect && inspect.hits.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -152,29 +152,29 @@ export const BlockIncidentCard = React.memo(function BlockIncidentCard({
             </div>
           )}
 
-          <p className="text-[13px] text-[#475467] leading-[1.65] pt-3 border-t border-[#E4E7EC]">
+          <p className="text-[12px] text-[#475467] leading-snug pt-1.5 border-t border-[#E4E7EC]">
             {getBlockPolicyExplanation(inspect?.risk_category ?? '')}
           </p>
 
           {/* Auto-generated domain-agnostic compliant rewrite draft */}
-          <div className="p-2.5 rounded-[5px] bg-[#F8FAFC] border border-[#E4E7EC] space-y-1">
+          <div className="p-2 rounded-[5px] bg-[#F8FAFC] border border-[#E4E7EC] space-y-0.5">
             <div className="text-[11.5px] font-medium text-[#475467]">
               已自动剥离命中敏感片段，生成通用合规改写草稿：
             </div>
             <div
               data-testid="safe-rewrite-preview"
-              className="text-[12.5px] text-[#111827] leading-relaxed break-words"
+              className="text-[12px] text-[#111827] leading-snug break-words line-clamp-2"
             >
               {safeDraft}
             </div>
           </div>
 
-          <div className="pt-1 flex flex-wrap items-center gap-2">
+          <div className="pt-0.5 flex flex-wrap items-center gap-2">
             <button
               type="button"
               data-testid="btn-safe-rewrite"
               onClick={() => onSafeRewrite(safeDraft)}
-              className="h-9 px-4 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium transition-colors"
+              className="h-8 px-3.5 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[12.5px] font-medium transition-colors"
             >
               移除敏感参数并合规重试
             </button>
@@ -183,7 +183,7 @@ export const BlockIncidentCard = React.memo(function BlockIncidentCard({
                 type="button"
                 data-testid="btn-load-safe-draft"
                 onClick={() => onLoadDraftToComposer(safeDraft)}
-                className="h-9 px-3.5 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[#344054] text-[13px] font-medium transition-colors"
+                className="h-8 px-3 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[#344054] text-[12.5px] font-medium transition-colors"
               >
                 填入输入框编辑
               </button>
@@ -192,15 +192,15 @@ export const BlockIncidentCard = React.memo(function BlockIncidentCard({
         </div>
       </div>
 
-      {/* Gateway Interception Summary (HTTP 403 Headers) */}
-      <div className="border border-[#E4E7EC] rounded-md overflow-hidden bg-white">
-        <div className="bg-[#F9FAFB] border-b border-[#E4E7EC] px-4 py-2.5 flex items-center justify-between gap-2">
-          <span className="text-[13px] font-medium text-[#111827]">
-            网关拦截报文摘要（HTTP 403 响应头）
+      {/* Gateway Interception Summary (HTTP 403 Headers, collapsible for single-screen fit) */}
+      <details className="border border-[#E4E7EC] rounded-md overflow-hidden bg-white">
+        <summary className="bg-[#F9FAFB] px-4 py-2 flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-[#F3F4F6]">
+          <span className="text-[12.5px] font-medium text-[#111827]">
+            展开网关拦截报文摘要（HTTP 403 响应头）
           </span>
           <span className="font-mono text-[12px] text-[#C81E1E] font-medium">egress_bytes: 0</span>
-        </div>
-        <pre className="px-4 py-3 font-mono text-[12.5px] leading-[1.68] text-[#111827] overflow-x-auto tabular-nums">
+        </summary>
+        <pre className="px-4 py-2.5 border-t border-[#E4E7EC] font-mono text-[12px] leading-[1.6] text-[#111827] overflow-x-auto tabular-nums">
 {`HTTP/1.1 403 Forbidden
 x-prismguard-decision: BLOCK
 x-prismguard-mode: ${inspect?.mode ?? 'smart_cloak'}
@@ -208,7 +208,7 @@ egress_bytes: 0
 x-prismguard-detect-ms: ${(inspect?.latency.total_detect_ms ?? 0).toFixed(3)}
 x-prismguard-request-id: ${inspect?.request_id ?? '-'}`}
         </pre>
-      </div>
+      </details>
     </div>
   )
 })

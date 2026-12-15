@@ -234,14 +234,19 @@ export function ProtocolSnippetsCard({
                         )}
                       </button>
                     </div>
-                    <pre className="px-3 py-2 text-[11.5px] font-mono leading-snug overflow-x-auto whitespace-pre select-all">
+                    <pre className="px-3 py-2 text-[12px] font-mono leading-snug max-h-[148px] overflow-auto whitespace-pre select-all">
                       {activeTool.snippet}
                     </pre>
                   </div>
-                  <p className="mt-1.5 text-[11.5px] text-[#475467] leading-snug">
-                    <span className="text-[#1B4FD8] font-medium mr-1">[{activeTool.protocol}]</span>
-                    {activeTool.note}
-                  </p>
+                  <details className="mt-1.5 text-[12px] text-[#475467]">
+                    <summary className="cursor-pointer select-none hover:text-[#111827] leading-snug">
+                      <span className="text-[#1B4FD8] font-medium mr-1">[{activeTool.protocol}]</span>
+                      <span className="text-[#475467]">查看接入说明与代理覆盖范围</span>
+                    </summary>
+                    <p className="mt-1 pl-3 border-l-2 border-[#E4E7EC] text-[12px] text-[#475467] leading-relaxed">
+                      {activeTool.note}
+                    </p>
+                  </details>
                 </div>
               )}
             </>
@@ -249,54 +254,53 @@ export function ProtocolSnippetsCard({
         </div>
 
         {/* 2. Protocol Endpoints Summary */}
-        <div className="px-4 py-2.5">
-          <h2 className="text-[12.5px] font-semibold text-[#111827] mb-1.5">多协议接入端点</h2>
-          <div className="space-y-1 text-[11.5px] font-mono">
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+        <div className="px-4 py-3">
+          <h2 className="text-[13px] font-semibold text-[#111827] mb-2">多协议接入端点</h2>
+          <div className="space-y-1.5 text-[12px] font-mono">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="text-[#1B4FD8] font-semibold shrink-0">POST /mcp</span>
               <span className="text-[#475467] font-sans truncate">
-                MCP {engines?.mcp.protocol_version ?? '2025-03-26'} Streamable HTTP（
-                {engines?.mcp.tools.length ?? 4} 工具）
+                MCP {engines?.mcp.protocol_version ?? '2025-03-26'} HTTP（{engines?.mcp.tools.length ?? 4} 工具）
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="text-[#1B4FD8] font-semibold shrink-0">POST /v1/messages</span>
               <span className="text-[#475467] font-sans truncate">
-                Anthropic 代理 + PDF document 抽取 + tools/tool_use
+                Anthropic + Extended Thinking + PDF
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="text-[#1B4FD8] font-semibold shrink-0">POST /v1/responses</span>
               <span className="text-[#475467] font-sans truncate">
-                OpenAI Responses API（Codex CLI / SDK v2 流式保形还原）
+                OpenAI Responses API（Codex / SDK v2）
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="text-[#1B4FD8] font-semibold shrink-0">
                 POST /v1/chat/completions
               </span>
               <span className="text-[#475467] font-sans truncate">
-                OpenAI 代理（含 tools/json_schema 扫描 + 流式还原）
+                OpenAI 代理 + tools + 流式保形还原
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="text-[#1B4FD8] font-semibold shrink-0">POST /v1/embeddings</span>
               <span className="text-[#475467] font-sans truncate">
-                向量嵌入检测代理（防敏感文本外泄至云端向量库）
+                向量嵌入入口防泄密代理
               </span>
             </div>
           </div>
         </div>
 
         {/* 3. Open-Source Detection Stack Live Status */}
-        <div className="px-4 py-2.5">
-          <h2 className="text-[12.5px] font-semibold text-[#111827] mb-1.5">
+        <div className="px-4 py-3">
+          <h2 className="text-[13px] font-semibold text-[#111827] mb-2">
             开源算法与分层防线状态
           </h2>
-          <div className="space-y-1 text-[11.5px]">
-            <div className="flex items-center justify-between px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]">
+          <div className="space-y-1.5 text-[12px]">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="font-medium text-[#111827] truncate">
-                L0 确定性硬锁（NFKC / PEM / DSN / 熵 / 校验和）
+                L0 确定性硬锁（NFKC / PEM / DSN / 熵）
               </span>
               <span
                 className={`font-mono shrink-0 ${
@@ -316,31 +320,25 @@ export function ProtocolSnippetsCard({
                 return (
                   <div
                     key={key}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1 bg-white border border-[#E4E7EC] rounded-[4px]"
+                    title={info.description}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-medium text-[#111827] shrink-0">{key}</span>
-                        {info.version && (
-                          <span className="font-mono text-[12px] text-[#667085] shrink-0">
-                            v{info.version}
-                          </span>
-                        )}
-                        {isActive && (
-                          <span className="px-1.5 py-0.5 text-[12px] rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium leading-none shrink-0">
-                            当前激活
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        className="text-[12px] text-[#667085] truncate mt-0.5"
-                        title={info.description}
-                      >
-                        {info.description}
-                      </div>
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span className="font-mono font-medium text-[#111827] shrink-0">{key}</span>
+                      {info.version && (
+                        <span className="font-mono text-[12px] text-[#667085] shrink-0">
+                          v{info.version}
+                        </span>
+                      )}
+                      {isActive && (
+                        <span className="px-1.5 py-0.5 text-[11.5px] rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium leading-none shrink-0">
+                          当前激活
+                        </span>
+                      )}
                     </div>
                     <span
-                      className={`shrink-0 font-mono text-[12px] ${
+                      title={info.available ? info.latency_budget_ms : '待下载权重'}
+                      className={`shrink-0 max-w-[165px] truncate font-mono text-[11.5px] ${
                         info.available ? 'text-[#0F766E]' : 'text-[#667085]'
                       }`}
                     >

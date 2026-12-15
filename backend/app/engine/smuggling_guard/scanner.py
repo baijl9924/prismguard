@@ -58,6 +58,17 @@ from app.engine.smuggling_guard.models import (
 )
 
 
+_HAS_CHUNKED_RUN4_RE = re.compile(r"[A-Za-z0-9+/_-]{4,}[ \t\r\n]+[A-Za-z0-9+/_-]{2,}", re.ASCII)
+_HAS_SHORT_CHUNKED_RE = re.compile(
+    r"[A-Za-z0-9+/_-]{2,4}[ \t]+[A-Za-z0-9+/_-]{2,4}[ \t]+[A-Za-z0-9+/_-]{2,4}[ \t]+[A-Za-z0-9+/_-]",
+    re.ASCII,
+)
+_HAS_HEX_TRIPLE_RE = re.compile(
+    r"[0-9a-fA-F]{2}[ \t:,]+(?:0[xX])?[0-9a-fA-F]{2}[ \t:,]+(?:0[xX])?[0-9a-fA-F]{2}",
+    re.ASCII,
+)
+
+
 def _scan_layer(
     text: str,
     depth: int,
@@ -179,7 +190,7 @@ def _scan_layer(
                     )
 
     # 2D. Space/colon/comma-separated Hex bytes (`73 6b 2d 70 ...` or `0x73 0x6b ...`)
-    if " " in text or ":" in text or "," in text:
+    if (" " in text or ":" in text or "," in text) and _HAS_HEX_TRIPLE_RE.search(text):
         for hm in _SPACED_HEX_RE.finditer(text):
             raw_hex_run = hm.group(0)
             # Require at least one [a-fA-F] or 0x prefix so decimal tables (`10 20 30 40 50 60`) never trigger
@@ -398,7 +409,8 @@ def _scan_layer(
                     break
 
     # 4. Line-wrapped / space-chunked Base64 (e.g. 16-char space-chunked or 76-col MIME wrapped runs)
-    if " " in text or "\n" in text or "\t" in text:
+    has_ws = (" " in text) or ("\n" in text) or ("\t" in text)
+    if has_ws and _HAS_CHUNKED_RUN4_RE.search(text):
         for run_m in _CHUNKED_RUN_RE.finditer(text):
             run_s, run_e = run_m.start(), run_m.end()
             run_str = run_m.group(0)
@@ -471,6 +483,7 @@ def _scan_layer(
                 i = j
 
         # 4B. 2-3 char spaced Base64 runs (e.g. `c2 sg LW xp dm Ut ...` or `U2F sdG VkX 1...`)
+    if (" " in text or "\t" in text) and _HAS_SHORT_CHUNKED_RE.search(text):
         for srun_m in _SHORT_CHUNKED_RUN_RE.finditer(text):
             run_s, run_e = srun_m.start(), srun_m.end()
             parts = srun_m.group(0).split()
@@ -566,7 +579,10 @@ def _scan_layer(
 
     # 5. ROT13 (ONLY when explicit rot13/caesar/凯撒 hint is present OR high-confidence L0 secret matches)
     if depth <= 2 and (has_ascii_run12 or "凯撒" in text or "密码" in text or _FAST_ASCII_ALPHA5_RE.search(text)):
-        has_rot_hint = bool(_ROT13_HINT_LOW_RE.search(text_lower))
+        has_rot_hint = (
+            ("rot" in text_lower or "caesar" in text_lower or "凯撒" in text or "密码" in text)
+            and bool(_ROT13_HINT_LOW_RE.search(text_lower))
+        )
         if has_rot_hint:
             rot_full = codecs.decode(text, "rot_13")
             if rot_full != text:

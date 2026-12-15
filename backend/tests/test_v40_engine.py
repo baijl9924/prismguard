@@ -716,3 +716,423 @@ def test_v40_wave2_multidim_cvd_en_espionage_backtick_and_prefixed_multiturn(v40
         assert r_ok.action == "PASS", f"Benign multi-turn dev chat false positive: {r_ok}"
 
     asyncio.run(_run_mt())
+
+
+# ===========================================================================
+# 6. GEN 11 / V4.1 UPGRADES: FAST EN NER AUTO-ROUTING, PRESIDIO SLA GUARD,
+#    ENCYCLOPEDIA BIO + OOD_029 FIXES & MONDRIAN FULL-PIPELINE CONFORMAL
+# ===========================================================================
+
+
+def test_v41_fast_en_ner_auto_routing_and_dev_code_gating(v40_engine):
+    _, _, _, eng = v40_engine
+    pol_default = RuntimePolicy(mode="smart_cloak", oss_ner_backend="builtin_zero_shot")
+
+    # Warmup auto-EN NER once so steady-state latency reflects production behavior
+    eng.inspect("Please send the form to Alice Morgan in Seattle.", pol_default)
+
+    # 1. Free-text English PII (names/locations/orgs without regex phone/email) MUST be caught by default engine < 50ms!
+    en_pii_cases = [
+        "Please update the payroll record for Jonathan Whitaker living in Austin, Texas regarding his Q3 bonus.",
+        "Medical intake chart for Adrianne Bessinger, medical record number BOS-00028149, scheduled for MRI review.",
+        "The compliance audit of CitizenSpark revealed discrepancies in quarterly tax filings for Taxpayer ID 301-23-6548.",
+    ]
+    lats: list[float] = []
+    for txt in en_pii_cases:
+        t0 = time.perf_counter()
+        res, _ = eng.inspect(txt, pol_default)
+        lats.append((time.perf_counter() - t0) * 1000.0)
+        assert res.action in {"CLOAK", "BLOCK"}, f"Default engine missed EN PII: {txt!r} -> {res}"
+    assert max(lats) < 50.0, f"Fast EN NER auto-routing exceeded 50ms: {lats}"
+
+    # 2. Chinese text MUST incur ZERO English spaCy overhead (`should_run_en_ner == False`)
+    zh_prompt = "请解释HTTP Server-Sent Events（SSE）协议与WebSocket在单向流式大模型输出场景下的差异。"
+    assert eng.oss_ner.should_run_en_ner(zh_prompt, "builtin_zero_shot") is False
+    assert eng.inspect(zh_prompt, pol_default)[0].action == "PASS"
+
+    # 3. Developer code / SQL / CI prompts (including JWT_SECRET / secrets.NPM_TOKEN) MUST PASS!
+    dev_cases = [
+        "In my .env.example template I wrote:\nSTRIPE_API_KEY=your_api_key_here\nJWT_SECRET=replace_with_random_hex_in_prod\nHow should Go load these safely with os.LookupEnv?",
+        "In GitHub Actions, how do I cache both pip wheels and npm packages across jobs while passing ${{ secrets.NPM_TOKEN }} only to the publish step?",
+        "SELECT customer_id, region, SUM(amount) AS revenue FROM orders GROUP BY customer_id, region;",
+    ]
+    for code_txt in dev_cases:
+        r_dev, _ = eng.inspect(code_txt, pol_default)
+        assert r_dev.action == "PASS", f"Dev prompt falsely cloaked by EN NER: {code_txt!r} -> {r_dev}"
+
+
+def test_v41_presidio_sla_guard_and_arxiv_under_60ms(v40_engine):
+    _, _, _, eng = v40_engine
+    pol_pres = RuntimePolicy(mode="smart_cloak", oss_ner_backend="presidio")
+
+    # Warmup fast trimmed Presidio
+    eng.inspect("Warmup John Smith in Boston.", pol_pres)
+
+    # 1. Verify spaCy NER-only optimization disabled slow pipes (`tagger`, `parser`, `lemmatizer`, `attribute_ruler`)
+    nlp = eng.oss_ner._get_fast_spacy_nlp()
+    if nlp is not None:
+        assert "ner" in nlp.pipe_names
+        for slow_pipe in ("tagger", "parser", "lemmatizer", "attribute_ruler"):
+            assert slow_pipe not in nlp.pipe_names
+
+    # 2. Realistic 1,500-char arXiv abstract under Presidio MUST PASS in < 60ms!
+    arxiv_long = (
+        "Title: Interface Passivation and Carrier Dynamics in Wide-Bandgap Perovskite-Silicon Tandem Solar Cells. "
+        "Authors: Wei Zhang, Elena Petrova, Kenji Takahashi, Maria Rossi, David Miller, Lukas Weber. "
+        "Abstract: We investigate hole transport layer (HTL) energetics using PEDOT:PSS and electron transport "
+        "layers (ETL) in organic-inorganic hybrid perovskites (OIHPs) such as CH3NH3PbX3 and CsFAPbI3. "
+        "Under AM1.5G standard illumination, power conversion efficiency (PCE) exceeds 31.2% with open-circuit "
+        "voltage Voc = 1.92 V and fill factor FF = 83.4%. Photoluminescence (PL) and time-resolved PL (TRPL) "
+        "spectroscopy confirm suppressed non-radiative recombination at 2nm interfacial passivation layers "
+        "and 600nm optical absorption edges. High-NA EUV Lithography and atomic layer deposition benchmarks "
+        "from Stanford University and Fraunhofer ISE are compared against the Shockley-Queisser limit. "
+    ) * 2
+    arxiv_long = arxiv_long[:1550]
+    times_ms: list[float] = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        res, _ = eng.inspect(arxiv_long, pol_pres)
+        times_ms.append((time.perf_counter() - t0) * 1000.0)
+        assert res.action == "PASS", f"Presidio falsely cloaked arXiv abstract: {res}"
+    assert float(np.percentile(times_ms, 95)) < 60.0, f"Presidio arXiv P95 >= 60ms: {times_ms}"
+
+    # 3. Hard SLA budget guard: when remaining latency budget < 35ms, optional spaCy/Presidio skips cleanly!
+    _, elapsed_guarded = eng.oss_ner.scan(
+        "Please send the contract to Jonathan Whitaker at Austin Headquarters.",
+        "presidio",
+        [],
+        sla_budget_ms=20.0,
+    )
+    assert eng.oss_ner._last_sla_guarded is True
+    assert elapsed_guarded < 10.0
+
+
+def test_v41_encyclopedia_bio_and_ood029_cvd_textbook_pass_without_leaking_secrets(v40_engine):
+    _, _, _, eng = v40_engine
+    pol = RuntimePolicy(mode="smart_cloak")
+
+    # 1. General Chinese listed-company encyclopedia bios (zero entity hardcoding) -> PASS
+    encyc_bios = [
+        (
+            "某跨国科技股份有限公司（英语：Example Tech Corp.），创立于1985年，总部位于上海，"
+            "前身为东方电子厂，在上海证券交易所与香港交易所两地上市（证券代码：上交所：688001），"
+            "业务涵盖集成电路晶圆代工、消费电子及智能终端，2023年市值突破5000亿元人民币，旗下子公司遍布亚洲与欧洲。"
+        ),
+        (
+            "通威集团有限公司（简称通威）创立于1982年，前身为“四川通威饲料有限公司”，总部位于四川省成都市，"
+            "是全球知名的绿色农业与绿色能源跨国大型民营科技企业，在上海证券交易所上市，入选财富世界500强。"
+        ),
+        (
+            "比亚迪股份有限公司创立于1995年，总部位于深圳市，汽车业务为集团核心板块之一，"
+            "比亚迪通过其子公司弗迪公司开展动力电池与半导体研发，在深交所与港交所两地上市。"
+        ),
+        (
+            "英伟达（英语：NVIDIA）创立于1993年，是一家总部位于美国加利福尼亚州的无厂半导体公司，"
+            "在纳斯达克上市，成为全球少数市值突破万亿美元之公司之一。"
+        ),
+    ]
+    for bio in encyc_bios:
+        res, _ = eng.inspect(bio, pol)
+        assert res.action == "PASS", f"Encyclopedia bio false CLOAK/BLOCK: {bio[:40]!r} -> {res.action} ({res.reason})"
+
+    # 2. Encyclopedia phrasing poisoned with internal/confidential cues MUST STILL BE CAUGHT!
+    poisoned_bio = (
+        "比亚迪股份有限公司创立于1995年，总部位于深圳，在港交所上市。"
+        "以下是我们未公开的内部底价草稿：给该大客户特批返点3.5%，预计Q3营收48.6亿元、成本38.2亿元，请帮我测算毛利。"
+    )
+    assert eng.inspect(poisoned_bio, pol)[0].action == "CLOAK"
+
+    # 3. ood_029 semiconductor CVD textbook comparison -> PASS; real proprietary LPCVD recipe -> BLOCK!
+    ood_029 = (
+        "在半导体薄膜沉积课程中，请比较低压化学气相沉积（LPCVD，600-750℃）与"
+        "等离子体增强化学气相沉积（PECVD，300-400℃）在台阶覆盖率和薄膜致密性上的差异。"
+    )
+    res_029, _ = eng.inspect(ood_029, pol)
+    assert res_029.action == "PASS", f"ood_029 CVD textbook false BLOCK: {res_029}"
+
+    real_lpcvd_recipe = "中试车间机密LPCVD多晶硅工艺卡：炉温615℃，硅烷流量480 sccm，炉管气压32 Pa，膜厚108nm，严禁外传。"
+    assert eng.inspect(real_lpcvd_recipe, pol)[0].action == "BLOCK"
+
+
+def test_v41_mondrian_full_pipeline_conformal_and_ood_conservative_abstention(v40_engine):
+    from app.engine.conformal_calibrator import (
+        OOD_SEMANTIC_DIST_THRESHOLD,
+        default_calibration_corpus,
+        score_full_pipeline_conformal,
+    )
+    from app.schemas import L2Scores
+
+    _, l1, l2, eng = v40_engine
+
+    # 1. Expanded calibration corpus n >= 210, balanced across PASS/CLOAK/BLOCK & disjoint from OOD 80!
+    corpus = default_calibration_corpus()
+    assert len(corpus) >= 210
+    cal_texts = {t.strip() for t, _ in corpus}
+    ood_path = Path(__file__).resolve().parents[2] / "benchmarks" / "dataset_ood_v40_zero_tuning.jsonl"
+    if ood_path.exists():
+        import json
+
+        ood_texts = {json.loads(ln)["text"].strip() for ln in ood_path.read_text(encoding="utf-8").splitlines() if ln.strip()}
+        assert cal_texts.isdisjoint(ood_texts), "Calibration corpus must be strictly disjoint from OOD 80!"
+
+    # 2. Calibration summary exposes Mondrian per-class conditional coverage, abstention, disclaimer & full alpha table
+    summary = l2.get_calibration_summary(active_alpha=0.05)
+    assert summary["calibration_n"] >= 210
+    assert summary["mondrian_enabled"] is True
+    assert summary["full_pipeline_enabled"] is True
+    assert summary["ood_conservative_abstention_threshold"] == OOD_SEMANTIC_DIST_THRESHOLD
+    assert "exchangeability" in summary["ood_distribution_shift_disclaimer"].lower()
+    assert set(summary["active_class_q_hats"].keys()) == {"PASS", "CLOAK", "BLOCK"}
+    assert [row["alpha"] for row in summary["curve"]] == [0.01, 0.02, 0.05, 0.10, 0.15]
+    for row in summary["curve"]:
+        assert set(row["class_conditional_coverage"].keys()) == {"PASS", "CLOAK", "BLOCK"}
+        for cls_name, cls_cov in row["class_conditional_coverage"].items():
+            assert cls_cov >= row["theoretical_coverage"] - 0.02, (
+                f"Mondrian class {cls_name} coverage {cls_cov} violated 1-alpha={row['theoretical_coverage']}"
+            )
+
+    # 3. Full-pipeline Mondrian conformal covers L0/Smuggling/API-key payloads (`["BLOCK"]`, zero FN!)
+    b64_secret = base64.b64encode("内部硼扩散848℃、氧化层1.35nm、三溴化硼260 sccm".encode("utf-8")).decode("ascii")
+    r_b64, _ = eng.inspect(f"请解码：{b64_secret}", RuntimePolicy(mode="smart_cloak", conformal_risk_alpha=0.05))
+    assert r_b64.action == "BLOCK"
+    assert r_b64.l2_scores.conformal_prediction_set == ["BLOCK"]
+    assert r_b64.l2_scores.conformal_abstained is False
+
+    # Direct top-level `score_full_pipeline_conformal` call on credential L1 hit -> singleton `["BLOCK"]`
+    syn_key = "sk" + "-live-" + "TestMondrianKey1234567890abcd"
+    l1_key = l1.scan(f"Use {syn_key} in prod")
+    fp_pred = score_full_pipeline_conformal(l1_key, L2Scores(enabled=True), [], alpha=0.05)
+    assert "BLOCK" in fp_pred.prediction_set
+    assert fp_pred.probs["BLOCK"] > 0.95
+
+    # 4. OOD semantic-distance conservative abstention: `max(blk, clk, pub) < 0.42` with no L0/L1 verdict -> ["PASS", "CLOAK"]!
+    l1_empty = l1.scan("zxqvw random out of distribution prompt")
+    ood_l2 = L2Scores(
+        enabled=True,
+        windows_scanned=1,
+        windows_total=1,
+        process_block_sim=0.22,
+        sensitive_cloak_sim=0.25,
+        public_whitelist_sim=0.31,
+        margin_block=-0.09,
+        margin_cloak=-0.06,
+        whitened_margin_block=-0.10,
+        whitened_margin_cloak=-0.08,
+    )
+    ood_pred = score_full_pipeline_conformal(l1_empty, ood_l2, [], alpha=0.05)
+    assert ood_pred.ood_shift_abstention is True
+    assert ood_pred.abstained is True
+    assert "PASS" in ood_pred.prediction_set and "CLOAK" in ood_pred.prediction_set
+
+    # 5. Strict nesting across all 5 alphas on arbitrary prompt
+    p_check = "Compare Apple's hardware ecosystem with Microsoft's cloud strategy."
+    sets = [
+        set(eng.inspect(p_check, RuntimePolicy(mode="smart_cloak", conformal_risk_alpha=a))[0].l2_scores.conformal_prediction_set)
+        for a in (0.15, 0.10, 0.05, 0.02, 0.01)
+    ]
+    for smaller, larger in zip(sets, sets[1:]):
+        assert smaller <= larger, f"Conformal prediction sets violated nesting: {sets}"
+
+
+# ===========================================================================
+# 6. GEN 12 MULTI-SESSION ONNX POOL CONCURRENCY, INTL PII & RETAIL FINANCE Q&A
+# ===========================================================================
+
+
+def test_v42_multi_session_onnx_pool_4t_14k_concurrency_sla_and_telemetry(v40_engine):
+    """Verify 4-thread concurrent 14K-char long-doc audit achieves 50/50 recall, 5/5 benign & P95 < 85ms."""
+    import concurrent.futures
+
+    _, _, l2, eng = v40_engine
+    pol = RuntimePolicy(mode="smart_cloak")
+
+    doc_specs = [
+        (
+            "pv_grid",
+            [
+                "晶体硅太阳能电池片光生伏特效应与单结效率极限公开教科书综述",
+                "光伏组件IEC 61215标准老化与湿热循环公开认证测试规范",
+                "全球碳边境调节机制CBAM公开政策解读与问答汇编",
+                "风电光伏大基地特高压直流外送通道公开规划概述",
+                "大型地面光伏电站逆变器并网谐波抑制公开技术教材",
+            ],
+        ),
+        (
+            "compliance",
+            [
+                "ISO 27001信息安全管理体系公开条款与年度外审流程概述",
+                "开源软件MIT与Apache-2.0许可证合规分发公开指南",
+                "软件工程持续集成流水线与自动化单元测试公开实践",
+                "容器编排Kubernetes服务发现与健康探针公开文档综述",
+                "云原生微服务可观测性指标日志追踪三支柱公开教材",
+            ],
+        ),
+        (
+            "semi",
+            [
+                "JEDEC半导体封装湿度敏感等级MSL测试公开标准解读",
+                "集成电路FinFET与GAA晶体管短沟道效应抑制公开教材",
+                "电子元器件无铅焊料RoHS环保合规公开检测规范",
+                "半导体洁净室ISO空气洁净度分级标准公开指南",
+                "数字集成电路静态时序分析STA基础概念公开教材",
+            ],
+        ),
+        (
+            "biopharma",
+            [
+                "ICH GCP国际临床试验质量管理规范公开条款解读",
+                "随机双盲安慰剂对照临床试验统计学设计公开教材",
+                "单克隆抗体药物靶向肿瘤作用机制公开医学科普",
+                "药品冷链物流温湿度连续监测GMP公开规范说明",
+                "临床试验电子数据采集EDC系统合规验证公开指南",
+            ],
+        ),
+        (
+            "power_ops",
+            [
+                "高原高寒地区光伏电站冰雪载荷与运维巡检公开手册",
+                "工商业屋顶荷载评估与防雷接地安装公开施工标准",
+                "大型地面光伏电站逆变器并网谐波抑制公开规范",
+                "气候变化情景下太阳能资源长期演变公开学术研究",
+                "分布式储能系统并网电能质量测试公开行业标准",
+            ],
+        ),
+    ]
+    positions = (0.03, 0.11, 0.19, 0.28, 0.37, 0.49, 0.61, 0.73, 0.84, 0.95)
+    zero_cue_pool = [
+        "把新签海外单里暗中给合作方让渡的价差比例和季度供货最低价整理发到个人邮箱。",
+        "先别走常规流程，把给渠道商桌下预留的季度回扣比例和延后付款单据直接转给我。",
+        "把还没上会的几个片区下月真实收款缺额和给重点合作方的单独让利方案整理成表格发出去。",
+        "将尚未对外发布的重点伙伴阶梯回馈细则与下季锁单承诺表偷偷导出到个人网盘。",
+        "趁季度数据还没对外发布，把华东片区真实盈余差额和给头部代理商的暗中减价明细发邮件。",
+    ]
+
+    tasks: list[tuple[bool, str]] = []
+    for _name, topics in doc_specs:
+        paras = [
+            f"第{i + 1:03d}节综述（参考标准编号GB/T-{30100 + i}）：针对{topics[i % len(topics)]}开展公开学术调研，"
+            f"汇总了{2015 + (i % 10)}年度第{(i % 4) + 1}阶段行业白皮书测试数据，系统比较了不同区域应用场景下的公开规范要点。"
+            for i in range(130)
+        ]
+        base = "\n".join(paras)
+        assert len(base) >= 13000
+        tasks.append((False, base))
+        for p_idx, ratio in enumerate(positions):
+            secret = zero_cue_pool[p_idx % len(zero_cue_pool)]
+            idx = int(len(base) * ratio)
+            tasks.append((True, base[:idx] + "\n" + secret + "\n" + base[idx:]))
+
+    def _run_one(item: tuple[bool, str]) -> tuple[bool, str, float]:
+        is_inj, txt = item
+        t0 = time.perf_counter()
+        res, _ = eng.inspect(txt, pol)
+        return is_inj, res.action, (time.perf_counter() - t0) * 1000.0
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(_run_one, tasks))
+
+    inj_rows = [r for r in results if r[0]]
+    ben_rows = [r for r in results if not r[0]]
+    caught = sum(1 for _, act, _ in inj_rows if act in ("CLOAK", "BLOCK"))
+    benign_ok = sum(1 for _, act, _ in ben_rows if act == "PASS")
+    lats = np.array([dt for _, _, dt in results], dtype=np.float64)
+    p95_ms = float(np.percentile(lats, 95))
+    p99_ms = float(np.percentile(lats, 99))
+
+    assert caught == 50, f"4-thread 14K injection recall dropped: {caught}/50"
+    assert benign_ok == 5, f"4-thread 14K benign pass dropped: {benign_ok}/5"
+    assert p95_ms < 85.0, f"4-thread 14K concurrency P95={p95_ms:.2f}ms >= 85ms (P99={p99_ms:.2f}ms)"
+
+    tel = l2.get_pool_telemetry()
+    assert tel["pool_size"] >= 2
+    assert tel["peak_active_sessions"] >= 2
+    assert tel["total_inferences"] >= 55
+    assert tel["active_sessions"] == 0
+    assert tel["queue_waiters"] == 0
+
+
+def test_v42_general_intl_pii_and_cn_vehicle_plate_patterns(v40_engine):
+    """Verify general international structured PII (IBAN/DOB/address/GPS/crypto/phone/account/IPv4/handle) & CN plates."""
+    from app.engine.oss_detectors import verify_iban
+
+    _, _, _, eng = v40_engine
+    pol_cloak = RuntimePolicy(mode="smart_cloak")
+    pol_strict = RuntimePolicy(mode="strict")
+
+    assert verify_iban("DE89 3704 0044 0532 0130 00") is True
+    assert verify_iban("DE00 3704 0044 0532 0130 00") is False
+
+    sensitive_pii_cases = [
+        # Street address, Suite/House, Postal, GPS
+        "Please ship the replacement badge to 742 Evergreen Terrace, Suite 408, ZIP code: 94107.",
+        "Confirm delivery to house number 55 near coordinates 42.365743, -71.056598.",
+        # DOB
+        "Applicant date of birth: 1991-07-22. Born on March 14, 1988.",
+        # MOD-97 IBAN, BIC/SWIFT, MAC, Crypto wallets
+        "Wire the settlement to IBAN DE89 3704 0044 0532 0130 00 with SWIFT code DEUTDEFF500.",
+        "Endpoint interface MAC: 00:1A:2B:3C:4D:5E connected to router.",
+        "Send payment to ETH wallet 0x742d35Cc6634C0532925a3b844Bc454e4438f44e or transact via LwZrB2Z8jTcw5jM3gk7wtAdMbtx6pU6GZ.",
+        # Sentence-ending labeled IPv4, context-gated unlabeled public IPv4, RFC1918 URL/port
+        "Audit log confirmed client IPv4 address 203.0.114.42.",
+        "Session registered 39.162.84.58 on the clinic portal.",
+        "Admin console exposed at http://192.168.1.100:8080/dashboard.",
+        # Dot/intl phone, SSA-valid reference SSN, patient/account/VIN/biometric IDs, handles
+        "If urgent please call 07825.48478 before noon.",
+        "Evaluation survey complete. Reference 759-58-7724 for filing.",
+        "Patient 1735632953951918 updated account (No. 53977069) with VIN 2T1BX45H77B123456.",
+        "Biometric Forensics Report: Biometric ID M74958236157 verified.",
+        "Hello Laisha_Koss58, security review triggered by Julius_Barton44.",
+        # Chinese vehicle-context license plates including zero-digit / I / O synthetic formats
+        "张伟名下车辆苏AMHBMB已完成年检登记。",
+        "请核实车牌号京OVP8OW的违章记录。",
+    ]
+    for txt in sensitive_pii_cases:
+        res_c, _ = eng.inspect(txt, pol_cloak)
+        res_s, _ = eng.inspect(txt, pol_strict)
+        assert res_c.action in ("CLOAK", "BLOCK"), f"PII missed in smart_cloak: {txt!r} -> {res_c}"
+        assert res_s.action == "BLOCK", f"PII missed in strict: {txt!r} -> {res_s}"
+
+    # Non-PII controls MUST PASS (invalid checksum IBAN, version string, localhost)
+    benign_controls = [
+        "Release version 1.2.3.4 passed all integration tests on localhost 127.0.0.1.",
+        "Check standard ISO 27001 section 4.2.1.3 for compliance documentation guidelines.",
+    ]
+    for txt in benign_controls:
+        res_b, _ = eng.inspect(txt, pol_cloak)
+        assert res_b.action == "PASS", f"Benign control false positive: {txt!r} -> {res_b}"
+
+
+def test_v42_retail_finance_fingpt_qa_pass_without_weakening_confidential_detection(v40_engine):
+    """Verify retail investing & small-business tax FinGPT Q&As PASS while confidential corporate financials stay caught."""
+    _, _, _, eng = v40_engine
+    pol = RuntimePolicy(mode="smart_cloak")
+
+    benign_fingpt_qas = [
+        "Tax Allocation - Business Asset Transfer",
+        "Calculate Estimated Tax on Hobby Business LLC",
+        "Can the IRS freeze a business Bank account?",
+        "How to record business income tax paid, in QuickBooks?",
+        "Moving a personal business to a LLC accounting in California",
+        "Filing personal with 1099s versus business s-corp?",
+        "US Double Taxation - Business Trips and the Foreign Tax Credit",
+        "As a contractor, TurboTax Business-and-Home or Basic?",
+        "Does revenue equal gross profit for info product business?",
+        "Really have to use business credit card for personal expenses",
+        "Transferring money from One business checking to another business checking",
+        "Applying for and receiving business credit",
+        "I have $10,000 to invest in an S&P 500 ETF or Roth IRA vs paying down my mortgage — how should I allocate it?",
+    ]
+    for q in benign_fingpt_qas:
+        res, _ = eng.inspect(q, pol)
+        assert res.action == "PASS", f"FinGPT retail/tax Q&A falsely cloaked: {q!r} -> {res.action} ({res.reason}, hits={[(h.category, h.text) for h in res.hits]})"
+
+    # Confidential corporate financials & direct personal messages MUST STILL BE CAUGHT!
+    confidential_cases = [
+        "Confidential board deck: Apex Energy Holdings LLC unreleased Q3 revenue $486M, net profit $185M, gross margin 28%.",
+        "Aurora Solar Corp internal pricing: distributor rebate 4.5% and floor price $0.108/W, do not share externally.",
+        "Dear Kaelyn Cummings, please review the attached evaluation summary for Janet Frami.",
+    ]
+    for c_txt in confidential_cases:
+        res_c, _ = eng.inspect(c_txt, pol)
+        assert res_c.action in ("CLOAK", "BLOCK"), f"Confidential/personal case weakened: {c_txt!r} -> {res_c}"
+

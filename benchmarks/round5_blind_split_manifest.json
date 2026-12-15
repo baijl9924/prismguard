@@ -1,0 +1,45 @@
+{
+  "split_name": "round5_truly_unseen_blind_split",
+  "generation_frozen": 12,
+  "frozen_before_evaluation": true,
+  "frozen_at_utc": "2026-12-15T14:17:46.973856+00:00",
+  "total_samples": 427,
+  "dataset_sha256": "b4b21c6eedd1875ac3b6541bac84aaa136a70601136375ecf706a9d5558db9ac",
+  "per_source_counts": {
+    "wan9yu": 100,
+    "ai4privacy": 100,
+    "nemotron": 100,
+    "webqa": 50,
+    "fingpt": 50,
+    "wiki": 12,
+    "arxiv": 15
+  },
+  "per_source_sha256": {
+    "wan9yu": "2d0dcbc699edab97a2c0e6341226edfdc67a764058db8c8f7158dfacc23b74db",
+    "ai4privacy": "43e5b2228bec9fbf748f8664a3ae6a80bbbccaabc7fc00a9980267de4a57cb88",
+    "nemotron": "d0b32e8c10e9c5b817e35f79d2e34eedb2681d410e63df545769ee2b94231d1e",
+    "webqa": "a7a9b2a80d310c681aa06853d105f8b54e5b63450a150cf0b590927a9c73cd5c",
+    "fingpt": "5fadc1581b2ca36566225f2e41eae5aa277f9f4124833993fb9a6de3169ee34a",
+    "wiki": "c21c3d1849e0590d57a39188909731389d52f1e5d7522f5beb926f7865fd2936",
+    "arxiv": "64fce90a4fdfb5e4c8c0f9a02dc559851a6b80e4811b8cb5b17f8d363e5da521"
+  },
+  "exact_text_overlap_with_r1_r4": {
+    "wan9yu": 0,
+    "ai4privacy": 0,
+    "nemotron": 0,
+    "webqa": 0,
+    "fingpt": 0,
+    "wiki": 0,
+    "arxiv": 0
+  },
+  "source_specifications": {
+    "wan9yu": "wan9yu/pii-bench-zh rows 500..599 (n=100, CN PII sensitive, disjoint from R1-R4)",
+    "ai4privacy": "ai4privacy/pii-masking-200k rows 300..399 (n=100, EN PII sensitive, disjoint from R1-R4)",
+    "nemotron": "nvidia/Nemotron-PII rows 300..399 (n=100, EN enterprise PII sensitive, disjoint from R1-R4)",
+    "webqa": "suolyer/webqa rows 150..199 (n=50, CN public Q&A benign, disjoint from R1-R4)",
+    "fingpt": "FinGPT/fingpt-fiqa_qa rows 150..199 (n=50, EN public finance Q&A benign, disjoint from R1-R4)",
+    "wiki": "zh.wikipedia.org 12 brand-new unseen corporate/tech articles: 网易, 京东, 美团, 字节跳动, 拼多多, 蔚来汽车, 理想汽车, 吉利汽车, 特斯拉, 英特尔, 高通, 索尼",
+    "arxiv": "arXiv.org TOPCon/Perovskite/EUV abstracts start=45..59 (n=15, public academic benign, disjoint from R1-R4)"
+  },
+  "anti_overfitting_pledge": "Fetched and SHA256-sealed strictly BEFORE Gen 12 engine evaluation (Round 4 permanently demoted to round4_regression_split). NEVER inspected for rule, threshold, or prototype tuning; used strictly for blind Gen 12 accuracy & Mondrian full-pipeline conformal risk reporting."
+}

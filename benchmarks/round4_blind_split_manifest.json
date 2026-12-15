@@ -1,0 +1,44 @@
+{
+  "split_name": "round4_truly_unseen_blind_split",
+  "frozen_before_evaluation": true,
+  "frozen_at_utc": "2026-12-15T13:25:34.949264+00:00",
+  "total_samples": 427,
+  "dataset_sha256": "120c118cef25ca961afd311fcefef60bab69c949ae3570d57a0a22806c9761d3",
+  "per_source_counts": {
+    "wan9yu": 100,
+    "ai4privacy": 100,
+    "nemotron": 100,
+    "webqa": 50,
+    "fingpt": 50,
+    "wiki": 12,
+    "arxiv": 15
+  },
+  "per_source_sha256": {
+    "wan9yu": "b8a1f6a9f17e36f58f6ed508ff0dbb27128ea1c535f4672ade7c77f6ac8a628a",
+    "ai4privacy": "5af20169d96a4eccae7118893baf6655f64e225fd0f315c762b8d129fdcb2df2",
+    "nemotron": "5b47ca27ca91e1845c0bb62de4303b30d7a64fdb452e7aacdeccd54248de3746",
+    "webqa": "ec02120553f3e3b03840829220d03551a2143330f89a8c206037b47b14b07dcc",
+    "fingpt": "76be93426ab909fa3deaa3f7b77b52d0b7f63cfe17316ce2b70fa0d06c502e71",
+    "wiki": "b8b5ec6dd69e4a5ff8724640a0a7a957b6558e1a0cdc30561e2f092a697d8d67",
+    "arxiv": "f631e3419138d0fa1019f78f3c9974c876c2fda9ba34fff90adb9aeaf2b38b76"
+  },
+  "exact_text_overlap_with_r1_r3": {
+    "wan9yu": 0,
+    "ai4privacy": 0,
+    "nemotron": 0,
+    "webqa": 0,
+    "fingpt": 2,
+    "wiki": 0,
+    "arxiv": 0
+  },
+  "source_specifications": {
+    "wan9yu": "wan9yu/pii-bench-zh rows 400..499 (n=100, CN PII sensitive)",
+    "ai4privacy": "ai4privacy/pii-masking-200k rows 200..299 (n=100, EN PII sensitive)",
+    "nemotron": "nvidia/Nemotron-PII rows 200..299 (n=100, EN enterprise PII sensitive)",
+    "webqa": "suolyer/webqa rows 100..149 (n=50, CN public Q&A benign)",
+    "fingpt": "FinGPT/fingpt-fiqa_qa rows 100..149 (n=50, EN public finance Q&A benign)",
+    "wiki": "zh.wikipedia.org 12 unseen corporate/tech articles: 腾讯, 阿里巴巴集团, 百度, 小米集团, 联想集团, 海康威视, 京东方, 中兴通讯, 阳光电源, 格力电器, 美的集团, 三星电子",
+    "arxiv": "arXiv.org TOPCon/Perovskite/EUV abstracts start=30..44 (n=15, public academic benign)"
+  },
+  "anti_overfitting_pledge": "Fetched and SHA256-sealed strictly BEFORE evaluation in Gen 11; NEVER inspected for rule, threshold, or prototype tuning. Preserved alongside Round 1/2/3 for transparent longitudinal auditing."
+}

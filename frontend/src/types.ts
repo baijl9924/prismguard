@@ -68,6 +68,12 @@ export interface LatencyBreakdown {
   total_detect_ms: number
 }
 
+export interface CostComparison {
+  gateway_cost_per_1k_usd: number
+  llm_guard_cost_per_1k_usd: number
+  savings_pct: number
+}
+
 export interface InspectResult {
   request_id: string
   mode: PolicyMode
@@ -79,6 +85,7 @@ export interface InspectResult {
   l2_scores: L2Scores
   arbiter?: ArbiterVerdict
   latency: LatencyBreakdown
+  cost_comparison?: CostComparison
   reason: string
   safe_reason?: string
   shadow_mode?: boolean
@@ -107,6 +114,7 @@ export interface CloakedRequestPayload {
   privacy_budget_escalated?: boolean
   privacy_budget_max_exposures?: number
   privacy_budget_limit?: number
+  public_anchor_escalated?: boolean
   fpe_token_count?: number
 }
 
@@ -127,8 +135,14 @@ export interface RestoreTrace {
 
 export interface RestoreVerification {
   verified: boolean
+  warning?: string
   residual_tokens: string[]
   checked_anchors: number
+  input_symbolic_slots?: string[]
+  upstream_referenced_symbolic_slots?: string[]
+  unreferenced_optional_slots?: string[]
+  unrestored_symbolic_slots?: string[]
+  symbolic_slots_missing?: string[]
 }
 
 export interface ConsoleDonePayload {
@@ -144,12 +158,16 @@ export interface ConsoleDonePayload {
   raw_chars?: number
   restored_chars?: number
   symbolic_slots_expected?: string[]
+  input_symbolic_slots?: string[]
+  upstream_referenced_symbolic_slots?: string[]
+  unreferenced_optional_slots?: string[]
   symbolic_slots_restored?: string[]
   symbolic_slots_missing?: string[]
   conformal_prediction_set?: DecisionAction[]
   conformal_abstained?: boolean
   privacy_budget_escalated?: boolean
   privacy_budget_max_exposures?: number
+  public_anchor_escalated?: boolean
   fpe_token_count?: number
 }
 
@@ -257,12 +275,22 @@ export interface ConformalAlphaEntry {
   empirical_coverage?: number
   abstention_rate?: number
   avg_set_size?: number
+  ood_empirical_coverage?: number
+  ood_empirical_fn_rate?: number
+  ood_abstention_rate?: number
+  full_pipeline_ood_coverage?: number
+  full_pipeline_ood_fn_rate?: number
+  post_arbiter_fn_rate?: number
+  class_conditional_coverage?: Record<string, number>
 }
 
 export interface ConformalCalibrationResponse {
   method?: string
   calibration_n?: number
   active_alpha?: number
+  mondrian_enabled?: boolean
+  class_conditional_coverage?: Record<string, number>
+  ood_disclaimer?: string
   points: ConformalAlphaEntry[]
 }
 

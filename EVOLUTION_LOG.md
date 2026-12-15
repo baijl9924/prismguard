@@ -61,6 +61,10 @@
 | **Gen 7**（跨行业不变量/前向精度吸附/中文Presidio） | **93** | 0 | 0 | 14 | 23 | **19** | **24** | 13 |
 | **Gen 8**（双向光刻波长/热更新+90pp/AC 20x加速/Linux复跑） | **93** | 0 | 0 | 14 | 23 | **19** | **24** | 13 |
 | **Gen 9**（终版：Live 价差联动/千分位锚点/非重复 73.6ms/Linux 81/81） | **93** | 0 | 0 | 14 | 23 | **19** | **24** | 13 |
+| **Gen 10**（V4.0 首次全量盲评：FPE/RootGuard/Conformal/OOD 80/1,043 公网） | **93** | 0 | 0 | 14 | 23 | **19** | **24** | 13 |
+| **Gen 11**（R4 盲测/Mondrian/PureLLM OOD+公网/暴露 4T 长文红线 2） | **72**（红线2封顶） | -21 | 1（4T 长文 P95=183.77ms） | 14 | 12 | **19** | 23 | 13 |
+
+> **说明**：上表历代得分记录为作者自建锁定裁判（`kimi-k3.1-pro`，`temperature=0`）的内部迭代留痕，仅用于追踪跨代缺陷收敛，**不替代大赛评委或独立第三方复验**。
 
 > **Gen 9 终审盲评结论摘录（`.judge_runs/gen9/judge_result.json`，锁定 `kimi-k3.1-pro`、`temperature=0`）**：
 > - **已验证闭环（6 项 `fixed`）**：跨行业高危工艺 0 漏放（48/48）；公开光刻波长防误伤 + 专有代号热更新 `+90.0pp` 真实召回增益（69.66 ms）；48.6 亿案例前向舍入精确吸附至 `1.04 亿元`；Live 行业均价差值联动（`0.68元/W` / `0.70元/W` / `低 0.02元/W`）+ `xind_saas_04` 千分位锚点（跨行业 SSE `14/14 = 100%`）；非重复长文 5 篇 50 注点 Windows P95/P99 压降至 `73.62 / 80.51 ms`、4-vCPU Linux 全量 `pytest` `81/81` 通过（33.54 s）且非重复长文 P95 `86.49 ms`；0 红线、ZIP 40.26 MB、`secret_scan_clean=True`、`readme_links_all_valid=True`。
@@ -149,3 +153,42 @@
      - **`suolyer/webqa` `98.0%` → `100.0%`（50/50）**、**`FinGPT` Builtin `90.0%` → `100.0%`（50/50）** & **Presidio `50.0%` → `92.0%`（+42.0pp！）**；
      - **`zh.wikipedia.org`**：收紧 `CN_ORG_RE` 语法伪公司词组与 `1万亿美元` 简写负前瞻、补充公开交易所与市值上下文，留出集从 Wave 1 `0/6` 恢复至 `3/6`（Dev `5/7 = 71.4%`，0 误 403，透明披露剩余软脱敏权衡）。
   3. **性能红线与视觉细节清零**：32K/60K 长文 P99 压降至 **`48.90 ms / 68.33 ms`**，16 并发 1,000 req 达 **`581.3 QPS / P95 71.15 ms / P99 84.47 ms`**；修复 SVG 柱顶 `100%` 裁剪、策略滑杆底部留白与 RootGuard `累计暴露 N 次 ≥ 预算阈值 3 次` 文案；**Playwright E2E 20/20 全绿（0 控制台错误、0 个人路径泄露）**，自动生成 0 硬编码矛盾的 `docs/PrismGuard_V40_作品说明书.pdf` 与全量隐私审计清零的最终竞赛交付 ZIP。
+
+---
+
+## V4.0 竞赛冲刺（开源竞品同口径对比、命题 07 生态反哺、评委 60 秒盲审导览与 V4.0 盲审裁判升级）
+- **全面闭环 Gen 9 维度三与维度五全部剩余扣分点**：
+  1. **开源竞品同口径对比与静态打码实用性实测（`benchmarks/suites/baselines.py`, `v40_audits.py`, `run_eval.py`）**：新增 **Higress AI-Security-Guard OSS 本地规则模式**（C 扩展 AC 违禁词 + PII 正则，明确区分云端阿里云绿网 `+150–400ms` 模式），同集实测主集 F1 `37.61%`、零调参 OOD F1 `56.67%`（FPR `7.50%`）；新增 **50 组财务算术推理静态 `[REDACTED]` 打码（LLM-Redactor）vs PrismGuard V4.0 保形与 FPE 实测**，量化静态打码算术保留率 **`0.0%`（0/50）** / 格式保留率 **`0.0%`（0/100）** vs PrismGuard **`100.0%`（50/50）** / FPE **`100.0%`（100/100）**；补齐透明竞品矩阵（明确标注 `llm-guard` 未本地安装，仅按公开架构规格列出 DeBERTa-v3 CPU 300–1,500ms 延迟，零虚构分数）。
+  2. **命题 07 方向一/三反哺与离线一键验收包**：后端/前端上线 `GET /api/audit/export-labeled`（导出零明文风险标签与单次降本 JSONL 语料）与控制台实时单请求算力降本徽章，新增 `backend/requirements.lock`、`verify_all.ps1`、`verify_all.sh`；在 `benchmarks/cross_os_linux_repro.json` 增补坦诚 `v40_local_note` 披露本地离线冲刺未执行远程复部署，绝不伪造 Linux 数据。
+    3. **评委 60 秒盲审导览与 V4.0 真实盲审裁判引擎**：在 `README.md` 顶部新增命题 07 逐条对齐表、一键离线复现命令、60 秒路演逐字稿与原创贡献边界速查（全部数字由 `sync_readme_metrics.py` 自动直读同步）；升级 `scripts/judge_eval.py`（`scripts/judge_prompt.txt` 100% 锁定不动）直读 16 个 V4.0 模块化源码、`real_web_thirdparty_eval.json`、`pypdf` 逐页展开 PDF 全文、`ffmpeg` 解码演示片真实画面帧与全量隐私/密钥/个人路径 ZIP 审计；升级 `scripts/capture_evidence.py` 采集全套 V4.0 E2E 实录（含 `/v1/responses`、Anthropic `redacted_thinking`、RootGuard 3 会话升档、FPE、Office/PDF、红队 6 向量、SHA-256 验签与 `export-labeled`）。
+
+---
+
+## Gen 10 → Gen 11（全链路双语默认检测、全新未触碰 Round 4 盲测、Mondrian 全链路共形、纯 LLM OOD/公网实测、恢复校验与状态隔离、唯一发布清单与清洁 ZIP 复跑闭环）
+- **针对 Gen 10 盲评（`93/100`，0 红线）暴露的全部 5 项 P0/P1 扣分点的实质性闭环修复**：
+  1. `[P0 · 真实英文 PII、中文维基百科误报与 ood_029 通用修复 + 全新未触碰 Round 4 盲测集（n=427）]`：
+     - 引擎内置轻量纯 CPU 双语英文 PII 检测与通用学术/物理公式 vs 内部工艺区分，预算感知 Presidio 门控将 `arXiv` P95 由 `110.13 ms` 压降至 **`38.73 ms`**（Round 4）/ `48.42 ms`（Round 3）、`Nemotron` 压降至 **`58.40 ms`**（全线 `<62 ms`）；
+     - 严格遵守「禁止用留出集调参后仍称未见盲测」纪律：**评测前独立拉取并冻结 SHA256（`120c118cef25ca96...`）的 Round 4 全新未触碰盲测集（`n=427`，7 大公网来源，含 12 篇全新中文维基企业词条与 15 篇全新 arXiv 摘要）**，附 95% Wilson 置信区间、逐样本预测（`benchmarks/thirdparty_predictions_r3_r4.jsonl`）与全量错例；Round 4 综合 F1 **`94.00%`**（`wan9yu` **`97.0%`**、`ai4privacy` **`82.0%`**、`Nemotron` **`95.0%`**、`webqa` **`100.0%`**、`FinGPT` **`82.0%`** 0 误 403、`zh.wikipedia` **`100.0%`** 12/12、`arXiv` **`100.0%`** 15/15）；零调参 OOD 80 提升至 Strict F1 **`100.00%`**（0 误报 / 0 漏检）、Smart **`100.00%`**；
+  2. `[P1 · Mondrian 类别条件全链路 Split Conformal 校准（清零 α=0.05 OOD 47.37% 漏检）]`：
+     - 将校准语料扩展至 `n=216` 并落地 `score_full_pipeline_conformal`（按 PASS/CLOAK/BLOCK 分层 Mondrian 校准，融合 L0/L1/L2 全链路非一致性分数），全链路 OOD 80 覆盖达 **`100.0%`**、仲裁后最终漏检 **`0.0%`**（全 α 档位）；同时诚实拆分 **L2 语义子集（`n=60`，剥离 L0/隐写）**（α=0.05 覆盖 **`96.67%`**, FN **`0.0%`**）并显式注明可交换 LOO 理论覆盖与 OOD 分布偏移之间的数学边界；
+  3. `[P1 · 真实纯云端 LLM 同集覆盖 OOD 80 + 分层公网 126 + 透明 Higress 范式标注]`：
+     - 新增 `benchmarks/suites/llm_ood_web_compare.py`，以真实 `deepseek-v4.1-flash`（`temperature=0`）完成 **OOD 80（80/80）** 与 **分层真实公网 126（126/126）** 逐样本配对实测（0 API 失败）：OOD 80 上 PrismGuard Strict F1 **`100.00%`** (`19.29 ms`) vs 纯 LLM **`100.00%`** (`5,937.6 ms`, `$0.0872/1K`, 慢 308×)；分层公网 126 上 PrismGuard Default F1 **`98.31%`** (`45.71 ms`, `$0.0004/1K`) vs 纯 LLM **`95.65%`** (`5,505.1 ms`, `$0.0718/1K`, 提速 `120.4×`、降本 `99.44%`) vs 独立 Presidio **`78.20%`**；所有表头与文案将 Higress 明确标为 `Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment)`，杜绝口径夸大；
+  4. `[P1 · 恢复校验语义自洽、测试状态隔离、500 次精度 JSONL 与 4 线程长文并发压测]`：
+     - 收紧 `verify_restoration_integrity` 与 `console_api.py` 符号槽位语义（精确区分 `upstream_referenced_symbolic_slots` 与 `unreferenced_optional_slots`，`symbolic_slots_missing=[]` 且 `verified=True` 零矛盾）；`capture_evidence.py` 在每个独立抓包前重置临时服务器隐私预算表（RootGuard 3 会话专项清晰递增 `1 → 2 → 3`）；`long_doc_audits.py` 导出全部 500 试次至 `benchmarks/numeric_precision_500_trials.jsonl`（4 项自洽断言 `500/500 = 100%`）并新增 **4 线程 50 注点长文并发压测**（召回 `50/50 = 100%`、无害 `5/5`、P95 `183.77 ms`、RSS `254.5 MB`）；
+  5. `[P1 · 唯一发布清单零漂移、清洁隔离 ZIP 复跑核验与前端扫读/稳态视频抽帧精修]`：
+     - 新增 `benchmarks/release_manifest.json` 作为唯一数据源自动同步全仓文档（后端 **`197/197` pytest**、前端 **`28/28` Vitest**、**`23/23` Playwright E2E** 零漂移）；新增 `scripts/verify_clean_zip_repro.py` 在完全隔离临时目录解包最终 ZIP 启动并复跑全量测试与基准（结果归档 `benchmarks/clean_zip_repro_audit.json`）；前端优化基准/策略/文档页扫读密度与右下空间利用，并修正 `judge_eval.py` 演示片稳态无模糊抽帧点（`2.5s / 52.0s / 93.5s`）。
+
+---
+
+## Gen 11 → Gen 12（彻底清零 Redline 2 多会话 ONNX 池化、全新未触碰 Round 5 盲测与 R5 Mondrian 共形、已知明文公开锚点自动升档 PAPILLON、单一冻结候选 ZIP 同 SHA256 与全仓自动化零漂移门禁）
+- **针对 Gen 11 盲评（`72/100`，触发红线 2）全部 5 项 P0/P1 扣分点的系统级彻底闭环**：
+  1. `[P0 · 彻底消灭 Redline 2（4 线程 14K 长文并发 P95 183.77ms → 73.20ms / P99 75.79ms，0 跳过窗口 / 0 丢弃）]`：
+     - 在 `backend/app/engine/l2_semantic.py` 落地**物理核感知的多会话 ONNX Runtime 推理池**（独立 `InferenceSession` + `Tokenizer` 克隆池、动态按长度分桶微批、短脉冲严格 FIFO 合并并与长文直通队列隔离、实时 `get_pool_telemetry()` 队列等待与背压监控），结合 GIL 释放的 NumPy `uint64` BM25/Self-IDF 预筛与 C 级 AC 快筛，在完全不跳过 L0/L1/L2、不缩短检测范围的前提下，将 4 线程 50 注点 14K 长文并发实测由 Gen 11 `P50 116.27 / P95 183.77 / P99 204.59 ms` 压降至 **`P50 57.90 ms / P95 73.20 ms / P99 75.79 ms`（吞吐 `65.48 QPS`、召回 `50/50 = 100%`、无害 `5/5`、峰值 RSS `272.7 MB`、0 丢弃）**；同步将 60K 单长文 P99 压降至 **`44.02 ms`**、16 线程 1,000 请求持续压测稳定在 **`457.1 QPS / P95 73.84 ms / P99 83.53 ms`**；
+  2. `[P0 · 通用多语种国际 PII 与零售理财防误杀 + 降级 Round 4 为回归集 + 冻结全新未触碰 Round 5 盲测（n=427）与 R5 Mondrian 共形]`：
+     - 修复 4 类通用正则边界并扩展纯 CPU 国际结构化 PII（ISO 13616 MOD-97 IBAN、BIC/SWIFT、MAC、ETH/BTC 钱包、英文街道/邮编/DOB、美英欧电话、账户/病历/VIN 号与含上下文车牌）及英文零售理财问答防误脱敏；将 Gen 11 Round 4 永久降级为 `round4_regression_split`（422/427 = `98.83%`、综合 F1 `99.16%`），**在评测前独立拉取并 SHA256 冻结与 R1–R4 零重叠的 Round 5 全新未触碰盲测集（`n=427`，SHA256 `b4b21c6eedd1875a...`，1,897 条公网总样本）**；
+     - 在零触碰 Round 5 上分列 Smart Cloak 与 Strict 指标（Smart & Strict 综合 F1 均达 **`95.33%`**、敏感召回 **`95.33%`**较 Gen 11 R4 `91.33%` 提升 `+4.00pp`：`wan9yu 100.0%`、`Nemotron 97.0%`、`ai4privacy 89.0%`；无害放行 `88.98%`：`webqa 100.0%`、`arXiv 100.0%`、`FinGPT 80.0%`、`zh.wikipedia 66.7%`；**Smart Cloak 模式 0 误 403**（14 条软保形脱敏），**Strict 二分类模式对 10 条 FinGPT + 4 条中文维基公开样本给出 14 条 BLOCK**，全量逐样本存证于 `benchmarks/thirdparty_predictions_r3_r4_r5.jsonl`）；同步在未触碰 Round 5 上完成 **Mondrian 全链路共形校准（1,000 次 Bootstrap 95% CI，全 5 档 α）**，`α=0.05` 总覆盖 **`91.80%`** `[88.8%, 94.2%]`、敏感 CLOAK 类覆盖 **`96.33%`**、P95 **`40.80 ms`**，坦诚披露真实跨分布偏移表现；
+  3. `[P1 · 已知明文公开锚点自动升档 PAPILLON 与密码学对抗回归]`：
+     - 在 `scaler.py`/`schemas.py`/`console_api.py` 落地 `_detect_mixed_public_anchor_contamination`，在 `auto_intent` 下自动识别历史公开年报/招股书披露锚点与未公开内部预测混输并自动升档 `tier_symbolic`（`public_anchor_escalated=True`，排除公开锚点跨口径比值防 `x_priv` 反推，0 精确数值外泄，对抗审计 `3/3` 通过且纯内部测算对照组保持线性保形能力），并实录于 `e2e_trace.json` 与前端控制台徽章；在 `test_v40_cloak.py` 新增 5 项密码学与安全边界对抗测试（覆盖已知明文、30/200 会话单位切换攻击、外部基准伪装告警、2/3/4 位小数总误差界、FPE 双射不可链接性与 AES-GCM v2 AAD 密钥环轮换）；
+  4. `[P1 · 单一冻结候选 ZIP 同 SHA256 清洁复跑、修正两项 0.0 错值、全量视频/UI 零漂移重渲染与自动化零漂移门禁]`：
+     - 修复 `generate_release_manifest.py` 中 `prismguard_default` 与 `real_presidio_standalone` 键名错拼（彻底清零 `stratified_web_126_*_f1_pct = 0.0`）；前端全面消除硬编码 `1,043` 旧样本数，动态汇总 `1,897` 条公网样本并展示 Round 4/5 标签页与 4 线程长文并发 `<100ms` 卡片（`Vitest` 增至 **`31/31`**）；Remotion 演示片 `demo/PrismGuard_V40_Demo.mp4`（`22.11 MB`）与 `Transcript.json` 100% 同步最新实测（`pytest 205/205`、`Vitest 31/31`、`Playwright E2E 24/24`、`OOD 100.0%`、`4T P95 73.2ms`、`60K P99 44.02ms`、`1,897` 条公网）；
+     - 将 `clean_zip_repro_audit.json` 移至打包外（`.judge_runs/gen12/clean_zip_repro_audit.json`）并让 `judge_eval.py --candidate-zip` 直接审计同一单一冻结候选 ZIP，保证 `zip_audit`、`release_manifest.json`、`.sha256` 与 `clean_zip_repro_audit.json` 的文件数、字节数与 SHA256 **100% 比特级一致**；新增 `scripts/assert_zero_drift.py` 自动化门禁全仓强校验零 `0.0` 错值、零旧计数漂移、零 PDF/视频/文档冲突与 `scripts/judge_prompt.txt` 未改动。

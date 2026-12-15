@@ -5,6 +5,7 @@ import {
   CloakedRequestPayload,
   ConsoleDonePayload,
   ConsoleHistoryTurn,
+  CostComparison,
   InspectResult,
   NumericCloakProfile,
   PolicyConfig,
@@ -24,6 +25,39 @@ interface Props {
 
 function makeSessionId(prefix = 'ui'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`
+}
+
+const EDGE_CPU_USD_PER_HOUR = 0.08
+const LLM_GUARD_COST_PER_1K_USD = 0.0652
+
+function resolveCostComparison(inspect: InspectResult): CostComparison {
+  if (
+    inspect.cost_comparison &&
+    typeof inspect.cost_comparison.gateway_cost_per_1k_usd === 'number' &&
+    typeof inspect.cost_comparison.llm_guard_cost_per_1k_usd === 'number' &&
+    typeof inspect.cost_comparison.savings_pct === 'number'
+  ) {
+    return inspect.cost_comparison
+  }
+  const totalMs = Math.max(0, Number(inspect.latency?.total_detect_ms ?? 0))
+  const rawGw1k = (totalMs * EDGE_CPU_USD_PER_HOUR) / 3600
+  const savingsPct = Math.max(0, (1 - rawGw1k / LLM_GUARD_COST_PER_1K_USD) * 100)
+  return {
+    gateway_cost_per_1k_usd: Number(rawGw1k.toFixed(6)),
+    llm_guard_cost_per_1k_usd: LLM_GUARD_COST_PER_1K_USD,
+    savings_pct: Number(savingsPct.toFixed(2)),
+  }
+}
+
+function formatCostPer1kUsd(val: number): string {
+  if (val <= 0) return '$0.0000'
+  if (val < 0.0001) return `$${val.toFixed(5)}`
+  return `$${val.toFixed(4)}`
+}
+
+function formatSavingsPct(pct: number, gwCost: number): string {
+  if (gwCost > 0 && pct >= 99.95) return '99.9%'
+  return `${pct.toFixed(1)}%`
 }
 
 export function ConsolePage({ policy, authEpoch = 0 }: Props) {
@@ -599,6 +633,10 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
   )
 
   const totalMs = inspect?.latency.total_detect_ms ?? 0
+  const costComparison = useMemo(
+    () => (inspect ? resolveCostComparison(inspect) : null),
+    [inspect],
+  )
 
   return (
     <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-52px)] min-h-[calc(100vh-52px)] w-full bg-white lg:overflow-hidden">
@@ -697,21 +735,33 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
           </span>
         </div>
 
-        <div className="h-9 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-3 shrink-0">
+        <div className="min-h-9 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[13px] font-semibold text-[#111827]">公网抓包域</span>
+            <span className="text-[13px] font-semibold text-[#111827] whitespace-nowrap">公网抓包域</span>
             {selectedTurn && (
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#1B4FD8] tabular-nums">
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#1B4FD8] tabular-nums whitespace-nowrap">
                 同步第 #{selectedTurn.turnNumber} 轮
               </span>
             )}
           </div>
-          <span className="text-[12px] text-[#475467] truncate">
-            敏感实体与财务值已替换 · 公开参数透传
-          </span>
+          {costComparison ? (
+            <span
+              data-testid="console-cost-savings-badge"
+              title="按 4-vCPU 边缘节点 $0.08/h 与本请求实际入口检测耗时动态折算，对比纯云端 LLM 安全审查（$0.0652/千次）"
+              className="inline-flex items-center px-2 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] font-mono text-[11.5px] font-medium text-[#0F766E] tabular-nums whitespace-nowrap"
+            >
+              网关成本 {formatCostPer1kUsd(costComparison.gateway_cost_per_1k_usd)}/千次 vs 纯LLM $
+              {costComparison.llm_guard_cost_per_1k_usd.toFixed(4)} · 降本{' '}
+              {formatSavingsPct(costComparison.savings_pct, costComparison.gateway_cost_per_1k_usd)}
+            </span>
+          ) : (
+            <span className="text-[12px] text-[#475467] truncate">
+              敏感实体与财务值已替换 · 公开参数透传
+            </span>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[86px] lg:pr-4 xl:pl-[96px] xl:pr-6 py-5">
+        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[86px] lg:pr-4 xl:pl-[96px] xl:pr-6 py-3.5">
           {inspectorTab === 'wiretap' ? (
             <WiretapTabPanel
               inspect={inspect}

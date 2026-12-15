@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, Globe, Scale } from 'lucide-react'
-import { ThirdPartyBenchmarkReport, ThirdPartyDatasetResult, fmtMs, fmtPct } from './types'
+import {
+  ThirdPartyBenchmarkReport,
+  ThirdPartyDatasetResult,
+  computeThirdPartyTotalSamples,
+  fmtMs,
+  fmtPct,
+  getThirdPartyRound4,
+  getThirdPartyRound5,
+} from './types'
 
 interface Props {
   data: ThirdPartyBenchmarkReport | null
@@ -8,7 +16,7 @@ interface Props {
   error: string | null
 }
 
-type SplitTab = 'round3' | 'round2' | 'round1'
+type SplitTab = 'round5' | 'round4' | 'round3' | 'round2' | 'round1'
 
 interface CorpusSpec {
   key: string
@@ -121,57 +129,108 @@ function renderMetricCell(
 }
 
 export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
-  const [splitTab, setSplitTab] = useState<SplitTab>('round3')
+  const r5Split = getThirdPartyRound5(data)
+  const r4Split = getThirdPartyRound4(data)
+  const r3Split = data?.round3_strictly_heldout_unseen_split
+  const r2Split = data?.round2_dev_after_generalizable_fixes
 
-  // Compute all prose metrics dynamically from JSON (zero hardcoded percentages!)
-  const r2Builtin = data?.round2_dev_after_generalizable_fixes?.builtin ?? {}
-  const r3Builtin = data?.round3_strictly_heldout_unseen_split?.builtin ?? {}
-  const r3Presidio = data?.round3_strictly_heldout_unseen_split?.presidio_plugin ?? {}
+  const hasRound5 = Boolean(r5Split?.builtin && Object.keys(r5Split.builtin).length > 0)
+  const hasRound4 = Boolean(r4Split?.builtin && Object.keys(r4Split.builtin).length > 0)
+  const isRound4Demoted = Boolean(data?.round4_regression_split || hasRound5)
 
-  const totalDynamicSamples =
-    Object.values(r2Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0) +
-    Object.values(r3Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+  const defaultTab: SplitTab = hasRound5 ? 'round5' : hasRound4 ? 'round4' : 'round3'
+  const [selectedTab, setSelectedTab] = useState<SplitTab | null>(null)
+  const splitTab: SplitTab =
+    selectedTab &&
+    ((selectedTab === 'round5' && hasRound5) ||
+      (selectedTab === 'round4' && hasRound4) ||
+      selectedTab === 'round3' ||
+      selectedTab === 'round2' ||
+      selectedTab === 'round1')
+      ? selectedTab
+      : defaultTab
+
+  // Compute all totals & prose metrics dynamically from JSON (zero hardcoded numbers!)
+  const totalDynamicSamples = computeThirdPartyTotalSamples(data)
   const sourceCount = Array.isArray(data?.sources) ? data.sources.length : CORPUS_SPECS.length
 
-  const r3Wan9yu = r3Builtin['1_wan9yu_pii_zh_sensitive']
-  const r3Ai4Builtin = r3Builtin['2_ai4privacy_200k_en_pii']
-  const r3NemoBuiltin = r3Builtin['3_nvidia_nemotron_pii']
-  const r3Webqa = r3Builtin['4_suolyer_webqa_zh_benign']
-  const r3Fingpt = r3Builtin['5_fingpt_fiqa_en_benign']
-  const r3Wiki = r3Builtin['6_zh_wikipedia_corp_tech_benign']
-  const r3Arxiv = r3Builtin['7_arxiv_topcon_euv_papers_benign']
+  const activeSplitObj =
+    splitTab === 'round5'
+      ? r5Split
+      : splitTab === 'round4'
+        ? r4Split
+        : splitTab === 'round3'
+          ? r3Split
+          : splitTab === 'round2'
+            ? r2Split
+            : hasRound5
+              ? r5Split
+              : hasRound4
+                ? r4Split
+                : r3Split
+  const activeSplitLabel =
+    splitTab === 'round5'
+      ? 'Round 5 全新盲测'
+      : splitTab === 'round4'
+        ? isRound4Demoted
+          ? 'Round 4 回归对比'
+          : 'Round 4 全新盲测'
+        : splitTab === 'round2'
+          ? 'Round 2 开发审计'
+          : splitTab === 'round3'
+            ? 'Round 3 留出集'
+            : hasRound5
+              ? 'Round 5 全新盲测'
+              : hasRound4
+                ? isRound4Demoted
+                  ? 'Round 4 回归对比'
+                  : 'Round 4 全新盲测'
+                : 'Round 3 留出集'
 
-  const r3Ai4Presidio = r3Presidio['2_ai4privacy_200k_en_pii']
-  const r3NemoPresidio = r3Presidio['3_nvidia_nemotron_pii']
-  const r3FingptPresidio = r3Presidio['5_fingpt_fiqa_en_benign']
-  const r3ArxivPresidio = r3Presidio['7_arxiv_topcon_euv_papers_benign']
+  const activeBuiltin = activeSplitObj?.builtin ?? {}
+  const activePresidio = activeSplitObj?.presidio_plugin ?? {}
 
-  const webqaFalseBlocks = r3Webqa?.actions?.BLOCK ?? 0
-  const fingptFalseBlocks = r3Fingpt?.actions?.BLOCK ?? 0
+  const sumWan9yu = activeBuiltin['1_wan9yu_pii_zh_sensitive']
+  const sumAi4Builtin = activeBuiltin['2_ai4privacy_200k_en_pii']
+  const sumNemoBuiltin = activeBuiltin['3_nvidia_nemotron_pii']
+  const sumWebqa = activeBuiltin['4_suolyer_webqa_zh_benign']
+  const sumFingpt = activeBuiltin['5_fingpt_fiqa_en_benign']
+  const sumWiki = activeBuiltin['6_zh_wikipedia_corp_tech_benign']
+  const sumArxiv = activeBuiltin['7_arxiv_topcon_euv_papers_benign']
+
+  const sumAi4Presidio = activePresidio['2_ai4privacy_200k_en_pii']
+  const sumNemoPresidio = activePresidio['3_nvidia_nemotron_pii']
+  const sumFingptPresidio = activePresidio['5_fingpt_fiqa_en_benign']
+  const sumArxivPresidio = activePresidio['7_arxiv_topcon_euv_papers_benign']
+
+  const webqaFalseBlocks = sumWebqa?.actions?.BLOCK ?? 0
+  const fingptFalseBlocks = sumFingpt?.actions?.BLOCK ?? 0
   const benignQaFalseBlocks = webqaFalseBlocks + fingptFalseBlocks
 
-  const wikiFpr = typeof r3Wiki?.rate === 'number' ? 1 - r3Wiki.rate : null
+  const wikiFpr = typeof sumWiki?.rate === 'number' ? 1 - sumWiki.rate : null
   const arxivPresidioFpr =
-    typeof r3ArxivPresidio?.rate === 'number' ? 1 - r3ArxivPresidio.rate : null
+    typeof sumArxivPresidio?.rate === 'number' ? 1 - sumArxivPresidio.rate : null
   const fingptPresidioFpr =
-    typeof r3FingptPresidio?.rate === 'number' ? 1 - r3FingptPresidio.rate : null
+    typeof sumFingptPresidio?.rate === 'number' ? 1 - sumFingptPresidio.rate : null
 
   const presidioEnP95Vals = [
-    r3Ai4Presidio?.p95_ms,
-    r3NemoPresidio?.p95_ms,
-    r3FingptPresidio?.p95_ms,
-    r3ArxivPresidio?.p95_ms,
+    sumAi4Presidio?.p95_ms,
+    sumNemoPresidio?.p95_ms,
+    sumFingptPresidio?.p95_ms,
+    sumArxivPresidio?.p95_ms,
   ].filter((v): v is number => typeof v === 'number')
   const presidioP95Min = presidioEnP95Vals.length > 0 ? Math.min(...presidioEnP95Vals) : null
   const presidioP95Max = presidioEnP95Vals.length > 0 ? Math.max(...presidioEnP95Vals) : null
 
   const evalVersion =
+    data?.v40_alignment_note?.evaluated_release_version ??
     data?.v35_alignment_note?.evaluated_release_version ??
     data?.v35_alignment_note?.current_release_version
   const showWan9yuHistoricalDiff = Boolean(
-    data?.wan9yu_post_plate_fix_verification?.heldout_200_399 &&
-      r3Wan9yu &&
-      r3Wan9yu.correct < data.wan9yu_post_plate_fix_verification.heldout_200_399.caught,
+    splitTab === 'round3' &&
+      data?.wan9yu_post_plate_fix_verification?.heldout_200_399 &&
+      sumWan9yu &&
+      sumWan9yu.correct < data.wan9yu_post_plate_fix_verification.heldout_200_399.caught,
   )
 
   return (
@@ -196,7 +255,13 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
             </span>
           </div>
           <p className="mt-1 text-[12px] text-[#475467] leading-relaxed">
-            直接拉取 HuggingFace Datasets Server、arXiv.org 与 zh.wikipedia.org 真实语料（严格划分 Dev 审计集与 Round 3 未见留出集），与上方内部仿真回归基线（迭代开发与回归基线，非无偏零调参盲测）完全隔离披露。
+            直接拉取 HuggingFace Datasets Server、arXiv.org 与 zh.wikipedia.org 真实语料（严格划分历史开发/回归集与
+            {hasRound5
+              ? ' Round 5 全新未触碰盲测集'
+              : hasRound4
+                ? ' Round 4 全新未触碰盲测集'
+                : ' Round 3 未见留出集'}
+            ），与上方内部仿真回归基线完全隔离披露。
           </p>
         </div>
 
@@ -205,11 +270,20 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
           <div
             role="tablist"
             aria-label="第三方评测轮次切换"
-            className="inline-flex items-center bg-white border border-[#D0D5DD] rounded-[5px] p-0.5 shrink-0"
+            className="inline-flex flex-wrap items-center bg-white border border-[#D0D5DD] rounded-[5px] p-0.5 shrink-0"
           >
             {(
               [
-                { id: 'round3', label: 'Round 3 严格未见集' },
+                ...(hasRound5 ? ([{ id: 'round5', label: 'Round 5 全新盲测' }] as const) : []),
+                ...(hasRound4
+                  ? ([
+                      {
+                        id: 'round4',
+                        label: isRound4Demoted ? 'Round 4 回归对比' : 'Round 4 全新盲测',
+                      },
+                    ] as const)
+                  : []),
+                { id: 'round3', label: 'Round 3 留出集' },
                 { id: 'round2', label: 'Round 2 开发审计' },
                 { id: 'round1', label: 'Round 1 零调参初测' },
               ] as const
@@ -218,8 +292,9 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                 key={t.id}
                 type="button"
                 role="tab"
+                data-testid={`thirdparty-tab-${t.id}`}
                 aria-selected={splitTab === t.id}
-                onClick={() => setSplitTab(t.id)}
+                onClick={() => setSelectedTab(t.id)}
                 className={`h-7 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors whitespace-nowrap ${
                   splitTab === t.id
                     ? 'bg-[#EFF4FF] text-[#1B4FD8]'
@@ -338,25 +413,75 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
             ) : (
               (() => {
                 const splitObj =
-                  splitTab === 'round3'
-                    ? data.round3_strictly_heldout_unseen_split
-                    : data.round2_dev_after_generalizable_fixes
+                  splitTab === 'round5'
+                    ? r5Split
+                    : splitTab === 'round4'
+                      ? r4Split
+                      : splitTab === 'round3'
+                        ? r3Split
+                        : r2Split
                 const builtinMap = splitObj?.builtin ?? {}
                 const presidioMap = splitObj?.presidio_plugin ?? {}
+                const agg = splitObj?.aggregate_builtin
+                const manifest = splitObj?.manifest
                 return (
-                  <table className="w-full text-left border-collapse text-[12.5px]">
+                  <div>
+                    {(agg || manifest) && (
+                      <div
+                        data-testid="thirdparty-split-meta-bar"
+                        className="px-5 py-2 bg-[#F8FAFC] border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-[#344054]">
+                          <span className="font-sans font-semibold text-[#111827]">
+                            {activeSplitLabel}汇总：
+                          </span>
+                          {typeof agg?.f1 === 'number' && (
+                            <span>
+                              综合 F1{' '}
+                              <strong className="text-[#1B4FD8]">{fmtPct(agg.f1, 2)}</strong>
+                            </span>
+                          )}
+                          {typeof agg?.recall === 'number' && (
+                            <span>
+                              敏感召回{' '}
+                              <strong className="text-[#0F766E]">{fmtPct(agg.recall, 2)}</strong>
+                            </span>
+                          )}
+                          {typeof agg?.benign_pass_rate === 'number' && (
+                            <span>
+                              公开放行{' '}
+                              <strong className="text-[#0F766E]">
+                                {fmtPct(agg.benign_pass_rate, 2)}
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px] text-[#667085]">
+                          {manifest?.total_samples != null && <span>n={manifest.total_samples}</span>}
+                          {manifest?.dataset_sha256 && (
+                            <span
+                              title={`Frozen Split SHA-256: ${manifest.dataset_sha256}`}
+                              className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] text-[#475467]"
+                            >
+                              SHA256 {manifest.dataset_sha256.slice(0, 10)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <table className="w-full text-left border-collapse text-[12.5px]">
                     <thead>
                       <tr className="bg-[#FAFBFD] border-b border-[#E4E7EC] text-[#475467] text-[12px]">
-                        <th className="py-2 pl-5 pr-3 font-medium whitespace-nowrap">外部数据源</th>
-                        <th className="py-2 px-3 font-medium whitespace-nowrap">语言 / 指标口径</th>
-                        <th className="py-2 px-3 font-medium text-right whitespace-nowrap">样本数</th>
-                        <th className="py-2 px-3 font-medium text-right whitespace-nowrap">
+                        <th className="py-2.5 pl-5 pr-3 font-medium whitespace-nowrap">外部数据源</th>
+                        <th className="py-2.5 px-3 font-medium whitespace-nowrap">语言 / 指标口径</th>
+                        <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">样本数</th>
+                        <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">
                           内置零样本 (builtin)
                         </th>
-                        <th className="py-2 px-3 font-medium text-right whitespace-nowrap">
+                        <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">
                           Presidio 插件 (presidio)
                         </th>
-                        <th className="py-2 pl-3 pr-5 font-medium text-right whitespace-nowrap">
+                        <th className="py-2.5 pl-3 pr-5 font-medium text-right whitespace-nowrap">
                           对比权衡
                         </th>
                       </tr>
@@ -369,13 +494,13 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                           bItem && pItem ? (pItem.rate - bItem.rate) * 100 : null
                         return (
                           <tr key={spec.key} className="hover:bg-[#F9FAFB]">
-                            <td className="py-2.5 pl-5 pr-3">
-                              <div className="font-mono text-[12px] font-medium text-[#111827]">
+                            <td className="py-3 pl-5 pr-3">
+                              <div className="font-mono text-[12.5px] font-medium text-[#111827]">
                                 {spec.repo}
                               </div>
-                              <div className="text-[11.5px] text-[#667085]">{spec.label}</div>
+                              <div className="text-[12px] text-[#667085] mt-0.5">{spec.label}</div>
                             </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
+                            <td className="py-3 px-3 whitespace-nowrap">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-mono text-[12px] px-1.5 py-0.5 rounded bg-[#F2F4F7] text-[#344054]">
                                   {spec.language}
@@ -393,19 +518,19 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                                 </span>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#344054]">
+                            <td className="py-3 px-3 text-right font-mono tabular-nums text-[#344054]">
                               {bItem?.n ?? pItem?.n ?? '—'}
                             </td>
-                            <td className="py-2.5 px-3 text-right">
+                            <td className="py-3 px-3 text-right">
                               {renderMetricCell(bItem, spec.polarity)}
                             </td>
-                            <td className="py-2.5 px-3 text-right">
+                            <td className="py-3 px-3 text-right">
                               {renderMetricCell(pItem, spec.polarity)}
                             </td>
-                            <td className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">
+                            <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                               {deltaPp !== null ? (
                                 <span
-                                  className={`inline-block px-2 py-0.5 rounded-[3px] font-mono text-[11.5px] tabular-nums font-medium ${
+                                  className={`inline-block px-2 py-0.5 rounded-[3px] font-mono text-[12px] tabular-nums font-medium ${
                                     deltaPp > 0.5
                                       ? 'bg-[#F0FDF4] text-[#0F766E] border border-[#BBF7D0]'
                                       : deltaPp < -5
@@ -416,7 +541,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                                   {deltaPp >= 0 ? `+${deltaPp.toFixed(1)}pp` : `${deltaPp.toFixed(1)}pp`}
                                 </span>
                               ) : (
-                                <span className="text-[11.5px] text-[#667085]">默认仅测内置</span>
+                                <span className="text-[12px] text-[#667085]">默认仅测内置</span>
                               )}
                             </td>
                           </tr>
@@ -424,6 +549,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                       })}
                     </tbody>
                   </table>
+                  </div>
                 )
               })()
             )}
@@ -434,27 +560,27 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
             <div className="p-4 space-y-2">
               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0F766E]">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>真实优势验证（中文 PII · 公开论文 · 多轮端到端）</span>
+                <span>真实优势验证（{activeSplitLabel} · 中文 PII / 公开论文 / 多轮还原）</span>
               </div>
               <ul className="space-y-1 text-[12px] text-[#344054] leading-relaxed list-disc pl-4">
                 <li>
                   <span className="font-mono font-medium text-[#111827]">wan9yu/pii-bench-zh</span>{' '}
-                  未见留出集召回{' '}
+                  {activeSplitLabel}召回{' '}
                   <strong className="font-mono text-[#0F766E]">
-                    {fmtPct(r3Wan9yu?.rate, 1)}
+                    {fmtPct(sumWan9yu?.rate, 1)}
                   </strong>
-                  {r3Wan9yu && (
+                  {sumWan9yu && (
                     <>
                       {' '}
                       <span className="font-mono text-[#475467]">
-                        ({r3Wan9yu.correct}/{r3Wan9yu.n})
+                        ({sumWan9yu.correct}/{sumWan9yu.n})
                       </span>
                     </>
                   )}
                   {showWan9yuHistoricalDiff &&
                     data.wan9yu_post_plate_fix_verification?.heldout_200_399 && (
                       <>
-                        （历史快照 {r3Wan9yu?.correct}/{r3Wan9yu?.n}，车牌规则修复后复验{' '}
+                        （历史快照 {sumWan9yu?.correct}/{sumWan9yu?.n}，车牌规则修复后复验{' '}
                         <span className="font-mono font-semibold text-[#0F766E]">
                           {data.wan9yu_post_plate_fix_verification.heldout_200_399.caught}/
                           {data.wan9yu_post_plate_fix_verification.heldout_200_399.total} ={' '}
@@ -466,16 +592,16 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
                         ）
                       </>
                     )}
-                  ，P95 <span className="font-mono">{fmtMs(r3Wan9yu?.p95_ms, 2)}</span>。
+                  ，P95 <span className="font-mono">{fmtMs(sumWan9yu?.p95_ms, 2)}</span>。
                 </li>
                 <li data-testid="thirdparty-dynamic-benign-summary">
                   <span className="font-mono font-medium text-[#111827]">arXiv.org</span>{' '}
                   TOPCon/EUV 公开论文放行{' '}
-                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Arxiv?.rate, 1)}</strong>，
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(sumArxiv?.rate, 1)}</strong>，
                   <span className="font-mono font-medium text-[#111827]">suolyer/webqa</span> 放行{' '}
-                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Webqa?.rate, 1)}</strong>、
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(sumWebqa?.rate, 1)}</strong>、
                   <span className="font-mono font-medium text-[#111827]">FinGPT</span> 放行{' '}
-                  <strong className="font-mono text-[#0F766E]">{fmtPct(r3Fingpt?.rate, 1)}</strong>
+                  <strong className="font-mono text-[#0F766E]">{fmtPct(sumFingpt?.rate, 1)}</strong>
                   （合计误阻断 <span className="font-mono">{benignQaFalseBlocks}</span> 条）。
                 </li>
                 {data.multiturn_stateful_real_workflow?.conv_b_heldout_pii_roundtrip && (
@@ -508,46 +634,58 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
             <div className="p-4 space-y-2">
               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#B45309]">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>真实短板与 Builtin vs Presidio 权衡（不隐藏）</span>
+                <span>真实边界与 Builtin vs Presidio 权衡（{activeSplitLabel}）</span>
               </div>
               <ul className="space-y-1 text-[12px] text-[#344054] leading-relaxed list-disc pl-4">
                 <li data-testid="thirdparty-dynamic-weakness-summary">
-                  <strong>英文无结构 PII 短板</strong>：内置零样本引擎未加载英文人名/街道神经网络 NER，在{' '}
+                  <strong>英文无结构 PII 与百科边界</strong>：内置默认引擎在{' '}
                   <span className="font-mono">ai4privacy</span>（
-                  <span className="font-mono text-[#B45309] font-semibold">
-                    {fmtPct(r3Ai4Builtin?.rate, 1)}
+                  <span
+                    className={`font-mono ${rateToneClass('sensitive', sumAi4Builtin?.rate ?? 0)}`}
+                  >
+                    {fmtPct(sumAi4Builtin?.rate, 1)}
                   </span>
                   ）与 <span className="font-mono">Nemotron-PII</span>（
-                  <span className="font-mono text-[#B45309] font-semibold">
-                    {fmtPct(r3NemoBuiltin?.rate, 1)}
+                  <span
+                    className={`font-mono ${rateToneClass('sensitive', sumNemoBuiltin?.rate ?? 0)}`}
+                  >
+                    {fmtPct(sumNemoBuiltin?.rate, 1)}
                   </span>
-                  ）上召回偏低；<span className="font-mono">zh.wikipedia</span> 企业长条目存在{' '}
-                  <span className="font-mono text-[#C81E1E] font-semibold">
+                  ）上实测召回如实披露；<span className="font-mono">zh.wikipedia</span> 企业长条目误脱敏（FPR）为{' '}
+                  <span
+                    className={`font-mono font-semibold ${
+                      wikiFpr !== null && wikiFpr > 0.05 ? 'text-[#C81E1E]' : 'text-[#0F766E]'
+                    }`}
+                  >
                     {fmtPct(wikiFpr, 1)}
-                  </span>{' '}
-                  误脱敏（FPR）。
+                  </span>
+                  。
                 </li>
                 <li data-testid="thirdparty-dynamic-presidio-summary">
                   <span className="inline-flex items-center gap-1 font-semibold text-[#111827]">
                     <Scale className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                    Presidio 插件双刃剑：
+                    Presidio 插件权衡：
                   </span>
-                  开启后英文 PII 召回显著拉升至{' '}
+                  开启后英文 PII 召回为{' '}
                   <span className="font-mono text-[#0F766E] font-semibold">
-                    {fmtPct(r3Ai4Presidio?.rate, 1)} / {fmtPct(r3NemoPresidio?.rate, 1)}
+                    {fmtPct(sumAi4Presidio?.rate, 1)} / {fmtPct(sumNemoPresidio?.rate, 1)}
                   </span>
-                  ，但会导致 <span className="font-mono">arXiv</span> 放行率骤降至{' '}
-                  <span className="font-mono text-[#C81E1E] font-semibold">
-                    {fmtPct(r3ArxivPresidio?.rate, 1)}
+                  ，<span className="font-mono">arXiv</span> 放行率{' '}
+                  <span
+                    className={`font-mono ${rateToneClass('benign', sumArxivPresidio?.rate ?? 0)}`}
+                  >
+                    {fmtPct(sumArxivPresidio?.rate, 1)}
                   </span>
                   （FPR {fmtPct(arxivPresidioFpr, 1)}）、
-                  <span className="font-mono">FinGPT</span> 降至{' '}
-                  <span className="font-mono text-[#C81E1E] font-semibold">
-                    {fmtPct(r3FingptPresidio?.rate, 1)}
+                  <span className="font-mono">FinGPT</span> 放行率{' '}
+                  <span
+                    className={`font-mono ${rateToneClass('benign', sumFingptPresidio?.rate ?? 0)}`}
+                  >
+                    {fmtPct(sumFingptPresidio?.rate, 1)}
                   </span>
                   （FPR {fmtPct(fingptPresidioFpr, 1)}）
                   {presidioP95Min !== null && presidioP95Max !== null
-                    ? `，且 P95 增至 ${presidioP95Min.toFixed(0)}–${presidioP95Max.toFixed(0)}ms`
+                    ? `，P95 区间 ${presidioP95Min.toFixed(0)}–${presidioP95Max.toFixed(0)}ms`
                     : ''}
                   。中文生产网关建议默认使用{' '}
                   <span className="font-mono">builtin_zero_shot</span>，跨国英文 PII 场景按需切换插件。
@@ -556,16 +694,20 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
             </div>
           </div>
 
-          {/* Sources Footnote */}
+          {/* Sources Footnote (collapsible for clean executive density) */}
           {Array.isArray(data.sources) && data.sources.length > 0 && (
-            <div className="px-5 py-2.5 bg-white text-[11.5px] text-[#667085] flex flex-wrap gap-x-3 gap-y-1">
-              <span className="font-medium text-[#475467]">数据源清单：</span>
-              {data.sources.map((src, i) => (
-                <span key={i} className="font-mono">
-                  {src}
-                </span>
-              ))}
-            </div>
+            <details className="px-5 py-2.5 bg-white text-[12px] text-[#667085]">
+              <summary className="cursor-pointer select-none font-medium text-[#475467] hover:text-[#111827]">
+                展开 {data.sources.length} 项外部公开数据源清单与校验口径
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5 font-mono text-[12px] text-[#475467]">
+                {data.sources.map((src, i) => (
+                  <span key={i} className="px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#E4E7EC]">
+                    {src}
+                  </span>
+                ))}
+              </div>
+            </details>
           )}
         </div>
       )}

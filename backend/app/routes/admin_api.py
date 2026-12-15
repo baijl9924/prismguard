@@ -56,11 +56,29 @@ def _probe_sqlite_writable(db_path: Path | None, table_query: str) -> bool:
 
 
 def _resolve_demo_video() -> Path:
-    for name in ("PrismGuard_V35_Demo.mp4", "PrismGuard_V33_Demo.mp4", "PrismGuard_V31_Demo.mp4"):
+    for name in (
+        "PrismGuard_V40_Demo.mp4",
+        "PrismGuard_V35_Demo.mp4",
+        "PrismGuard_V33_Demo.mp4",
+        "PrismGuard_V31_Demo.mp4",
+    ):
         cand = DEMO_DIR / name
         if cand.is_file():
             return cand
-    return DEMO_DIR / "PrismGuard_V35_Demo.mp4"
+    return DEMO_DIR / "PrismGuard_V40_Demo.mp4"
+
+
+def _resolve_demo_transcript() -> Path:
+    for name in (
+        "PrismGuard_V40_Demo_Transcript.json",
+        "PrismGuard_V35_Demo_Transcript.json",
+        "PrismGuard_V33_Demo_Transcript.json",
+        "PrismGuard_V31_Demo_Transcript.json",
+    ):
+        cand = DEMO_DIR / name
+        if cand.is_file():
+            return cand
+    return DEMO_DIR / "PrismGuard_V40_Demo_Transcript.json"
 
 
 def _prom_escape(val: str) -> str:
@@ -220,9 +238,11 @@ def health() -> dict[str, Any]:
     }
 
 
+@router.get("/demo/prismguard-v40-demo.mp4")
 @router.get("/demo/prismguard-v35-demo.mp4")
 @router.get("/demo/prismguard-v33-demo.mp4")
 @router.get("/demo/prismguard-v31-demo.mp4")
+@router.get("/api/v1/demo-video")
 def serve_demo_video():
     demo_file = _resolve_demo_video()
     if not demo_file.is_file():
@@ -231,6 +251,22 @@ def serve_demo_video():
         path=str(demo_file),
         media_type="video/mp4",
         filename=demo_file.name,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@router.get("/demo/prismguard-v40-demo-transcript.json")
+@router.get("/demo/prismguard-v35-demo-transcript.json")
+@router.get("/api/v1/demo-video/transcript")
+@router.get("/api/v1/demo-transcript")
+def serve_demo_transcript():
+    transcript_file = _resolve_demo_transcript()
+    if not transcript_file.is_file():
+        raise HTTPException(status_code=404, detail="Demo transcript not available")
+    return FileResponse(
+        path=str(transcript_file),
+        media_type="application/json; charset=utf-8",
+        filename=transcript_file.name,
         headers={"Cache-Control": "public, max-age=3600"},
     )
 
@@ -796,6 +832,102 @@ async def export_audit_logs(
         content=content,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="prismguard_audit.csv"'},
+    )
+
+
+def _export_labeled_compat(
+    audit_store: Any,
+    *,
+    limit: int,
+    action: str | None,
+    q: str | None,
+    risk_category: str | None,
+) -> str:
+    export_labeled_fn = getattr(audit_store, "export_labeled_corpus", None)
+    if callable(export_labeled_fn):
+        return str(
+            export_labeled_fn(
+                limit=limit,
+                action=action,
+                q=q,
+                risk_category=risk_category,
+            )
+        )
+    from app.proxy.audit import _build_sanitized_corpus_preview, compute_request_cost_metrics
+
+    rows = _list_audit_records_compat(
+        audit_store, limit=limit, action=action, q=q, risk_category=risk_category, offset=0
+    )
+    lines: list[str] = []
+    for r in rows:
+        d = r.model_dump()
+        hits_raw = d.get("hits_summary") or []
+        hit_categories = sorted(
+            {
+                str(h.get("category", "")).strip()
+                for h in (hits_raw if isinstance(hits_raw, list) else [])
+                if isinstance(h, dict) and str(h.get("category", "")).strip()
+            }
+        )
+        total_ms = round(float(d.get("total_detect_ms", 0.0)), 3)
+        cost = compute_request_cost_metrics(total_ms)
+        shadow_act = str(d.get("shadow_would_action") or "")
+        item = {
+            "id": str(d.get("id", "")),
+            "timestamp": str(d.get("timestamp", "")),
+            "risk_category": str(d.get("risk_category", "benign")),
+            "decision_action": str(d.get("action", "PASS")),
+            "shadow_would_action": shadow_act,
+            "mode": str(d.get("mode", "")),
+            "total_detect_ms": total_ms,
+            "l1_ms": round(float(d.get("l1_ms", 0.0)), 3),
+            "l2_ms": round(float(d.get("l2_ms", 0.0)), 3),
+            "gateway_cost_usd": cost["gateway_cost_usd"],
+            "llm_guard_cost_usd": cost["llm_guard_cost_usd"],
+            "cost_savings_pct": cost["cost_savings_pct"],
+            "hit_categories": hit_categories,
+            "sanitized_preview": _build_sanitized_corpus_preview(
+                action=str(d.get("action", "PASS")),
+                risk_category=str(d.get("risk_category", "benign")),
+                mode=str(d.get("mode", "")),
+                shadow_would_action=shadow_act,
+                prompt_preview=str(d.get("prompt_preview", "")),
+                cloaked_preview=str(d.get("cloaked_preview", "")),
+                hit_count=int(d.get("hit_count", 0)),
+            ),
+            "row_hash": str(d.get("row_hash", "")),
+        }
+        lines.append(json.dumps(item, ensure_ascii=False))
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
+@router.get(
+    "/api/audit/export-labeled",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def export_labeled_audit_corpus(
+    limit: int = 5000,
+    action: str | None = None,
+    q: str | None = None,
+    risk_category: str | None = None,
+) -> Response:
+    """Export anonymized Security Conversation Labeling Corpus (NDJSON) with zero raw plaintext."""
+    from app.main import get_runtime
+
+    rt = get_runtime()
+    safe_limit = min(max(1, limit), 10_000)
+    content = await asyncio.to_thread(
+        _export_labeled_compat,
+        rt.audit,
+        limit=safe_limit,
+        action=action,
+        q=q,
+        risk_category=risk_category,
+    )
+    return Response(
+        content=content,
+        media_type="application/x-ndjson; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="prismguard_labeled_corpus.jsonl"'},
     )
 
 

@@ -26,8 +26,8 @@ export const MappingTable = React.memo(function MappingTable({
   if (cloaked.mappings.length === 0) return null
 
   return (
-    <div className="py-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+    <div className="py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <h2 className="text-[13px] font-semibold text-[#111827]">会话保形映射表</h2>
           <span
@@ -76,7 +76,7 @@ export const MappingTable = React.memo(function MappingTable({
       {cloaked.privacy_budget_escalated && (
         <div
           data-testid="rootguard-escalation-banner"
-          className="mb-2.5 px-3 py-2 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[12px] text-[#065F46] flex flex-wrap items-center justify-between gap-2"
+          className="mb-2 px-3 py-1.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[12px] text-[#065F46] flex flex-wrap items-center justify-between gap-2 leading-snug"
         >
           <span>
             <strong className="font-semibold">RootGuard 跨会话隐私预算自动升档：</strong>
@@ -86,6 +86,19 @@ export const MappingTable = React.memo(function MappingTable({
               {cloaked.privacy_budget_limit ?? 3} 次
             </span>
             ，已自动切换至 <strong>PAPILLON 符号委派（0 精确金额出境）</strong>。
+          </span>
+        </div>
+      )}
+
+      {cloaked.public_anchor_escalated && (
+        <div
+          data-testid="public-anchor-escalation-banner"
+          className="mb-2 px-3 py-1.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[12px] text-[#065F46] flex flex-wrap items-center justify-between gap-2 leading-snug"
+        >
+          <span>
+            <strong className="font-semibold">已知明文公开锚点防护 · 自动升档 PAPILLON</strong>
+            ：检测到公开年报/历史披露锚点与未公开内部财务数值混排，已自动切换至{' '}
+            <strong>PAPILLON 符号委派（0 精确金额出境）</strong>以阻断已知明文反推比例因子风险。
           </span>
         </div>
       )}

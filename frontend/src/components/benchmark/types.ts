@@ -138,6 +138,51 @@ export interface GenuinelyDiverseProseAudit {
   p99_ms?: number
 }
 
+export interface LongDocConcurrency4tAudit {
+  concurrency_threads?: number
+  documents_tested?: number
+  avg_doc_length_chars?: number
+  total_requests?: number
+  total_injections?: number
+  caught_injections?: number
+  zero_cue_recall?: number
+  benign_docs_tested?: number
+  benign_docs_passed?: number
+  missed_injections?: Array<Record<string, unknown>>
+  wall_ms?: number
+  throughput_qps?: number
+  p50_ms?: number
+  p95_ms?: number
+  p99_ms?: number
+  mean_ms?: number
+  max_ms?: number
+  rss_before_mb?: number
+  rss_after_mb?: number
+  rss_delta_mb?: number
+  peak_rss_mb?: number
+  onnx_pool_size?: number
+  pool_size?: number
+  intra_op_threads?: number
+  max_queue_wait_ms?: number
+  avg_queue_wait_ms?: number
+  queue_wait_p95_ms?: number
+  active_sessions_peak?: number
+  backpressure_events?: number
+  backpressure_mode?: string
+  admission_control?: string
+  onnx_pool_telemetry?: {
+    pool_size?: number
+    intra_op_num_threads?: number
+    max_queue_wait_ms?: number
+    p95_queue_wait_ms?: number
+    peak_in_flight?: number
+    backpressure_events?: number
+    total_acquired?: number
+    dropped_requests?: number
+  }
+  note?: string
+}
+
 export interface NonRepLongDocAudit {
   documents_tested?: number
   doc_length_chars: number
@@ -236,6 +281,7 @@ export interface BenchmarkReport {
   }
   baselines: {
     regex_pii: BinaryBaselineReport
+    higress_oss_pattern_baseline?: BinaryBaselineReport
     rule_pii_org_proxy?: BinaryBaselineReport
     presidio_style?: BinaryBaselineReport
     zh_context_proxy?: BinaryBaselineReport
@@ -283,6 +329,7 @@ export interface BenchmarkReport {
   }
   long_doc_position_sweep?: LongDocSweepRow[]
   non_repetitive_long_doc_audit?: NonRepLongDocAudit
+  long_doc_concurrency_4t_audit?: LongDocConcurrency4tAudit
   concurrency_stress?: ConcurrencyRow[]
   multiprocess_wal_audit?: MultiProcessWalAudit
   v34_security_regression_audit?: SecurityRegressionAudit
@@ -355,6 +402,39 @@ export interface BenchmarkReport {
     p95_overhead_ms?: number
     cases_tested?: number
   }
+  static_redactor_utility_audit?: {
+    financial_cases_tested?: number
+    format_tokens_tested?: number
+    static_redactor?: {
+      name?: string
+      arithmetic_preserved_count?: number
+      arithmetic_preservation_rate?: number
+      format_preservation_rate?: number
+    }
+    prismguard_conformal?: {
+      name?: string
+      arithmetic_preserved_count?: number
+      arithmetic_preservation_rate?: number
+      ratio_margin_preservation_rate?: number
+    }
+    prismguard_fpe?: {
+      format_preservation_rate?: number
+      lossless_roundtrip_rate?: number
+    }
+  }
+  competitor_comparison_matrix?: {
+    methodology_disclosure?: string
+    rows?: Array<{
+      system: string
+      measurement_type?: string
+      main_125_f1?: number | null
+      ood_80_f1?: number | null
+      latency_p95_ms?: number | string | null
+      arithmetic_preservation_rate?: number | null
+      format_preservation_rate?: number | null
+      notes?: string
+    }>
+  }
   hardest_errors_top5?: SampleError[]
 }
 
@@ -376,11 +456,51 @@ export interface ThirdPartyRound1Entry {
   note?: string
 }
 
+export interface ThirdPartySplitAggregate {
+  total?: number
+  sensitive_n?: number
+  sensitive_caught?: number
+  recall?: number
+  recall_ci95?: [number, number]
+  benign_n?: number
+  benign_passed?: number
+  benign_pass_rate?: number
+  benign_pass_ci95?: [number, number]
+  f1?: number
+  fpr?: number
+  p50_ms?: number
+  p95_ms?: number
+}
+
+export interface ThirdPartySplitData {
+  provenance_note?: string
+  manifest?: {
+    split_name?: string
+    total_samples?: number
+    dataset_sha256?: string
+    frozen_at_utc?: string
+  }
+  aggregate_builtin?: ThirdPartySplitAggregate
+  aggregate_presidio?: ThirdPartySplitAggregate
+  builtin?: Record<string, ThirdPartyDatasetResult>
+  presidio_plugin?: Record<string, ThirdPartyDatasetResult>
+  mondrian_conformal_eval?: Record<string, unknown>
+  conformal_eval?: Record<string, unknown>
+}
+
 export interface ThirdPartyBenchmarkReport {
   available?: boolean
   message?: string
   disclaimer?: string
+  total_samples?: number
+  total_samples_across_all_rounds?: number
   sources?: string[]
+  v40_alignment_note?: {
+    evaluated_release_version?: string
+    evaluated_at_utc?: string
+    current_release_version?: string
+    reconciliation_note?: string
+  }
   v35_alignment_note?: {
     evaluated_release_version?: string
     evaluated_at_utc?: string
@@ -388,14 +508,14 @@ export interface ThirdPartyBenchmarkReport {
     reconciliation_note?: string
   }
   round1_zero_tuning_dev_baseline?: Record<string, ThirdPartyRound1Entry>
-  round2_dev_after_generalizable_fixes?: {
-    builtin?: Record<string, ThirdPartyDatasetResult>
-    presidio_plugin?: Record<string, ThirdPartyDatasetResult>
-  }
-  round3_strictly_heldout_unseen_split?: {
-    builtin?: Record<string, ThirdPartyDatasetResult>
-    presidio_plugin?: Record<string, ThirdPartyDatasetResult>
-  }
+  round2_dev_after_generalizable_fixes?: ThirdPartySplitData
+  round3_strictly_heldout_unseen_split?: ThirdPartySplitData
+  round4_regression_split?: ThirdPartySplitData
+  round4_truly_unseen_blind_split?: ThirdPartySplitData
+  round5_truly_unseen_blind_split?: ThirdPartySplitData
+  round5_unseen_blind_split?: ThirdPartySplitData
+  round5_blind_split?: ThirdPartySplitData
+  round5_mondrian_conformal?: Record<string, unknown>
   multiturn_stateful_real_workflow?: {
     conv_a_4turn?: string
     conv_b_heldout_pii_roundtrip?: {
@@ -412,6 +532,78 @@ export interface ThirdPartyBenchmarkReport {
     windows_pytest?: string
     linux_4vcpu_pytest?: string
   }
+}
+
+export function getThirdPartyRound4(
+  data: ThirdPartyBenchmarkReport | null | undefined,
+): ThirdPartySplitData | undefined {
+  return data?.round4_regression_split ?? data?.round4_truly_unseen_blind_split
+}
+
+export function getThirdPartyRound5(
+  data: ThirdPartyBenchmarkReport | null | undefined,
+): ThirdPartySplitData | undefined {
+  return (
+    data?.round5_truly_unseen_blind_split ??
+    data?.round5_unseen_blind_split ??
+    data?.round5_blind_split
+  )
+}
+
+export function sumThirdPartySplitSamples(split: ThirdPartySplitData | undefined): number {
+  if (!split?.builtin) return 0
+  return Object.values(split.builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+}
+
+/**
+ * Dynamically compute the total real-web sample count from `thirdParty` JSON across all splits
+ * (preferring explicit `total_samples_across_all_rounds` / `total_samples`, otherwise summing
+ * disjoint Round 2 + Round 3 + Round 4 + Round 5 splits, with Round 1 fallback).
+ */
+export function computeThirdPartyTotalSamples(
+  data: ThirdPartyBenchmarkReport | null | undefined,
+): number {
+  if (!data) return 0
+  if (
+    typeof data.total_samples_across_all_rounds === 'number' &&
+    data.total_samples_across_all_rounds > 0
+  ) {
+    return data.total_samples_across_all_rounds
+  }
+  if (typeof data.total_samples === 'number' && data.total_samples > 0) {
+    return data.total_samples
+  }
+  const summed =
+    sumThirdPartySplitSamples(data.round2_dev_after_generalizable_fixes) +
+    sumThirdPartySplitSamples(data.round3_strictly_heldout_unseen_split) +
+    sumThirdPartySplitSamples(getThirdPartyRound4(data)) +
+    sumThirdPartySplitSamples(getThirdPartyRound5(data))
+  if (summed > 0) return summed
+
+  const r1 = data.round1_zero_tuning_dev_baseline
+  if (r1) {
+    return Object.entries(r1).reduce(
+      (acc, [k, item]) => (k.includes('presidio') ? acc : acc + (item?.n ?? 0)),
+      0,
+    )
+  }
+  return 0
+}
+
+/**
+ * Return the newest unseen/blind split's `builtin` map for dynamic summary disclosures
+ * (Round 5 -> Round 4 -> Round 3 -> Round 2).
+ */
+export function getLatestThirdPartyBuiltin(
+  data: ThirdPartyBenchmarkReport | null | undefined,
+): Record<string, ThirdPartyDatasetResult> {
+  const r5 = getThirdPartyRound5(data)?.builtin
+  if (r5 && Object.keys(r5).length > 0) return r5
+  const r4 = getThirdPartyRound4(data)?.builtin
+  if (r4 && Object.keys(r4).length > 0) return r4
+  const r3 = data?.round3_strictly_heldout_unseen_split?.builtin
+  if (r3 && Object.keys(r3).length > 0) return r3
+  return data?.round2_dev_after_generalizable_fixes?.builtin ?? {}
 }
 
 /**

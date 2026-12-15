@@ -153,6 +153,7 @@ export default function App() {
   const [appVersionLabel, setAppVersionLabel] = useState<string>('V4.0')
   const [demoAvailable, setDemoAvailable] = useState<boolean>(true)
   const [showDemoModal, setShowDemoModal] = useState<boolean>(false)
+  const [demoVideoSrc, setDemoVideoSrc] = useState<string>('/demo/prismguard-v40-demo.mp4')
   const [videoDurationSec, setVideoDurationSec] = useState<number | null>(null)
 
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null)
@@ -516,9 +517,12 @@ export default function App() {
               <button
                 type="button"
                 data-testid="btn-demo-video"
-                onClick={() => setShowDemoModal(true)}
+                onClick={() => {
+                  setDemoVideoSrc('/demo/prismguard-v40-demo.mp4')
+                  setShowDemoModal(true)
+                }}
                 className="h-8 px-2.5 rounded-md bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                title="播放官方产品实拍演示片（附 V4.0 实时基准口径说明）"
+                title="播放 PrismGuard V4.0 官方实拍演示片"
               >
                 <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                   <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
@@ -695,6 +699,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setMobileControlsOpen(false)
+                  setDemoVideoSrc('/demo/prismguard-v40-demo.mp4')
                   setShowDemoModal(true)
                 }}
                 className="w-full h-8 px-2.5 rounded-md bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
@@ -702,7 +707,7 @@ export default function App() {
                 <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                   <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
                 </svg>
-                <span>播放官方产品实拍演示片</span>
+                <span>播放 PrismGuard {appVersionLabel} 官方实拍演示片</span>
               </button>
             )}
           </div>
@@ -843,8 +848,8 @@ export default function App() {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href="/demo/prismguard-v35-demo.mp4"
-                  download="PrismGuard_Demo.mp4"
+                  href={demoVideoSrc}
+                  download="PrismGuard_V40_Demo.mp4"
                   className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] inline-flex items-center"
                 >
                   下载 MP4
@@ -860,25 +865,30 @@ export default function App() {
               </div>
             </div>
 
-            {/* V4.0 Live Sync Reconciliation Strip */}
+            {/* V4.0 Official Demo Highlights Strip */}
             <div
-              data-testid="video-v35-reconciliation-banner"
+              data-testid="video-v40-highlights-banner"
               className="px-4 py-2 bg-[#F0FDF4] border-b border-[#BBF7D0] text-[12px] text-[#065F46] flex items-center gap-2 leading-relaxed"
             >
               <Info className="w-4 h-4 text-[#0F766E] shrink-0" />
               <span>
-                <strong className="font-semibold text-[#064E3B]">{appVersionLabel} 实时口径对账：</strong>
-                演示片展示核心保形脱敏、403 入口阻断与多协议接入全链路；{appVersionLabel}{' '}
-                新增多轮会话防分片、RootGuard 跨会话自动升档 PAPILLON、Split Conformal 风险校准、Prϵϵmpt FPE 与 SHA-256 审计哈希链校验，所有实时评测数据以「实测基准」实时 JSON 为准。
+                <strong className="font-semibold text-[#064E3B]">PrismGuard {appVersionLabel} 官方实拍演示片：</strong>
+                涵盖多轮保形脱敏与算力降本、403 工艺/凭据硬阻断、RootGuard 跨会话自动升档 PAPILLON、Split Conformal 风险校准、Prϵϵmpt FPE、6 向量红队演练、SHA-256 审计哈希链核验及零明文打标语料 JSONL 导出。
               </span>
             </div>
 
             <div className="bg-[#0F172A] aspect-video w-full">
               <video
-                src="/demo/prismguard-v35-demo.mp4"
+                data-testid="demo-video-player"
+                src={demoVideoSrc}
                 controls
                 autoPlay
                 playsInline
+                onError={() => {
+                  if (demoVideoSrc !== '/api/v1/demo-video') {
+                    setDemoVideoSrc('/api/v1/demo-video')
+                  }
+                }}
                 onLoadedMetadata={(e) => {
                   const d = e.currentTarget.duration
                   if (Number.isFinite(d) && d > 0) setVideoDurationSec(d)

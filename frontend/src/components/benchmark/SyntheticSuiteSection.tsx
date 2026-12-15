@@ -2,10 +2,12 @@ import { Info } from 'lucide-react'
 import {
   BenchmarkReport,
   ThirdPartyBenchmarkReport,
+  computeThirdPartyTotalSamples,
   fmtMs,
   fmtPct,
   fmtUsd,
   formatBaselineLabel,
+  getLatestThirdPartyBuiltin,
 } from './types'
 
 interface Props {
@@ -32,15 +34,12 @@ export function SyntheticSuiteSection({
   const sseMatrix = report.sse_boundary_matrix
   const conc = report.concurrency_stress ?? []
 
-  const r2Builtin = thirdParty?.round2_dev_after_generalizable_fixes?.builtin ?? {}
-  const r3Builtin = thirdParty?.round3_strictly_heldout_unseen_split?.builtin ?? {}
-  const thirdPartyTotal =
-    Object.values(r2Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0) +
-    Object.values(r3Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+  const thirdPartyTotal = computeThirdPartyTotalSamples(thirdParty)
+  const latestTpBuiltin = getLatestThirdPartyBuiltin(thirdParty)
 
   const enPiiRates = [
-    r3Builtin['2_ai4privacy_200k_en_pii']?.rate,
-    r3Builtin['3_nvidia_nemotron_pii']?.rate,
+    latestTpBuiltin['2_ai4privacy_200k_en_pii']?.rate,
+    latestTpBuiltin['3_nvidia_nemotron_pii']?.rate,
   ].filter((v): v is number => typeof v === 'number' && !Number.isNaN(v))
   const enPiiRangeText =
     enPiiRates.length >= 2
@@ -98,57 +97,58 @@ export function SyntheticSuiteSection({
         className="grid grid-cols-2 lg:grid-cols-4 border-y border-[#E4E7EC] divide-y lg:divide-y-0 lg:divide-x divide-[#E4E7EC] bg-white"
       >
         {/* KPI 1: Strict Binary F1 */}
-        <div className="py-3.5 px-4 lg:pl-0 lg:pr-5">
+        <div className="py-4 px-4 lg:pl-0 lg:pr-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-[#475467]">
+            <span className="text-[13px] font-medium text-[#475467]">
               内部基准 F1（n={pairedCommon}）
             </span>
             <span className="text-[12px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded">
               同域回归
             </span>
           </div>
-          <div className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#1B4FD8]">
+          <div className="mt-2 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#1B4FD8]">
             {fmtPct(strict.f1, 2)}
           </div>
-          <div className="mt-2 text-[12px] text-[#667085] leading-relaxed">
+          <div className="mt-2.5 text-[12px] text-[#667085] leading-relaxed">
             正则 <span className="font-mono tabular-nums text-[#344054]">{fmtPct(regex.f1, 1)}</span>
-            <span className="mx-1.5 text-[#D0D5DD]">|</span>
+            <span className="mx-1.5 text-[#D0D5DD]">·</span>
             <span title={presidio?.name}>{formatBaselineLabel(presidio, '规则代理')}</span>{' '}
             <span className="font-mono tabular-nums text-[#344054]">{fmtPct(presidio?.f1, 1)}</span>
+            <span className="mx-1.5 text-[#D0D5DD]">·</span>
+            公开 FPR{' '}
+            <span className="font-mono tabular-nums text-[#0F766E] font-medium">
+              {fmtPct(strict.false_positive_rate, 1)}
+            </span>
             {zhProxy && (
-              <>
-                <span className="mx-1.5 text-[#D0D5DD]">|</span>
-                <span title={zhProxy.name}>
-                  {formatBaselineLabel(zhProxy, '中文调优代理')}
-                </span>{' '}
+              <span
+                title={zhProxy.name}
+                className="hidden 2xl:inline"
+              >
+                <span className="mx-1.5 text-[#D0D5DD]">·</span>
+                {formatBaselineLabel(zhProxy, '中文调优')}{' '}
                 <span className="font-mono tabular-nums text-[#344054]">
                   {fmtPct(zhProxy.f1, 1)}
                 </span>
-              </>
+              </span>
             )}
-            <span className="mx-1.5 text-[#D0D5DD]">|</span>
-            公开 FPR{' '}
-            <span className="font-mono tabular-nums text-[#111827]">
-              {fmtPct(strict.false_positive_rate, 1)}
-            </span>
           </div>
         </div>
 
         {/* KPI 2: Ingress P95 Latency */}
-        <div className="py-3.5 px-4 lg:px-5">
+        <div className="py-4 px-4 lg:px-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-[#475467]">入口检测 P95 延迟</span>
+            <span className="text-[13px] font-medium text-[#475467]">入口检测 P95 延迟</span>
             <span className="text-[12px] font-mono tabular-nums text-[#C81E1E]">红线 100 ms</span>
           </div>
-          <div className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]">
+          <div className="mt-2 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]">
             {fmtMs(strict.latency_ms.p95, 2)}
           </div>
-          <div className="mt-2 text-[12px] text-[#667085] leading-relaxed">
+          <div className="mt-2.5 text-[12px] text-[#667085] leading-relaxed">
             P50{' '}
             <span className="font-mono tabular-nums text-[#344054]">
               {fmtMs(strict.latency_ms.p50, 2)}
             </span>
-            <span className="mx-1.5 text-[#D0D5DD]">|</span>
+            <span className="mx-1.5 text-[#D0D5DD]">·</span>
             纯云端 LLM{' '}
             <span className="font-mono tabular-nums text-[#344054]">
               {fmtMs(llm?.latency_ms?.p95, 0)}
@@ -160,23 +160,23 @@ export function SyntheticSuiteSection({
         </div>
 
         {/* KPI 3: Smart Cloak 3-Class Accuracy */}
-        <div className="py-3.5 px-4 lg:px-5">
+        <div className="py-4 px-4 lg:px-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-[#475467]">
+            <span className="text-[13px] font-medium text-[#475467]">
               Smart 三级准确（n={pairedCommon}）
             </span>
             <span className="text-[12px] text-[#667085]">内部回归</span>
           </div>
-          <div className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]">
+          <div className="mt-2 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]">
             {fmtPct(smart.three_class_accuracy, 2)}
           </div>
-          <div className="mt-2 text-[12px] text-[#667085] leading-relaxed">
+          <div className="mt-2.5 text-[12px] text-[#667085] leading-relaxed">
             SSE 精确还原{' '}
             <span className="font-mono tabular-nums text-[#111827]">
               {smart.roundtrip_sse_restoration_exact}/{smart.roundtrip_sse_restoration_checks}
             </span>
-            <span className="mx-1.5 text-[#D0D5DD]">|</span>
-            50 条热更新{' '}
+            <span className="mx-1.5 text-[#D0D5DD]">·</span>
+            热更新{' '}
             <span className="font-mono tabular-nums text-[#344054]">
               {fmtMs(smart.hot_reload_50_entries_ms, 2)}
             </span>
@@ -184,20 +184,20 @@ export function SyntheticSuiteSection({
         </div>
 
         {/* KPI 4: Estimated Cost per 1K Requests */}
-        <div className="py-3.5 px-4 lg:pl-5 lg:pr-0">
-          <div className="text-[12.5px] font-medium text-[#475467]">每千次审查估算成本</div>
+        <div className="py-4 px-4 lg:pl-5 lg:pr-0">
+          <div className="text-[13px] font-medium text-[#475467]">每千次审查估算成本</div>
           <div
             data-testid="kpi-cost-value"
-            className="mt-1.5 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]"
+            className="mt-2 text-[28px] leading-none font-semibold font-mono tabular-nums text-[#111827]"
           >
             {fmtUsd(strict.cost_per_1k_requests_usd)}
           </div>
-          <div className="mt-2 text-[12px] text-[#667085] leading-relaxed">
+          <div className="mt-2.5 text-[12px] text-[#667085] leading-relaxed">
             对比纯 LLM 降本{' '}
             <span className="font-mono tabular-nums text-[#1B4FD8]">
               {costReductionPct ? `${costReductionPct}%` : '—'}
             </span>
-            <span className="mx-1.5 text-[#D0D5DD]">|</span>
+            <span className="mx-1.5 text-[#D0D5DD]">·</span>
             {maxConc ? (
               <span>
                 <span className="font-mono tabular-nums text-[#344054]">{maxConc.concurrency}</span>{' '}

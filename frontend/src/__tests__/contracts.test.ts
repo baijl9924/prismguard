@@ -3,10 +3,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
   BenchmarkReport,
   ThirdPartyBenchmarkReport,
+  computeThirdPartyTotalSamples,
   formatBaselineLabel,
 } from '../components/benchmark/types'
 import { BenchmarkCharts } from '../components/benchmark/BenchmarkCharts'
@@ -90,7 +91,7 @@ describe('Real benchmark JSON contract tests (prevent field-name drift forever)'
     }
   })
 
-  it('renders ThirdPartyRealWebPanel percentages 100% dynamically from JSON (zero hardcoded numbers)', () => {
+  it('renders ThirdPartyRealWebPanel percentages 100% dynamically from JSON across Round 3/4/5 tabs (zero hardcoded numbers)', () => {
     const mutated: ThirdPartyBenchmarkReport = JSON.parse(JSON.stringify(realThirdParty))
     mutated.round3_strictly_heldout_unseen_split!.builtin!['4_suolyer_webqa_zh_benign'].rate = 0.812
     mutated.round3_strictly_heldout_unseen_split!.builtin![
@@ -108,6 +109,15 @@ describe('Real benchmark JSON contract tests (prevent field-name drift forever)'
       }),
     )
 
+    // Header dynamically matches computed total (never hardcoded stale 1,043)
+    const expectedTotal = computeThirdPartyTotalSamples(mutated)
+    expect(expectedTotal).toBeGreaterThan(1043)
+    expect(screen.getByTestId('thirdparty-real-web-panel')).toHaveTextContent(
+      expectedTotal.toLocaleString(),
+    )
+
+    // Switch to Round 3 tab and verify dynamic summary strip updates verbatim from mutated JSON
+    fireEvent.click(screen.getByTestId('thirdparty-tab-round3'))
     expect(screen.getByTestId('thirdparty-dynamic-benign-summary')).toHaveTextContent('81.2%')
     expect(screen.getByTestId('thirdparty-dynamic-weakness-summary')).toHaveTextContent('25.0%')
     expect(screen.getByTestId('thirdparty-dynamic-presidio-summary')).toHaveTextContent('22.2%')

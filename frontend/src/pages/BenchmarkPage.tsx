@@ -6,7 +6,12 @@ import { SecurityAndLongDocCards } from '../components/benchmark/SecurityAndLong
 import { SyntheticSuiteSection } from '../components/benchmark/SyntheticSuiteSection'
 import { ThirdPartyRealWebPanel } from '../components/benchmark/ThirdPartyRealWebPanel'
 import { V40AlgorithmicProofCard } from '../components/benchmark/V40AlgorithmicProofCard'
-import { BenchmarkReport, ThirdPartyBenchmarkReport, fmtUtc } from '../components/benchmark/types'
+import {
+  BenchmarkReport,
+  ThirdPartyBenchmarkReport,
+  computeThirdPartyTotalSamples,
+  fmtUtc,
+} from '../components/benchmark/types'
 
 export function BenchmarkPage() {
   const [report, setReport] = useState<BenchmarkReport | null>(null)
@@ -106,11 +111,7 @@ export function BenchmarkPage() {
   const xind = report.cross_industry_generalization
   const longDoc = report.long_doc_position_sweep ?? []
 
-  const r2Builtin = thirdParty?.round2_dev_after_generalizable_fixes?.builtin ?? {}
-  const r3Builtin = thirdParty?.round3_strictly_heldout_unseen_split?.builtin ?? {}
-  const thirdPartyTotalSamples =
-    Object.values(r2Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0) +
-    Object.values(r3Builtin).reduce((acc, item) => acc + (item?.n ?? 0), 0)
+  const thirdPartyTotalSamples = computeThirdPartyTotalSamples(thirdParty)
 
   const maxDocLenK =
     longDoc.length > 0 ? Math.round(longDoc[longDoc.length - 1].doc_length_chars / 1000) : null
@@ -143,8 +144,8 @@ export function BenchmarkPage() {
                 同集配对
               </span>
               <span className="h-3 w-px bg-[#D0D5DD]" aria-hidden="true" />
-              <span>
-                跨行业集（n={xind?.total_samples ?? 32}）+ 真实网页第三方集（n=
+              <span data-testid="benchmark-header-corpus-counts">
+                跨行业集（n={xind?.total_samples ?? '—'}）+ 真实网页第三方集（n=
                 {thirdPartyTotalSamples > 0 ? thirdPartyTotalSamples.toLocaleString() : '—'}）
               </span>
               <span className="h-3 w-px bg-[#D0D5DD]" aria-hidden="true" />
@@ -180,9 +181,9 @@ export function BenchmarkPage() {
         <BenchmarkCharts report={report} pairedCommon={pairedCommon} />
 
         {/* 3.5. V4.0 Conformal Risk Calibration & RootGuard Attack Defense Card */}
-        <V40AlgorithmicProofCard report={report} />
+        <V40AlgorithmicProofCard report={report} thirdParty={thirdParty} />
 
-        {/* 4. Honest 1,043-Sample Third-Party Real Public Web Corpus Evaluation */}
+        {/* 4. Honest Dynamic-Sample Third-Party Real Public Web Corpus Evaluation */}
         <ThirdPartyRealWebPanel
           data={thirdParty}
           loading={thirdPartyLoading}
@@ -197,6 +198,7 @@ export function BenchmarkPage() {
           report={report}
           minZeroCueRecall={minZeroCueRecall}
           maxDocLenK={maxDocLenK}
+          thirdPartyTotalSamples={thirdPartyTotalSamples}
         />
       </div>
     </div>

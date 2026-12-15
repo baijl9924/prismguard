@@ -25,7 +25,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT.parent / "PrismGuard_LingzhuCup2026_V40_Submission.zip"
+DEFAULT_OUT = ROOT.parent / "PrismGuard_LingzhuCup2026_Final.zip"
 
 EXCLUDED_DIRS = {
     ".git",
@@ -47,6 +47,10 @@ EXCLUDED_REL_PREFIXES = (
 EXCLUDED_REL_FILES = {
     ".env",
     "benchmarks/.thirdparty_web_cache.json",
+    "benchmarks/.thirdparty_web_round4_cache.json",
+    "benchmarks/.thirdparty_web_round5_cache.json",
+    "benchmarks/.llm_ood_web_cache.json",
+    "benchmarks/clean_zip_repro_audit.json",
     "scripts/judge_prompt.txt",
     "scripts/judge_eval.py",
     "scripts/blind_ui_judge.py",
@@ -152,6 +156,11 @@ def _should_exclude(rel_posix: str, path: Path) -> bool:
         return True
     if rel_posix in EXCLUDED_REL_FILES:
         return True
+    if (ROOT / "demo" / "PrismGuard_V40_Demo.mp4").exists() and rel_posix in {
+        "demo/PrismGuard_V35_Demo.mp4",
+        "demo/PrismGuard_V35_Demo_Transcript.json",
+    }:
+        return True
     if any(rel_posix.startswith(pref) for pref in EXCLUDED_REL_PREFIXES):
         return True
     if path.suffix.lower() in EXCLUDED_SUFFIXES:
@@ -250,6 +259,7 @@ def main() -> None:
     broken_links = _verify_readme_links(included)
     print(f"[PACK] Archive : {out_zip}")
     print(f"[PACK] Files   : {len(included)}")
+    print(f"[PACK] Bytes   : {size_bytes}")
     print(f"[PACK] Size    : {size_mb:.2f} MB (limit <= 100.00 MB)")
     print(f"[PACK] SHA256  : {digest}")
     print(f"[PACK] Privacy/Secret hits : {len(secret_hits)}")

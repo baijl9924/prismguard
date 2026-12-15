@@ -120,7 +120,7 @@ export function PolicyControlsPanel({
   }, [conformalCalibration?.points, draft.conformalRiskAlpha])
 
   return (
-    <section className="px-4 py-3 pb-8">
+    <section className="px-4 py-3 pb-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-[13px] font-semibold text-[#111827]">核心防护策略</h2>
         {isDirty && (
@@ -130,8 +130,8 @@ export function PolicyControlsPanel({
         )}
       </div>
 
-      <div className="mt-2.5 space-y-3">
-        {/* 1. Primary Control: Numeric Cloaking Profile + Security Boundary Hint */}
+      <div className="mt-2 space-y-2.5">
+        {/* 1. Primary Control: Numeric Cloaking Profile */}
         <div>
           <div className="flex items-center justify-between gap-2 mb-1">
             <label htmlFor="select-numeric-profile" className="text-[12px] font-medium text-[#344054]">
@@ -160,6 +160,7 @@ export function PolicyControlsPanel({
             data-testid="select-policy-numeric-profile"
             value={draft.numericProfile}
             onChange={(e) => onChange({ numericProfile: e.target.value as NumericCloakProfile })}
+            title="静态高频重复查询的高敏账目或含已知公开锚点时，请切换 PAPILLON 符号委派或顶栏严格阻断"
             className="w-full h-8 px-2 rounded-[4px] bg-white border border-[#D0D5DD] text-[12px] text-[#111827] focus:outline-none focus:border-[#1B4FD8]"
           >
             <option value="auto_intent">意图自适应（默认 · 汇报同量级 / 测算宽因子）</option>
@@ -167,69 +168,73 @@ export function PolicyControlsPanel({
             <option value="same_magnitude">同量级台阶守护（±10–24% 微扰 · 绝不跨百亿台阶）</option>
             <option value="wide_anonymous">宽因子强匿名（0.35–2.65× · 单次抗差分保护）</option>
           </select>
-          <p className="mt-1 text-[12px] text-[#667085] leading-snug">
-            静态高频重复查询的高敏账目或含已知公开锚点时，请切换「PAPILLON 符号委派」或顶栏「严格阻断」。
-          </p>
         </div>
 
-        {/* 2. L0 Hard-Lock Entropy Guard */}
-        <div className="flex items-center justify-between gap-3 py-2 px-2.5 bg-white border border-[#E4E7EC] rounded-[4px]">
-          <div className="min-w-0">
-            <div className="text-[12px] font-medium text-[#111827] leading-tight">
-              L0 确定性硬锁与高熵守卫
-            </div>
-            <div className="text-[12px] text-[#667085] leading-tight mt-0.5">
-              NFKC / PEM / DSN / JWT + Shannon 熵 + Luhn/GB11643
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={draft.entropyGuard}
-            aria-label="切换 L0 高熵密钥硬锁"
-            onClick={() => onChange({ entropyGuard: !draft.entropyGuard })}
-            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
-              draft.entropyGuard
-                ? 'bg-[#1B4FD8] border-[#1B4FD8]'
-                : 'bg-[#D0D5DD] border-[#D0D5DD]'
-            }`}
+        {/* 2. L0 + L2 Core Guard Switches */}
+        <div className="divide-y divide-[#E4E7EC] bg-white border border-[#E4E7EC] rounded-[5px]">
+          <div
+            className="flex items-center justify-between gap-3 py-2 px-3"
+            title="NFKC / PEM / DSN / JWT + Shannon 熵 + Luhn/GB11643"
           >
-            <span
-              className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                draft.entropyGuard ? 'translate-x-[18px]' : 'translate-x-[2px]'
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-medium text-[#111827] leading-tight">
+                L0 确定性硬锁与高熵守卫
+              </div>
+              <div className="text-[12px] text-[#667085] leading-tight mt-0.5 truncate">
+                NFKC / PEM / DSN / Shannon 熵 + 校验和
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.entropyGuard}
+              aria-label="切换 L0 高熵密钥硬锁"
+              onClick={() => onChange({ entropyGuard: !draft.entropyGuard })}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                draft.entropyGuard
+                  ? 'bg-[#1B4FD8] border-[#1B4FD8]'
+                  : 'bg-[#D0D5DD] border-[#D0D5DD]'
               }`}
-            />
-          </button>
-        </div>
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                  draft.entropyGuard ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                }`}
+              />
+            </button>
+          </div>
 
-        {/* 3. L2 Semantic Engine Toggle */}
-        <div className="flex items-center justify-between gap-3 py-2 px-2.5 bg-white border border-[#E4E7EC] rounded-[4px]">
-          <div className="min-w-0">
-            <div className="text-[12px] font-medium text-[#111827] leading-tight">
-              L2 本地语义指纹引擎
-            </div>
-            <div className="text-[12px] text-[#667085] leading-tight mt-0.5">
-              22.9 MB int8 ONNX 中文语义改写召回与公开边距防误杀
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={draft.l2Enabled}
-            aria-label="切换 L2 本地语义引擎"
-            onClick={() => onChange({ l2Enabled: !draft.l2Enabled })}
-            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30 ${
-              draft.l2Enabled
-                ? 'bg-[#1B4FD8] border-[#1B4FD8]'
-                : 'bg-[#D0D5DD] border-[#D0D5DD]'
-            }`}
+          <div
+            className="flex items-center justify-between gap-3 py-2 px-3"
+            title="22.9 MB int8 ONNX 中文语义改写召回与公开边距防误杀"
           >
-            <span
-              className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                draft.l2Enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-medium text-[#111827] leading-tight">
+                L2 本地语义指纹引擎
+              </div>
+              <div className="text-[12px] text-[#667085] leading-tight mt-0.5 truncate">
+                22.9 MB int8 ONNX 语义改写召回与防误杀
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.l2Enabled}
+              aria-label="切换 L2 本地语义引擎"
+              onClick={() => onChange({ l2Enabled: !draft.l2Enabled })}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30 ${
+                draft.l2Enabled
+                  ? 'bg-[#1B4FD8] border-[#1B4FD8]'
+                  : 'bg-[#D0D5DD] border-[#D0D5DD]'
               }`}
-            />
-          </button>
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                  draft.l2Enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                }`}
+              />
+            </button>
+          </div>
         </div>
 
         {/* 4. Multimodal Screenshot / Image Bypass Guard */}
@@ -268,22 +273,25 @@ export function PolicyControlsPanel({
         </div>
 
         {/* 4.5 V4.0 Research Controls: Prϵϵmpt FPE, RootGuard Budget, Split Conformal Alpha */}
-        <div className="pt-2 border-t border-[#E4E7EC] space-y-2.5">
+        <div className="pt-2 border-t border-[#E4E7EC] space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-semibold text-[#111827]">
+            <span className="text-[12.5px] font-semibold text-[#111827]">
               V4.0 密码学与共形风险控制
             </span>
             <span className="font-mono text-[12px] text-[#1B4FD8]">NDSS/ACL 2026</span>
           </div>
 
           {/* Prϵϵmpt Format-Preserving Encryption Toggle */}
-          <div className="flex items-center justify-between gap-3 py-2 px-2.5 bg-white border border-[#E4E7EC] rounded-[4px]">
+          <div
+            className="flex items-center justify-between gap-3 py-2 px-3 bg-white border border-[#E4E7EC] rounded-[5px]"
+            title="6 轮 Feistel HMAC-SHA256，保留卡号/工号/手机号格式无损可逆"
+          >
             <div className="min-w-0">
-              <div className="text-[12px] font-medium text-[#111827] leading-tight">
+              <div className="text-[12.5px] font-medium text-[#111827] leading-tight">
                 Prϵϵmpt 格式保持加密（FPE）
               </div>
-              <div className="text-[12px] text-[#667085] leading-tight mt-0.5">
-                6 轮 Feistel HMAC-SHA256，保留卡号/工号/手机号格式无损可逆
+              <div className="text-[12px] text-[#667085] leading-tight mt-0.5 truncate">
+                6 轮 Feistel · 卡号/工号/手机号无损可逆
               </div>
             </div>
             <button
@@ -308,13 +316,14 @@ export function PolicyControlsPanel({
           </div>
 
           {/* RootGuard Cross-Session Privacy Budget Limit */}
-          <div className="p-2.5 bg-white border border-[#E4E7EC] rounded-[4px] space-y-1.5">
+          <div className="p-2.5 bg-white border border-[#E4E7EC] rounded-[5px] space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="input-budget-limit"
-                className="text-[12px] font-medium text-[#111827]"
+                title="同一敏感财务锚点跨会话暴露达阈值次即自动升档 0 精确金额 PAPILLON（0 = 关闭）"
+                className="text-[12.5px] font-medium text-[#111827]"
               >
-                RootGuard 跨会话自动升档 PAPILLON 阈值
+                RootGuard 跨会话升档阈值
               </label>
               <input
                 id="input-budget-limit"
@@ -333,10 +342,7 @@ export function PolicyControlsPanel({
                 className="w-[64px] h-7 px-2 text-right font-mono tabular-nums text-[12px] text-[#111827] bg-white border border-[#D0D5DD] rounded-[4px] focus:outline-none focus:border-[#1B4FD8]"
               />
             </div>
-            <div className="text-[12px] text-[#667085] leading-snug">
-              同一敏感财务锚点跨会话暴露达 <span className="font-mono font-medium text-[#111827]">{draft.crossSessionBudgetLimit}</span> 次即自动升档 0 精确金额 PAPILLON（0 = 关闭）。
-            </div>
-            {privacyBudgetStatus && (
+            {privacyBudgetStatus ? (
               <div
                 data-testid="policy-privacy-budget-live"
                 className="pt-1 border-t border-[#F0F2F5] flex items-center justify-between text-[12px] font-mono tabular-nums text-[#0F766E]"
@@ -344,11 +350,15 @@ export function PolicyControlsPanel({
                 <span>已追踪锚点 {privacyBudgetStatus.tracked_roots}</span>
                 <span>自动升档 {privacyBudgetStatus.auto_papillon_upgrades} 次</span>
               </div>
+            ) : (
+              <div className="text-[12px] text-[#667085] leading-snug">
+                暴露 ≥ <span className="font-mono font-medium text-[#111827]">{draft.crossSessionBudgetLimit}</span> 次自动切换 PAPILLON（0 = 关）
+              </div>
             )}
           </div>
 
           {/* Split Conformal Risk Alpha Slider + Live Calibration Preview */}
-          <div className="p-2.5 bg-white border border-[#E4E7EC] rounded-[4px] space-y-1.5">
+          <div className="p-2.5 bg-white border border-[#E4E7EC] rounded-[5px] space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[12px]">
               <label
                 htmlFor="slider-conformal-alpha"
@@ -358,7 +368,7 @@ export function PolicyControlsPanel({
                 Split Conformal 风险容忍度 α
               </label>
               <span className="font-mono tabular-nums font-semibold text-[#1B4FD8]">
-                α = {draft.conformalRiskAlpha.toFixed(3)}（覆盖 {((1 - draft.conformalRiskAlpha) * 100).toFixed(1)}%）
+                α={draft.conformalRiskAlpha.toFixed(3)}（{((1 - draft.conformalRiskAlpha) * 100).toFixed(1)}%）
               </span>
             </div>
             <input
@@ -374,11 +384,6 @@ export function PolicyControlsPanel({
               }
               className="w-full h-3.5 accent-[#1B4FD8] cursor-pointer"
             />
-            <div className="flex items-center justify-between text-[12px] text-[#667085] tabular-nums">
-              <span>0.005（极严）</span>
-              <span>推荐 0.050</span>
-              <span>0.250（宽松）</span>
-            </div>
             {nearestCalPoint && (
               <div
                 data-testid="policy-conformal-preview"

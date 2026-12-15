@@ -14,6 +14,7 @@ import {
   ApiError,
   emitAuthRequired,
   exportAuditLogs,
+  exportLabeledAuditCorpus,
   fetchAuditLogs,
   fetchAuditMetrics,
   fetchAuditShadowSummary,
@@ -49,7 +50,7 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
   const [loading, setLoading] = useState(true)
   const [authRequired, setAuthRequired] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null)
+  const [exporting, setExporting] = useState<'csv' | 'json' | 'labeled' | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -121,6 +122,26 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
         setError('导出审计日志需要管理员令牌认证（HTTP 401）。')
       } else {
         setError(err instanceof Error ? err.message : '导出审计日志失败。')
+      }
+    } finally {
+      setExporting(null)
+    }
+  }
+
+  const handleExportLabeled = async () => {
+    setExporting('labeled')
+    setError(null)
+    try {
+      await exportLabeledAuditCorpus({
+        action: actionFilter === 'ALL' ? undefined : actionFilter,
+        q: searchQuery || undefined,
+      })
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthRequired(true)
+        setError('导出打标语料需要管理员令牌认证（HTTP 401）。')
+      } else {
+        setError(err instanceof Error ? err.message : '导出打标语料 JSONL 失败。')
       }
     } finally {
       setExporting(null)
@@ -215,6 +236,17 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
             >
               <Download className="w-3 h-3" />
               <span>{exporting === 'json' ? '导出中...' : '导出 JSON'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting !== null}
+              data-testid="btn-export-audit-labeled"
+              title="输出零明文风险标签语料，反哺对话打标与平台评测"
+              onClick={() => void handleExportLabeled()}
+              className="h-7 px-2.5 rounded-[4px] bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[12px] font-medium text-[#1B4FD8] inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              <Download className="w-3 h-3" />
+              <span>{exporting === 'labeled' ? '导出中...' : '导出打标语料 JSONL'}</span>
             </button>
             <button
               type="button"
@@ -411,12 +443,12 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
                         }}
                         className="hover:bg-[#F9FAFB] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1B4FD8]"
                       >
-                        <td className="py-2.5 pl-5 pr-3 font-mono tabular-nums text-[11.5px] text-[#667085] align-top border-b border-[#F0F2F5] whitespace-nowrap">
+                        <td className="py-3 pl-5 pr-3 font-mono tabular-nums text-[12px] text-[#667085] align-top border-b border-[#F0F2F5] whitespace-nowrap">
                           {formatAuditTimestamp(lg.timestamp)}
                         </td>
-                        <td className="py-2.5 px-3 align-top border-b border-[#F0F2F5]">
+                        <td className="py-3 px-3 align-top border-b border-[#F0F2F5]">
                           <span
-                            className={`inline-block font-mono text-[11.5px] font-semibold px-1.5 py-0.5 rounded border leading-none ${badgeCls}`}
+                            className={`inline-block font-mono text-[12px] font-semibold px-2 py-0.5 rounded border leading-none ${badgeCls}`}
                           >
                             {lg.action}
                           </span>
@@ -426,16 +458,16 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[11.5px] text-[#475467] align-top border-b border-[#F0F2F5]">
+                        <td className="py-3 px-3 font-mono text-[12px] text-[#475467] align-top border-b border-[#F0F2F5]">
                           {lg.risk_category}
                         </td>
-                        <td className="py-2.5 px-3 font-mono tabular-nums text-[12px] text-[#344054] text-right align-top border-b border-[#F0F2F5] whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono tabular-nums text-[12px] text-[#344054] text-right align-top border-b border-[#F0F2F5] whitespace-nowrap">
                           {lg.total_detect_ms.toFixed(1)} ms
                         </td>
-                        <td className="py-2.5 pl-3 pr-5 text-[#111827] leading-snug align-top break-words border-b border-[#F0F2F5]">
-                          <div>{lg.prompt_preview}</div>
-                          {showSecondary && (
-                            <div className="mt-1 font-mono text-[11.5px] text-[#475467] bg-[#F6F8FA] px-2 py-1 rounded border border-[#E4E7EC]">
+                        <td className="py-3 pl-3 pr-5 text-[#111827] leading-relaxed align-top break-words border-b border-[#F0F2F5]">
+                          <div className={isOpen ? '' : 'line-clamp-2'}>{lg.prompt_preview}</div>
+                          {showSecondary && isOpen && (
+                            <div className="mt-1.5 font-mono text-[12px] text-[#475467] bg-[#F6F8FA] px-2.5 py-1.5 rounded border border-[#E4E7EC]">
                               {lg.cloaked_preview}
                             </div>
                           )}

@@ -145,11 +145,22 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
     )
   }
 
+  const splitDelegation = (() => {
+    const raw = cloaked?.cloaked_text ?? ''
+    const marker = '\n\n【本地安全委派说明'
+    const idx = raw.indexOf(marker)
+    if (idx === -1) return { primary: raw, appendix: '' }
+    return {
+      primary: raw.slice(0, idx),
+      appendix: raw.slice(idx + 2),
+    }
+  })()
+
   return (
     <div className="divide-y divide-[#E4E7EC]">
       {/* 1. Outbound Cloaked Packet */}
-      <div className="pb-5">
-        <div className="flex items-center justify-between gap-2 mb-2.5">
+      <div className="pb-3.5">
+        <div className="flex items-center justify-between gap-2 mb-2">
           <h2 className="text-[13px] font-semibold text-[#111827]">公网实际发出报文</h2>
           {cloaked?.upstream_mode && (
             <span className="font-mono text-[12px] text-[#475467] bg-white border border-[#E4E7EC] px-2 py-0.5 rounded">
@@ -157,24 +168,48 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
             </span>
           )}
         </div>
-        <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
+        <div className="bg-white border border-[#E4E7EC] rounded-md p-3">
           {cloaked ? (
-            <CloakedPayloadText
-              text={cloaked.cloaked_text}
-              mappings={cloaked.mappings}
-              activeCloaked={activeCloaked}
-              activeIndex={activeIndex}
-              onHoverCloaked={onHoverCloaked}
-              onToggleCloaked={onToggleCloaked}
-            />
+            <>
+              <CloakedPayloadText
+                text={splitDelegation.primary}
+                mappings={cloaked.mappings}
+                activeCloaked={activeCloaked}
+                activeIndex={activeIndex}
+                onHoverCloaked={onHoverCloaked}
+                onToggleCloaked={onToggleCloaked}
+              />
+              {splitDelegation.appendix && (
+                <details className="mt-2.5 pt-2 border-t border-[#F0F2F5] text-[12px] text-[#475467]">
+                  <summary className="cursor-pointer select-none font-medium text-[#0F766E] hover:text-[#065F46]">
+                    展开 PAPILLON 本地安全委派约束指令（0 精确金额出境）
+                  </summary>
+                  <div className="mt-2 p-2.5 rounded bg-[#FAFBFD] border border-[#E4E7EC]">
+                    <CloakedPayloadText
+                      text={splitDelegation.appendix}
+                      mappings={cloaked.mappings}
+                      activeCloaked={activeCloaked}
+                      activeIndex={activeIndex}
+                      onHoverCloaked={onHoverCloaked}
+                      onToggleCloaked={onToggleCloaked}
+                    />
+                  </div>
+                </details>
+              )}
+            </>
           ) : (
             <p className="text-[13px] text-[#475467]">等待生成保形密文报文...</p>
           )}
         </div>
         {cloaked && (
-          <p className="mt-2 text-[11.5px] text-[#667085] leading-relaxed">
-            所有锁定命中项（含密级触发词、客户实体与财务量纲）均已替换为公网替身；未命中项（如季度、公开尺寸规格、无量纲比率）按策略保留原语境以保障模型推演准确。
-          </p>
+          <details className="mt-1.5 text-[12px] text-[#667085]">
+            <summary className="cursor-pointer select-none hover:text-[#344054]">
+              查看公网替身与无量纲参数保留策略说明
+            </summary>
+            <p className="mt-1 pl-3 border-l-2 border-[#E4E7EC] leading-relaxed text-[#475467]">
+              所有锁定命中项（含密级触发词、客户实体与财务量纲）均已替换为公网替身；未命中项（如季度、公开尺寸规格、无量纲比率）按策略保留原语境以保障模型推演准确。
+            </p>
+          </details>
         )}
       </div>
 
@@ -191,12 +226,12 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
       )}
 
       {/* 3. Raw Cloud Model Output */}
-      <div className="pt-5">
-        <div className="flex items-center justify-between gap-2 mb-2.5">
+      <div className="pt-3.5">
+        <div className="flex items-center justify-between gap-2 mb-2">
           <h2 className="text-[13px] font-semibold text-[#111827]">云端模型原始返回</h2>
           <span className="text-[12px] text-[#667085]">敏感项已替换为假名/缩放值</span>
         </div>
-        <div className="bg-white border border-[#E4E7EC] rounded-md p-3.5">
+        <div className="bg-white border border-[#E4E7EC] rounded-md p-3">
           {upstreamReply ? (
             <RichTraceMarkdown
               text={upstreamReply}

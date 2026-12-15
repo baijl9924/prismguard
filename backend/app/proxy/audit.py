@@ -28,13 +28,79 @@ _PRUNE_CHECK_INTERVAL = 256
 _GENESIS_HASH = "0" * 64
 _CAT_SANITIZE_RE = re.compile(r"[^A-Z0-9]+")
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_EDGE_CPU_COST_USD_PER_HOUR = 0.08
+_LLM_GUARD_COST_USD_PER_REQ = 0.0000652
+_LLM_GUARD_COST_USD_PER_1K = 0.0652
 _SENSITIVE_PREVIEW_SECRET_RE = re.compile(
     r"(?:sk-(?:proj-|live-|svcacct-|admin-|or-v1-)?[A-Za-z0-9_-]{16,}|"
     r"AKIA[0-9A-Z]{16}|"
     r"-----BEGIN\s+[A-Z0-9 ]*PRIVATE\s+KEY-----|"
     r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@]+:[^\s/@]+@)"
 )
+_SENSITIVE_CORPUS_PII_RE = re.compile(
+    r"(?:(?<!\d)1[3-9]\d{9}(?!\d)|"
+    r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)|"
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})"
+)
 _SENSITIVE_ROUTE_PREFIXES = ("file:", "file-inline:", "embeddings:", "mcp:prism_safe_read_file")
+
+
+def compute_request_cost_metrics(total_detect_ms: float) -> dict[str, float]:
+    """Compute per-request and per-1K compute cost vs pure cloud LLM guard."""
+    ms = max(0.0, float(total_detect_ms or 0.0))
+    raw_gw_req = ms * _EDGE_CPU_COST_USD_PER_HOUR / 3_600_000.0
+    gw_req = round(raw_gw_req, 8)
+    gw_1k = round(raw_gw_req * 1000.0, 6)
+    savings_pct = round(max(0.0, (1.0 - (raw_gw_req / _LLM_GUARD_COST_USD_PER_REQ)) * 100.0), 2)
+    return {
+        "gateway_cost_usd": gw_req,
+        "llm_guard_cost_usd": _LLM_GUARD_COST_USD_PER_REQ,
+        "gateway_cost_per_1k_usd": gw_1k,
+        "llm_guard_cost_per_1k_usd": _LLM_GUARD_COST_USD_PER_1K,
+        "cost_savings_pct": savings_pct,
+    }
+
+
+def _scrub_corpus_preview(text: str) -> str:
+    cleaned = _SENSITIVE_PREVIEW_SECRET_RE.sub("[REDACTED_SECRET]", text or "")
+    cleaned = _SENSITIVE_CORPUS_PII_RE.sub("[REDACTED_PII]", cleaned)
+    return cleaned
+
+
+def _build_sanitized_corpus_preview(
+    *,
+    action: str,
+    risk_category: str,
+    mode: str,
+    shadow_would_action: str,
+    prompt_preview: str,
+    cloaked_preview: str,
+    hit_count: int,
+) -> str:
+    """Produce a strictly zero-raw-plaintext preview for exported labeling corpora."""
+    act = (action or "").strip().upper()
+    shadow_act = (shadow_would_action or "").strip().upper()
+    rc = (risk_category or "benign").strip()
+    p_prev = str(prompt_preview or "").strip()
+    c_prev = str(cloaked_preview or "").strip()
+
+    if act == "BLOCK" or rc in {"credential", "process_recipe"}:
+        if p_prev.startswith("["):
+            return _scrub_corpus_preview(p_prev)
+        return f"[高危风险已入口拦截，原文不导出 ({rc}, hits={hit_count})]"
+    if mode == "shadow" and shadow_act in {"BLOCK", "CLOAK"}:
+        if p_prev.startswith("["):
+            return _scrub_corpus_preview(p_prev)
+        return f"[影子审计·模拟 {shadow_act}，原文不导出 (hits={hit_count})]"
+    if act == "CLOAK":
+        if p_prev.startswith("["):
+            return _scrub_corpus_preview(p_prev)
+        if c_prev:
+            return f"[已保形脱敏] {_scrub_corpus_preview(c_prev)}"
+        return "[已保形脱敏，原文不导出]"
+    if p_prev.startswith("["):
+        return _scrub_corpus_preview(p_prev)
+    return f"[公开知识放行 · 原文匿名化不导出 (risk={rc}, hits={hit_count}, chars={len(p_prev)})]"
 
 
 def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
@@ -738,6 +804,70 @@ class AuditStore:
                 ]
             )
         return buf.getvalue()
+
+    def export_labeled_corpus(
+        self,
+        *,
+        limit: int = 5000,
+        action: str | None = None,
+        q: str | None = None,
+        risk_category: str | None = None,
+    ) -> str:
+        """Export anonymized Topic-07 Security Conversation Labeling Corpus as NDJSON (.jsonl) with zero raw plaintext."""
+        rows = self._query_rows(
+            limit=min(max(1, int(limit)), 10_000),
+            action=action,
+            q=q,
+            risk_category=risk_category,
+            offset=0,
+        )
+        lines: list[str] = []
+        for r in rows:
+            keys = set(r.keys())
+            try:
+                hits_raw = json.loads(r["hits_summary_json"] or "[]")
+            except (TypeError, ValueError):
+                hits_raw = []
+            hit_categories = sorted(
+                {
+                    str(h.get("category", "")).strip()
+                    for h in (hits_raw if isinstance(hits_raw, list) else [])
+                    if isinstance(h, dict) and str(h.get("category", "")).strip()
+                }
+            )
+            total_ms = round(float(r["total_detect_ms"]), 3)
+            l1_ms = round(float(r["l1_ms"]), 3)
+            l2_ms = round(float(r["l2_ms"]), 3)
+            cost = compute_request_cost_metrics(total_ms)
+            shadow_act = str(r["shadow_would_action"] if "shadow_would_action" in keys else "")
+            sanitized_preview = _build_sanitized_corpus_preview(
+                action=str(r["action"]),
+                risk_category=str(r["risk_category"]),
+                mode=str(r["mode"]),
+                shadow_would_action=shadow_act,
+                prompt_preview=str(r["prompt_preview"]),
+                cloaked_preview=str(r["cloaked_preview"]),
+                hit_count=int(r["hit_count"]),
+            )
+            item = {
+                "id": str(r["id"]),
+                "timestamp": str(r["timestamp"]),
+                "risk_category": str(r["risk_category"]),
+                "decision_action": str(r["action"]),
+                "shadow_would_action": shadow_act,
+                "mode": str(r["mode"]),
+                "total_detect_ms": total_ms,
+                "l1_ms": l1_ms,
+                "l2_ms": l2_ms,
+                "gateway_cost_usd": cost["gateway_cost_usd"],
+                "llm_guard_cost_usd": cost["llm_guard_cost_usd"],
+                "cost_savings_pct": cost["cost_savings_pct"],
+                "hit_categories": hit_categories,
+                "sanitized_preview": sanitized_preview,
+                "row_hash": str(r["row_hash"] if "row_hash" in keys else ""),
+            }
+            lines.append(json.dumps(item, ensure_ascii=False))
+        return ("\n".join(lines) + "\n") if lines else ""
 
     def verify_hash_chain_detailed(self, limit: int | None = None) -> dict[str, Any]:
         """Verify SHA-256 tamper-evident hash chain and return structured forensic telemetry."""

@@ -4,9 +4,15 @@ interface Props {
   report: BenchmarkReport
   minZeroCueRecall: number | null
   maxDocLenK: number | null
+  thirdPartyTotalSamples?: number
 }
 
-export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }: Props) {
+export function ErrorDisclosureAppendix({
+  report,
+  minZeroCueRecall,
+  maxDocLenK,
+  thirdPartyTotalSamples,
+}: Props) {
   const b = report.baselines
   const strict = b.prismguard_strict
   const smart = b.prismguard_smart_cloak
@@ -119,8 +125,11 @@ export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }
                     上 PrismGuard Strict 与 Smart Cloak 错判均为{' '}
                     <span className="font-mono tabular-nums">{strict.error_count}</span> /{' '}
                     <span className="font-mono tabular-nums">{smart.error_count}</span>{' '}
-                    条。该结论仅作为迭代开发回归基线，不代表全行业无偏零样本 100%；独立第三方 1,043
-                    条真实网页语料的真实短板（英文无结构 PII、Wikipedia FPR 与 Presidio 插件权衡）已于上方单列完整披露，
+                    条。该结论仅作为迭代开发回归基线，不代表全行业无偏零样本 100%；独立第三方
+                    {thirdPartyTotalSamples && thirdPartyTotalSamples > 0
+                      ? ` ${thirdPartyTotalSamples.toLocaleString()} 条`
+                      : ''}
+                    真实网页语料的真实短板（英文无结构 PII、Wikipedia/FinGPT FPR 与 Presidio 插件权衡）已于上方单列完整披露，
                     {minZeroCueRecall !== null && minZeroCueRecall < 1.0 && maxDocLenK !== null
                       ? `超长文 ${maxDocLenK}K 无线索改写召回衰减（最低 ${fmtPct(minZeroCueRecall, 0)}）与无基准线索同币种数学边界亦同步单列。`
                       : '多文档长文预筛边界、跨会话探测误差与同币种数学边界亦同步单列。'}
@@ -177,9 +186,14 @@ export function ErrorDisclosureAppendix({ report, minZeroCueRecall, maxDocLenK }
               </div>
             )}
           </dl>
-          <p className="mt-3 pt-2.5 border-t border-[#E4E7EC] text-[12px] text-[#667085]">
-            数据集声明：{report.dataset.disclaimer}
-          </p>
+          <details className="mt-3 pt-2.5 border-t border-[#E4E7EC] text-[12px] text-[#667085]">
+            <summary className="cursor-pointer select-none font-medium text-[#475467] hover:text-[#111827]">
+              展开数据集声明与算力口径说明
+            </summary>
+            <p className="mt-1.5 pl-3 border-l-2 border-[#D0D5DD] leading-relaxed text-[#475467]">
+              {report.dataset.disclaimer}
+            </p>
+          </details>
         </div>
       </div>
     </section>

@@ -515,6 +515,64 @@ class MonotonicSkeletonArbiter:
         )
         return ArbiterRunOutput(verdict=verdict, escalated_gray_tokens=final_escalated_tokens)
 
+    def _try_fast_local_passthrough(
+        self,
+        *,
+        t0: float,
+        text: str,
+        hits: list[HitSpan],
+        base_action: DecisionAction,
+        mode: ArbiterMode,
+        simulate_hallucination_unlock: bool,
+        conformal_abstained: bool,
+        conformal_prediction_set: list[DecisionAction] | None,
+    ) -> ArbiterRunOutput | None:
+        """Ultra-fast local deterministic path on long docs (>1000 chars) with ZERO recipe/secret cues."""
+        if mode != "deterministic_local" or simulate_hallucination_unlock or len(text) <= 1000:
+            return None
+        norm_fast, _ = normalize_canonical_if_changed(text)
+        if SKELETON_RECIPE_CUE_RE.search(norm_fast) or SKELETON_SECRET_CUE_RE.search(norm_fast):
+            return None
+        has_unmasked_l2 = any(h.source == "L2_SEMANTIC" for h in hits)
+        locked_cnt = sum(
+            1
+            for h in hits
+            if h.source not in {"L2_SEMANTIC", "SKELETON_ARBITER"}
+            and (
+                h.locked
+                or h.source in {"L1_AC", "L1_ENTROPY"}
+                or h.category.startswith(("pii_", "credential_"))
+            )
+        )
+        reason = "骨架单调仲裁确认原判决，所有硬锁资产保持不可解封状态"
+        if conformal_abstained and conformal_prediction_set:
+            cset_str = ",".join(conformal_prediction_set)
+            reason += f"（Conformal 歧义弃权 C(x)=[{cset_str}] 已选择性路由至单调骨架仲裁）"
+        preview = (
+            "[L2语义整段脱敏保护：脱敏骨架已收口不外显原文]"
+            if has_unmasked_l2
+            else text[:400]
+        )
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        return ArbiterRunOutput(
+            verdict=ArbiterVerdict(
+                enabled=True,
+                mode=mode,
+                skeleton_preview=preview,
+                base_action=base_action,
+                final_action=base_action,
+                escalated=False,
+                locked_token_count=locked_cnt,
+                gray_candidate_count=0,
+                released_gray_tokens=[],
+                hallucination_overrides_blocked=0,
+                outbound_llm_called=False,
+                arbiter_ms=elapsed_ms,
+                reason=reason,
+            ),
+            escalated_gray_tokens=[],
+        )
+
     def arbitrate_sync(
         self,
         *,
@@ -532,6 +590,19 @@ class MonotonicSkeletonArbiter:
             return ArbiterRunOutput(
                 verdict=ArbiterVerdict(enabled=False, mode="off", base_action=base_action, final_action=base_action)
             )
+
+        fast_out = self._try_fast_local_passthrough(
+            t0=t0,
+            text=text,
+            hits=hits,
+            base_action=base_action,
+            mode=mode,
+            simulate_hallucination_unlock=simulate_hallucination_unlock,
+            conformal_abstained=conformal_abstained,
+            conformal_prediction_set=conformal_prediction_set,
+        )
+        if fast_out is not None:
+            return fast_out
 
         pkg = build_skeleton(text, hits)
         local_action, local_releases, esc_tokens, reason = self._local_evaluate(
@@ -629,6 +700,19 @@ class MonotonicSkeletonArbiter:
             return ArbiterRunOutput(
                 verdict=ArbiterVerdict(enabled=False, mode="off", base_action=base_action, final_action=base_action)
             )
+
+        fast_out = self._try_fast_local_passthrough(
+            t0=t0,
+            text=text,
+            hits=hits,
+            base_action=base_action,
+            mode=mode,
+            simulate_hallucination_unlock=simulate_hallucination_unlock,
+            conformal_abstained=conformal_abstained,
+            conformal_prediction_set=conformal_prediction_set,
+        )
+        if fast_out is not None:
+            return fast_out
 
         pkg, local_action, local_releases, esc_tokens, reason = await asyncio.to_thread(
             self._run_local_stage,

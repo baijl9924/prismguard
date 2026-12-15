@@ -18,6 +18,20 @@ export const TelemetryTabPanel = React.memo(function TelemetryTabPanel({
   }
 
   const totalMs = inspect.latency.total_detect_ms
+  const rawGwPer1k =
+    inspect.cost_comparison?.gateway_cost_per_1k_usd ??
+    Number(((Math.max(0, totalMs) * 0.08) / 3600).toFixed(6))
+  const llmPer1k = inspect.cost_comparison?.llm_guard_cost_per_1k_usd ?? 0.0652
+  const savingsPct =
+    inspect.cost_comparison?.savings_pct ??
+    Number(Math.max(0, (1 - rawGwPer1k / llmPer1k) * 100).toFixed(2))
+  const gwCostLabel =
+    rawGwPer1k <= 0
+      ? '$0.0000'
+      : rawGwPer1k < 0.0001
+        ? `$${rawGwPer1k.toFixed(5)}`
+        : `$${rawGwPer1k.toFixed(4)}`
+  const savingsLabel = rawGwPer1k > 0 && savingsPct >= 99.95 ? '99.9%' : `${savingsPct.toFixed(1)}%`
   const ossMs = inspect.latency.oss_ner_ms ?? 0
   const arbMs = inspect.latency.arbiter_ms ?? 0
   const l1Pct = Math.min(100, (inspect.latency.l1_ms / 100) * 100)
@@ -105,6 +119,16 @@ export const TelemetryTabPanel = React.memo(function TelemetryTabPanel({
               <div className="text-[#111827] font-medium mt-0.5">{st.val.toFixed(2)} ms</div>
             </div>
           ))}
+        </div>
+
+        <div
+          data-testid="telemetry-cost-comparison"
+          className="mt-2.5 bg-[#F0FDF4] border border-[#BBF7D0] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#065F46]"
+        >
+          <span className="font-medium">单次请求算力成本折算</span>
+          <span className="font-mono font-semibold tabular-nums text-[#0F766E]">
+            网关成本 {gwCostLabel}/千次 vs 纯LLM ${llmPer1k.toFixed(4)} · 降本 {savingsLabel}
+          </span>
         </div>
       </div>
 

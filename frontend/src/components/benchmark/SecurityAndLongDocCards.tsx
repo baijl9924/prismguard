@@ -57,6 +57,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   const sseMatrix = report.sse_boundary_matrix
   const longDoc = report.long_doc_position_sweep ?? []
   const nonRep = report.non_repetitive_long_doc_audit
+  const longDoc4t = report.long_doc_concurrency_4t_audit
   const conc = report.concurrency_stress ?? []
   const mpWal = report.multiprocess_wal_audit
   const secAudit =
@@ -87,6 +88,17 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
     longDoc.length > 0
       ? Math.min(...longDoc.flatMap((r) => [r.process_block_recall, r.finance_cloak_recall]))
       : null
+
+  const longDoc4tP95 = typeof longDoc4t?.p95_ms === 'number' ? longDoc4t.p95_ms : null
+  const longDoc4tSlaMet = longDoc4tP95 !== null && longDoc4tP95 < 100
+  const poolTel = longDoc4t?.onnx_pool_telemetry
+  const poolSize =
+    poolTel?.pool_size ?? longDoc4t?.onnx_pool_size ?? longDoc4t?.pool_size ?? null
+  const poolMaxWait =
+    poolTel?.max_queue_wait_ms ?? longDoc4t?.max_queue_wait_ms ?? longDoc4t?.queue_wait_p95_ms ?? null
+  const poolBackpressure =
+    poolTel?.backpressure_events ?? longDoc4t?.backpressure_events ?? null
+  const poolDropped = poolTel?.dropped_requests ?? 0
 
   const secSubSuites: Array<{ key: string; label: string; badge: string; ok: boolean }> = []
   if (secAudit) {
@@ -132,10 +144,10 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
             <table className="w-full text-left border-collapse text-[12px]">
               <thead>
                 <tr className="border-y border-[#E4E7EC] bg-[#F6F8FA] text-[#475467]">
-                  <th className="py-1.5 px-2 font-medium whitespace-nowrap">测试集与引擎</th>
-                  <th className="py-1.5 px-1.5 font-medium text-right whitespace-nowrap">F1</th>
-                  <th className="py-1.5 px-1.5 font-medium text-right whitespace-nowrap">召回</th>
-                  <th className="py-1.5 px-2 font-medium text-right whitespace-nowrap">FPR / 指标</th>
+                  <th className="py-2 px-2.5 font-medium whitespace-nowrap">测试集与引擎</th>
+                  <th className="py-2 px-2 font-medium text-right whitespace-nowrap">F1</th>
+                  <th className="py-2 px-2 font-medium text-right whitespace-nowrap">召回</th>
+                  <th className="py-2 px-2.5 font-medium text-right whitespace-nowrap">FPR / 指标</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0F2F5] tabular-nums">
@@ -420,11 +432,16 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               </div>
             )}
 
-            <p className="mt-2 text-[12px] text-[#667085] leading-relaxed">
-              每会话独立抽取尺度因子与化名；对同一静态真值高频跨会话重复探测会收缩置信区间，零容忍资产请使用{' '}
-              <span className="font-mono">tier_symbolic</span> 或{' '}
-              <span className="font-mono">strict</span> 模式。
-            </p>
+            <details className="mt-2.5 text-[12px] text-[#667085]">
+              <summary className="cursor-pointer select-none hover:text-[#344054]">
+                展开跨会话数学边界与安全使用建议
+              </summary>
+              <p className="mt-1.5 pl-3 border-l-2 border-[#E4E7EC] leading-relaxed text-[#475467]">
+                每会话独立抽取尺度因子与化名；对同一静态真值高频跨会话重复探测会收缩置信区间，零容忍资产请使用{' '}
+                <span className="font-mono">tier_symbolic</span> 或{' '}
+                <span className="font-mono">strict</span> 模式。
+              </p>
+            </details>
           </div>
         )}
         </div>
@@ -668,6 +685,86 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               </tbody>
             </table>
           </div>
+          {longDoc4t && (
+            <div
+              data-testid="long-doc-concurrency-4t-card"
+              className="mt-3 p-2.5 bg-[#F8FAFC] border border-[#E4E7EC] rounded-[4px] space-y-1.5 text-[12px]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#111827]">
+                  {longDoc4t.concurrency_threads ?? 4} 线程超长文并发压测
+                  {typeof longDoc4t.avg_doc_length_chars === 'number'
+                    ? `（~${Math.round(longDoc4t.avg_doc_length_chars / 1000)}K 字）`
+                    : ''}
+                </span>
+                <span
+                  data-testid="long-doc-4t-sla-badge"
+                  className={`font-mono tabular-nums text-[11.5px] font-semibold px-1.5 py-0.5 rounded-[3px] border ${
+                    longDoc4tSlaMet
+                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0F766E]'
+                      : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                  }`}
+                  title={
+                    longDoc4tSlaMet
+                      ? '4 线程长文并发 P95 满足 <100ms 入口红线'
+                      : '4 线程长文并发 P95 超 100ms 红线，需扩容多会话 ONNX 池或开启背压限流'
+                  }
+                >
+                  {longDoc4tSlaMet ? '<100ms 达标' : '超 100ms 需扩容/限流'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11.5px] tabular-nums text-[#344054]">
+                <span>
+                  P50/P95/P99{' '}
+                  <strong className={longDoc4tSlaMet ? 'text-[#0F766E]' : 'text-[#B45309]'}>
+                    {typeof longDoc4t.p50_ms === 'number' ? longDoc4t.p50_ms.toFixed(1) : '—'}/
+                    {typeof longDoc4t.p95_ms === 'number' ? longDoc4t.p95_ms.toFixed(1) : '—'}/
+                    {typeof longDoc4t.p99_ms === 'number' ? longDoc4t.p99_ms.toFixed(1) : '—'}ms
+                  </strong>
+                </span>
+                <span>
+                  召回{' '}
+                  <strong className="text-[#0F766E]">
+                    {longDoc4t.caught_injections ?? 0}/{longDoc4t.total_injections ?? 0}
+                  </strong>
+                  {' · '}无害 {longDoc4t.benign_docs_passed ?? 0}/{longDoc4t.benign_docs_tested ?? 0}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11.5px] tabular-nums text-[#667085]">
+                <span>
+                  吞吐{' '}
+                  {typeof longDoc4t.throughput_qps === 'number'
+                    ? `${longDoc4t.throughput_qps.toFixed(1)} QPS`
+                    : '—'}
+                </span>
+                <span>
+                  峰值 RSS{' '}
+                  {typeof (longDoc4t.peak_rss_mb ?? longDoc4t.rss_after_mb) === 'number'
+                    ? `${(longDoc4t.peak_rss_mb ?? longDoc4t.rss_after_mb)!.toFixed(1)} MB`
+                    : '—'}
+                  {typeof longDoc4t.rss_delta_mb === 'number'
+                    ? ` (+${longDoc4t.rss_delta_mb.toFixed(1)} MB)`
+                    : ''}
+                </span>
+              </div>
+              <div
+                data-testid="long-doc-4t-pool-badge"
+                className="pt-1.5 border-t border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+              >
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#EFF4FF] border border-[#BFDBFE] text-[#1B4FD8] font-medium">
+                  多会话 ONNX 池容量与背压保护
+                  {poolSize !== null ? ` (Pool ×${poolSize})` : ''}
+                </span>
+                <span className="font-mono tabular-nums text-[#475467]">
+                  {poolMaxWait !== null || poolBackpressure !== null
+                    ? `排队峰值 ${poolMaxWait !== null ? `${poolMaxWait.toFixed(1)}ms` : '0.0ms'} · 背压 ${poolBackpressure ?? 0} · 丢弃 ${poolDropped}`
+                    : longDoc4t.admission_control ||
+                      longDoc4t.backpressure_mode ||
+                      '有界并发队列 · 0 丢弃 · 超配可扩 PRISM_ONNX_POOL_SIZE'}
+                </span>
+              </div>
+            </div>
+          )}
           {mpWal && (
             <div className="mt-2.5 px-2.5 py-1.5 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] flex items-center justify-between text-[11.5px]">
               <span className="text-[#475467]">双进程 SQLite WAL 保险库一致率</span>

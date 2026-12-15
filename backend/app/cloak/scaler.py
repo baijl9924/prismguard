@@ -205,6 +205,42 @@ _PROMPT_EXTERNAL_CUE_RE = re.compile(
     r"行业中位数|业内平均|市场参考|参考区间|同行|友商|竞品|竞争对手|去年披露|公开财报|公开年报|外部披露)"
 )
 
+# Known-Plaintext Public-Anchor Auto-Escalation (V4.1):
+# Explicit same-entity historical public financial report disclosure cues mixed with unpublished
+# internal financial figures trigger automatic escalation to PAPILLON `tier_symbolic` under `auto_intent`
+# (closing Known-Plaintext Annual-Report Anchor Collapse while preserving `行业平均 0.70元/W` compatibility).
+_PUBLIC_REPORT_ANCHOR_CUE_RE = re.compile(
+    r"(?:"
+    r"(?:去年|上年|往年|历年|20[12]\d年?(?:度)?)\s*(?:已)?(?:公开|披露|公告|发布)(?:的)?(?:年报|财报|半年报|季报|业绩|营收|营业收入|净利润|净利|利润|毛利)"
+    r"|去年公开年报|上年公开年报|20[12]\d年?公开年报|20[12]\d年?公开财报"
+    r"|已披露(?:的)?(?:年报|财报|营收|营业收入|净利润|净利)|已公告(?:的)?(?:年报|财报|营收|营业收入|净利润|净利)"
+    r"|历史公告(?:营收|营业收入|净利润|净利|财报|年报)?|招股书(?:公开|披露)?(?:营收|营业收入|收入|净利润|净利|数据)?"
+    r"|公开年报|公开财报"
+    r"|published\s+(?:FY\s*20[12]\d|20[12]\d|annual|historical)?\s*(?:revenue|earnings|net\s+income|profit|financials|results)"
+    r"|public\s+(?:annual\s+report|earnings|financial\s+report|10-K|prospectus)"
+    r"|(?:disclosed|reported)\s+(?:FY\s*20[12]\d|20[12]\d)\s*(?:revenue|earnings|net\s+income|profit)"
+    r"|FY\s*20[12]\d\s+(?:public|published|audited|reported)\s+(?:revenue|earnings|annual\s+report)"
+    r")",
+    re.IGNORECASE,
+)
+_PUBLIC_ANCHOR_NEGATION_BEFORE_RE = re.compile(
+    r"(?:未|没|没有|尚未|还没|并未|非|不曾|un|not\s+)$",
+    re.IGNORECASE,
+)
+_INTERNAL_UNPUBLISHED_CUE_RE = re.compile(
+    r"(?:"
+    r"内部未公开|内部未披露|未公开|未披露|尚未公开|尚未披露|未公告|还没(?:对外)?发?公告"
+    r"|内部底价|内部测算|内部预测|内部口径|内部快报|内部财务|内部成本|内部营收|内部利润|内部报价|内部预估"
+    r"|Q[1-4]\s*内部|本季(?:度)?(?:预计|测算|预测|草稿|内部)|今年(?:预计|测算|预测|内部)"
+    r"|预计|预估|草稿|测算|底价"
+    r"|unreleased|unpublished|non-?public|internal\s+(?:forecast|draft|estimate|budget|floor|quote|projection|cost|revenue|profit|Q[1-4])"
+    r"|Q[1-4]\s+internal|internal\s+Q[1-4]"
+    r")",
+    re.IGNORECASE,
+)
+_SENTENCE_SEMI_SEP_RE = re.compile(r"[。！？；;\n]")
+_ZW_STRIP_RE = re.compile(r"[\u200b-\u200f\u2060\ufeff]")
+
 # Extract user-mentioned percentages (e.g. 7%, 13.5%, 15%, 18％) for dynamic provenance & PAPILLON slots
 USER_PCT_RE = re.compile(r"(?<![A-Za-z0-9_.])(?P<val>\d+(?:\.\d+)?)\s*[%％]")
 _NON_GROWTH_PCT_BEFORE_RE = re.compile(
@@ -545,6 +581,93 @@ def _has_local_external_cue(scan_text: str, pos: int) -> bool:
     before = scan_text[max(0, pos - 24) : pos]
     local = _LOCAL_SEP_RE.split(before)[-1]
     return bool(_PROMPT_EXTERNAL_CUE_RE.search(local))
+
+
+def _has_unnegated_public_report_cue(segment: str) -> bool:
+    """Return True if `segment` contains an unnegated historical public financial report anchor cue."""
+    if not segment:
+        return False
+    clean = _ZW_STRIP_RE.sub("", segment)
+    for m in _PUBLIC_REPORT_ANCHOR_CUE_RE.finditer(clean):
+        prefix = clean[max(0, m.start() - 6) : m.start()]
+        if _PUBLIC_ANCHOR_NEGATION_BEFORE_RE.search(prefix):
+            continue
+        return True
+    return False
+
+
+def _has_internal_unpublished_cue(segment: str) -> bool:
+    """Return True if `segment` carries an unpublished/internal financial figure cue."""
+    if not segment:
+        return False
+    clean = _ZW_STRIP_RE.sub("", segment)
+    return bool(_INTERNAL_UNPUBLISHED_CUE_RE.search(clean))
+
+
+def _classify_public_anchor_contamination(
+    text: str,
+    numeric_cands: list[_FinCandidate],
+) -> tuple[bool, set[int], set[int]]:
+    """Classify financial candidates into public-report anchors vs unpublished internal figures.
+
+    Returns `(is_contaminated, public_indices, internal_indices)` where `is_contaminated` is True
+    ONLY when `>= 2` financial anchors exist and at least one distinct candidate is anchored to an
+    explicit same-entity historical public financial report disclosure while another distinct
+    candidate carries an unpublished internal financial cue (blocking Known-Plaintext Anchor Collapse
+    via `k = y_pub / x_pub`).
+    """
+    if not text or len(numeric_cands) < 2:
+        return False, set(), set()
+
+    text_len = len(text)
+    spans: list[tuple[int, int]] = []
+    for c in numeric_cands:
+        if c.scan_end > c.scan_start and c.scan_end <= text_len:
+            spans.append((c.scan_start, c.scan_end))
+        else:
+            spans.append((max(0, c.start), min(text_len, c.end)))
+
+    public_indices: set[int] = set()
+    internal_indices: set[int] = set()
+
+    for idx, (s, e) in enumerate(spans):
+        prev_end = spans[idx - 1][1] if idx > 0 else 0
+        next_start = spans[idx + 1][0] if idx + 1 < len(spans) else text_len
+
+        left_bound = max(prev_end, s - 56)
+        right_bound = min(next_start, e + 28)
+
+        raw_before = text[left_bound:s]
+        raw_after = text[e:right_bound]
+
+        local_before = _LOCAL_SEP_RE.split(raw_before)[-1]
+        sent_before = _SENTENCE_SEMI_SEP_RE.split(raw_before)[-1]
+        local_after = _LOCAL_SEP_RE.split(raw_after)[0]
+
+        is_local_internal = _has_internal_unpublished_cue(local_before) or _has_internal_unpublished_cue(local_after)
+        is_sent_internal = is_local_internal or _has_internal_unpublished_cue(sent_before)
+
+        is_local_public = _has_unnegated_public_report_cue(local_before) or _has_unnegated_public_report_cue(local_after)
+        # Allow inheriting a same-sentence public-report lead-in (e.g. "根据2024年公开年报，去年营收924.71亿元")
+        # ONLY when the candidate's immediate comma-clause is NOT itself marked internal/unpublished!
+        is_sent_public = is_local_public or ((not is_local_internal) and _has_unnegated_public_report_cue(sent_before))
+
+        if is_sent_public and not is_local_internal:
+            public_indices.add(idx)
+        if is_sent_internal and not is_local_public:
+            internal_indices.add(idx)
+
+    contaminated = any(p != q for p in public_indices for q in internal_indices)
+    return contaminated, public_indices, internal_indices
+
+
+def _detect_mixed_public_anchor_contamination(
+    text: str,
+    numeric_cands: list[_FinCandidate],
+) -> bool:
+    """Detect Known-Plaintext Public-Anchor Contamination (mixed public report anchor + internal figure)."""
+    contaminated, _pub, _priv = _classify_public_anchor_contamination(text, numeric_cands)
+    return contaminated
 
 
 def _has_shorthand_fin_context(scan_text: str, start: int, end: int, l1_out: L1ScanOutput) -> bool:
@@ -1081,6 +1204,21 @@ class ConformalScaler:
         else:
             effective_profile = numeric_profile
 
+        # 3.4 V4.1 Known-Plaintext Public-Anchor Auto-Escalation to PAPILLON (`tier_symbolic`)
+        # Triggers automatically in `auto_intent` when an explicit historical public financial report
+        # anchor is mixed with an unpublished internal financial figure (closing k = y_pub / x_pub collapse).
+        public_anchor_escalated = False
+        public_anchor_indices: set[int] = set()
+        if len(fin_candidates) >= 2:
+            is_pub_contaminated, pub_idxs, _priv_idxs = _classify_public_anchor_contamination(
+                scan_text, fin_candidates
+            )
+            if is_pub_contaminated:
+                public_anchor_indices = pub_idxs
+                if numeric_profile == "auto_intent":
+                    effective_profile = "tier_symbolic"
+                    public_anchor_escalated = True
+
         # 3.5 V4.0 RootGuard / DP3 Cross-Session Privacy Budget Accounting
         privacy_budget_escalated = False
         privacy_budget_max_exposures = 0
@@ -1223,6 +1361,8 @@ class ConformalScaler:
                     vault=vault,
                     scan_text=scan_text,
                     growth_pcts=growth_pcts,
+                    public_anchor_escalated=public_anchor_escalated,
+                    public_anchor_indices=public_anchor_indices,
                 )
         else:
             # Linear Conformal Scaling (wide_anonymous or same_magnitude with tier boundary guard)
@@ -1365,6 +1505,7 @@ class ConformalScaler:
             privacy_budget_escalated=privacy_budget_escalated,
             privacy_budget_max_exposures=privacy_budget_max_exposures,
             privacy_budget_limit=eff_budget_limit,
+            public_anchor_escalated=public_anchor_escalated,
             fpe_token_count=fpe_token_count,
             cloak_ms=elapsed_ms,
         )
@@ -1377,17 +1518,39 @@ class ConformalScaler:
         vault: SessionVault,
         scan_text: str,
         growth_pcts: list[float] | None = None,
+        public_anchor_escalated: bool = False,
+        public_anchor_indices: set[int] | None = None,
     ) -> str:
         """Build a zero-exact-number PAPILLON delegation brief containing ONLY coarse magnitude
         tiers, semantically verified base-unit ratios, and locally pre-computed symbolic slots."""
+        pub_idxs = public_anchor_indices or set()
+        escalation_line = (
+            "- 防护升级：触发已知明文公开锚点防护：自动升档 PAPILLON 零精确数值出境"
+            "（阻断公开年报/历史披露锚点与内部未公开数值共享线性因子 k 或暴露跨口径精确比值）\n"
+            if public_anchor_escalated
+            else ""
+        )
         grouped: dict[str, list[_FinCandidate]] = {}
-        for cand, _ in allocated_slots:
+        private_cands: list[_FinCandidate] = []
+        for idx, (cand, _) in enumerate(allocated_slots):
+            if idx in pub_idxs:
+                continue
+            private_cands.append(cand)
             if cand.family not in UNIT_PRICE_FAMILIES:
                 grouped.setdefault(cand.family, []).append(cand)
 
+        eff_primary = primary_cand
+        if pub_idxs and private_cands:
+            priv_macro = [c for c in private_cands if c.family not in UNIT_PRICE_FAMILIES]
+            eff_primary = (
+                max(priv_macro, key=lambda c: c.fx_norm_base_val)
+                if priv_macro
+                else private_cands[0]
+            )
+
         primary_group: list[_FinCandidate] | None = None
-        if primary_cand.family in grouped and len(grouped[primary_cand.family]) >= 2:
-            primary_group = grouped[primary_cand.family]
+        if eff_primary.family in grouped and len(grouped[eff_primary.family]) >= 2:
+            primary_group = grouped[eff_primary.family]
         else:
             for group in grouped.values():
                 if len(group) >= 2:
@@ -1492,11 +1655,12 @@ class ConformalScaler:
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
-                    f"- 主体体量档位：{primary_cand.full_tier}\n"
+                    f"{escalation_line}"
+                    f"- 主体体量档位：{eff_primary.full_tier}\n"
                     f"- 本地精确预计算：核心差额/毛利占位符为 {slot_diff}{wan_clause}，"
                     f"对应差额比率/毛利率为 {margin_pct:.2f}%（成本占比 {cost_pct:.2f}%）；"
                     f"若规模提升 10%，增量贡献占位符为 {slot_inc10}{extra_pct_clause}。\n"
-                    f"- 回复要求：请严格立足“{primary_cand.short_tier}”体量与精确比率（{margin_pct:.2f}%）"
+                    f"- 回复要求：请严格立足“{eff_primary.short_tier}”体量与精确比率（{margin_pct:.2f}%）"
                     f"撰写管理层评价与建议，凡提及具体金额处请原样保留占位符 {all_slots_text}，"
                     "切勿自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
                 )
@@ -1533,10 +1697,11 @@ class ConformalScaler:
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
-                    f"- 主体体量档位：{primary_cand.full_tier}\n"
+                    f"{escalation_line}"
+                    f"- 主体体量档位：{eff_primary.full_tier}\n"
                     f"- 本地精确预计算：共 {len(primary_group)} 项损益关联指标，相对主项的比例分别为 {ratios_txt}{margin_note}；"
                     f"按主项 10% 增长折算增量占位符为 {slot_inc10}、目标主项占位符为 {slot_proj10}{extra_pct_clause}。\n"
-                    f"- 回复要求：请严格立足“{primary_cand.short_tier}”体量与各项相对比例（{ratios_txt}）"
+                    f"- 回复要求：请严格立足“{eff_primary.short_tier}”体量与各项相对比例（{ratios_txt}）"
                     f"撰写经营分析与管理层建议，凡提及具体金额处请原样保留占位符 {all_slots_text}，"
                     "切勿将营收/成本/费用/利润跨口径相加或自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
                 )
@@ -1570,11 +1735,12 @@ class ConformalScaler:
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
-                    f"- 主体体量档位：{primary_cand.full_tier}\n"
+                    f"{escalation_line}"
+                    f"- 主体体量档位：{eff_primary.full_tier}\n"
                     f"- 本地精确预计算：两项合计占位符为 {slot_sum}，两项差值占位符为 {slot_diff}，"
                     f"两项比值为 {ratio_ab:.2f}（占比分别为 {share_a:.2f}% 与 {share_b:.2f}%）；"
                     f"按 10% 增长折算合计增量占位符为 {slot_inc10}、目标合计占位符为 {slot_proj10}{extra_pct_clause}。\n"
-                    f"- 回复要求：请严格立足“{primary_cand.short_tier}”体量与精确占比（{share_a:.2f}% / {share_b:.2f}%）"
+                    f"- 回复要求：请严格立足“{eff_primary.short_tier}”体量与精确占比（{share_a:.2f}% / {share_b:.2f}%）"
                     f"撰写对比分析与管理层建议，凡提及具体金额处请原样保留占位符 {all_slots_text}，"
                     "切勿自行编造数字或臆测收支差额，内网网关将在流式返回时无损回填真实精确值。"
                 )
@@ -1599,44 +1765,46 @@ class ConformalScaler:
             all_slots_text = "、".join(input_slots + derived_slots)
             return (
                 "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
-                f"- 主体体量档位：{primary_cand.full_tier}\n"
+                f"{escalation_line}"
+                f"- 主体体量档位：{eff_primary.full_tier}\n"
                 f"- 本地精确预计算：共 {len(primary_group)} 项同量纲指标，合计占位符为 {slot_sum}，"
                 f"极差占位符为 {slot_diff}，各项占比分别为 {shares_txt}；"
                 f"按 10% 增长折算合计增量占位符为 {slot_inc10}、目标合计占位符为 {slot_proj10}{extra_pct_clause}。\n"
-                f"- 回复要求：请严格立足“{primary_cand.short_tier}”体量与各项结构占比（{shares_txt}）"
+                f"- 回复要求：请严格立足“{eff_primary.short_tier}”体量与各项结构占比（{shares_txt}）"
                 f"撰写对比分析与管理层建议，凡提及具体金额处请原样保留占位符 {all_slots_text}，"
                 "切勿自行编造数字，内网网关将在流式返回时无损回填真实精确值。"
             )
 
-        # Single-amount delegation
-        qtr_val = primary_cand.orig_val / 4.0
-        inc10_val = primary_cand.orig_val * 0.10
-        proj10_val = primary_cand.orig_val * 1.10
+        # Single-amount delegation (also used when public-anchor guard isolates a single private anchor)
+        qtr_val = eff_primary.orig_val / 4.0
+        inc10_val = eff_primary.orig_val * 0.10
+        proj10_val = eff_primary.orig_val * 1.10
         slot_qtr = vault.register_symbolic_slot(
-            "FIN_QTR", _fmt_slot_val(qtr_val, primary_cand.sep, primary_cand.unit, primary_cand.prefix_sym)
+            "FIN_QTR", _fmt_slot_val(qtr_val, eff_primary.sep, eff_primary.unit, eff_primary.prefix_sym)
         )
         slot_inc10 = vault.register_symbolic_slot(
-            "FIN_INC10", _fmt_slot_val(inc10_val, primary_cand.sep, primary_cand.unit, primary_cand.prefix_sym)
+            "FIN_INC10", _fmt_slot_val(inc10_val, eff_primary.sep, eff_primary.unit, eff_primary.prefix_sym)
         )
         slot_proj10 = vault.register_symbolic_slot(
-            "FIN_PROJ10", _fmt_slot_val(proj10_val, primary_cand.sep, primary_cand.unit, primary_cand.prefix_sym)
+            "FIN_PROJ10", _fmt_slot_val(proj10_val, eff_primary.sep, eff_primary.unit, eff_primary.prefix_sym)
         )
         derived_slots = [slot_qtr, slot_inc10, slot_proj10]
         extra_pct_clause = _register_extra_pct_slots(
-            primary_cand.base_val,
-            primary_cand.base_val,
-            primary_cand.mult,
-            primary_cand.sep,
-            primary_cand.unit,
+            eff_primary.base_val,
+            eff_primary.base_val,
+            eff_primary.mult,
+            eff_primary.sep,
+            eff_primary.unit,
             derived_slots,
-            primary_cand.prefix_sym,
+            eff_primary.prefix_sym,
         )
         all_slots_text = "、".join(input_slots + derived_slots)
         return (
             "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
-            f"- 主体体量档位：{primary_cand.full_tier}\n"
+            f"{escalation_line}"
+            f"- 主体体量档位：{eff_primary.full_tier}\n"
             f"- 本地精确预计算：单季均摊占位符为 {slot_qtr}，按 10% 增长折算增量占位符为 {slot_inc10}、"
             f"目标总规模占位符为 {slot_proj10}{extra_pct_clause}。\n"
-            f"- 回复要求：请严格结合“{primary_cand.short_tier}”的盘面体量撰写管理层定性评价与战略建议，"
+            f"- 回复要求：请严格结合“{eff_primary.short_tier}”的盘面体量撰写管理层定性评价与战略建议，"
             f"凡涉及具体金额处请原样保留占位符 {all_slots_text}，切勿自行编造数字，内网网关将在返回时无损回填真实精确值。"
         )

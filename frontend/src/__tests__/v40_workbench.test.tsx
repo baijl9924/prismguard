@@ -4,10 +4,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { ConsolePage } from '../pages/ConsolePage'
 import { BenchmarkCharts } from '../components/benchmark/BenchmarkCharts'
+import { ErrorDisclosureAppendix } from '../components/benchmark/ErrorDisclosureAppendix'
 import { SecurityAndLongDocCards } from '../components/benchmark/SecurityAndLongDocCards'
 import { SyntheticSuiteSection } from '../components/benchmark/SyntheticSuiteSection'
+import { ThirdPartyRealWebPanel } from '../components/benchmark/ThirdPartyRealWebPanel'
 import { V40AlgorithmicProofCard } from '../components/benchmark/V40AlgorithmicProofCard'
-import { BenchmarkReport, ThirdPartyBenchmarkReport, formatBaselineAxisLines } from '../components/benchmark/types'
+import {
+  BenchmarkReport,
+  ThirdPartyBenchmarkReport,
+  computeThirdPartyTotalSamples,
+  formatBaselineAxisLines,
+} from '../components/benchmark/types'
+import { ConsoleLeftStreamPane, ConsoleTurn } from '../components/console/ConsoleLeftStreamPane'
 import { PrismSeamIndicator } from '../components/console/PrismSeamIndicator'
 import { MappingTable } from '../components/console/MappingTable'
 import { BlockWiretapTimeline } from '../components/console/BlockEvidenceCard'
@@ -125,9 +133,40 @@ function makeMinimalReport(longDocP99: number): BenchmarkReport {
     conformal_risk_control: {
       calibration_n: 200,
       active_alpha: 0.05,
+      mondrian_enabled: true,
       points: [
-        { alpha: 0.01, target_coverage: 0.99, quantile: 0.8421, empirical_coverage: 0.995, abstention_rate: 0.14 },
-        { alpha: 0.05, target_coverage: 0.95, quantile: 0.6134, empirical_coverage: 0.962, abstention_rate: 0.06 },
+        {
+          alpha: 0.01,
+          target_coverage: 0.99,
+          quantile: 0.8421,
+          empirical_coverage: 0.995,
+          abstention_rate: 0.14,
+        },
+        {
+          alpha: 0.05,
+          target_coverage: 0.95,
+          quantile: 0.6134,
+          empirical_coverage: 0.962,
+          abstention_rate: 0.06,
+          full_pipeline_ood_coverage: 0.9625,
+          post_arbiter_fn_rate: 0.0,
+          class_conditional_coverage: { PASS: 0.975, CLOAK: 0.95, BLOCK: 1.0 },
+        },
+      ],
+    },
+    static_redactor_utility_audit: {
+      financial_cases_tested: 50,
+      static_redactor: { arithmetic_preservation_rate: 0.0 },
+      prismguard_conformal: { arithmetic_preservation_rate: 1.0 },
+    },
+    competitor_comparison_matrix: {
+      rows: [
+        {
+          system: 'Higress AI-Security-Guard (OSS Local-Rule Mode)',
+          main_125_f1: 0.3761,
+          ood_80_f1: 0.5667,
+          arithmetic_preservation_rate: 0.0,
+        },
       ],
     },
     v40_rootguard_defense: {
@@ -231,6 +270,11 @@ describe('V4.0 Credibility Fixes: Dynamic <100ms SLA, Zero-Shift SVG Tooltips & 
       expect(card).toHaveTextContent('0.6134')
       expect(card).toHaveTextContent('∞（Auto-PAPILLON）')
       expect(card).toHaveTextContent('均值 0.73%')
+      expect(screen.getByTestId('conformal-mondrian-ood-strip')).toHaveTextContent('96.3%')
+      expect(screen.getByTestId('conformal-mondrian-ood-strip')).toHaveTextContent('PASS 97.5%')
+      expect(screen.getByTestId('conformal-mondrian-ood-strip')).toHaveTextContent('BLOCK 100.0%')
+      expect(screen.getByTestId('v40-competitor-comparison-badge')).toHaveTextContent('Higress 本地规则范式')
+      expect(screen.getByTestId('v40-competitor-comparison-badge')).toHaveTextContent('Static [REDACTED]')
       await waitFor(() => {
         expect(card).toHaveTextContent('累计自动 PAPILLON：2 次')
       })
@@ -530,6 +574,11 @@ describe('V4.0 Multi-Turn Console, Red-Team Lab, File Gateway & Policy Forensics
     await waitFor(() => {
       expect(screen.getByTestId('doc-cloak-action')).toBeInTheDocument()
     })
+    const matrix = screen.getByTestId('file-cloak-format-matrix')
+    expect(matrix).toHaveTextContent('8 格式办公文档深度防泄密覆盖矩阵')
+    expect(matrix).toHaveTextContent('.xlsx')
+    expect(matrix).toHaveTextContent('<w:delText>')
+    expect(matrix).toHaveTextContent('/Annots')
 
     // Fire smuggling probe -> MUST replace doc result cleanly (zero contradictory stacking!)
     fireEvent.click(screen.getByTestId('btn-smuggling-block-test'))
@@ -616,8 +665,21 @@ describe('V4.0 Multi-Turn Console, Red-Team Lab, File Gateway & Policy Forensics
 
   it('verifies SHA-256 audit hash chain seal, Shadow summary, SHADOW filter, PublicEntityAllowlist, and V4.0 PolicyControls', async () => {
     let entities = ['比亚迪', '宁德时代']
+    const fetchedUrls: string[] = []
     globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      fetchedUrls.push(url)
+      if (url.startsWith('/api/audit/export-labeled')) {
+        return Promise.resolve(
+          new Response('{"id":"1","risk_category":"benign","decision_action":"PASS"}\n', {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/x-ndjson; charset=utf-8',
+              'Content-Disposition': 'attachment; filename="prismguard_labeled_corpus.jsonl"',
+            },
+          }),
+        )
+      }
       if (url.startsWith('/api/audit/verify')) {
         return Promise.resolve(
           new Response(
@@ -736,6 +798,24 @@ describe('V4.0 Multi-Turn Console, Red-Team Lab, File Gateway & Policy Forensics
     })
     expect(screen.getByTestId('audit-hash-chain-seal')).toHaveTextContent('abcdef1234567890')
 
+    // Click Topic-07 Labeled Corpus JSONL Export
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    URL.createObjectURL = vi.fn(() => 'blob:mock-labeled-jsonl')
+    URL.revokeObjectURL = vi.fn()
+    try {
+      const labeledBtn = screen.getByTestId('btn-export-audit-labeled')
+      expect(labeledBtn).toHaveTextContent('导出打标语料 JSONL')
+      expect(labeledBtn).toHaveAttribute('title', '输出零明文风险标签语料，反哺对话打标与平台评测')
+      fireEvent.click(labeledBtn)
+      await waitFor(() => {
+        expect(fetchedUrls.some((u) => u.startsWith('/api/audit/export-labeled'))).toBe(true)
+      })
+    } finally {
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+    }
+
     // Add public entity
     fireEvent.change(screen.getByTestId('public-entity-add-input'), { target: { value: '隆基绿能' } })
     fireEvent.click(screen.getByTestId('btn-add-public-entity'))
@@ -748,5 +828,248 @@ describe('V4.0 Multi-Turn Console, Red-Team Lab, File Gateway & Policy Forensics
     expect(screen.getByTestId('policy-privacy-budget-live')).toHaveTextContent('自动升档 2 次')
     fireEvent.click(screen.getByTestId('switch-fpe-enabled'))
     expect(onChange).toHaveBeenCalledWith({ fpeEnabled: false })
+  })
+})
+
+describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Badge & Public-Anchor PAPILLON', () => {
+  it('computes dynamic real-web totals across Round 2/3/4/5 with zero hardcoded 1,043 and renders R4/R5 tabs cleanly', () => {
+    const mkRow = (n: number, rate: number) => ({
+      n,
+      correct: Math.round(n * rate),
+      rate,
+      p50_ms: 4.5,
+      p95_ms: 9.2,
+      actions: { PASS: Math.round(n * rate) },
+    })
+    const tpWithR5: ThirdPartyBenchmarkReport = {
+      round2_dev_after_generalizable_fixes: {
+        builtin: { '1_wan9yu_pii_zh_sensitive': mkRow(522, 0.99) },
+      },
+      round3_strictly_heldout_unseen_split: {
+        builtin: { '1_wan9yu_pii_zh_sensitive': mkRow(521, 0.99) },
+      },
+      round4_regression_split: {
+        builtin: {
+          '1_wan9yu_pii_zh_sensitive': mkRow(100, 0.98),
+          '2_ai4privacy_200k_en_pii': mkRow(100, 0.89),
+          '3_nvidia_nemotron_pii': mkRow(100, 0.96),
+          '4_suolyer_webqa_zh_benign': mkRow(50, 1.0),
+          '5_fingpt_fiqa_en_benign': mkRow(50, 0.94),
+          '6_zh_wikipedia_corp_tech_benign': mkRow(12, 1.0),
+          '7_arxiv_topcon_euv_papers_benign': mkRow(15, 1.0),
+        },
+      },
+      round5_truly_unseen_blind_split: {
+        manifest: {
+          split_name: 'round5_truly_unseen_blind_split',
+          total_samples: 427,
+          dataset_sha256: 'deadbeef1234567890abcdef',
+        },
+        aggregate_builtin: {
+          f1: 0.968,
+          recall: 0.96,
+          benign_pass_rate: 0.984,
+        },
+        builtin: {
+          '1_wan9yu_pii_zh_sensitive': mkRow(100, 0.99),
+          '2_ai4privacy_200k_en_pii': mkRow(100, 0.93),
+          '3_nvidia_nemotron_pii': mkRow(100, 0.97),
+          '4_suolyer_webqa_zh_benign': mkRow(50, 1.0),
+          '5_fingpt_fiqa_en_benign': mkRow(50, 0.98),
+          '6_zh_wikipedia_corp_tech_benign': mkRow(12, 1.0),
+          '7_arxiv_topcon_euv_papers_benign': mkRow(15, 1.0),
+        },
+      },
+    }
+
+    expect(computeThirdPartyTotalSamples(tpWithR5)).toBe(1897)
+
+    const report = makeMinimalReport(78.5)
+    render(
+      <>
+        <SyntheticSuiteSection
+          report={report}
+          thirdParty={tpWithR5}
+          pairedCommon={125}
+          minZeroCueRecall={1}
+          minZeroCueDocLenK={60}
+        />
+        <ThirdPartyRealWebPanel data={tpWithR5} loading={false} error={null} />
+        <ErrorDisclosureAppendix
+          report={report}
+          minZeroCueRecall={1}
+          maxDocLenK={60}
+          thirdPartyTotalSamples={1897}
+        />
+      </>,
+    )
+
+    expect(screen.getByTestId('synthetic-suite-disclaimer')).toHaveTextContent('1,897 条')
+    expect(screen.getByTestId('synthetic-suite-disclaimer')).not.toHaveTextContent('1,043')
+    expect(screen.getByTestId('synthetic-weakness-disclosure')).toHaveTextContent('英文自由 PII 93–97%')
+
+    const panel = screen.getByTestId('thirdparty-real-web-panel')
+    expect(panel).toHaveTextContent('1,897 条')
+    expect(screen.getByTestId('thirdparty-tab-round5')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('thirdparty-tab-round4')).toHaveTextContent('Round 4 回归对比')
+    expect(screen.getByTestId('thirdparty-split-meta-bar')).toHaveTextContent('SHA256 deadbeef12')
+    expect(screen.getByTestId('thirdparty-split-meta-bar')).toHaveTextContent('96.80%')
+
+    // Switch to Round 4 regression tab and verify dynamic update
+    fireEvent.click(screen.getByTestId('thirdparty-tab-round4'))
+    expect(screen.getByTestId('thirdparty-tab-round4')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('thirdparty-dynamic-weakness-summary')).toHaveTextContent('89.0%')
+  })
+
+  it('displays 4-thread long-doc concurrency P50/P95/P99/RSS + ONNX pool capacity & dynamic <100ms SLA badge', () => {
+    const base = makeMinimalReport(78.5)
+    const fastReport: BenchmarkReport = {
+      ...base,
+      long_doc_concurrency_4t_audit: {
+        concurrency_threads: 4,
+        avg_doc_length_chars: 13867,
+        total_injections: 50,
+        caught_injections: 50,
+        zero_cue_recall: 1.0,
+        benign_docs_tested: 5,
+        benign_docs_passed: 5,
+        throughput_qps: 68.4,
+        p50_ms: 52.1,
+        p95_ms: 71.4,
+        p99_ms: 83.9,
+        peak_rss_mb: 312.5,
+        rss_delta_mb: 14.2,
+        onnx_pool_telemetry: {
+          pool_size: 4,
+          max_queue_wait_ms: 2.3,
+          backpressure_events: 0,
+          dropped_requests: 0,
+        },
+      },
+    }
+
+    const { rerender } = render(
+      <SecurityAndLongDocCards report={fastReport} minZeroCueRecall={1} />,
+    )
+
+    const card = screen.getByTestId('long-doc-concurrency-4t-card')
+    expect(card).toHaveTextContent('52.1/71.4/83.9ms')
+    expect(card).toHaveTextContent('50/50')
+    expect(card).toHaveTextContent('312.5 MB')
+    expect(screen.getByTestId('long-doc-4t-sla-badge')).toHaveTextContent('<100ms 达标')
+    expect(screen.getByTestId('long-doc-4t-pool-badge')).toHaveTextContent('Pool ×4')
+    expect(screen.getByTestId('long-doc-4t-pool-badge')).toHaveTextContent('排队峰值 2.3ms')
+
+    const slowReport: BenchmarkReport = {
+      ...fastReport,
+      long_doc_concurrency_4t_audit: {
+        ...fastReport.long_doc_concurrency_4t_audit!,
+        p95_ms: 183.77,
+        p99_ms: 204.59,
+      },
+    }
+    rerender(<SecurityAndLongDocCards report={slowReport} minZeroCueRecall={1} />)
+    expect(screen.getByTestId('long-doc-4t-sla-badge')).toHaveTextContent('超 100ms 需扩容/限流')
+  })
+
+  it('renders emerald Known-Plaintext Public-Anchor Auto-PAPILLON badge in ConsoleLeftStreamPane & MappingTable', () => {
+    const cloakedWithPublicAnchor: CloakedRequestPayload = {
+      cloaked_text: '去年公开年报营收[[FIN_1]]，内部预计Q3营收[[FIN_2]]',
+      scale_factor: null,
+      effective_profile: 'tier_symbolic',
+      public_anchor_escalated: true,
+      mappings: [
+        {
+          kind: 'symbolic',
+          original: '924.71亿元',
+          cloaked: '[[FIN_1]]',
+          unit: '亿元',
+          factor: null,
+          category: 'financial',
+          tier_label: '千亿级',
+        },
+      ],
+      upstream_mode: 'mock',
+    }
+
+    const turn: ConsoleTurn = {
+      id: 't_pub_anchor',
+      turnNumber: 1,
+      sessionId: 'sess_pub_01',
+      prompt: '去年公开年报营收924.71亿元，内部预计Q3营收310亿元',
+      running: false,
+      stoppedByUser: false,
+      inspect: {
+        request_id: 'req_pub_1',
+        mode: 'smart_cloak',
+        action: 'CLOAK',
+        risk_category: 'commercial_secret',
+        confidence: 0.96,
+        l1_short_circuit: false,
+        hits: [],
+        l2_scores: {
+          enabled: true,
+          skipped_reason: '',
+          process_block_sim: 0.1,
+          sensitive_cloak_sim: 0.82,
+          public_whitelist_sim: 0.25,
+          margin_block: -0.1,
+          margin_cloak: 0.57,
+          top_matched_prototype: 'fin',
+          top_public_match: 'pub',
+        },
+        latency: { l1_ms: 0.5, l2_ms: 6.2, cloak_ms: 0.4, total_detect_ms: 7.1 },
+        reason: 'CLOAK',
+      },
+      cloaked: cloakedWithPublicAnchor,
+      blockedReason: null,
+      streamError: null,
+      upstreamError: null,
+      doneInfo: { public_anchor_escalated: true },
+      upstreamReply: '建议维持稳健现金流[[FIN_2]]',
+      restoredReply: '建议维持稳健现金流310亿元',
+      traces: [],
+    }
+
+    render(
+      <>
+        <ConsoleLeftStreamPane
+          turns={[turn]}
+          selectedTurnId={turn.id}
+          activePresetId={null}
+          composerText=""
+          running={false}
+          sequenceProgress={null}
+          activeOriginal={null}
+          activeMappingIndex={null}
+          numericProfile="auto_intent"
+          sessionId="sess_pub_01"
+          onComposerChange={() => {}}
+          onSelectTurn={() => {}}
+          onRunInspection={() => {}}
+          onRunPreset={() => {}}
+          onStopStream={() => {}}
+          onResetSession={() => {}}
+          onNumericProfileChange={() => {}}
+          onHoverOriginal={() => {}}
+          onToggleOriginal={() => {}}
+        />
+        <MappingTable
+          cloaked={cloakedWithPublicAnchor}
+          activeMappingKey={null}
+          activeIndex={null}
+          onHoverMapping={() => {}}
+          onToggleMapping={() => {}}
+          onSelectMappingKey={() => {}}
+        />
+      </>,
+    )
+
+    expect(screen.getByTestId('turn-public-anchor-badge')).toHaveTextContent(
+      '已知明文公开锚点防护 · 自动升档 PAPILLON',
+    )
+    expect(screen.getByTestId('public-anchor-escalation-banner')).toHaveTextContent(
+      '已知明文公开锚点防护 · 自动升档 PAPILLON',
+    )
   })
 })

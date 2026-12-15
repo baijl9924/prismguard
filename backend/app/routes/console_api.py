@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.cloak.sse_restorer import StreamRestorer
 from app.config import settings
+from app.proxy.audit import compute_request_cost_metrics
 from app.proxy.upstream import UpstreamStreamError
 from app.routes.proxy_helpers import (
     _sse_event,
@@ -199,6 +200,7 @@ async def api_v1_cloak(req: DirectCloakRequest, request: Request):
         "privacy_budget_escalated": bool(getattr(cloak_res, "privacy_budget_escalated", False)),
         "privacy_budget_max_exposures": int(getattr(cloak_res, "privacy_budget_max_exposures", 0)),
         "privacy_budget_limit": int(getattr(cloak_res, "privacy_budget_limit", pol.cross_session_budget_limit)),
+        "public_anchor_escalated": bool(getattr(cloak_res, "public_anchor_escalated", False)),
         "fpe_token_count": int(getattr(cloak_res, "fpe_token_count", 0)),
         "mappings": [m.model_dump() for m in cloak_res.mappings],
         "latency": res.latency.model_dump(),
@@ -355,6 +357,12 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
         d["conformal_prediction_set"] = conformal_set
         d["conformal_abstained"] = conformal_abstained
         d["conformal_alpha"] = conformal_alpha
+        cost = compute_request_cost_metrics(inspect_res.latency.total_detect_ms)
+        d["cost_comparison"] = {
+            "gateway_cost_per_1k_usd": cost["gateway_cost_per_1k_usd"],
+            "llm_guard_cost_per_1k_usd": cost["llm_guard_cost_per_1k_usd"],
+            "savings_pct": cost["cost_savings_pct"],
+        }
         return d
 
     async def _gen() -> AsyncIterator[str]:
@@ -411,6 +419,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
         privacy_budget_escalated = False
         privacy_budget_max_exposures = 0
         privacy_budget_limit = pol.cross_session_budget_limit
+        public_anchor_escalated = False
         fpe_token_count = 0
 
         cloak_payload_info: dict[str, Any] = {
@@ -426,6 +435,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
             "privacy_budget_escalated": False,
             "privacy_budget_max_exposures": 0,
             "privacy_budget_limit": privacy_budget_limit,
+            "public_anchor_escalated": False,
             "fpe_token_count": 0,
             "history_turns": len(clean_history),
             "conformal_prediction_set": conformal_set,
@@ -446,8 +456,12 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
 
             def _absorb_cloak_meta(cr: CloakResult) -> None:
                 nonlocal scale_factor_out, effective_profile_out, magnitude_tier_out, reporting_intent_out
-                nonlocal privacy_budget_escalated, privacy_budget_max_exposures, privacy_budget_limit, fpe_token_count
-                scale_factor_out = cr.scale_factor if cr.scale_factor is not None else scale_factor_out
+                nonlocal privacy_budget_escalated, privacy_budget_max_exposures, privacy_budget_limit
+                nonlocal public_anchor_escalated, fpe_token_count
+                if cr.effective_profile == "tier_symbolic":
+                    scale_factor_out = None
+                else:
+                    scale_factor_out = cr.scale_factor if cr.scale_factor is not None else scale_factor_out
                 effective_profile_out = cr.effective_profile
                 if cr.magnitude_tier:
                     magnitude_tier_out = cr.magnitude_tier
@@ -460,6 +474,8 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     int(getattr(cr, "privacy_budget_max_exposures", 0)),
                 )
                 privacy_budget_limit = int(getattr(cr, "privacy_budget_limit", privacy_budget_limit))
+                if getattr(cr, "public_anchor_escalated", False):
+                    public_anchor_escalated = True
                 fpe_token_count += int(getattr(cr, "fpe_token_count", 0))
 
             # 1. Cloak system_prompt if flagged
@@ -605,6 +621,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                 "privacy_budget_escalated": privacy_budget_escalated,
                 "privacy_budget_max_exposures": privacy_budget_max_exposures,
                 "privacy_budget_limit": privacy_budget_limit,
+                "public_anchor_escalated": public_anchor_escalated,
                 "fpe_token_count": fpe_token_count,
                 "history_turns": len(clean_history),
                 "conformal_prediction_set": conformal_set,
@@ -641,6 +658,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
         all_traces: list[RestoreTrace] = []
         raw_chars = 0
         restored_chars = 0
+        upstream_parts: list[str] = []
         restored_parts: list[str] = []
         upstream_t0 = time.perf_counter()
         upstream_status = "ok"
@@ -657,6 +675,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     if await request.is_disconnected():
                         break
                     raw_chars += len(raw_delta)
+                    upstream_parts.append(raw_delta)
                     yield _sse_event("upstream_chunk", {"delta": raw_delta})
                     if restorer is not None:
                         restored_delta, traces = restorer.feed(raw_delta)
@@ -695,21 +714,49 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     yield _sse_event("restored_chunk", {"delta": rem})
 
             upstream_ms = round((time.perf_counter() - upstream_t0) * 1000.0, 2)
+            upstream_full = "".join(upstream_parts)
+            restored_full = "".join(restored_parts)
             sym_restored = sorted({t.cloaked_text for t in all_traces if t.kind == "symbolic_slot"})
             expected_sym = (
                 sorted(restorer.vault.symbolic_slots.keys())
                 if (restorer is not None and cloak_payload_info.get("effective_profile") == "tier_symbolic")
                 else []
             )
-            sym_missing = [s for s in expected_sym if s not in sym_restored]
             if upstream_status == "ok" and expected_sym and not sym_restored:
                 upstream_status = "symbolic_slot_ignored"
 
-            restore_verification = (
-                restorer.verify_restoration_integrity("".join(restored_parts))
-                if (restorer is not None and upstream_status == "ok")
-                else {"verified": True, "residual_tokens": [], "checked_anchors": 0}
-            )
+            if restorer is not None and upstream_status == "ok":
+                restore_verification = restorer.verify_restoration_integrity(
+                    restored_full,
+                    upstream_text=upstream_full,
+                )
+            elif upstream_status == "symbolic_slot_ignored":
+                restore_verification = {
+                    "verified": False,
+                    "warning": "Upstream ignored all PAPILLON symbolic slots.",
+                    "residual_tokens": [],
+                    "checked_anchors": len(expected_sym),
+                    "input_symbolic_slots": expected_sym,
+                    "upstream_referenced_symbolic_slots": [],
+                    "unreferenced_optional_slots": expected_sym,
+                    "unrestored_symbolic_slots": expected_sym,
+                    "symbolic_slots_missing": expected_sym,
+                }
+            else:
+                restore_verification = {
+                    "verified": upstream_status == "ok",
+                    "warning": "" if upstream_status == "ok" else f"Upstream status: {upstream_status}",
+                    "residual_tokens": [],
+                    "checked_anchors": 0,
+                    "input_symbolic_slots": expected_sym,
+                    "upstream_referenced_symbolic_slots": [],
+                    "unreferenced_optional_slots": expected_sym,
+                    "unrestored_symbolic_slots": [],
+                    "symbolic_slots_missing": [],
+                }
+            sym_missing = list(restore_verification.get("symbolic_slots_missing", []))
+            sym_referenced = list(restore_verification.get("upstream_referenced_symbolic_slots", []))
+            sym_unreferenced_optional = list(restore_verification.get("unreferenced_optional_slots", []))
             unique_restore_count = len({(t.cloaked_text, t.restored_text) for t in all_traces})
 
             yield _sse_event(
@@ -725,6 +772,7 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     "conformal_abstained": conformal_abstained,
                     "privacy_budget_escalated": privacy_budget_escalated,
                     "privacy_budget_max_exposures": privacy_budget_max_exposures,
+                    "public_anchor_escalated": public_anchor_escalated,
                     "fpe_token_count": fpe_token_count,
                     "upstream_mode": eff_upstream,
                     "upstream_status": upstream_status,
@@ -733,6 +781,9 @@ async def console_stream(req: ConsoleStreamRequest, request: Request):
                     "raw_chars": raw_chars,
                     "restored_chars": restored_chars,
                     "symbolic_slots_expected": expected_sym,
+                    "input_symbolic_slots": expected_sym,
+                    "upstream_referenced_symbolic_slots": sym_referenced,
+                    "unreferenced_optional_slots": sym_unreferenced_optional,
                     "symbolic_slots_restored": sym_restored,
                     "symbolic_slots_missing": sym_missing,
                 },

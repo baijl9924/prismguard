@@ -32,7 +32,7 @@ dist_tmp/
 
 # Logs, archives, and OS metadata
 .judge_runs/
-benchmarks/.thirdparty_web_cache.json
+benchmarks/.thirdparty_web*cache.json
 *.zip
 *.log
 .DS_Store

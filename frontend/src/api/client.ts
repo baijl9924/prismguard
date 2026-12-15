@@ -326,6 +326,52 @@ export async function exportAuditLogs(params: {
   return { filename, size: blob.size }
 }
 
+export async function exportLabeledAuditCorpus(params: {
+  action?: string
+  q?: string
+  risk_category?: string
+  limit?: number
+} = {}): Promise<{ filename: string; size: number }> {
+  const qs = new URLSearchParams()
+  if (params.action && params.action !== 'ALL') qs.set('action', params.action)
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.risk_category && params.risk_category.trim()) {
+    qs.set('risk_category', params.risk_category.trim())
+  }
+  if (typeof params.limit === 'number' && params.limit > 0) {
+    qs.set('limit', String(params.limit))
+  }
+
+  const query = qs.toString()
+  const res = await fetch(query ? `/api/audit/export-labeled?${query}` : '/api/audit/export-labeled', {
+    method: 'GET',
+    headers: buildHeaders(),
+  })
+  if (!res.ok) {
+    const { detail, body } = await parseErrorDetail(res)
+    if (res.status === 401) {
+      emitAuthRequired(detail)
+    }
+    throw new ApiError(res.status, detail, body)
+  }
+
+  const blob = await res.blob()
+  const disposition = res.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match?.[1] || 'prismguard_labeled_corpus.jsonl'
+
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+
+  return { filename, size: blob.size }
+}
+
 export function fetchAuditMetrics(signal?: AbortSignal): Promise<AuditMetrics> {
   return requestJson<AuditMetrics>('/api/audit/metrics', { signal })
 }
@@ -472,6 +518,30 @@ export async function fetchPrivacyBudgetStatus(
   }
 }
 
+function parseClassCoverageMap(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k.toUpperCase()] = v
+    } else if (v && typeof v === 'object') {
+      const sub = v as Record<string, unknown>
+      const cov =
+        typeof sub.coverage === 'number'
+          ? sub.coverage
+          : typeof sub.empirical_coverage === 'number'
+            ? sub.empirical_coverage
+            : typeof sub.loo_coverage === 'number'
+              ? sub.loo_coverage
+              : undefined
+      if (typeof cov === 'number' && Number.isFinite(cov)) {
+        out[k.toUpperCase()] = cov
+      }
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export function normalizeConformalCalibration(raw: unknown): ConformalCalibrationResponse | null {
   if (!raw || typeof raw !== 'object') return null
   const obj = raw as Record<string, unknown>
@@ -479,15 +549,36 @@ export function normalizeConformalCalibration(raw: unknown): ConformalCalibratio
 
   const rawList = Array.isArray(obj.points)
     ? obj.points
-    : Array.isArray(obj.calibration_curve)
-      ? obj.calibration_curve
-      : Array.isArray(obj.levels)
-        ? obj.levels
-        : Array.isArray(obj.curve)
-          ? obj.curve
-          : Array.isArray(obj.calibration_table)
-            ? obj.calibration_table
-            : null
+    : Array.isArray(obj.full_pipeline_mondrian_curve)
+      ? obj.full_pipeline_mondrian_curve
+      : Array.isArray(obj.full_pipeline_calibration_curve)
+        ? obj.full_pipeline_calibration_curve
+        : Array.isArray(obj.calibration_curve)
+          ? obj.calibration_curve
+          : Array.isArray(obj.levels)
+            ? obj.levels
+            : Array.isArray(obj.curve)
+              ? obj.curve
+              : Array.isArray(obj.calibration_table)
+                ? obj.calibration_table
+                : null
+
+  // Optional separate full-pipeline OOD lookup keyed by alpha
+  const fpOodByAlpha = new Map<number, Record<string, unknown>>()
+  const fpList = Array.isArray(obj.full_pipeline_ood_curve)
+    ? obj.full_pipeline_ood_curve
+    : Array.isArray(obj.mondrian_ood_curve)
+      ? obj.mondrian_ood_curve
+      : null
+  if (fpList) {
+    for (const item of fpList) {
+      if (item && typeof item === 'object') {
+        const r = item as Record<string, unknown>
+        const a = Number(r.alpha ?? r.risk_alpha)
+        if (Number.isFinite(a)) fpOodByAlpha.set(Number(a.toFixed(4)), r)
+      }
+    }
+  }
 
   if (rawList) {
     for (const item of rawList) {
@@ -495,6 +586,7 @@ export function normalizeConformalCalibration(raw: unknown): ConformalCalibratio
       const row = item as Record<string, unknown>
       const alpha = Number(row.alpha ?? row.risk_alpha ?? 0.05)
       if (!Number.isFinite(alpha)) continue
+      const fpRow = fpOodByAlpha.get(Number(alpha.toFixed(4)))
       const targetCov = Number(
         row.target_coverage ?? row.theoretical_coverage ?? row.nominal_coverage ?? 1 - alpha,
       )
@@ -516,12 +608,64 @@ export function normalizeConformalCalibration(raw: unknown): ConformalCalibratio
             : typeof row.ood_abstention_rate === 'number'
               ? row.ood_abstention_rate
               : undefined
+      const fullPipeOodCov =
+        typeof row.full_pipeline_ood_coverage === 'number'
+          ? row.full_pipeline_ood_coverage
+          : typeof row.mondrian_ood_coverage === 'number'
+            ? row.mondrian_ood_coverage
+            : typeof fpRow?.ood_empirical_coverage === 'number'
+              ? fpRow.ood_empirical_coverage
+              : typeof fpRow?.empirical_coverage === 'number'
+                ? fpRow.empirical_coverage
+                : typeof fpRow?.coverage === 'number'
+                  ? fpRow.coverage
+                  : undefined
+      const fullPipeOodFn =
+        typeof row.full_pipeline_ood_fn_rate === 'number'
+          ? row.full_pipeline_ood_fn_rate
+          : typeof fpRow?.ood_empirical_fn_rate === 'number'
+            ? fpRow.ood_empirical_fn_rate
+            : typeof fpRow?.fn_rate === 'number'
+              ? fpRow.fn_rate
+              : undefined
+      const postArbiterFn =
+        typeof row.post_arbiter_fn_rate === 'number'
+          ? row.post_arbiter_fn_rate
+          : typeof row.post_arbiter_final_fn_rate === 'number'
+            ? row.post_arbiter_final_fn_rate
+            : typeof fpRow?.post_arbiter_fn_rate === 'number'
+              ? fpRow.post_arbiter_fn_rate
+              : typeof fpRow?.post_arbiter_final_fn_rate === 'number'
+                ? fpRow.post_arbiter_final_fn_rate
+                : undefined
+      const classCov =
+        parseClassCoverageMap(
+          row.class_conditional_coverage ??
+            row.per_class_coverage ??
+            row.mondrian_class_coverage ??
+            fpRow?.class_conditional_coverage ??
+            fpRow?.per_class_coverage,
+        )
       points.push({
         alpha,
         target_coverage: targetCov,
         quantile: q,
         empirical_coverage: empCov,
         abstention_rate: abstRate,
+        ood_empirical_coverage:
+          typeof row.ood_empirical_coverage === 'number' ? row.ood_empirical_coverage : undefined,
+        ood_empirical_fn_rate:
+          typeof row.ood_empirical_fn_rate === 'number' ? row.ood_empirical_fn_rate : undefined,
+        ood_abstention_rate:
+          typeof row.ood_abstention_rate === 'number'
+            ? row.ood_abstention_rate
+            : typeof fpRow?.ood_abstention_rate === 'number'
+              ? fpRow.ood_abstention_rate
+              : undefined,
+        full_pipeline_ood_coverage: fullPipeOodCov,
+        full_pipeline_ood_fn_rate: fullPipeOodFn,
+        post_arbiter_fn_rate: postArbiterFn,
+        class_conditional_coverage: classCov,
         avg_set_size:
           typeof row.avg_set_size === 'number'
             ? row.avg_set_size
@@ -548,14 +692,34 @@ export function normalizeConformalCalibration(raw: unknown): ConformalCalibratio
             typeof sub.empirical_coverage === 'number' ? sub.empirical_coverage : undefined,
           abstention_rate:
             typeof sub.abstention_rate === 'number' ? sub.abstention_rate : undefined,
+          class_conditional_coverage: parseClassCoverageMap(
+            sub.class_conditional_coverage ?? sub.per_class_coverage,
+          ),
         })
       }
     }
   }
 
   points.sort((a, b) => a.alpha - b.alpha)
+  const topClassCov = parseClassCoverageMap(
+    obj.class_conditional_coverage ??
+      obj.per_class_coverage ??
+      obj.mondrian_class_coverage ??
+      obj.mondrian_coverage,
+  )
+  const mondrianEnabled = Boolean(
+    obj.mondrian_enabled ||
+      obj.mondrian_class_conditional ||
+      topClassCov ||
+      points.some((p) => p.class_conditional_coverage || p.full_pipeline_ood_coverage != null),
+  )
   return {
-    method: typeof obj.method === 'string' ? obj.method : 'Split Conformal Prediction',
+    method:
+      typeof obj.method === 'string'
+        ? obj.method
+        : mondrianEnabled
+          ? 'Mondrian Class-Conditional Split Conformal'
+          : 'Split Conformal Prediction',
     calibration_n:
       typeof obj.calibration_n === 'number'
         ? obj.calibration_n
@@ -565,6 +729,14 @@ export function normalizeConformalCalibration(raw: unknown): ConformalCalibratio
             ? obj.n_calibration
             : undefined,
     active_alpha: typeof obj.active_alpha === 'number' ? obj.active_alpha : undefined,
+    mondrian_enabled: mondrianEnabled,
+    class_conditional_coverage: topClassCov,
+    ood_disclaimer:
+      typeof obj.ood_disclaimer === 'string'
+        ? obj.ood_disclaimer
+        : typeof obj.distribution_shift_disclaimer === 'string'
+          ? obj.distribution_shift_disclaimer
+          : undefined,
     points,
   }
 }

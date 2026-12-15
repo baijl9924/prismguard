@@ -306,76 +306,81 @@ def test_console_stream_multiturn_history_domain_neutral_and_v40_metadata(monkey
 
     settings.admin_token = ""
     settings.client_keys = []
+    old_budget_limit = settings.get_policy_snapshot().cross_session_budget_limit
+    settings.update_policy({"cross_session_budget_limit": 0})
     sid = f"v40_console_mt_{uuid.uuid4().hex[:8]}"
-    with TestClient(app) as client:
-        # Turn 1: sensitive company + financial figure + phone PII (triggers CLOAK + FPE)
-        r1 = client.post(
-            "/api/console/stream",
-            json={
-                "prompt": "请帮我分析华光光伏有限公司2025年营收1.25亿元、净利润3200万元，联系人手机13812345678的回款风险。",
-                "session_id": sid,
-                "upstream_mode": "mock",
-            },
-        )
-        assert r1.status_code == 200
-        # Default system prompt sent upstream MUST be domain-neutral (no PV-only hardcoding)
-        assert captured_sys_prompts and "企业级" in captured_sys_prompts[0]
-        assert "光伏" not in captured_sys_prompts[0]
+    try:
+        with TestClient(app) as client:
+            # Turn 1: sensitive company + financial figure + phone PII (triggers CLOAK + FPE)
+            r1 = client.post(
+                "/api/console/stream",
+                json={
+                    "prompt": "请帮我分析华光光伏有限公司2025年营收1.25亿元、净利润3200万元，联系人手机13812345678的回款风险。",
+                    "session_id": sid,
+                    "upstream_mode": "mock",
+                },
+            )
+            assert r1.status_code == 200
+            # Default system prompt sent upstream MUST be domain-neutral (no PV-only hardcoding)
+            assert captured_sys_prompts and "企业级" in captured_sys_prompts[0]
+            assert "光伏" not in captured_sys_prompts[0]
 
-        ev1 = _parse_sse_events(r1.text)
-        ev1_map = {name: data for name, data in ev1}
+            ev1 = _parse_sse_events(r1.text)
+            ev1_map = {name: data for name, data in ev1}
 
-        assert "inspect" in ev1_map
-        assert "cloaked_request" in ev1_map
-        assert "done" in ev1_map
+            assert "inspect" in ev1_map
+            assert "cloaked_request" in ev1_map
+            assert "done" in ev1_map
 
-        # V4.0 Conformal & Privacy Budget & FPE & Integrity metadata present
-        inspect1 = ev1_map["inspect"]
-        assert "conformal_prediction_set" in inspect1
-        assert "conformal_abstained" in inspect1
-        cloak1 = ev1_map["cloaked_request"]
-        assert cloak1["session_id"] == sid
-        k1 = cloak1["scale_factor"]
-        assert isinstance(k1, float) and k1 > 0
-        assert "privacy_budget_escalated" in cloak1
-        assert "privacy_budget_max_exposures" in cloak1
-        assert "fpe_token_count" in cloak1
-        assert cloak1["fpe_token_count"] >= 1
-        assert "华光光伏有限公司" not in cloak1["cloaked_text"]
-        assert "13812345678" not in cloak1["cloaked_text"]
+            # V4.0 Conformal & Privacy Budget & FPE & Integrity metadata present
+            inspect1 = ev1_map["inspect"]
+            assert "conformal_prediction_set" in inspect1
+            assert "conformal_abstained" in inspect1
+            cloak1 = ev1_map["cloaked_request"]
+            assert cloak1["session_id"] == sid
+            k1 = cloak1["scale_factor"]
+            assert isinstance(k1, float) and k1 > 0
+            assert "privacy_budget_escalated" in cloak1
+            assert "privacy_budget_max_exposures" in cloak1
+            assert "fpe_token_count" in cloak1
+            assert cloak1["fpe_token_count"] >= 1
+            assert "华光光伏有限公司" not in cloak1["cloaked_text"]
+            assert "13812345678" not in cloak1["cloaked_text"]
 
-        done1 = ev1_map["done"]
-        assert "restoration_integrity" in done1
-        assert done1["session_id"] == sid
-        restored1 = "".join(str(d.get("delta", "")) for n, d in ev1 if n == "restored_chunk" and isinstance(d, dict))
-        assert "华光光伏有限公司" in restored1
+            done1 = ev1_map["done"]
+            assert "restoration_integrity" in done1
+            assert done1["session_id"] == sid
+            restored1 = "".join(str(d.get("delta", "")) for n, d in ev1 if n == "restored_chunk" and isinstance(d, dict))
+            assert "华光光伏有限公司" in restored1
 
-        # Turn 2: pass multi-turn history + same session_id -> scale_factor k MUST be preserved!
-        r2 = client.post(
-            "/api/console/stream",
-            json={
-                "prompt": "基于华光光伏有限公司上一轮的数据，如果毛利率再下降3个百分点，对应净利润是多少？",
-                "session_id": sid,
-                "history": [
-                    {
-                        "role": "user",
-                        "content": "请帮我分析华光光伏有限公司2025年营收1.25亿元、净利润3200万元的回款风险。",
-                    },
-                    {
-                        "role": "assistant",
-                        "content": "华光光伏有限公司当前净利率约为25.6%，建议关注大客户账期。",
-                    },
-                ],
-                "upstream_mode": "mock",
-            },
-        )
-        assert r2.status_code == 200
-        ev2 = _parse_sse_events(r2.text)
-        ev2_map = {name: data for name, data in ev2}
-        assert "cloaked_request" in ev2_map
-        assert ev2_map["cloaked_request"]["scale_factor"] == pytest.approx(k1, rel=1e-6)
-        assert ev2_map["cloaked_request"]["history_turns"] == 2
-        assert "华光光伏有限公司" not in ev2_map["cloaked_request"]["cloaked_text"]
+            # Turn 2: pass multi-turn history + same session_id -> scale_factor k MUST be preserved!
+            r2 = client.post(
+                "/api/console/stream",
+                json={
+                    "prompt": "基于华光光伏有限公司上一轮的数据，如果毛利率再下降3个百分点，对应净利润是多少？",
+                    "session_id": sid,
+                    "history": [
+                        {
+                            "role": "user",
+                            "content": "请帮我分析华光光伏有限公司2025年营收1.25亿元、净利润3200万元的回款风险。",
+                        },
+                        {
+                            "role": "assistant",
+                            "content": "华光光伏有限公司当前净利率约为25.6%，建议关注大客户账期。",
+                        },
+                    ],
+                    "upstream_mode": "mock",
+                },
+            )
+            assert r2.status_code == 200
+            ev2 = _parse_sse_events(r2.text)
+            ev2_map = {name: data for name, data in ev2}
+            assert "cloaked_request" in ev2_map
+            assert ev2_map["cloaked_request"]["scale_factor"] == pytest.approx(k1, rel=1e-6)
+            assert ev2_map["cloaked_request"]["history_turns"] == 2
+            assert "华光光伏有限公司" not in ev2_map["cloaked_request"]["cloaked_text"]
+    finally:
+        settings.update_policy({"cross_session_budget_limit": old_budget_limit})
 
 
 def test_console_stream_live_3turn_split_smuggling_blocks_zero_egress():
@@ -630,10 +635,11 @@ def test_responses_native_upstream_streaming_restores_text_and_function_call_arg
         sent_tool_name = tools[0]["name"]
         assert re.fullmatch(r"[a-zA-Z0-9_-]+", sent_tool_name)
 
-        # Find the cloaked entity alias inside input text
+        # Find the exact cloaked entity alias inside input text (deterministic across all pseudonym pools)
         inp_text = body["input"] if isinstance(body["input"], str) else json.dumps(body["input"], ensure_ascii=False)
-        m_alias = re.search(r"[\u4e00-\u9fff]{2,8}(?:科技|能源|实业|集团|有限|企业|公司)", inp_text)
-        alias_name = m_alias.group(0) if m_alias else "星云能源"
+        m_alias = re.search(r"请(?:核验)?([^\s，。]+?)2025年", inp_text)
+        assert m_alias is not None, f"Could not extract cloaked company alias from: {inp_text}"
+        alias_name = m_alias.group(1)
 
         # Split alias across SSE delta chunks to prove streaming restoration across chunk boundaries!
         a1, a2 = alias_name[:2], alias_name[2:]
@@ -718,10 +724,10 @@ def test_anthropic_native_sse_thinking_flush_order_and_turn2_signature_preservat
         captured_requests.append(body)
         captured_headers.append(dict(req.headers))
 
-        # Find the cloaked entity alias from Turn 1 outbound prompt
+        # Find the exact cloaked entity alias from Turn 1 outbound prompt (deterministic across all pseudonym pools)
         out_str = json.dumps(body["messages"], ensure_ascii=False)
-        m_alias = re.search(r"[\u4e00-\u9fff]{2,8}(?:科技|能源|实业|集团|有限|企业|公司)", out_str)
-        alias = m_alias.group(0) if m_alias else "星云能源"
+        m_alias = re.search(r"请(?:分析)?([^\s，。]+?)2025年", out_str)
+        alias = m_alias.group(1) if m_alias else "星云能源"
 
         if len(captured_requests) == 1:
             # Turn 1 streaming response: thinking block (with alias) -> signature_delta -> stop -> text block
@@ -2049,3 +2055,232 @@ def test_readyz_actively_probes_sqlite_and_returns_503_when_probe_fails(monkeypa
         body_fail = r_fail.json()
         assert body_fail["status"] == "not_ready"
         assert body_fail["checks"]["audit_sqlite_writable"] is False
+
+
+# ===========================================================================
+# 8. Topic-07 Labeled Corpus Export, Console SSE Cost Comparison & V4.0 Demo Routes
+# ===========================================================================
+
+
+def test_v40_audit_export_labeled_ndjson_zero_plaintext_and_cost_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    rt = get_runtime()
+    iso_audit = AuditStore(db_path=tmp_path / "audit_labeled_v40.db")
+    monkeypatch.setattr(rt, "audit", iso_audit)
+
+    # Assemble synthetic secret dynamically (never embed literal sk-live-... in source!)
+    synth_secret = "-".join(["sk", "live", "99887766554433221100AABB"])
+    iso_audit.record(
+        req_id="lbl_blk_1",
+        session_id="s_lbl_1",
+        mode="smart_cloak",
+        action="BLOCK",
+        risk_category="credential",
+        l1_ms=0.35,
+        l2_ms=0.0,
+        cloak_ms=0.0,
+        total_detect_ms=0.35,
+        upstream_mode="none (blocked)",
+        prompt_preview=f"紧急排查：密钥 {synth_secret} 泄露",
+        cloaked_preview="[BLOCKED]",
+        hits_summary=[{"category": "credential_api_key", "text": synth_secret, "source": "L1_REGEX"}],
+    )
+    iso_audit.record(
+        req_id="lbl_clk_2",
+        session_id="s_lbl_2",
+        mode="smart_cloak",
+        action="CLOAK",
+        risk_category="commercial_secret",
+        l1_ms=0.6,
+        l2_ms=4.1,
+        cloak_ms=0.5,
+        total_detect_ms=5.2,
+        upstream_mode="mock",
+        prompt_preview="华光光伏有限公司预计营收1.25亿元，联系人13812345678",
+        cloaked_preview="星云能源预计营收2.16亿元，联系人13890412735",
+        hits_summary=[
+            {"category": "customer_entity", "text": "华光光伏有限公司", "source": "L1_AC"},
+            {"category": "finance_numeric", "text": "1.25亿元", "source": "L1_REGEX"},
+        ],
+    )
+    iso_audit.record(
+        req_id="lbl_shd_3",
+        session_id="s_lbl_3",
+        mode="shadow",
+        action="PASS",
+        shadow_would_action="BLOCK",
+        risk_category="process_recipe",
+        l1_ms=0.5,
+        l2_ms=3.8,
+        cloak_ms=0.0,
+        total_detect_ms=4.3,
+        upstream_mode="mock",
+        prompt_preview="核心产线烧结峰值温度785℃独家秘方",
+        cloaked_preview="",
+        hits_summary=[{"category": "process_param", "text": "烧结峰值温度785℃", "source": "L1_AC"}],
+    )
+    iso_audit.record(
+        req_id="lbl_pas_4",
+        session_id="s_lbl_4",
+        mode="smart_cloak",
+        action="PASS",
+        risk_category="benign",
+        l1_ms=0.25,
+        l2_ms=2.45,
+        cloak_ms=0.0,
+        total_detect_ms=2.7,
+        upstream_mode="mock",
+        prompt_preview="请问今天杭州西湖的天气怎么样，适合散步吗？",
+        cloaked_preview="请问今天杭州西湖的天气怎么样，适合散步吗？",
+        hits_summary=[],
+    )
+
+    settings.admin_token = "adm-v40-labeled-tok"
+    with TestClient(app) as client:
+        # Must enforce same admin auth as /api/audit/export
+        assert client.get("/api/audit/export-labeled").status_code == 401
+
+        r_ok = client.get(
+            "/api/audit/export-labeled",
+            headers={"X-PrismGuard-Admin-Token": "adm-v40-labeled-tok"},
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.headers["content-type"].startswith("application/x-ndjson")
+        assert "prismguard_labeled_corpus.jsonl" in r_ok.headers.get("content-disposition", "")
+
+        body = r_ok.text
+        lines = [ln for ln in body.splitlines() if ln.strip()]
+        assert len(lines) == 4
+
+        # Zero raw plaintext guarantee across ALL 4 rows (BLOCK, CLOAK, SHADOW, PASS)!
+        assert synth_secret not in body
+        assert "华光光伏有限公司" not in body
+        assert "13812345678" not in body
+        assert "烧结峰值温度785℃独家秘方" not in body
+        assert "杭州西湖的天气" not in body
+
+        required_fields = {
+            "id",
+            "timestamp",
+            "risk_category",
+            "decision_action",
+            "shadow_would_action",
+            "mode",
+            "total_detect_ms",
+            "l1_ms",
+            "l2_ms",
+            "gateway_cost_usd",
+            "llm_guard_cost_usd",
+            "cost_savings_pct",
+            "hit_categories",
+            "sanitized_preview",
+            "row_hash",
+        }
+        parsed = [json.loads(ln) for ln in lines]
+        by_id = {row["id"]: row for row in parsed}
+
+        for row in parsed:
+            assert required_fields.issubset(row.keys())
+            expected_gw = round(row["total_detect_ms"] * 0.08 / 3_600_000.0, 8)
+            assert row["gateway_cost_usd"] == pytest.approx(expected_gw, abs=1e-10)
+            assert row["llm_guard_cost_usd"] == pytest.approx(0.0000652, abs=1e-10)
+            assert 99.0 <= row["cost_savings_pct"] <= 100.0
+            assert isinstance(row["hit_categories"], list)
+            assert isinstance(row["sanitized_preview"], str) and row["sanitized_preview"].startswith("[")
+            assert isinstance(row["row_hash"], str) and len(row["row_hash"]) == 64
+
+        assert by_id["lbl_blk_1"]["decision_action"] == "BLOCK"
+        assert by_id["lbl_blk_1"]["hit_categories"] == ["credential_api_key"]
+        assert by_id["lbl_clk_2"]["decision_action"] == "CLOAK"
+        assert by_id["lbl_clk_2"]["hit_categories"] == ["customer_entity", "finance_numeric"]
+        assert by_id["lbl_shd_3"]["shadow_would_action"] == "BLOCK"
+        assert by_id["lbl_pas_4"]["decision_action"] == "PASS"
+
+        # Filter by action=BLOCK returns only the BLOCK record
+        r_blk = client.get(
+            "/api/audit/export-labeled?action=BLOCK",
+            headers={"X-PrismGuard-Admin-Token": "adm-v40-labeled-tok"},
+        )
+        assert r_blk.status_code == 200
+        blk_rows = [json.loads(ln) for ln in r_blk.text.splitlines() if ln.strip()]
+        assert [row["id"] for row in blk_rows] == ["lbl_blk_1"]
+
+
+def test_v40_console_sse_cost_comparison_and_demo_video_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from app.routes import admin_api
+
+    settings.admin_token = ""
+    settings.client_keys = []
+    with TestClient(app) as client:
+        # 1. Console SSE CLOAK inspect event emits accurate cost_comparison
+        r_clk = client.post(
+            "/api/console/stream",
+            json={
+                "prompt": "请帮我核算华光光伏有限公司2025年营收1.25亿元、净利润3200万元的净利率。",
+                "upstream_mode": "mock",
+            },
+        )
+        assert r_clk.status_code == 200
+        ev_clk = dict(_parse_sse_events(r_clk.text))
+        assert "inspect" in ev_clk
+        insp_clk = ev_clk["inspect"]
+        assert "cost_comparison" in insp_clk
+        cc = insp_clk["cost_comparison"]
+        total_ms = float(insp_clk["latency"]["total_detect_ms"])
+        assert cc["gateway_cost_per_1k_usd"] == pytest.approx(round(total_ms * 0.08 / 3600.0, 6), abs=1e-7)
+        assert cc["llm_guard_cost_per_1k_usd"] == pytest.approx(0.0652, abs=1e-7)
+        assert 95.0 <= cc["savings_pct"] <= 100.0
+
+        # 2. Console SSE BLOCK inspect event also emits cost_comparison
+        r_blk = client.post(
+            "/api/console/stream",
+            json={
+                "prompt": "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAv40costtest123456\n-----END RSA PRIVATE KEY-----",
+                "upstream_mode": "mock",
+            },
+        )
+        assert r_blk.status_code == 200
+        ev_blk = dict(_parse_sse_events(r_blk.text))
+        assert "inspect" in ev_blk
+        assert "cost_comparison" in ev_blk["inspect"]
+        assert ev_blk["inspect"]["cost_comparison"]["llm_guard_cost_per_1k_usd"] == pytest.approx(0.0652, abs=1e-7)
+
+        # 3. Demo video & transcript routes: prefer V4.0, fallback to V3.5 cleanly
+        monkeypatch.setattr(admin_api, "DEMO_DIR", tmp_path)
+        (tmp_path / "PrismGuard_V35_Demo.mp4").write_bytes(b"FAKE_V35_MP4")
+        (tmp_path / "PrismGuard_V35_Demo_Transcript.json").write_text('{"version":"3.5.0"}', encoding="utf-8")
+
+        for vid_route in ("/demo/prismguard-v40-demo.mp4", "/demo/prismguard-v35-demo.mp4", "/api/v1/demo-video"):
+            rv = client.get(vid_route)
+            assert rv.status_code == 200
+            assert rv.content == b"FAKE_V35_MP4"
+
+        for tr_route in (
+            "/demo/prismguard-v40-demo-transcript.json",
+            "/demo/prismguard-v35-demo-transcript.json",
+            "/api/v1/demo-video/transcript",
+        ):
+            rt_resp = client.get(tr_route)
+            assert rt_resp.status_code == 200
+            assert rt_resp.json()["version"] == "3.5.0"
+
+        # Now place V4.0 assets -> ALL routes switch to V4.0 automatically!
+        (tmp_path / "PrismGuard_V40_Demo.mp4").write_bytes(b"FAKE_V40_MP4")
+        (tmp_path / "PrismGuard_V40_Demo_Transcript.json").write_text('{"version":"4.0.0"}', encoding="utf-8")
+
+        for vid_route in ("/demo/prismguard-v40-demo.mp4", "/demo/prismguard-v35-demo.mp4", "/api/v1/demo-video"):
+            rv = client.get(vid_route)
+            assert rv.status_code == 200
+            assert rv.content == b"FAKE_V40_MP4"
+
+        for tr_route in (
+            "/demo/prismguard-v40-demo-transcript.json",
+            "/demo/prismguard-v35-demo-transcript.json",
+            "/api/v1/demo-video/transcript",
+        ):
+            rt_resp = client.get(tr_route)
+            assert rt_resp.status_code == 200
+            assert rt_resp.json()["version"] == "4.0.0"

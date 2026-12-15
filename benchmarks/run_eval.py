@@ -9,8 +9,9 @@ METHODOLOGICAL DISCLOSURE:
 - For V4.0 unbiased zero-tuning enterprise & developer evaluation (80 samples with ZERO
   magic cue words on all 40 benign dev/public-corporate/academic prompts), see
   `benchmarks/dataset_ood_v40_zero_tuning.jsonl` (`ood_v40_zero_tuning_suite`).
-- For independent third-party public web evaluation (1,043 real samples from HuggingFace
-  Datasets, arXiv.org, and zh.wikipedia.org), see `benchmarks/real_web_thirdparty_eval.json`.
+- For independent third-party public web evaluation (1,897 real samples across R1-R5 from HuggingFace
+  Datasets, arXiv.org, and zh.wikipedia.org, incl. untouched Round 5 Blind Split + R5 Mondrian Conformal),
+  see `benchmarks/real_web_thirdparty_eval.json`.
 """
 
 from __future__ import annotations
@@ -61,8 +62,10 @@ from benchmarks.suites.baselines import (
     REDTEAM_PATH,
     REPORT_PATH,
     THIRDPARTY_PATH,
+    build_competitor_comparison_matrix,
     collect_runtime_environment,
     file_sha256,
+    run_higress_oss_pattern_baseline,
     run_pattern_baseline,
     run_presidio_zh_tuned_baseline,
     run_pure_llm_baseline,
@@ -80,6 +83,7 @@ from benchmarks.suites.boundary_audits import (
 from benchmarks.suites.long_doc_audits import (
     run_differential_probing_experiment,
     run_http_ingress_latency_audit,
+    run_long_doc_concurrency_audit,
     run_long_doc_position_sweep,
     run_non_repetitive_long_doc_audit,
     run_numeric_precision_property_audit,
@@ -90,7 +94,9 @@ from benchmarks.suites.v40_audits import (
     run_fpe_fidelity_audit,
     run_long_doc_oracle_comparison,
     run_ood_v40_zero_tuning_eval,
+    run_public_anchor_adversarial_audit,
     run_rootguard_cross_session_audit,
+    run_static_redactor_utility_audit,
 )
 
 
@@ -119,6 +125,7 @@ def main() -> None:
     bl_strict, bl_smart, bl_groups, _, _ = evaluate_dataset_with_prismguard(eng, kb, blind, run_hotreload=False)
     long_doc_sweep = run_long_doc_position_sweep(eng)
     non_rep_long_doc = run_non_repetitive_long_doc_audit(eng)
+    long_doc_concurrency_4t = run_long_doc_concurrency_audit(eng, concurrency=4)
     long_doc_oracle = run_long_doc_oracle_comparison(eng)
     concurrency_stress = run_concurrency_stress(eng, samples)
     multiprocess_wal = run_multiprocess_wal_audit()
@@ -126,15 +133,33 @@ def main() -> None:
     http_ingress_lat = run_http_ingress_latency_audit(samples)
     numeric_prec_audit = run_numeric_precision_property_audit(l1)
     rootguard_audit = run_rootguard_cross_session_audit(l1)
+    public_anchor_audit = run_public_anchor_adversarial_audit(l1)
     fpe_audit = run_fpe_fidelity_audit(l1)
-    conformal_audit = run_conformal_calibration_audit(l2)
+    static_redactor_audit = run_static_redactor_utility_audit(l1, fpe_audit=fpe_audit)
+    conformal_audit = run_conformal_calibration_audit(l2, eng=eng)
 
     # Baselines + OOD V4.0 + Cross-Industry (may load Presidio/spaCy)
-    ood_v40_suite = run_ood_v40_zero_tuning_eval(eng, kb)
+    ood_v40_suite = run_ood_v40_zero_tuning_eval(eng, kb, llm_workers=args.llm_workers)
     regex_res, regex_preds = run_pattern_baseline(samples, NAIVE_REGEX_PATTERNS, "Traditional Regex/PII Baseline (n=125)")
+    higress_res, higress_preds = run_higress_oss_pattern_baseline(samples, label_suffix="n=125")
     proxy_res, proxy_preds = run_real_presidio_baseline(samples, label_suffix="n=125")
     presidio_zh_res, presidio_zh_preds = run_presidio_zh_tuned_baseline(samples, label_suffix="n=125")
     llm_res, llm_preds = run_pure_llm_baseline(samples, workers=args.llm_workers)
+    competitor_matrix = build_competitor_comparison_matrix(
+        prism_strict_125=strict_res,
+        prism_smart_125=smart_res,
+        prism_ood_strict=ood_v40_suite["prismguard_strict"],
+        higress_125=higress_res,
+        higress_ood=ood_v40_suite["higress_oss_pattern_baseline"],
+        presidio_125=proxy_res,
+        presidio_ood=ood_v40_suite["presidio_baseline"],
+        presidio_zh_125=presidio_zh_res,
+        presidio_zh_ood=ood_v40_suite["presidio_zh_tuned_baseline"],
+        pure_llm_125=llm_res,
+        pure_llm_ood=ood_v40_suite.get("pure_llm_guard"),
+        static_redactor_audit=static_redactor_audit,
+        fpe_audit=fpe_audit,
+    )
 
     # Also run Regex, Presidio, & ZH-Tuned Presidio on the 40-sample Frozen Blind Set for fair cross-set comparison!
     blind_regex, _ = run_pattern_baseline(blind, NAIVE_REGEX_PATTERNS, "Regex Baseline (Blind n=40)")
@@ -157,6 +182,7 @@ def main() -> None:
                         "expected_strict": s["expected_strict"],
                         "expected_smart": s["expected_smart"],
                         "regex_pred": regex_preds.get(sid),
+                        "higress_oss_local_pred": higress_preds.get(sid),
                         "rule_pii_org_proxy_pred": proxy_preds.get(sid),
                         "pure_llm_pred": llm_preds.get(sid, "API_ERROR"),
                         "prismguard_strict_pred": strict_preds.get(sid),
@@ -174,13 +200,14 @@ def main() -> None:
         "total_dataset_count": len(samples),
         "all_125_complete": len(common_ids) == len(samples),
         "regex_pii": compute_common_subset_f1(samples, common_ids, regex_preds),
+        "higress_oss_pattern_baseline": compute_common_subset_f1(samples, common_ids, higress_preds),
         "rule_pii_org_proxy": compute_common_subset_f1(samples, common_ids, proxy_preds),
         "pure_llm_guard": compute_common_subset_f1(samples, common_ids, llm_preds),
         "prismguard_strict": compute_common_subset_f1(samples, common_ids, strict_preds),
     }
 
     print(
-        f"[Main n=125] Regex F1={regex_res['f1']:.4f} | Presidio F1={proxy_res['f1']:.4f} | "
+        f"[Main n=125] Regex F1={regex_res['f1']:.4f} | Higress-OSS F1={higress_res['f1']:.4f} | Presidio F1={proxy_res['f1']:.4f} | "
         f"Presidio-ZH-Tuned F1={presidio_zh_res['f1']:.4f} FPR={presidio_zh_res['false_positive_rate']:.4f} | "
         f"PureLLM(n={llm_res['evaluated_samples']}) F1={llm_res['f1']:.4f} P95={llm_res['latency_ms']['p95']}ms | "
         f"PrismStrict F1={strict_res['f1']:.4f} FPR={strict_res['false_positive_rate']:.4f} P95={strict_res['latency_ms']['p95']}ms | "
@@ -251,24 +278,49 @@ def main() -> None:
         f"/api/v1/cloak P95={http_ingress_lat['api_v1_cloak_http']['p95_ms']}ms"
     )
     print(
+        f"[LongDoc 4-Thread Concurrency 50-Inj] caught={long_doc_concurrency_4t['caught_injections']}/{long_doc_concurrency_4t['total_injections']} "
+        f"({long_doc_concurrency_4t['zero_cue_recall']:.2%}) benign={long_doc_concurrency_4t['benign_docs_passed']}/{long_doc_concurrency_4t['benign_docs_tested']} "
+        f"P50={long_doc_concurrency_4t['p50_ms']}ms P95={long_doc_concurrency_4t['p95_ms']}ms P99={long_doc_concurrency_4t['p99_ms']}ms "
+        f"QPS={long_doc_concurrency_4t['throughput_qps']} PeakRSS={long_doc_concurrency_4t['peak_rss_mb']}MB"
+    )
+    print(
         f"[Numeric Precision 500-Trial] exact_diff={numeric_prec_audit['exact_diff_rate']:.4f} | "
+        f"spread={numeric_prec_audit['exact_spread_rate']:.4f} | formula={numeric_prec_audit['exact_formula_self_consistency_rate']:.4f} | "
         f"exact_inc10_snap={numeric_prec_audit['exact_inc10_snap_rate']:.4f} | "
         f"within_total_bound={numeric_prec_audit['within_total_error_bound_rate']:.4f} "
         f"(max_violation={numeric_prec_audit['max_bound_violation_yi']}) | "
-        f"mean_abs_err={numeric_prec_audit['inc10_mean_abs_error_yi']}yi"
+        f"jsonl={numeric_prec_audit['trials_log_rows']} rows"
     )
+    ood_llm = ood_v40_suite.get("pure_llm_guard") or {}
     print(
         f"[OOD V4.0 Zero-Tuning n={ood_v40_suite['total_samples']}] "
         f"Strict F1={ood_v40_suite['prismguard_strict']['f1']:.4f} FPR={ood_v40_suite['prismguard_strict']['false_positive_rate']:.4f} | "
         f"Smart 3-Class={ood_v40_suite['prismguard_smart_cloak']['three_class_accuracy']:.4f} "
         f"(benign_false_403={ood_v40_suite['prismguard_smart_cloak']['benign_false_403_count']}) | "
-        f"Regex F1={ood_v40_suite['regex_baseline']['f1']:.4f} | Presidio F1={ood_v40_suite['presidio_baseline']['f1']:.4f}"
+        f"Regex F1={ood_v40_suite['regex_baseline']['f1']:.4f} | "
+        f"Higress-LocalRule F1={ood_v40_suite['higress_oss_pattern_baseline']['f1']:.4f} | "
+        f"Presidio F1={ood_v40_suite['presidio_baseline']['f1']:.4f} | "
+        f"PureLLM F1={ood_llm.get('f1', 0.0):.4f} P95={(ood_llm.get('latency_ms') or {}).get('p95', 0.0)}ms"
+    )
+    print(
+        f"[Static Redactor vs Conformal Utility n={static_redactor_audit['financial_cases_tested']}] "
+        f"StaticRedactor Arith={static_redactor_audit['static_redactor']['arithmetic_preservation_rate']:.2%} "
+        f"Fmt={static_redactor_audit['static_redactor']['format_preservation_rate']:.2%} | "
+        f"PrismGuard Conformal Arith={static_redactor_audit['prismguard_conformal']['arithmetic_preservation_rate']:.2%} "
+        f"(Ratio={static_redactor_audit['prismguard_conformal']['ratio_margin_preservation_rate']:.2%}) "
+        f"FPE_Fmt={static_redactor_audit['prismguard_fpe']['format_preservation_rate']:.2%}"
     )
     print(
         f"[RootGuard 200-Session] V3.5_no_RG 200_mean_err={rootguard_audit['without_rootguard_v35']['cross_session_200_mean_rel_error']:.2%} -> "
         f"V4.0_RG escalated={rootguard_audit['with_rootguard_v40']['auto_papillon_escalated_sessions']}/200 "
         f"post_leaks={rootguard_audit['with_rootguard_v40']['exact_numeric_bytes_leaked_after_escalation']} "
         f"verified={rootguard_audit['defense_verified']}"
+    )
+    print(
+        f"[Public-Anchor Auto-PAPILLON] escalated={public_anchor_audit['auto_escalated_to_tier_symbolic']}/{public_anchor_audit['mixed_anchor_cases_tested']} "
+        f"zero_leaks={public_anchor_audit['zero_exact_numeric_bytes_leaked_cases']}/{public_anchor_audit['mixed_anchor_cases_tested']} "
+        f"control_linear={public_anchor_audit['internal_only_control_preserves_linear_scaling']} "
+        f"passed={public_anchor_audit['all_checks_passed']}"
     )
     print(
         f"[Conformal Calibration] available={conformal_audit['available']} cal_n={conformal_audit['calibration_corpus_n']} "
@@ -322,13 +374,19 @@ def main() -> None:
     if THIRDPARTY_PATH.exists():
         try:
             tp_doc = json.loads(THIRDPARTY_PATH.read_text(encoding="utf-8"))
+            thirdparty_ref["total_samples_across_all_rounds"] = tp_doc.get("total_samples_across_all_rounds", 1897)
             thirdparty_ref["disclaimer"] = tp_doc.get("disclaimer", "")
             thirdparty_ref["sources"] = tp_doc.get("sources", [])
             thirdparty_ref["round3_strictly_heldout_unseen_split"] = tp_doc.get("round3_strictly_heldout_unseen_split", {})
+            thirdparty_ref["round4_regression_split"] = tp_doc.get("round4_regression_split") or tp_doc.get("round4_truly_unseen_blind_split", {})
+            thirdparty_ref["round5_truly_unseen_blind_split"] = tp_doc.get("round5_truly_unseen_blind_split", {})
+            thirdparty_ref["round5_mondrian_conformal_eval"] = tp_doc.get("round5_mondrian_conformal_eval", {})
+            thirdparty_ref["stratified_real_web_llm_comparison"] = tp_doc.get("stratified_real_web_llm_comparison", {})
             thirdparty_ref["wan9yu_post_plate_fix_verification"] = tp_doc.get("wan9yu_post_plate_fix_verification", {})
         except Exception:
             pass
 
+    tp_tot_n = int(thirdparty_ref.get("total_samples_across_all_rounds", 1897))
     report = {
         "version": "4.0.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -340,7 +398,7 @@ def main() -> None:
             "disclaimer": (
                 "100% 仿真/脱敏内部回归测试集（无真实企业机密或个人隐私）。主集、红队集、泛化集与 6 行业集在 Gen 3–9 "
                 "迭代开发中均经历过阈值与规则调优，属于同域回归基线而非无偏零调参外部盲测集；V4.0 零调参 80 条 OOD 企业/开发者评测见 "
-                "`ood_v40_zero_tuning_suite`；独立第三方真实公网评测（1,043 条）请参阅 benchmarks/real_web_thirdparty_eval.json。"
+                f"`ood_v40_zero_tuning_suite`；独立第三方真实公网评测（{tp_tot_n:,} 条，含全新未触碰 Round 5 盲测与 R5 Mondrian 共形）请参阅 benchmarks/real_web_thirdparty_eval.json。"
             ),
             "evaluation_scope": "in_domain_synthetic_regression_suite_gen3_to_gen9_tuned",
             "independent_ood_v40_eval": "benchmarks/dataset_ood_v40_zero_tuning.jsonl",
@@ -350,11 +408,15 @@ def main() -> None:
         },
         "ood_v40_zero_tuning_suite": ood_v40_suite,
         "rootguard_cross_session_defense": rootguard_audit,
+        "public_anchor_auto_papillon_audit": public_anchor_audit,
         "conformal_risk_calibration_audit": conformal_audit,
         "fpe_bijective_fidelity_audit": fpe_audit,
+        "static_redactor_utility_audit": static_redactor_audit,
+        "competitor_comparison_matrix": competitor_matrix,
         "long_doc_oracle_vs_prefilter": long_doc_oracle,
         "baselines": {
             "regex_pii": regex_res,
+            "higress_oss_pattern_baseline": higress_res,
             "rule_pii_org_proxy": proxy_res,
             "zh_context_proxy": presidio_zh_res,
             "pure_llm_guard": llm_res,
@@ -391,6 +453,7 @@ def main() -> None:
         "numeric_precision_audit": numeric_prec_audit,
         "long_doc_position_sweep": long_doc_sweep,
         "non_repetitive_long_doc_audit": non_rep_long_doc,
+        "long_doc_concurrency_4t_audit": long_doc_concurrency_4t,
         "concurrency_stress": concurrency_stress,
         "http_ingress_latency_audit": http_ingress_lat,
         "multiprocess_wal_audit": multiprocess_wal,

@@ -35,6 +35,8 @@ _LATEX_UNIT_TAIL_RE = re.compile(
     r"(?P<ltail>-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:(?:\\[,;:]|\\quad)\s*)*(?:\\(?:[A-Za-z]{0,12}(?:\s*\{[^}\n]{0,12})?)?|\\[,;:]\s*|\\quad\s*))\Z"
 )
 _VERIFY_IMMUNE_AFTER_RE = r"(?![0-9.]|\s*(?:\\?[%％‰]|个百分点|百分点|倍|mm|cm|GW|MW|kW|℃|°C|nm|μm|um|sccm))"
+_SYMBOLIC_SLOT_RE = re.compile(r"\[\[FIN_[A-Z0-9_]+\]\]")
+_PRIMARY_SYMBOLIC_SLOT_RE = re.compile(r"^\[\[FIN_\d+\]\]$")
 
 
 class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
@@ -61,6 +63,8 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
         self._md_table_active: bool = False
         self._md_table_col_units: dict[int, str] = {}
         self._md_table_immune_cols: set[int] = set()
+        # Raw upstream chunks observed via feed() for post-stream symbolic slot integrity audit
+        self._fed_upstream_parts: list[str] = []
 
         self._abbrev_aliases: dict[str, str] = _derive_alias_abbreviations(
             vault.alias_to_entity, vault.entity_to_alias
@@ -525,6 +529,7 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
     def feed(self, chunk: str) -> tuple[str, list[RestoreTrace]]:
         if not chunk:
             return "", []
+        self._fed_upstream_parts.append(chunk)
         self._buf += chunk
         return self._process_stateful(final=False)
 
@@ -533,20 +538,82 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             return "", []
         return self._process_stateful(final=True)
 
-    def verify_restoration_integrity(self, restored_text: str) -> dict[str, Any]:
+    def verify_restoration_integrity(
+        self,
+        restored_text: str,
+        upstream_text: str | None = None,
+    ) -> dict[str, Any]:
         """Post-stream integrity verifier: ensures zero cloaked entity aliases, FPE tokens,
         symbolic slots, or distinct scaled input anchors remain un-restored in the final output.
 
-        V4.0 fixes:
-        - Checks comma-formatted (`1,630`, `1,630.00`) AND 1-decimal unit-bearing roundings (`195.1亿元`)
-          to eliminate false negatives.
-        - Excludes immune suffixes (`%`, `％`, `个百分点`, `倍`, `mm`, `GW`, `℃`, `nm`) on bare numeric
-          matches to eliminate false positives.
+        V4.0+ strict symbolic slot semantics:
+        - Clearly separates:
+          1. `input_symbolic_slots`: all [[FIN_*]] slots registered in the session vault.
+          2. `upstream_referenced_symbolic_slots`: slots actually emitted in `upstream_text`
+             (or primary input slots [[FIN_1]], [[FIN_2]], ... if `upstream_text` is empty).
+          3. `unrestored_symbolic_slots` (aliased as `symbolic_slots_missing`): ANY raw
+             [[FIN_*]] placeholder left in `restored_text`, OR any upstream-referenced slot
+             whose restored real value failed to appear in `restored_text`.
+          4. `unreferenced_optional_slots`: vault slots never mentioned by upstream (NOT missing).
+        - Strict rule: if ANY raw [[FIN_*]] placeholder remains OR any upstream-referenced
+          slot's restored real value is missing from `restored_text`, `verified` MUST be False
+          with a clear `warning` string.
+        - Also checks comma-formatted (`1,630`, `1,630.00`) and 1-decimal unit-bearing roundings
+          (`195.1亿元`) while excluding immune suffixes (`%`, `％`, `个百分点`, `倍`, `mm`, `GW`, `℃`, `nm`).
         """
         residual: list[str] = []
         checked = 0
+
+        effective_upstream = (
+            "".join(self._fed_upstream_parts) if upstream_text is None else upstream_text
+        )
+
+        input_symbolic_slots: list[str] = sorted(self.vault.symbolic_slots.keys())
+        if effective_upstream:
+            seen_in_upstream = set(_SYMBOLIC_SLOT_RE.findall(effective_upstream))
+            for slot in input_symbolic_slots:
+                if slot in effective_upstream:
+                    seen_in_upstream.add(slot)
+            upstream_referenced_symbolic_slots = sorted(seen_in_upstream)
+        else:
+            upstream_referenced_symbolic_slots = [
+                slot for slot in input_symbolic_slots if _PRIMARY_SYMBOLIC_SLOT_RE.match(slot)
+            ]
+        unreferenced_optional_slots = [
+            slot for slot in input_symbolic_slots if slot not in upstream_referenced_symbolic_slots
+        ]
+
+        unrestored_symbolic_slots: list[str] = []
+
         if not restored_text:
-            return {"verified": True, "residual_tokens": [], "checked_anchors": 0}
+            if upstream_referenced_symbolic_slots:
+                unrestored_symbolic_slots = list(upstream_referenced_symbolic_slots)
+                checked += len(unrestored_symbolic_slots)
+                return {
+                    "verified": False,
+                    "warning": (
+                        "Empty restored output missing upstream-referenced symbolic slots: "
+                        + ", ".join(unrestored_symbolic_slots)
+                    ),
+                    "residual_tokens": [],
+                    "checked_anchors": checked,
+                    "input_symbolic_slots": input_symbolic_slots,
+                    "upstream_referenced_symbolic_slots": upstream_referenced_symbolic_slots,
+                    "unreferenced_optional_slots": unreferenced_optional_slots,
+                    "unrestored_symbolic_slots": unrestored_symbolic_slots,
+                    "symbolic_slots_missing": list(unrestored_symbolic_slots),
+                }
+            return {
+                "verified": True,
+                "warning": "",
+                "residual_tokens": [],
+                "checked_anchors": 0,
+                "input_symbolic_slots": input_symbolic_slots,
+                "upstream_referenced_symbolic_slots": upstream_referenced_symbolic_slots,
+                "unreferenced_optional_slots": unreferenced_optional_slots,
+                "unrestored_symbolic_slots": [],
+                "symbolic_slots_missing": [],
+            }
 
         # 1. Entity aliases, FPE tokens & >=4-char abbreviations must never linger in restored text
         for alias, real in self._alias_lookup.items():
@@ -556,11 +623,25 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             if alias in restored_text and alias not in residual:
                 residual.append(alias)
 
-        # 2. Symbolic slots must never linger in restored text
-        for slot in self.vault.symbolic_slots:
+        # 2. Symbolic slots must never linger raw AND every upstream-referenced slot's real value must appear
+        raw_remaining_slots = set(_SYMBOLIC_SLOT_RE.findall(restored_text))
+        for slot in input_symbolic_slots:
             checked += 1
             if slot in restored_text:
+                raw_remaining_slots.add(slot)
+        for slot in sorted(raw_remaining_slots):
+            if slot not in residual:
                 residual.append(slot)
+            if slot not in unrestored_symbolic_slots:
+                unrestored_symbolic_slots.append(slot)
+
+        for slot in upstream_referenced_symbolic_slots:
+            if slot not in self.vault.symbolic_slots:
+                checked += 1
+            real_val = self.vault.symbolic_slots.get(slot)
+            if real_val is None or real_val not in restored_text:
+                if slot not in unrestored_symbolic_slots:
+                    unrestored_symbolic_slots.append(slot)
 
         # 3. Distinct scaled numeric anchors (unit-bearing with commas/1-dec + bare high-precision excluding %)
         seen_surfaces: set[str] = set()
@@ -630,8 +711,39 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
             if hit_tok is not None:
                 residual.append(hit_tok)
 
+        verified = len(residual) == 0 and len(unrestored_symbolic_slots) == 0
+        warning_parts: list[str] = []
+        if unrestored_symbolic_slots:
+            warning_parts.append(
+                f"Unrestored or missing upstream-referenced symbolic slots: {', '.join(unrestored_symbolic_slots)}"
+            )
+        non_slot_residual = [tok for tok in residual if tok not in unrestored_symbolic_slots]
+        if non_slot_residual:
+            warning_parts.append(
+                f"Residual cloaked tokens/anchors remained in restored output: {', '.join(non_slot_residual[:10])}"
+            )
+        warning = "; ".join(warning_parts)
+
         return {
-            "verified": len(residual) == 0,
+            "verified": verified,
+            "warning": warning,
             "residual_tokens": residual[:10],
             "checked_anchors": checked,
+            "input_symbolic_slots": input_symbolic_slots,
+            "upstream_referenced_symbolic_slots": upstream_referenced_symbolic_slots,
+            "unreferenced_optional_slots": unreferenced_optional_slots,
+            "unrestored_symbolic_slots": unrestored_symbolic_slots,
+            "symbolic_slots_missing": list(unrestored_symbolic_slots),
         }
+
+
+def verify_restoration_integrity(
+    restored_text: str,
+    vault: SessionVault,
+    upstream_text: str = "",
+) -> dict[str, Any]:
+    """Standalone helper delegating to StreamRestorer.verify_restoration_integrity()."""
+    return StreamRestorer(vault).verify_restoration_integrity(
+        restored_text,
+        upstream_text=upstream_text,
+    )

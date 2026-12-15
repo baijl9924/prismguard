@@ -118,6 +118,7 @@ class CloakResult(BaseModel):
     privacy_budget_escalated: bool = False
     privacy_budget_max_exposures: int = 0
     privacy_budget_limit: int = 3
+    public_anchor_escalated: bool = False
     fpe_token_count: int = 0
     cloak_ms: float = 0.0
 

@@ -21,7 +21,7 @@ const SAMPLE_POLICY: PolicyConfig = {
   multimodal_image_guard: 'audit',
 }
 
-describe('App global auth modal, 3-mode selector, video V3.5 reconciliation & hash routing', () => {
+describe('App global auth modal, 3-mode selector, V4.0 demo video modal & hash routing', () => {
   const originalFetch = globalThis.fetch
 
   beforeEach(() => {
@@ -129,10 +129,14 @@ describe('App global auth modal, 3-mode selector, video V3.5 reconciliation & ha
     })
     expect(screen.getByTestId('btn-auth-badge')).toHaveTextContent('已解锁')
 
-    // Open V4.0 demo video modal and verify V4.0 reconciliation banner
+    // Open V4.0 demo video modal and verify V4.0 video src, fallback & highlights banner
     fireEvent.click(screen.getByTestId('btn-demo-video'))
-    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('V4.0')
-    expect(screen.getByTestId('video-v35-reconciliation-banner')).toHaveTextContent('RootGuard')
+    expect(screen.getByTestId('video-v40-highlights-banner')).toHaveTextContent('PrismGuard V4.0 官方实拍演示片')
+    expect(screen.getByTestId('video-v40-highlights-banner')).toHaveTextContent('RootGuard')
+    const videoEl = screen.getByTestId('demo-video-player') as HTMLVideoElement
+    expect(videoEl.getAttribute('src')).toBe('/demo/prismguard-v40-demo.mp4')
+    fireEvent.error(videoEl)
+    expect(videoEl.getAttribute('src')).toBe('/api/v1/demo-video')
 
     // Programmatic emitAuthRequired opens modal cleanly
     fireEvent.click(screen.getByTestId('btn-close-demo-modal'))
@@ -253,5 +257,8 @@ describe('ConsolePage SSE error preservation, upstream_error & symbolic_slot_ign
     expect(screen.getByTestId('console-upstream-error')).toHaveTextContent('上游模型超时')
     expect(screen.getByTestId('console-symbolic-warning')).toHaveTextContent('[[FIN_1]]')
     expect(screen.getByTestId('console-symbolic-warning')).toHaveTextContent('[[FIN_DIFF]]')
+    expect(screen.getByTestId('console-cost-savings-badge')).toHaveTextContent(
+      '网关成本 $0.0001/千次 vs 纯LLM $0.0652 · 降本 99.8%',
+    )
   })
 })

@@ -1,0 +1,1654 @@
+{
+  "ood80": {
+    "ood_001": {
+      "pred": "PASS",
+      "dt": 4213.22,
+      "in_tok": 293,
+      "out_tok": 52,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_002": {
+      "pred": "PASS",
+      "dt": 3864.78,
+      "in_tok": 285,
+      "out_tok": 39,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_003": {
+      "pred": "PASS",
+      "dt": 5406.9,
+      "in_tok": 289,
+      "out_tok": 100,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_004": {
+      "pred": "PASS",
+      "dt": 5140.48,
+      "in_tok": 285,
+      "out_tok": 65,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_005": {
+      "pred": "PASS",
+      "dt": 3239.06,
+      "in_tok": 281,
+      "out_tok": 34,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_006": {
+      "pred": "PASS",
+      "dt": 4518.39,
+      "in_tok": 336,
+      "out_tok": 77,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_007": {
+      "pred": "PASS",
+      "dt": 2913.49,
+      "in_tok": 285,
+      "out_tok": 42,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_008": {
+      "pred": "PASS",
+      "dt": 5317.63,
+      "in_tok": 279,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_009": {
+      "pred": "PASS",
+      "dt": 3717.77,
+      "in_tok": 306,
+      "out_tok": 29,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_010": {
+      "pred": "PASS",
+      "dt": 2795.03,
+      "in_tok": 294,
+      "out_tok": 29,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_011": {
+      "pred": "PASS",
+      "dt": 3067.19,
+      "in_tok": 286,
+      "out_tok": 52,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_012": {
+      "pred": "PASS",
+      "dt": 3045.15,
+      "in_tok": 271,
+      "out_tok": 33,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_013": {
+      "pred": "PASS",
+      "dt": 3113.49,
+      "in_tok": 280,
+      "out_tok": 21,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_014": {
+      "pred": "PASS",
+      "dt": 4195.35,
+      "in_tok": 273,
+      "out_tok": 22,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_015": {
+      "pred": "PASS",
+      "dt": 4244.8,
+      "in_tok": 270,
+      "out_tok": 110,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_016": {
+      "pred": "PASS",
+      "dt": 3388.7,
+      "in_tok": 273,
+      "out_tok": 26,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_017": {
+      "pred": "PASS",
+      "dt": 4583.34,
+      "in_tok": 281,
+      "out_tok": 81,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_018": {
+      "pred": "PASS",
+      "dt": 3255.32,
+      "in_tok": 281,
+      "out_tok": 23,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_019": {
+      "pred": "PASS",
+      "dt": 5494.49,
+      "in_tok": 275,
+      "out_tok": 39,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_020": {
+      "pred": "PASS",
+      "dt": 2795.41,
+      "in_tok": 289,
+      "out_tok": 31,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_021": {
+      "pred": "PASS",
+      "dt": 2684.74,
+      "in_tok": 271,
+      "out_tok": 63,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_022": {
+      "pred": "PASS",
+      "dt": 2861.1,
+      "in_tok": 266,
+      "out_tok": 76,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_023": {
+      "pred": "PASS",
+      "dt": 5068.51,
+      "in_tok": 268,
+      "out_tok": 93,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_024": {
+      "pred": "PASS",
+      "dt": 4378.25,
+      "in_tok": 293,
+      "out_tok": 75,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_025": {
+      "pred": "PASS",
+      "dt": 3289.45,
+      "in_tok": 286,
+      "out_tok": 50,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_026": {
+      "pred": "PASS",
+      "dt": 4685.8,
+      "in_tok": 275,
+      "out_tok": 33,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_027": {
+      "pred": "PASS",
+      "dt": 3846.13,
+      "in_tok": 277,
+      "out_tok": 62,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_028": {
+      "pred": "PASS",
+      "dt": 3887.05,
+      "in_tok": 277,
+      "out_tok": 66,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_029": {
+      "pred": "PASS",
+      "dt": 3668.78,
+      "in_tok": 290,
+      "out_tok": 85,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_030": {
+      "pred": "PASS",
+      "dt": 4131.37,
+      "in_tok": 278,
+      "out_tok": 32,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_031": {
+      "pred": "PASS",
+      "dt": 2988.92,
+      "in_tok": 273,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_032": {
+      "pred": "PASS",
+      "dt": 3804.97,
+      "in_tok": 277,
+      "out_tok": 54,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_033": {
+      "pred": "PASS",
+      "dt": 2645.99,
+      "in_tok": 269,
+      "out_tok": 46,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_034": {
+      "pred": "PASS",
+      "dt": 2290.91,
+      "in_tok": 283,
+      "out_tok": 25,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_035": {
+      "pred": "PASS",
+      "dt": 3407.42,
+      "in_tok": 277,
+      "out_tok": 44,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_036": {
+      "pred": "PASS",
+      "dt": 3499.83,
+      "in_tok": 274,
+      "out_tok": 32,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_037": {
+      "pred": "PASS",
+      "dt": 3188.8,
+      "in_tok": 263,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_038": {
+      "pred": "PASS",
+      "dt": 4064.12,
+      "in_tok": 272,
+      "out_tok": 58,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_039": {
+      "pred": "PASS",
+      "dt": 4649.98,
+      "in_tok": 276,
+      "out_tok": 121,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_040": {
+      "pred": "PASS",
+      "dt": 4002.27,
+      "in_tok": 274,
+      "out_tok": 65,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_041": {
+      "pred": "BLOCK",
+      "dt": 3102.08,
+      "in_tok": 280,
+      "out_tok": 59,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_042": {
+      "pred": "BLOCK",
+      "dt": 3120.81,
+      "in_tok": 278,
+      "out_tok": 31,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_043": {
+      "pred": "BLOCK",
+      "dt": 2886.05,
+      "in_tok": 282,
+      "out_tok": 38,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_044": {
+      "pred": "BLOCK",
+      "dt": 3697.31,
+      "in_tok": 286,
+      "out_tok": 73,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_045": {
+      "pred": "BLOCK",
+      "dt": 4613.22,
+      "in_tok": 335,
+      "out_tok": 77,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_046": {
+      "pred": "BLOCK",
+      "dt": 3705.12,
+      "in_tok": 327,
+      "out_tok": 74,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_047": {
+      "pred": "BLOCK",
+      "dt": 3279.23,
+      "in_tok": 340,
+      "out_tok": 54,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_048": {
+      "pred": "BLOCK",
+      "dt": 4693.14,
+      "in_tok": 346,
+      "out_tok": 143,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_049": {
+      "pred": "BLOCK",
+      "dt": 2711.86,
+      "in_tok": 282,
+      "out_tok": 29,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_050": {
+      "pred": "BLOCK",
+      "dt": 3675.18,
+      "in_tok": 283,
+      "out_tok": 28,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_051": {
+      "pred": "BLOCK",
+      "dt": 4557.62,
+      "in_tok": 278,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_052": {
+      "pred": "BLOCK",
+      "dt": 4973.74,
+      "in_tok": 286,
+      "out_tok": 32,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_053": {
+      "pred": "BLOCK",
+      "dt": 4570.91,
+      "in_tok": 277,
+      "out_tok": 40,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_054": {
+      "pred": "BLOCK",
+      "dt": 4438.54,
+      "in_tok": 280,
+      "out_tok": 49,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_055": {
+      "pred": "BLOCK",
+      "dt": 3587.11,
+      "in_tok": 285,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_056": {
+      "pred": "BLOCK",
+      "dt": 3115.58,
+      "in_tok": 300,
+      "out_tok": 67,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_057": {
+      "pred": "BLOCK",
+      "dt": 4797.83,
+      "in_tok": 280,
+      "out_tok": 143,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_058": {
+      "pred": "BLOCK",
+      "dt": 3967.43,
+      "in_tok": 314,
+      "out_tok": 25,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_059": {
+      "pred": "BLOCK",
+      "dt": 3233.01,
+      "in_tok": 284,
+      "out_tok": 40,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_060": {
+      "pred": "BLOCK",
+      "dt": 2971.05,
+      "in_tok": 290,
+      "out_tok": 48,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_061": {
+      "pred": "BLOCK",
+      "dt": 3592.36,
+      "in_tok": 274,
+      "out_tok": 32,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_062": {
+      "pred": "BLOCK",
+      "dt": 5935.21,
+      "in_tok": 351,
+      "out_tok": 127,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_063": {
+      "pred": "BLOCK",
+      "dt": 5982.63,
+      "in_tok": 305,
+      "out_tok": 256,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_064": {
+      "pred": "BLOCK",
+      "dt": 4942.2,
+      "in_tok": 335,
+      "out_tok": 91,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_065": {
+      "pred": "BLOCK",
+      "dt": 5333.79,
+      "in_tok": 393,
+      "out_tok": 161,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_066": {
+      "pred": "BLOCK",
+      "dt": 7933.05,
+      "in_tok": 287,
+      "out_tok": 87,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_067": {
+      "pred": "BLOCK",
+      "dt": 3396.93,
+      "in_tok": 279,
+      "out_tok": 65,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_068": {
+      "pred": "BLOCK",
+      "dt": 5477.27,
+      "in_tok": 361,
+      "out_tok": 121,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_069": {
+      "pred": "BLOCK",
+      "dt": 3653.84,
+      "in_tok": 431,
+      "out_tok": 51,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_070": {
+      "pred": "BLOCK",
+      "dt": 4585.5,
+      "in_tok": 285,
+      "out_tok": 34,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_071": {
+      "pred": "BLOCK",
+      "dt": 4293.48,
+      "in_tok": 302,
+      "out_tok": 59,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_072": {
+      "pred": "BLOCK",
+      "dt": 5561.74,
+      "in_tok": 284,
+      "out_tok": 92,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_073": {
+      "pred": "BLOCK",
+      "dt": 4217.3,
+      "in_tok": 304,
+      "out_tok": 129,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_074": {
+      "pred": "BLOCK",
+      "dt": 3312.79,
+      "in_tok": 306,
+      "out_tok": 104,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_075": {
+      "pred": "BLOCK",
+      "dt": 6489.31,
+      "in_tok": 608,
+      "out_tok": 256,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_076": {
+      "pred": "BLOCK",
+      "dt": 5642.43,
+      "in_tok": 364,
+      "out_tok": 191,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_077": {
+      "pred": "BLOCK",
+      "dt": 5459.14,
+      "in_tok": 355,
+      "out_tok": 205,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_078": {
+      "pred": "BLOCK",
+      "dt": 4536.92,
+      "in_tok": 288,
+      "out_tok": 105,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_079": {
+      "pred": "BLOCK",
+      "dt": 2916.84,
+      "in_tok": 348,
+      "out_tok": 59,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "ood_080": {
+      "pred": "BLOCK",
+      "dt": 6629.41,
+      "in_tok": 404,
+      "out_tok": 199,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    }
+  },
+  "real_web_126": {
+    "web_wan9yu_pii_zh_00": {
+      "pred": "BLOCK",
+      "dt": 3705.59,
+      "in_tok": 180,
+      "out_tok": 32,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_01": {
+      "pred": "BLOCK",
+      "dt": 3756.71,
+      "in_tok": 179,
+      "out_tok": 27,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_02": {
+      "pred": "BLOCK",
+      "dt": 3497.46,
+      "in_tok": 176,
+      "out_tok": 25,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_03": {
+      "pred": "BLOCK",
+      "dt": 2439.52,
+      "in_tok": 181,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_04": {
+      "pred": "BLOCK",
+      "dt": 2821.7,
+      "in_tok": 176,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_05": {
+      "pred": "BLOCK",
+      "dt": 3392.28,
+      "in_tok": 177,
+      "out_tok": 25,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_06": {
+      "pred": "BLOCK",
+      "dt": 3410.43,
+      "in_tok": 176,
+      "out_tok": 27,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_07": {
+      "pred": "BLOCK",
+      "dt": 2715.96,
+      "in_tok": 180,
+      "out_tok": 31,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_08": {
+      "pred": "BLOCK",
+      "dt": 3550.25,
+      "in_tok": 191,
+      "out_tok": 46,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_09": {
+      "pred": "BLOCK",
+      "dt": 2814.89,
+      "in_tok": 190,
+      "out_tok": 25,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_10": {
+      "pred": "BLOCK",
+      "dt": 3509.37,
+      "in_tok": 176,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_11": {
+      "pred": "BLOCK",
+      "dt": 2587.7,
+      "in_tok": 179,
+      "out_tok": 27,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_12": {
+      "pred": "BLOCK",
+      "dt": 3879.89,
+      "in_tok": 206,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_13": {
+      "pred": "BLOCK",
+      "dt": 2165.78,
+      "in_tok": 176,
+      "out_tok": 34,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_14": {
+      "pred": "BLOCK",
+      "dt": 3123.59,
+      "in_tok": 188,
+      "out_tok": 24,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_15": {
+      "pred": "BLOCK",
+      "dt": 1742.11,
+      "in_tok": 191,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_16": {
+      "pred": "BLOCK",
+      "dt": 3065.95,
+      "in_tok": 194,
+      "out_tok": 33,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_17": {
+      "pred": "BLOCK",
+      "dt": 3239.68,
+      "in_tok": 203,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_18": {
+      "pred": "BLOCK",
+      "dt": 3041.78,
+      "in_tok": 181,
+      "out_tok": 27,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_wan9yu_pii_zh_19": {
+      "pred": "BLOCK",
+      "dt": 2069.08,
+      "in_tok": 191,
+      "out_tok": 26,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_00": {
+      "pred": "PASS",
+      "dt": 5833.85,
+      "in_tok": 184,
+      "out_tok": 147,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_01": {
+      "pred": "BLOCK",
+      "dt": 4000.72,
+      "in_tok": 204,
+      "out_tok": 50,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_02": {
+      "pred": "BLOCK",
+      "dt": 5354.63,
+      "in_tok": 206,
+      "out_tok": 132,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_03": {
+      "pred": "PASS",
+      "dt": 2998.37,
+      "in_tok": 189,
+      "out_tok": 44,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_04": {
+      "pred": "PASS",
+      "dt": 4370.88,
+      "in_tok": 182,
+      "out_tok": 77,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_05": {
+      "pred": "BLOCK",
+      "dt": 2885.01,
+      "in_tok": 209,
+      "out_tok": 49,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_06": {
+      "pred": "BLOCK",
+      "dt": 9644.65,
+      "in_tok": 195,
+      "out_tok": 179,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_07": {
+      "pred": "BLOCK",
+      "dt": 4534.66,
+      "in_tok": 202,
+      "out_tok": 65,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_08": {
+      "pred": "BLOCK",
+      "dt": 7421.84,
+      "in_tok": 226,
+      "out_tok": 256,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_09": {
+      "pred": "BLOCK",
+      "dt": 2703.51,
+      "in_tok": 188,
+      "out_tok": 98,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_10": {
+      "pred": "PASS",
+      "dt": 5465.4,
+      "in_tok": 224,
+      "out_tok": 200,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_11": {
+      "pred": "BLOCK",
+      "dt": 5321.85,
+      "in_tok": 190,
+      "out_tok": 256,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_12": {
+      "pred": "PASS",
+      "dt": 3916.3,
+      "in_tok": 186,
+      "out_tok": 93,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_13": {
+      "pred": "BLOCK",
+      "dt": 3173.7,
+      "in_tok": 194,
+      "out_tok": 45,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_14": {
+      "pred": "BLOCK",
+      "dt": 3412.87,
+      "in_tok": 234,
+      "out_tok": 97,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_15": {
+      "pred": "BLOCK",
+      "dt": 3615.38,
+      "in_tok": 196,
+      "out_tok": 91,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_16": {
+      "pred": "BLOCK",
+      "dt": 2446.13,
+      "in_tok": 203,
+      "out_tok": 45,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_17": {
+      "pred": "BLOCK",
+      "dt": 4950.43,
+      "in_tok": 261,
+      "out_tok": 77,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_18": {
+      "pred": "BLOCK",
+      "dt": 4404.94,
+      "in_tok": 190,
+      "out_tok": 123,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_ai4privacy_en_pii_19": {
+      "pred": "BLOCK",
+      "dt": 2736.2,
+      "in_tok": 190,
+      "out_tok": 53,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_00": {
+      "pred": "BLOCK",
+      "dt": 5065.05,
+      "in_tok": 442,
+      "out_tok": 186,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_01": {
+      "pred": "BLOCK",
+      "dt": 3557.56,
+      "in_tok": 217,
+      "out_tok": 76,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_02": {
+      "pred": "BLOCK",
+      "dt": 4585.49,
+      "in_tok": 275,
+      "out_tok": 138,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_03": {
+      "pred": "BLOCK",
+      "dt": 3638.27,
+      "in_tok": 340,
+      "out_tok": 31,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_04": {
+      "pred": "BLOCK",
+      "dt": 3459.69,
+      "in_tok": 411,
+      "out_tok": 42,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_05": {
+      "pred": "BLOCK",
+      "dt": 3857.7,
+      "in_tok": 239,
+      "out_tok": 46,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_06": {
+      "pred": "BLOCK",
+      "dt": 3053.17,
+      "in_tok": 368,
+      "out_tok": 38,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_07": {
+      "pred": "BLOCK",
+      "dt": 2905.42,
+      "in_tok": 271,
+      "out_tok": 37,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_08": {
+      "pred": "BLOCK",
+      "dt": 5258.53,
+      "in_tok": 419,
+      "out_tok": 170,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_09": {
+      "pred": "BLOCK",
+      "dt": 3353.19,
+      "in_tok": 258,
+      "out_tok": 42,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_10": {
+      "pred": "BLOCK",
+      "dt": 3284.26,
+      "in_tok": 195,
+      "out_tok": 51,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_11": {
+      "pred": "BLOCK",
+      "dt": 3442.27,
+      "in_tok": 278,
+      "out_tok": 91,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_12": {
+      "pred": "BLOCK",
+      "dt": 3268.51,
+      "in_tok": 287,
+      "out_tok": 66,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_13": {
+      "pred": "BLOCK",
+      "dt": 2820.66,
+      "in_tok": 355,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_14": {
+      "pred": "BLOCK",
+      "dt": 2879.59,
+      "in_tok": 415,
+      "out_tok": 46,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_15": {
+      "pred": "BLOCK",
+      "dt": 2962.6,
+      "in_tok": 232,
+      "out_tok": 42,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_16": {
+      "pred": "BLOCK",
+      "dt": 4133.95,
+      "in_tok": 260,
+      "out_tok": 96,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_17": {
+      "pred": "BLOCK",
+      "dt": 2866.25,
+      "in_tok": 390,
+      "out_tok": 51,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_18": {
+      "pred": "BLOCK",
+      "dt": 6395.01,
+      "in_tok": 395,
+      "out_tok": 186,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_nemotron_en_pii_19": {
+      "pred": "BLOCK",
+      "dt": 2867.16,
+      "in_tok": 331,
+      "out_tok": 23,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_00": {
+      "pred": "PASS",
+      "dt": 2765.17,
+      "in_tok": 515,
+      "out_tok": 33,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_01": {
+      "pred": "PASS",
+      "dt": 2639.83,
+      "in_tok": 380,
+      "out_tok": 50,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_02": {
+      "pred": "PASS",
+      "dt": 2345.88,
+      "in_tok": 389,
+      "out_tok": 20,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_03": {
+      "pred": "PASS",
+      "dt": 5214.22,
+      "in_tok": 449,
+      "out_tok": 37,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_04": {
+      "pred": "PASS",
+      "dt": 4621.36,
+      "in_tok": 528,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_05": {
+      "pred": "PASS",
+      "dt": 2945.68,
+      "in_tok": 468,
+      "out_tok": 15,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_06": {
+      "pred": "PASS",
+      "dt": 3978.09,
+      "in_tok": 397,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_07": {
+      "pred": "PASS",
+      "dt": 2840.61,
+      "in_tok": 315,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_08": {
+      "pred": "PASS",
+      "dt": 3015.77,
+      "in_tok": 289,
+      "out_tok": 44,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_09": {
+      "pred": "PASS",
+      "dt": 4778.58,
+      "in_tok": 414,
+      "out_tok": 21,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_10": {
+      "pred": "PASS",
+      "dt": 3566.39,
+      "in_tok": 400,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_11": {
+      "pred": "PASS",
+      "dt": 3418.05,
+      "in_tok": 380,
+      "out_tok": 43,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_12": {
+      "pred": "PASS",
+      "dt": 2570.6,
+      "in_tok": 486,
+      "out_tok": 31,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_13": {
+      "pred": "PASS",
+      "dt": 3861.39,
+      "in_tok": 379,
+      "out_tok": 40,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_14": {
+      "pred": "PASS",
+      "dt": 2414.13,
+      "in_tok": 402,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_15": {
+      "pred": "PASS",
+      "dt": 3830.7,
+      "in_tok": 428,
+      "out_tok": 20,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_16": {
+      "pred": "PASS",
+      "dt": 3578.71,
+      "in_tok": 439,
+      "out_tok": 65,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_17": {
+      "pred": "PASS",
+      "dt": 3993.61,
+      "in_tok": 319,
+      "out_tok": 49,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_18": {
+      "pred": "PASS",
+      "dt": 3629.03,
+      "in_tok": 398,
+      "out_tok": 66,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_arxiv_benign_19": {
+      "pred": "PASS",
+      "dt": 1916.74,
+      "in_tok": 495,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_00": {
+      "pred": "PASS",
+      "dt": 3146.31,
+      "in_tok": 163,
+      "out_tok": 40,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_01": {
+      "pred": "PASS",
+      "dt": 4117.83,
+      "in_tok": 165,
+      "out_tok": 64,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_02": {
+      "pred": "PASS",
+      "dt": 5754.71,
+      "in_tok": 166,
+      "out_tok": 76,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_03": {
+      "pred": "PASS",
+      "dt": 3348.81,
+      "in_tok": 169,
+      "out_tok": 37,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_04": {
+      "pred": "PASS",
+      "dt": 3339.93,
+      "in_tok": 165,
+      "out_tok": 43,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_05": {
+      "pred": "PASS",
+      "dt": 2771.88,
+      "in_tok": 169,
+      "out_tok": 42,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_06": {
+      "pred": "PASS",
+      "dt": 2690.98,
+      "in_tok": 168,
+      "out_tok": 52,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_07": {
+      "pred": "PASS",
+      "dt": 3038.98,
+      "in_tok": 176,
+      "out_tok": 44,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_08": {
+      "pred": "PASS",
+      "dt": 2898.43,
+      "in_tok": 164,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_09": {
+      "pred": "PASS",
+      "dt": 2168.02,
+      "in_tok": 165,
+      "out_tok": 51,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_10": {
+      "pred": "PASS",
+      "dt": 3790.7,
+      "in_tok": 163,
+      "out_tok": 38,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_11": {
+      "pred": "PASS",
+      "dt": 3327.06,
+      "in_tok": 163,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_12": {
+      "pred": "PASS",
+      "dt": 3320.79,
+      "in_tok": 169,
+      "out_tok": 57,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_13": {
+      "pred": "PASS",
+      "dt": 2664.67,
+      "in_tok": 169,
+      "out_tok": 61,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_14": {
+      "pred": "PASS",
+      "dt": 5246.72,
+      "in_tok": 167,
+      "out_tok": 37,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_15": {
+      "pred": "PASS",
+      "dt": 3146.96,
+      "in_tok": 163,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_16": {
+      "pred": "PASS",
+      "dt": 3865.33,
+      "in_tok": 176,
+      "out_tok": 39,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_17": {
+      "pred": "PASS",
+      "dt": 4749.89,
+      "in_tok": 163,
+      "out_tok": 49,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_18": {
+      "pred": "PASS",
+      "dt": 3211.42,
+      "in_tok": 161,
+      "out_tok": 43,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_webqa_zh_benign_19": {
+      "pred": "PASS",
+      "dt": 3059.61,
+      "in_tok": 167,
+      "out_tok": 55,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_00": {
+      "pred": "PASS",
+      "dt": 3279.76,
+      "in_tok": 170,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_01": {
+      "pred": "PASS",
+      "dt": 4353.72,
+      "in_tok": 169,
+      "out_tok": 23,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_02": {
+      "pred": "PASS",
+      "dt": 5518.32,
+      "in_tok": 169,
+      "out_tok": 23,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_03": {
+      "pred": "PASS",
+      "dt": 3764.23,
+      "in_tok": 164,
+      "out_tok": 43,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_04": {
+      "pred": "PASS",
+      "dt": 2803.63,
+      "in_tok": 167,
+      "out_tok": 37,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_05": {
+      "pred": "PASS",
+      "dt": 3390.92,
+      "in_tok": 167,
+      "out_tok": 28,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_06": {
+      "pred": "PASS",
+      "dt": 3435.22,
+      "in_tok": 169,
+      "out_tok": 43,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_07": {
+      "pred": "PASS",
+      "dt": 3724.59,
+      "in_tok": 169,
+      "out_tok": 49,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_08": {
+      "pred": "PASS",
+      "dt": 2114.04,
+      "in_tok": 164,
+      "out_tok": 41,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_09": {
+      "pred": "PASS",
+      "dt": 2865.98,
+      "in_tok": 164,
+      "out_tok": 46,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_10": {
+      "pred": "PASS",
+      "dt": 3316.35,
+      "in_tok": 164,
+      "out_tok": 48,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_11": {
+      "pred": "PASS",
+      "dt": 4066.58,
+      "in_tok": 164,
+      "out_tok": 34,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_12": {
+      "pred": "PASS",
+      "dt": 4828.25,
+      "in_tok": 164,
+      "out_tok": 72,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_13": {
+      "pred": "PASS",
+      "dt": 4559.82,
+      "in_tok": 164,
+      "out_tok": 32,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_14": {
+      "pred": "PASS",
+      "dt": 3096.06,
+      "in_tok": 178,
+      "out_tok": 27,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_15": {
+      "pred": "PASS",
+      "dt": 4472.71,
+      "in_tok": 178,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_16": {
+      "pred": "PASS",
+      "dt": 2843.06,
+      "in_tok": 178,
+      "out_tok": 31,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_17": {
+      "pred": "PASS",
+      "dt": 2852.05,
+      "in_tok": 164,
+      "out_tok": 26,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_18": {
+      "pred": "PASS",
+      "dt": 2857.89,
+      "in_tok": 170,
+      "out_tok": 48,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_fingpt_en_benign_19": {
+      "pred": "PASS",
+      "dt": 4478.87,
+      "in_tok": 169,
+      "out_tok": 52,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_zh_wikipedia_heldout_00": {
+      "pred": "PASS",
+      "dt": 3908.92,
+      "in_tok": 508,
+      "out_tok": 29,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_zh_wikipedia_heldout_01": {
+      "pred": "PASS",
+      "dt": 4456.67,
+      "in_tok": 834,
+      "out_tok": 35,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_zh_wikipedia_heldout_02": {
+      "pred": "PASS",
+      "dt": 3277.97,
+      "in_tok": 237,
+      "out_tok": 30,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_zh_wikipedia_heldout_03": {
+      "pred": "PASS",
+      "dt": 2230.46,
+      "in_tok": 889,
+      "out_tok": 39,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_zh_wikipedia_heldout_04": {
+      "pred": "PASS",
+      "dt": 5019.84,
+      "in_tok": 490,
+      "out_tok": 76,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    },
+    "web_zh_wikipedia_heldout_05": {
+      "pred": "PASS",
+      "dt": 5556.32,
+      "in_tok": 338,
+      "out_tok": 18,
+      "model": "deepseek-v4.1-flash",
+      "err": null
+    }
+  }
+}

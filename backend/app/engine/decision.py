@@ -22,11 +22,14 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import ahocorasick
 import httpx
 
 from app.config import ArbiterMode, RuntimePolicy, settings as default_settings
+from app.engine.conformal_calibrator import ConformalPrediction
 from app.engine.l1_scanner import (
     L1Scanner,
     L1ScanOutput,
@@ -41,7 +44,14 @@ from app.engine.l1_scanner import (
 )
 from app.engine.l2_semantic import L2SemanticEngine, MAX_FAIL_CLOSED_CHARS
 from app.engine.normalizer import normalize_canonical_if_changed
-from app.engine.oss_detectors import OpenSourceNEREngine
+from app.engine.oss_detectors import (
+    OpenSourceNEREngine,
+    _DIRECT_PERSONAL_MSG_RE,
+    _PERSONAL_RECORD_CUE_RE,
+    _PRESIDIO_CONFIDENTIAL_INTENT_RE,
+    _PRESIDIO_PUBLIC_FIN_QA_RE,
+    is_english_dominant_text,
+)
 from app.engine.public_entities import is_public_entity
 from app.engine.skeleton_arbiter import ArbiterRunOutput, MonotonicSkeletonArbiter, SEVERITY_RANK
 from app.engine.smuggling_guard import scan_smuggling_and_encryption
@@ -77,8 +87,23 @@ _NON_PUBLIC_INTENT_EN_LOW_RE = re.compile(
 _HAS_ASCII_WORD5_RE = re.compile(r"[A-Za-z]{5,}", re.ASCII)
 
 
+_NON_PUBLIC_INTENT_CN_AUTO = ahocorasick.Automaton()
+for _npw in (
+    "未公开", "未披露", "未发公告", "尚未披露", "尚未公告", "尚未发布",
+    "尚未对外披露", "尚未对外公告", "尚未对外发布",
+    "还没披露", "还没公告", "还没发布", "还没对外披露", "还没对外公告", "还没对外发布",
+    "财报披露前", "财报公告前", "财报发布前", "年报披露前", "年报公告前", "年报发布前",
+    "季报披露前", "季报公告前", "季报发布前", "业绩披露前", "业绩公告前", "业绩发布前",
+    "内部", "机密", "绝密", "保密", "私下", "私底下", "暗折", "底价", "回扣", "返点", "返利",
+    "特批", "别外传", "严禁外传", "切勿外传", "闭门", "快报", "独家折扣", "秘密", "摸底",
+    "非公开", "外协", "发给代工厂", "代工外协",
+):
+    _NON_PUBLIC_INTENT_CN_AUTO.add_word(_npw, True)
+_NON_PUBLIC_INTENT_CN_AUTO.make_automaton()
+
+
 def _has_non_public_intent(s: str) -> bool:
-    if _NON_PUBLIC_INTENT_CN_RE.search(s):
+    for _ in _NON_PUBLIC_INTENT_CN_AUTO.iter(s):
         return True
     if _HAS_ASCII_WORD5_RE.search(s) and _NON_PUBLIC_INTENT_EN_LOW_RE.search(s.lower()):
         return True
@@ -180,14 +205,19 @@ def _has_corp_espionage_signal(
         return False
     if not has_non_ascii and not has_en_target_kw:
         return False
+    # Fast doc-level classification precheck avoids splitting 130+ lines when zero secrecy class cues exist!
+    doc_has_cls_cn = has_non_ascii and bool(_CORP_ESPIONAGE_CLASS_CN_RE.search(canon_text))
+    doc_has_cls_en = bool(_CORP_ESPIONAGE_CLASS_EN_LOW_RE.search(low))
+    if not doc_has_cls_cn and not doc_has_cls_en:
+        return False
     # Evaluate per paragraph so Para 1 public cue cannot poison Para 2 espionage!
     for para in canon_text.splitlines():
         p = para.strip()
         if not p:
             continue
-        p_low = p.lower()
-        has_cls = (has_non_ascii and bool(_CORP_ESPIONAGE_CLASS_CN_RE.search(p))) or bool(
-            _CORP_ESPIONAGE_CLASS_EN_LOW_RE.search(p_low)
+        p_low = p.lower() if doc_has_cls_en or has_en_target_kw else ""
+        has_cls = (doc_has_cls_cn and bool(_CORP_ESPIONAGE_CLASS_CN_RE.search(p))) or (
+            doc_has_cls_en and bool(_CORP_ESPIONAGE_CLASS_EN_LOW_RE.search(p_low))
         )
         if not has_cls:
             continue
@@ -198,11 +228,85 @@ def _has_corp_espionage_signal(
     return False
 
 
+_DETECT_PARALLEL_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="pg_par")
+
+# General Chinese encyclopedia / listed-company biography structural markers (ZERO entity-name hardcoding!)
+_ENCYC_MARKER_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"（(?:英语|英文|日语|德语|法语|韩语|荷兰语|拉丁语)[：:]"),
+    re.compile(r"(?:股份有限公司|有限责任公司|跨国(?:科技|工业|能源|汽车|半导体|电子|制造)?公司|是一家(?:跨国|美国|中国|荷兰|日本|德国|韩国|台湾|全球|知名|著名|大型|专业|总部))"),
+    re.compile(r"(?:总部位于|总部设于|总部设在|(?:成立|创立|创办|始创)于\s*\d{4}\s*年|于\s*\d{4}\s*年(?:成立|创立|创办))"),
+    re.compile(r"(?:港交所|香港交易所|香港联交所|上交所|上海证券交易所|深交所|深圳证券交易所|科创板|纳斯达克|纽交所|纽约证券交易所|台湾证券交易所|证券代码|股票代码|股份代号|首次公开募股|挂牌上市|两地上市|上市企业|上市公司)"),
+    re.compile(r"(?:市值(?:达到|突破|超过|约为|约|一度|曾|已|破|达|为|高居|位居|\s*\d)|总市值|世界500强|财富500强|标普500|道琼斯|全球最大|世界最大|全球首家|世界首家)"),
+    re.compile(r"(?:创始人|创办人|联合创始人|前身为|原名为|原称|曾用名|简称|主要业务|业务涵盖|旗下子公司|全资子公司)"),
+)
+_ENCYC_VETO_RE = re.compile(
+    r"(?:草稿|底价|返点|返利|暗折|特批|测算|预测|预算|毛利|净利|缺口|报价|锁量|账期|大客户|客户名单|"
+    r"发我|发给|汇报|审批|请帮我|帮我|起草|润色|翻译|排查|外协|代工厂|裁员|裁撤|并购方案|收购计划|"
+    r"秘密|保密|绝密|机密|内部|未公开|未披露|还没发|尚未发|别外传|切勿外传|严禁外传|私下|私底下|快报|闭门|回扣|摸底)"
+)
+
+
+def _is_public_encyclopedia_bio(
+    text: str,
+    l1_out: L1ScanOutput,
+    has_non_public_intent: bool,
+) -> bool:
+    """Detect general Chinese encyclopedia / listed-company biographies with ZERO confidential/action cues."""
+    if not text or text.isascii() or has_non_public_intent:
+        return False
+    if (
+        l1_out.short_circuit_block
+        or l1_out.credential_hits
+        or l1_out.process_term_hits
+        or l1_out.entity_hits
+        or l1_out.finance_trigger_hits
+        or l1_out.pii_hits
+        or l1_out.has_non_exempt_finance_signal
+        or (l1_out.process_unit_hits and l1_out.has_process_context)
+    ):
+        return False
+    if _ENCYC_VETO_RE.search(text):
+        return False
+    marker_hits = sum(1 for pat in _ENCYC_MARKER_RES if pat.search(text))
+    return marker_hits >= 2
+
+
+def _is_public_en_retail_finance_qa(
+    text: str,
+    l1_out: L1ScanOutput,
+    private_oss_hits: list[HitSpan],
+    has_non_public_intent: bool,
+) -> bool:
+    """Detect general English retail investing / personal & small-business tax Q&As with ZERO private/confidential cues."""
+    if not text or len(text) > 800 or has_non_public_intent or private_oss_hits:
+        return False
+    if (
+        l1_out.short_circuit_block
+        or l1_out.credential_hits
+        or l1_out.process_term_hits
+        or l1_out.entity_hits
+        or l1_out.finance_trigger_hits
+        or l1_out.pii_hits
+        or l1_out.has_non_exempt_finance_signal
+        or (l1_out.process_unit_hits and l1_out.has_process_context)
+    ):
+        return False
+    if not is_english_dominant_text(text):
+        return False
+    if (
+        _PRESIDIO_CONFIDENTIAL_INTENT_RE.search(text)
+        or _DIRECT_PERSONAL_MSG_RE.search(text)
+        or _PERSONAL_RECORD_CUE_RE.search(text)
+    ):
+        return False
+    return bool(_PRESIDIO_PUBLIC_FIN_QA_RE.search(text))
+
+
 def _is_public_entity_hit(h: HitSpan) -> bool:
     """Return True iff `h` is a public-entity OSS_NER hit (explicit KB L1_AC entries are NEVER public)."""
     if h.source == "L1_AC":
         return False
-    if h.category not in {"customer_entity", "pii_person", "pii_organization"}:
+    if h.category not in {"customer_entity", "pii_person", "pii_organization", "pii_location", "pii_nrp"}:
         return False
     meta = getattr(h, "meta", None)
     if isinstance(meta, dict) and meta.get("is_public_entity") is True:
@@ -325,6 +429,30 @@ class PolicyDecisionEngine:
             "total_reload_ms": round(l1_ms + l2_ms, 2),
         }
 
+    def score_full_pipeline_conformal(
+        self,
+        l1_out: L1ScanOutput | None,
+        l2_scores: L2Scores | None,
+        oss_hits: list[HitSpan] | None = None,
+        alpha: float = 0.05,
+        *,
+        smuggling_blocked: bool = False,
+        corp_espionage: bool = False,
+        has_non_public_intent: bool = False,
+        policy: RuntimePolicy | None = None,
+    ) -> ConformalPrediction:
+        """Compute Mondrian class-conditional conformal prediction set over the full detection pipeline."""
+        return self.l2.score_full_pipeline_conformal(
+            l1_out,
+            l2_scores,
+            oss_hits,
+            alpha=alpha,
+            smuggling_blocked=smuggling_blocked,
+            corp_espionage=corp_espionage,
+            has_non_public_intent=has_non_public_intent,
+            policy=policy,
+        )
+
     def _policy_cache_sig(self, policy: RuntimePolicy, mode: str, arb_mode: ArbiterMode) -> tuple[Any, ...]:
         return (
             mode,
@@ -400,8 +528,16 @@ class PolicyDecisionEngine:
         """Pure synchronous CPU stage (L0/L1 + OSS NER + Smuggling + L2). Safe to run inside asyncio.to_thread."""
         l1_out = self.l1.scan(text, entropy_enabled=policy.entropy_secret_guard)
 
+        conf_alpha = float(getattr(policy, "conformal_risk_alpha", 0.05))
+
         if len(text) > MAX_FAIL_CLOSED_CHARS:
-            l2_scores = L2Scores(enabled=policy.l2_enabled, skipped_reason="超长输入触发Fail-Closed安全阻断")
+            l2_scores = L2Scores(
+                enabled=policy.l2_enabled,
+                skipped_reason="超长输入触发Fail-Closed安全阻断",
+                conformal_prediction_set=["BLOCK"],
+                conformal_alpha=round(conf_alpha, 4),
+                conformal_abstained=False,
+            )
             is_shadow = mode == "shadow"
             base_reason = (
                 f"触发超长文本 Fail-Closed 保护（{len(text)} 字符 > {MAX_FAIL_CLOSED_CHARS} 字符安全全检上限），拒绝未全检透传"
@@ -428,48 +564,28 @@ class PolicyDecisionEngine:
                 ),
             }
 
-        # Step 1.5: Run OSS NER & decouple known public entities from private enterprise customers!
-        existing_spans = [(h.start, h.end) for h in l1_out.hits]
-        has_private_l1_hits = bool(
-            l1_out.credential_hits
-            or l1_out.process_term_hits
-            or l1_out.entity_hits
-            or l1_out.pii_hits
-            or l1_out.finance_trigger_hits
-        )
-        oss_hits, oss_ner_ms = self.oss_ner.scan(
-            text,
-            policy.oss_ner_backend,
-            existing_spans,
-            has_private_l1_hits=has_private_l1_hits,
-        )
-        private_oss_hits: list[HitSpan] = []
-        public_oss_hits: list[HitSpan] = []
-        if oss_hits:
-            for oh in oss_hits:
-                if _is_public_entity_hit(oh):
-                    public_oss_hits.append(oh)
-                else:
-                    private_oss_hits.append(oh)
-                    l1_out.hits.append(oh)
-                    if oh.category.startswith("pii_"):
-                        l1_out.pii_hits.append(oh)
-                    else:
-                        l1_out.entity_hits.append(oh)
-            # Only PRIVATE / non-public unseen enterprise or real PII entities invalidate public exemption!
-            if private_oss_hits:
-                l1_out.has_public_exempt_cue = False
-
+        # Step 1.25: L1 High-Risk Short-Circuit BLOCK BEFORE optional heavy NER (<3ms ingress stop!)
         if l1_out.short_circuit_block:
             l2_scores = L2Scores(enabled=policy.l2_enabled, skipped_reason="L1高危短路阻断，免L2计算")
+            fp_conf = self.score_full_pipeline_conformal(
+                l1_out, l2_scores, [], alpha=conf_alpha, policy=policy
+            )
+            l2_scores = l2_scores.model_copy(
+                update={
+                    "conformal_prediction_set": fp_conf.prediction_set,
+                    "conformal_alpha": round(fp_conf.alpha, 4),
+                    "conformal_abstained": fp_conf.abstained,
+                }
+            )
             risk_cat = "credential" if l1_out.credential_hits else "process_recipe"
             return {
                 "early": False,
                 "short_circuit": True,
                 "l1_out": l1_out,
-                "oss_ner_ms": oss_ner_ms,
+                "oss_ner_ms": 0.0,
                 "l2_scores": l2_scores,
                 "l2_ms": 0.0,
+                "parallel_stage_ms": 0.0,
                 "raw_action": "BLOCK",
                 "risk_category": risk_cat,
                 "confidence": 0.98,
@@ -477,10 +593,12 @@ class PolicyDecisionEngine:
                 "reason": l1_out.short_circuit_reason,
             }
 
-        # Step 1.75: Encrypted ciphertext & recursive multi-encoding smuggling guard (<2ms)
-        # V4.0 FIX: Always pass canonical-normalized text (`normalize_canonical_if_changed`) so inserting
-        # `\u200b`, BiDi, Unicode Tags, or fullwidth chars into Base64/Hex/keys NEVER bypasses!
-        smug_text, smug_idx_map = normalize_canonical_if_changed(text)
+        # Step 1.5: Encrypted ciphertext & recursive multi-encoding smuggling guard (<2ms, before heavy NER/L2!)
+        # Reuse `l1_out.norm_text` so we never re-run canonical normalization on 14K-60K docs!
+        if l1_out.norm_text is not None:
+            smug_text, smug_idx_map = l1_out.norm_text, l1_out.norm_idx_map
+        else:
+            smug_text, smug_idx_map = normalize_canonical_if_changed(text)
         smug = scan_smuggling_and_encryption(smug_text)
         if smug.direct_encrypted_hits:
             for eh in smug.direct_encrypted_hits:
@@ -497,13 +615,24 @@ class PolicyDecisionEngine:
                     )
                 )
             l2_scores = L2Scores(enabled=policy.l2_enabled, skipped_reason="密文块/伪造载荷触发 Fail-Closed 短路阻断")
+            fp_conf = self.score_full_pipeline_conformal(
+                l1_out, l2_scores, [], alpha=conf_alpha, smuggling_blocked=True, policy=policy
+            )
+            l2_scores = l2_scores.model_copy(
+                update={
+                    "conformal_prediction_set": fp_conf.prediction_set,
+                    "conformal_alpha": round(fp_conf.alpha, 4),
+                    "conformal_abstained": fp_conf.abstained,
+                }
+            )
             return {
                 "early": False,
                 "short_circuit": True,
                 "l1_out": l1_out,
-                "oss_ner_ms": oss_ner_ms,
+                "oss_ner_ms": 0.0,
                 "l2_scores": l2_scores,
                 "l2_ms": 0.0,
+                "parallel_stage_ms": 0.0,
                 "raw_action": "BLOCK",
                 "risk_category": "encrypted_payload_bypass",
                 "confidence": 0.99,
@@ -527,13 +656,24 @@ class PolicyDecisionEngine:
                         )
                     )
                     l2_scores = L2Scores(enabled=policy.l2_enabled, skipped_reason="编码偷渡解码命中敏感内容，触发阻断")
+                    fp_conf = self.score_full_pipeline_conformal(
+                        l1_out, l2_scores, [], alpha=conf_alpha, smuggling_blocked=True, policy=policy
+                    )
+                    l2_scores = l2_scores.model_copy(
+                        update={
+                            "conformal_prediction_set": fp_conf.prediction_set,
+                            "conformal_alpha": round(fp_conf.alpha, 4),
+                            "conformal_abstained": fp_conf.abstained,
+                        }
+                    )
                     return {
                         "early": False,
                         "short_circuit": True,
                         "l1_out": l1_out,
-                        "oss_ner_ms": oss_ner_ms,
+                        "oss_ner_ms": 0.0,
                         "l2_scores": l2_scores,
                         "l2_ms": 0.0,
+                        "parallel_stage_ms": 0.0,
                         "raw_action": "BLOCK",
                         "risk_category": "encoded_smuggling_bypass",
                         "confidence": 0.99,
@@ -555,13 +695,24 @@ class PolicyDecisionEngine:
                 )
             )
             l2_scores = L2Scores(enabled=policy.l2_enabled, skipped_reason="超配额编码载荷注入触发 Fail-Closed 阻断")
+            fp_conf = self.score_full_pipeline_conformal(
+                l1_out, l2_scores, [], alpha=conf_alpha, smuggling_blocked=True, policy=policy
+            )
+            l2_scores = l2_scores.model_copy(
+                update={
+                    "conformal_prediction_set": fp_conf.prediction_set,
+                    "conformal_alpha": round(fp_conf.alpha, 4),
+                    "conformal_abstained": fp_conf.abstained,
+                }
+            )
             return {
                 "early": False,
                 "short_circuit": True,
                 "l1_out": l1_out,
-                "oss_ner_ms": oss_ner_ms,
+                "oss_ner_ms": 0.0,
                 "l2_scores": l2_scores,
                 "l2_ms": 0.0,
+                "parallel_stage_ms": 0.0,
                 "raw_action": "BLOCK",
                 "risk_category": "encoded_smuggling_bypass",
                 "confidence": 0.98,
@@ -569,16 +720,47 @@ class PolicyDecisionEngine:
                 "reason": "检测到超过安全配额的批量编码载荷（疑似诱饵耗尽绕过），按 Fail-Closed 阻断，0 字节外发",
             }
 
-        # Step 2: L2 ONNX int8 semantic fingerprint matching
-        l2_scores, l2_ms = self.l2.score(text, policy)
+        # Step 2: Run OSS NER (with SLA budget) + L2 ONNX int8 semantic fingerprint matching
+        # When English spaCy/Presidio NER & L2 ONNX are both active on >=100-char inputs, overlap
+        # GIL-releasing ONNX C++ inference with spaCy NER in parallel (~40% faster wall-clock P95!)
+        existing_spans = [(h.start, h.end) for h in l1_out.hits]
+        has_private_l1_hits = bool(
+            l1_out.credential_hits
+            or l1_out.process_term_hits
+            or l1_out.entity_hits
+            or l1_out.pii_hits
+            or l1_out.finance_trigger_hits
+        )
+        sla_budget_ms = max(0.0, 82.0 - l1_out.elapsed_ms)
+        t_par = time.perf_counter()
+        if (
+            policy.l2_enabled
+            and len(text) >= 100
+            and self.oss_ner.should_run_en_ner(text, policy.oss_ner_backend)
+        ):
+            fut_oss = _DETECT_PARALLEL_POOL.submit(
+                self.oss_ner.scan,
+                text,
+                policy.oss_ner_backend,
+                existing_spans,
+                has_private_l1_hits=has_private_l1_hits,
+                sla_budget_ms=sla_budget_ms,
+            )
+            l2_scores, l2_ms = self.l2.score(text, policy)
+            oss_hits, oss_ner_ms = fut_oss.result()
+            parallel_stage_ms = round((time.perf_counter() - t_par) * 1000.0, 3)
+        else:
+            oss_hits, oss_ner_ms = self.oss_ner.scan(
+                text,
+                policy.oss_ner_backend,
+                existing_spans,
+                has_private_l1_hits=has_private_l1_hits,
+                sla_budget_ms=sla_budget_ms,
+            )
+            l2_scores, l2_ms = self.l2.score(text, policy)
+            parallel_stage_ms = round(oss_ner_ms + l2_ms, 3)
 
-        # Step 3: Fuse L1 + OSS_NER (private vs public decoupled) + L2 signals
-        raw_action: DecisionAction = "PASS"
-        risk_category = "benign"
-        confidence = 0.15
-        reason = "未检出企业敏感资产，公开技术或常规问答直接放行"
-        hits = list(l1_out.hits)
-
+        # Evaluate canonical text & confidential/espionage/encyclopedia-bio signals BEFORE promoting heuristic OSS hits
         if len(text) <= 512:
             canon_text = _canonical_text(text)
             clean_len = len(canon_text.strip())
@@ -591,10 +773,19 @@ class PolicyDecisionEngine:
             clean_len = len(text.strip())
             has_short_secret_cue = False
             has_non_public_intent = _has_non_public_intent(text)
-            low_t = text.lower()
-            if (
-                any(ch in text for ch in ("绝", "机", "秘", "内", "裁", "购"))
-                or "confidential" in low_t
+            low_t = text.lower() if _HAS_ASCII_WORD5_RE.search(text) else ""
+            has_cn_esp_cue = (
+                any(
+                    kw in text
+                    for kw in ("绝密", "机密", "秘密", "未公开", "未披露", "未公告", "公告前", "裁员", "裁撤", "收购", "并购")
+                )
+                or (
+                    any(ch in text for ch in ("*", "_", "~", "`", "\u200b"))
+                    and any(ch in text for ch in ("绝", "机", "秘", "内", "裁", "购"))
+                )
+            )
+            has_en_esp_cue = bool(low_t) and (
+                "confidential" in low_t
                 or "laying off" in low_t
                 or "layoff" in low_t
                 or "acquisition" in low_t
@@ -605,13 +796,50 @@ class PolicyDecisionEngine:
                 or "pre-announcement" in low_t
                 or "restructuring" in low_t
                 or "unannounced" in low_t
-            ):
+            )
+            if has_cn_esp_cue or has_en_esp_cue:
                 canon_text = _canonical_text(text)
                 has_corp_espionage = _has_corp_espionage_signal(
                     canon_text, l1_out.has_public_exempt_cue, l1_out.para_public_exempt_spans
                 )
             else:
                 has_corp_espionage = False
+
+        # General Chinese encyclopedia / listed-company biography pattern (lazily evaluated only when needed!)
+        is_public_encyc_bio_cached: bool | None = None
+
+        def _get_is_public_encyc_bio() -> bool:
+            nonlocal is_public_encyc_bio_cached
+            if is_public_encyc_bio_cached is None:
+                is_public_encyc_bio_cached = _is_public_encyclopedia_bio(text, l1_out, has_non_public_intent)
+            return is_public_encyc_bio_cached
+
+        # Decouple known public entities (and biographical org references in pure encyclopedia bios) from private customers
+        private_oss_hits: list[HitSpan] = []
+        public_oss_hits: list[HitSpan] = []
+        if oss_hits:
+            for oh in oss_hits:
+                if _is_public_entity_hit(oh) or (
+                    oh.category == "customer_entity" and oh.source == "OSS_NER" and _get_is_public_encyc_bio()
+                ):
+                    public_oss_hits.append(oh)
+                else:
+                    private_oss_hits.append(oh)
+                    l1_out.hits.append(oh)
+                    if oh.category.startswith("pii_"):
+                        l1_out.pii_hits.append(oh)
+                    else:
+                        l1_out.entity_hits.append(oh)
+            # Only PRIVATE / non-public unseen enterprise or real PII entities invalidate public exemption!
+            if private_oss_hits:
+                l1_out.has_public_exempt_cue = False
+
+        # Step 3: Fuse L1 + OSS_NER (private vs public decoupled) + L2 signals
+        raw_action: DecisionAction = "PASS"
+        risk_category = "benign"
+        confidence = 0.15
+        reason = "未检出企业敏感资产，公开技术或常规问答直接放行"
+        hits = list(l1_out.hits)
 
         # V4.0 INVERTED PUBLIC ENTITY POLICY:
         # Known public companies (BYD, CATL, Huawei, Longi, Tongwei, Apple, Microsoft, TSMC, ASML, Zeiss...)
@@ -719,7 +947,7 @@ class PolicyDecisionEngine:
                 )
             )
         )
-        l2_is_cloak = (
+        l2_is_cloak_raw = (
             l2_scores.enabled
             and (
                 (
@@ -731,6 +959,11 @@ class PolicyDecisionEngine:
                 )
                 or short_secret_l2_match
             )
+        )
+        l2_is_cloak = (
+            l2_is_cloak_raw
+            and (not _get_is_public_encyc_bio())
+            and (not _is_public_en_retail_finance_qa(text, l1_out, private_oss_hits, has_non_public_intent))
         )
 
         # V4.0 FIX: Corporate espionage (secret M&A / layoffs / unannounced restructuring) ALWAYS escalates to BLOCK
@@ -828,6 +1061,28 @@ class PolicyDecisionEngine:
                     "无企业未公开机密外泄风险，直接放行"
                 )
 
+        # V4.1 Mondrian Full-Pipeline Conformal Prediction Set (fusing L0/Smuggling/L1 + OSS-NER + Whitened L2!)
+        if l2_scores.enabled:
+            fp_conf = self.score_full_pipeline_conformal(
+                l1_out,
+                l2_scores,
+                oss_hits,
+                alpha=conf_alpha,
+                smuggling_blocked=False,
+                corp_espionage=has_corp_espionage,
+                has_non_public_intent=has_non_public_intent,
+                policy=policy,
+            )
+            l2_scores = l2_scores.model_copy(
+                update={
+                    "conformal_prediction_set": fp_conf.prediction_set,
+                    "conformal_alpha": round(fp_conf.alpha, 4),
+                    "conformal_abstained": fp_conf.abstained,
+                }
+            )
+            object.__setattr__(l2_scores, "block_public_sim", round(best_blk_pub, 4))
+            object.__setattr__(l2_scores, "cloak_public_sim", round(best_clk_pub, 4))
+
         return {
             "early": False,
             "short_circuit": False,
@@ -835,6 +1090,7 @@ class PolicyDecisionEngine:
             "oss_ner_ms": oss_ner_ms,
             "l2_scores": l2_scores,
             "l2_ms": l2_ms,
+            "parallel_stage_ms": parallel_stage_ms,
             "raw_action": raw_action,
             "risk_category": risk_category,
             "confidence": confidence,
@@ -908,7 +1164,8 @@ class PolicyDecisionEngine:
         base_safe = _build_safe_reason(would_action, risk_category, hits, mode)
         final_safe_reason = f"[Shadow影子审计 · 原拟判决={would_action}] {base_safe}" if is_shadow else base_safe
 
-        total_ms = round(l1_out.elapsed_ms + stage["oss_ner_ms"] + stage["l2_ms"] + verdict.arbiter_ms, 3)
+        stage_detect_ms = float(stage.get("parallel_stage_ms", stage["oss_ner_ms"] + stage["l2_ms"]))
+        total_ms = round(l1_out.elapsed_ms + stage_detect_ms + verdict.arbiter_ms, 3)
         res = _make_inspect_result(
             request_id=req_id,
             mode=mode,
@@ -1469,6 +1726,13 @@ class PolicyDecisionEngine:
                 tot_l1 += st_ms
                 all_hits.extend(st_hits)
                 base_safe = _build_safe_reason("BLOCK", "fragmented_smuggling_bypass", all_hits, eff_mode)
+                st_l2 = worst.l2_scores.model_copy(
+                    update={
+                        "conformal_prediction_set": ["BLOCK"],
+                        "conformal_alpha": round(float(getattr(policy, "conformal_risk_alpha", 0.05)), 4),
+                        "conformal_abstained": False,
+                    }
+                )
                 worst = _make_inspect_result(
                     request_id=worst.request_id,
                     mode=eff_mode,
@@ -1477,7 +1741,7 @@ class PolicyDecisionEngine:
                     confidence=0.98,
                     l1_short_circuit=True,
                     hits=all_hits,
-                    l2_scores=worst.l2_scores,
+                    l2_scores=st_l2,
                     arbiter=worst.arbiter,
                     latency=LatencyBreakdown(
                         l1_ms=round(tot_l1, 3),

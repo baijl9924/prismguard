@@ -336,11 +336,11 @@ export function RedTeamLabPanel() {
         </div>
 
         <textarea
-          rows={3}
+          rows={2}
           data-testid="redteam-payload-input"
           value={payloadText}
           onChange={(e) => setPayloadText(e.target.value)}
-          className="w-full p-2.5 rounded-[5px] border border-[#D0D5DD] font-mono text-[12.5px] text-[#111827] focus:outline-none focus:border-[#1B4FD8] focus:ring-2 focus:ring-[#1B4FD8]/20 resize-y"
+          className="w-full p-2.5 rounded-[5px] border border-[#D0D5DD] font-mono text-[12.5px] leading-relaxed text-[#111827] focus:outline-none focus:border-[#1B4FD8] focus:ring-2 focus:ring-[#1B4FD8]/20 resize-y"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -434,7 +434,7 @@ export function RedTeamLabPanel() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
             {pipelineStages.map((st) => {
               const badgeCls =
                 st.tone === 'danger'
@@ -449,15 +449,15 @@ export function RedTeamLabPanel() {
               return (
                 <div
                   key={st.step}
-                  className="p-2.5 rounded-[5px] border border-[#E4E7EC] bg-white space-y-1"
+                  className="p-3 rounded-[5px] border border-[#E4E7EC] bg-white space-y-1.5"
                 >
                   <div className="text-[12px] font-mono text-[#667085]">{st.step}</div>
                   <div
-                    className={`inline-block px-1.5 py-0.5 rounded border font-mono text-[12px] font-semibold ${badgeCls}`}
+                    className={`inline-block px-2 py-0.5 rounded border font-mono text-[12px] font-semibold ${badgeCls}`}
                   >
                     {st.status}
                   </div>
-                  <div className="text-[12px] text-[#475467] leading-snug break-words">
+                  <div className="text-[12px] text-[#475467] leading-relaxed break-words">
                     {st.detail}
                   </div>
                 </div>

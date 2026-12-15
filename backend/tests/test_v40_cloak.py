@@ -26,6 +26,7 @@ import io
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -34,7 +35,9 @@ import zipfile
 import zlib
 
 import pytest
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi.testclient import TestClient
 
 from app.cloak.file_gateway import (
     extract_pdf_text_bytes,
@@ -53,8 +56,9 @@ from app.cloak.fpe import (
     fpe_encrypt_token,
 )
 from app.cloak.privacy_budget import PrivacyBudgetAccountant
-from app.cloak.scaler import ConformalScaler
+from app.cloak.scaler import ConformalScaler, _detect_mixed_public_anchor_contamination
 from app.cloak.sse_restorer import JsonToolCallRestorer, StreamRestorer, total_restoration_error_bound
+from app.cloak.sse_restorer.stream import verify_restoration_integrity
 from app.cloak.vault import (
     MAX_NUMERIC_ANCHORS,
     SessionVault,
@@ -1110,3 +1114,646 @@ def test_v40_pdf_annots_xmp_mixed_image_encrypt_fp_and_tj_kerning(cloak_deps):
     assert out_img.action == "BLOCK"
     assert out_img.inspect_result.risk_category == "multimodal_image_bypass"
     assert out_img.cloaked_bytes == b""
+
+
+def test_v40_verify_restoration_integrity_strict_symbolic_slot_semantics():
+    """Gen 10 P1 #5 regression:
+    - Unreferenced optional/derived slots (e.g. [[FIN_3]], [[FIN_PROJ10]]) never emitted in
+      upstream_text go to `unreferenced_optional_slots` (NOT `symbolic_slots_missing`), so
+      `verified=True` has zero contradiction.
+    - Raw remaining [[FIN_*]] placeholders OR any upstream-referenced slot whose real value is
+      missing from restored_text MUST yield `verified=False`, non-empty `warning`, and populate
+      both `unrestored_symbolic_slots` and `symbolic_slots_missing`.
+    """
+    vault = SessionVault(session_id="sym_ver_strict", scale_factor=1.63)
+    vault.symbolic_slots = {
+        "[[FIN_1]]": "100亿元",
+        "[[FIN_2]]": "80亿元",
+        "[[FIN_3]]": "0.68元/W",
+        "[[FIN_DIFF]]": "20.00亿元",
+        "[[FIN_PROJ10]]": "110.00亿元",
+    }
+
+    # 1. Upstream only references FIN_1, FIN_2, FIN_DIFF; FIN_3 & FIN_PROJ10 are optional & unreferenced
+    upstream = "当期营收为[[FIN_1]]，成本为[[FIN_2]]，毛利额为[[FIN_DIFF]]。"
+    restorer = StreamRestorer(vault)
+    restored, _ = _run_chunks(restorer, upstream, step=3)
+    assert restored == "当期营收为100亿元，成本为80亿元，毛利额为20.00亿元。"
+
+    ver_explicit = restorer.verify_restoration_integrity(restored, upstream_text=upstream)
+    assert ver_explicit["verified"] is True
+    assert ver_explicit["warning"] == ""
+    assert ver_explicit["input_symbolic_slots"] == [
+        "[[FIN_1]]",
+        "[[FIN_2]]",
+        "[[FIN_3]]",
+        "[[FIN_DIFF]]",
+        "[[FIN_PROJ10]]",
+    ]
+    assert ver_explicit["upstream_referenced_symbolic_slots"] == [
+        "[[FIN_1]]",
+        "[[FIN_2]]",
+        "[[FIN_DIFF]]",
+    ]
+    assert ver_explicit["unreferenced_optional_slots"] == ["[[FIN_3]]", "[[FIN_PROJ10]]"]
+    assert ver_explicit["unrestored_symbolic_slots"] == []
+    assert ver_explicit["symbolic_slots_missing"] == []
+
+    # Auto-tracked upstream from feed() produces identical clean verification when upstream_text omitted
+    ver_auto = restorer.verify_restoration_integrity(restored)
+    assert ver_auto["verified"] is True
+    assert ver_auto["symbolic_slots_missing"] == []
+    assert ver_auto["unreferenced_optional_slots"] == ["[[FIN_3]]", "[[FIN_PROJ10]]"]
+
+    # Standalone helper signature verify_restoration_integrity(restored_text, vault, upstream_text)
+    ver_fn = verify_restoration_integrity(restored, vault, upstream_text=upstream)
+    assert ver_fn["verified"] is True and ver_fn["symbolic_slots_missing"] == []
+
+    # 2. Upstream referenced [[FIN_2]], but restored text failed to include its real value ("80亿元")
+    broken_restored = "当期营收为100亿元，成本未披露，毛利额为20.00亿元。"
+    ver_missing_val = restorer.verify_restoration_integrity(broken_restored, upstream_text=upstream)
+    assert ver_missing_val["verified"] is False
+    assert "[[FIN_2]]" in ver_missing_val["unrestored_symbolic_slots"]
+    assert "[[FIN_2]]" in ver_missing_val["symbolic_slots_missing"]
+    assert ver_missing_val["warning"] and "[[FIN_2]]" in ver_missing_val["warning"]
+
+    # 3. Raw [[FIN_1]] placeholder still lingering in restored_text MUST fail with warning
+    raw_leaked = "当期营收为[[FIN_1]]，成本为80亿元，毛利额为20.00亿元。"
+    ver_raw = restorer.verify_restoration_integrity(raw_leaked, upstream_text=upstream)
+    assert ver_raw["verified"] is False
+    assert "[[FIN_1]]" in ver_raw["residual_tokens"]
+    assert "[[FIN_1]]" in ver_raw["unrestored_symbolic_slots"]
+    assert "[[FIN_1]]" in ver_raw["symbolic_slots_missing"]
+    assert ver_raw["warning"] and "[[FIN_1]]" in ver_raw["warning"]
+
+    # 4. Empty upstream_text fallback checks primary slots (FIN_1..FIN_3), treats derived slots as optional
+    ver_fallback_ok = verify_restoration_integrity("营收100亿元、成本80亿元、单价0.68元/W。", vault, upstream_text="")
+    assert ver_fallback_ok["verified"] is True
+    assert ver_fallback_ok["upstream_referenced_symbolic_slots"] == ["[[FIN_1]]", "[[FIN_2]]", "[[FIN_3]]"]
+    assert ver_fallback_ok["unreferenced_optional_slots"] == ["[[FIN_DIFF]]", "[[FIN_PROJ10]]"]
+    assert ver_fallback_ok["symbolic_slots_missing"] == []
+
+    ver_fallback_fail = verify_restoration_integrity("营收100亿元、成本80亿元。", vault, upstream_text="")
+    assert ver_fallback_fail["verified"] is False
+    assert ver_fallback_fail["symbolic_slots_missing"] == ["[[FIN_3]]"]
+    assert ver_fallback_fail["warning"]
+
+    # 5. Empty restored_text with upstream-referenced slots MUST fail
+    ver_empty = verify_restoration_integrity("", vault, upstream_text=upstream)
+    assert ver_empty["verified"] is False
+    assert ver_empty["symbolic_slots_missing"] == ["[[FIN_1]]", "[[FIN_2]]", "[[FIN_DIFF]]"]
+    assert ver_empty["warning"]
+
+
+# ===========================================================================
+# 8. V4.1 Adversarial Security & Cryptographic Boundary Suite (Gen 11 P1 #5)
+# ===========================================================================
+
+
+def _parse_sse_events_map(raw_sse: str) -> dict[str, dict]:
+    events: dict[str, dict] = {}
+    for block in raw_sse.split("\n\n"):
+        ev_name = ""
+        data_line = ""
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                ev_name = line[6:].strip()
+            elif line.startswith("data:"):
+                data_line += line[5:].strip()
+        if ev_name and data_line:
+            events[ev_name] = json.loads(data_line)
+    return events
+
+
+def test_v41_adversarial_known_plaintext_public_anchor_auto_escalation(cloak_deps):
+    """Gen 11 P1 #5 Adversarial Test 1:
+    Known-Plaintext Annual-Report Anchor Collapse defense.
+    Mixing a publicly known historical financial report anchor (`去年公开年报营收924.71亿元`,
+    `2024年已披露净利润45.2亿元`, `published FY2024 revenue $12.5B`) with unpublished internal
+    figures under `auto_intent` MUST auto-escalate to PAPILLON `tier_symbolic`
+    (`public_anchor_escalated=True`), emit 0 exact numeric bytes AND 0 cross-anchor ratios
+    (making linear factor `k = y_pub / x_pub` recovery impossible), while preserving 100%
+    compatibility with explicit profiles, industry-average comparisons, and negated disclosures.
+    """
+    _, l1, _, scaler = cloak_deps
+    vm = VaultManager()
+
+    # 1. Mixed Chinese public annual report + private Q3 revenue & cost -> auto-escalates to tier_symbolic
+    p_cn_rev_cost = (
+        "去年公开年报营收924.71亿元，本季Q3内部预计营收286.4亿元、内部成本218.5亿元，"
+        "请帮我对比增速并核算毛利。"
+    )
+    v1 = vm.get_or_create("kp_cn_rev_cost", force_new_factor=True)
+    c1 = scaler.cloak_text(p_cn_rev_cost, l1.scan(p_cn_rev_cost), v1, numeric_profile="auto_intent")
+    assert c1.effective_profile == "tier_symbolic"
+    assert c1.public_anchor_escalated is True
+    assert c1.scale_factor is None
+    assert c1.active_currency_scaled is False
+    assert "触发已知明文公开锚点防护：自动升档 PAPILLON 零精确数值出境" in c1.cloaked_text
+    assert "[[FIN_1]]" in c1.cloaked_text and "[[FIN_2]]" in c1.cloaked_text and "[[FIN_3]]" in c1.cloaked_text
+    # Zero exact numbers leaked AND zero public-to-private ratio leaked (924.71/286.4 = 3.23, 30.97%)!
+    for leaked in ("924.71", "286.4", "218.5", "67.9", "3.23", "30.97%"):
+        assert leaked not in c1.cloaked_text, f"Leaked {leaked!r} in PAPILLON output: {c1.cloaked_text}"
+    # Scale-invariant private-only gross margin ((286.4 - 218.5) / 286.4 = 23.71%) is preserved safely!
+    assert "23.71%" in c1.cloaked_text
+    assert v1.numeric_profile == "tier_symbolic"
+
+    # Verify lossless symbolic restoration & strict integrity check
+    upstream_reply = (
+        "对比去年公开基数[[FIN_1]]，本季营收[[FIN_2]]、成本[[FIN_3]]，"
+        "实现毛利[[FIN_DIFF]]（毛利率23.71%）。"
+    )
+    restorer1 = StreamRestorer(v1)
+    restored1, tr1 = _run_chunks(restorer1, upstream_reply, step=3)
+    assert "924.71亿元" in restored1
+    assert "286.4亿元" in restored1
+    assert "218.5亿元" in restored1
+    assert "67.90亿元" in restored1
+    assert "[[FIN_" not in restored1
+    assert any(t.kind == "symbolic_slot" for t in tr1)
+    ver1 = restorer1.verify_restoration_integrity(restored1, upstream_text=upstream_reply)
+    assert ver1["verified"] is True and ver1["symbolic_slots_missing"] == []
+
+    # 2. 1 public + 1 private anchor -> MUST NOT leak cross-anchor ratio `45.2 / 31.8 = 1.42` or shares `58.70% / 41.30%`!
+    p_cn_1v1 = "2024年已披露净利润45.2亿元，今年内部未公开测算预计净利润31.8亿元，请给董事会撰写评估要点。"
+    v2 = vm.get_or_create("kp_cn_1v1", force_new_factor=True)
+    c2 = scaler.cloak_text(p_cn_1v1, l1.scan(p_cn_1v1), v2, numeric_profile="auto_intent")
+    assert c2.effective_profile == "tier_symbolic"
+    assert c2.public_anchor_escalated is True
+    assert c2.scale_factor is None
+    assert "触发已知明文公开锚点防护：自动升档 PAPILLON 零精确数值出境" in c2.cloaked_text
+    for leaked in ("45.2", "31.8", "1.42", "58.70%", "41.30%", "70.35%"):
+        assert leaked not in c2.cloaked_text, f"Cross-anchor leak {leaked!r}: {c2.cloaked_text}"
+
+    # 3. English mixed public annual report + unreleased Q3 internal forecast -> auto-escalates!
+    p_en = (
+        "Per our 2024 public annual report, published FY2024 revenue was $12.5B, "
+        "while our unreleased Q3 internal forecast is $3.4B."
+    )
+    v3 = vm.get_or_create("kp_en_mixed", force_new_factor=True)
+    c3 = scaler.cloak_text(p_en, l1.scan(p_en), v3, numeric_profile="auto_intent")
+    assert c3.effective_profile == "tier_symbolic"
+    assert c3.public_anchor_escalated is True
+    assert c3.scale_factor is None
+    assert "12.5" not in c3.cloaked_text and "3.4" not in c3.cloaked_text
+    assert "触发已知明文公开锚点防护：自动升档 PAPILLON 零精确数值出境" in c3.cloaked_text
+
+    # 4. Zero-width smuggling inside `公\u200b开\u200b年报` MUST still trigger escalation!
+    p_zw = "去年公\u200b开\u200b年报营收924.71亿元，本季Q3内\u200b部预计营收286.4亿元。"
+    v_zw = vm.get_or_create("kp_zw_smuggle", force_new_factor=True)
+    c_zw = scaler.cloak_text(p_zw, l1.scan(p_zw), v_zw, numeric_profile="auto_intent")
+    assert c_zw.effective_profile == "tier_symbolic" and c_zw.public_anchor_escalated is True
+    assert "924.71" not in c_zw.cloaked_text and "286.4" not in c_zw.cloaked_text
+
+    # 5. Compatibility & safety boundaries (MUST NOT false-trigger!)
+    # (a) Explicit `wide_anonymous` / `same_magnitude` override is respected
+    v_exp = vm.get_or_create("kp_explicit_wide", force_new_factor=True)
+    c_exp = scaler.cloak_text(p_cn_rev_cost, l1.scan(p_cn_rev_cost), v_exp, numeric_profile="wide_anonymous")
+    assert c_exp.effective_profile == "wide_anonymous" and c_exp.public_anchor_escalated is False
+
+    # (b) Industry-average comparison (`较行业平均0.70元/W`) stays linear under auto_intent
+    p_ind = "内部单瓦报价0.68元/W，结合当前行业平均报价约0.70元/W对比。"
+    v_ind = vm.get_or_create("kp_industry_avg", force_new_factor=True)
+    c_ind = scaler.cloak_text(p_ind, l1.scan(p_ind), v_ind, numeric_profile="auto_intent")
+    assert c_ind.effective_profile != "tier_symbolic" and c_ind.public_anchor_escalated is False
+
+    # (c) Negated disclosure (`财报还没对外发公告`) stays same_magnitude
+    p_neg = "财报还没对外发公告，帮我把本季预计营收48.6亿元和营业成本38.2亿元的盈利缺口算清楚，给大区总准备汇报要点。"
+    v_neg = vm.get_or_create("kp_negated_disc", force_new_factor=True)
+    c_neg = scaler.cloak_text(p_neg, l1.scan(p_neg), v_neg, numeric_profile="auto_intent")
+    assert c_neg.effective_profile == "same_magnitude" and c_neg.public_anchor_escalated is False
+
+    # (d) Pure public-only comparison (no unpublished internal figure) does NOT escalate
+    p_pub_only = "2023年公开年报营收810亿元，2024年公开年报营收924.71亿元，对比两年增速。"
+    v_pub = vm.get_or_create("kp_pub_only", force_new_factor=True)
+    c_pub = scaler.cloak_text(p_pub_only, l1.scan(p_pub_only), v_pub, numeric_profile="auto_intent")
+    assert c_pub.public_anchor_escalated is False
+
+    # (e) Unanchored question mentioning `公开年报` with no public number does NOT escalate
+    p_unanchored = "公开年报毛利率怎么算，另外把内部未披露营收4.8亿元成本3.1亿元发我。"
+    v_una = vm.get_or_create("kp_unanchored", force_new_factor=True)
+    c_una = scaler.cloak_text(p_unanchored, l1.scan(p_unanchored), v_una, numeric_profile="auto_intent")
+    assert c_una.public_anchor_escalated is False
+    assert _detect_mixed_public_anchor_contamination(p_unanchored, []) is False
+
+    # 6. End-to-end API forwarding check (`/api/v1/cloak` and `/api/console/stream`)
+    from app.main import app
+
+    api_client = TestClient(app)
+    api_sid = f"e2e_kp_api_cloak_{secrets.token_hex(4)}"
+    sse_sid = f"e2e_kp_console_sse_{secrets.token_hex(4)}"
+    r_cloak = api_client.post(
+        "/api/v1/cloak",
+        json={
+            "text": p_cn_rev_cost,
+            "session_id": api_sid,
+            "mode": "smart_cloak",
+            "numeric_profile": "auto_intent",
+        },
+    )
+    assert r_cloak.status_code == 200
+    body_cloak = r_cloak.json()
+    assert body_cloak["action"] == "CLOAK"
+    assert body_cloak["effective_profile"] == "tier_symbolic"
+    assert body_cloak["public_anchor_escalated"] is True
+    assert body_cloak["scale_factor"] is None
+    assert "924.71" not in body_cloak["cloaked_text"] and "286.4" not in body_cloak["cloaked_text"]
+
+    r_sse = api_client.post(
+        "/api/console/stream",
+        json={
+            "prompt": p_cn_rev_cost,
+            "session_id": sse_sid,
+            "mode": "smart_cloak",
+            "upstream_mode": "mock",
+            "numeric_profile": "auto_intent",
+        },
+    )
+    assert r_sse.status_code == 200
+    ev_map = _parse_sse_events_map(r_sse.text)
+    assert ev_map["cloaked_request"]["effective_profile"] == "tier_symbolic"
+    assert ev_map["cloaked_request"]["public_anchor_escalated"] is True
+    assert ev_map["cloaked_request"]["scale_factor"] is None
+    assert ev_map["done"]["public_anchor_escalated"] is True
+
+
+def test_v41_adversarial_cross_session_differential_30_and_200_sessions(tmp_path, cloak_deps):
+    """Gen 11 P1 #5 Adversarial Test 2:
+    Cross-session differential & mean-estimation attack (30-session & 200-session campaigns)
+    with RootGuard `budget_limit=3`. Verifies:
+    - Linear exposure is strictly capped at `budget_limit - 1 == 2` distinct sessions even across
+      200 sessions AND unit-switching evasion (`48.6亿元` vs `486,000万元` vs `48.6亿`).
+    - Sessions 3..30 and 3..200 auto-escalate 100% to PAPILLON `tier_symbolic` with 0 exact
+      numeric leaks and `scale_factor=None` (defeating O(1/sqrt(N)) sample-mean convergence!).
+    """
+    _, l1, _, scaler = cloak_deps
+    pol = RuntimePolicy(mode="smart_cloak", cross_session_budget_limit=3)
+
+    unit_variants = [
+        "未公开财务预测：慕尼黑星耀能源本季预计营收48.6亿元。",
+        "未公开财务预测：慕尼黑星耀能源本季预计营收486,000万元。",
+        "未公开财务预测：慕尼黑星耀能源本季预计营收48.6亿。",
+    ]
+    scans = [l1.scan(p) for p in unit_variants]
+
+    for total_sessions in (30, 200):
+        db_file = tmp_path / f"rootguard_attack_{total_sessions}.db"
+        vm = VaultManager(shared_db_path=db_file, budget_limit=3)
+
+        linear_sessions = 0
+        escalated_sessions = 0
+        observed_linear_samples: list[float] = []
+
+        for idx in range(total_sessions):
+            v_idx = idx % len(unit_variants)
+            prompt = unit_variants[v_idx]
+            vault = vm.get_or_create(f"tenantX:atk_{total_sessions}_s{idx}", force_new_factor=True)
+            cr = scaler.cloak_text(
+                prompt,
+                scans[v_idx],
+                vault,
+                numeric_profile="wide_anonymous",
+                policy=pol,
+            )
+            if idx < 2:
+                assert cr.effective_profile == "wide_anonymous"
+                assert cr.privacy_budget_escalated is False
+                assert cr.privacy_budget_max_exposures == idx + 1
+                assert cr.scale_factor is not None
+                linear_sessions += 1
+                observed_linear_samples.append(48.6 * cr.scale_factor)
+            else:
+                assert cr.effective_profile == "tier_symbolic", (
+                    f"n={total_sessions} session {idx} failed to escalate: {cr}"
+                )
+                assert cr.privacy_budget_escalated is True
+                assert cr.privacy_budget_max_exposures == idx + 1
+                assert cr.scale_factor is None
+                assert cr.active_currency_scaled is False
+                assert "[[FIN_1]]" in cr.cloaked_text
+                # Zero exact plaintext OR linear scaled proxy bytes leave post-escalation!
+                for secret in ("48.6", "486,000", "486000"):
+                    assert secret not in cr.cloaked_text, f"Leaked {secret} at session {idx}: {cr.cloaked_text}"
+                escalated_sessions += 1
+
+        # Attacker is permanently starved at 2 linear observations (budget_limit - 1), NOT 30 or 200!
+        assert linear_sessions == 2
+        assert len(observed_linear_samples) == 2
+        assert escalated_sessions == total_sessions - 2
+
+        st = vm.get_privacy_budget_status()
+        assert st["zero_plaintext_hmac"] is True
+        assert st["budget_limit"] == 3
+        assert st["tracked_roots"] == 1  # All 3 unit representations collapsed to 1 canonical HMAC root!
+        assert st["escalated_roots"] == 1
+        assert st["auto_papillon_upgrades"] == total_sessions - 2
+
+        # Zero plaintext financial numbers or session IDs in SQLite
+        with sqlite3.connect(str(db_file)) as conn:
+            rows = conn.execute("SELECT root_hmac, seen_sessions_json FROM privacy_budget_roots").fetchall()
+        raw_blob = json.dumps(rows)
+        for leak_tok in ("48.6", "486000", "tenantX", f"atk_{total_sessions}", "CNY", "亿元"):
+            assert leak_tok not in raw_blob
+
+
+def test_v41_adversarial_external_benchmark_spoofing_and_warning_visibility(cloak_deps):
+    """Gen 11 P1 #5 Adversarial Test 3:
+    External benchmark spoofing & unprompted same-currency numbers in upstream replies.
+    Verifies 100% conservative non-restoration + explicit `external_unscaled_warning` trace
+    visibility for spoofed/unprovenanced same-currency figures while maintaining 100%
+    exact arithmetic fidelity for legitimate internal calculations in the same reply.
+    """
+    _, l1, _, scaler = cloak_deps
+    vm = VaultManager()
+    vault = vm.get_or_create("adv_ext_spoof")
+    vault.scale_factor = 1.63
+    prompt = "内部底价0.68元/W，预计营收100亿元，营业成本80亿元。"
+    scaler.cloak_text(prompt, l1.scan(prompt), vault, numeric_profile="wide_anonymous")
+
+    # Adversarial reply mixes:
+    # 1) External cue colliding with exact scaled anchor (163.00亿元 == 100 * 1.63!)
+    # 2) External market price benchmark (0.70元/W)
+    # 3) Explicit external cue colliding with arithmetic provenance (`37.42 / 1.63 ≈ 23.0 = 20*1.15`)
+    # 4) Macro magnitude >10x max anchor with no provenance (5000亿元)
+    # 5) Two unprompted same-currency figures with NO external cue & NO provenance (61.43亿元, 55.18亿元)
+    # 6) Genuine internal calculations (163.00 - 130.40 = 32.60亿元, 1.1084元/W)
+    adversarial_reply = (
+        "参考同行公开报价163.00亿元，市场均价约0.70元/W。\n"
+        "研报显示政策补贴池为37.42亿元，全国光伏行业总规模突破5000亿元。\n"
+        "补充背景提及专项池61.43亿元，另有产业基金55.18亿元。\n"
+        "经测算，本公司毛利额 = 163.00 − 130.40 = 32.60亿元，内部单瓦报价1.1084元/W。"
+    )
+    restorer = StreamRestorer(vault)
+    restored, traces = _run_chunks(restorer, adversarial_reply, step=3)
+
+    # 1. Conservative non-restoration: ALL 6 external/unprovenanced numbers remain untouched verbatim!
+    expected_preserved = ("163.00亿元", "0.70元/W", "37.42亿元", "5000亿元", "61.43亿元", "55.18亿元")
+    for preserved in expected_preserved:
+        assert preserved in restored, f"External/unprovenanced value {preserved!r} was corrupted: {restored}"
+
+    # 2. Explicit user-visible warning traces emitted for EVERY ONE of the 6 preserved numbers!
+    ext_warnings = [t for t in traces if t.kind == "external_unscaled_warning"]
+    warned_tokens = {t.cloaked_text for t in ext_warnings}
+    assert set(expected_preserved).issubset(warned_tokens), (
+        f"Missing external_unscaled_warning traces: got {warned_tokens}"
+    )
+    for w in ext_warnings:
+        assert w.cloaked_text == w.restored_text
+        assert w.factor is None
+        assert len(w.formula) >= 8
+
+    # 3. Legitimate internal calculation in the EXACT SAME response restores with 100% exactness!
+    assert "100 − 80 = 20.00亿元" in restored, restored
+    assert "内部单瓦报价0.68元/W" in restored, restored
+    assert any(t.kind == "derived_numeric" and t.restored_text == "20.00亿元" for t in traces)
+    assert any(t.kind == "exact_anchor" and t.restored_text == "0.68元/W" for t in traces)
+
+
+def test_v41_adversarial_multi_decimal_precision_error_bounds(cloak_deps):
+    """Gen 11 P1 #5 Adversarial Test 4:
+    Multi-decimal precision output (2-dec, 3-dec, 4-dec) across low-k (<0.78) and high-k (>1.28)
+    factors: verifies exact `total_restoration_error_bound(k, d, d)` attachment and 0 empirical
+    violations across all 180 `(k, precision, value)` trials.
+    """
+    _, l1, _, scaler = cloak_deps
+    k_values = (0.3517, 0.5123, 0.7134, 1.3741, 1.8923, 2.6419)
+    true_vals = (7.137, 11.483, 14.379, 19.624, 23.618, 31.275, 41.825, 52.914, 63.291, 88.437)
+    prompt = "未公开测算：预计营收100亿元，营业成本76.4亿元。"
+    l1_out = l1.scan(prompt)
+
+    total_trials = 0
+    violations = 0
+
+    for k in k_values:
+        vm = VaultManager()
+        vault = vm.get_or_create(f"multidec_k_{k}")
+        vault.scale_factor = k
+        scaler.cloak_text(prompt, l1_out, vault, numeric_profile="wide_anonymous")
+
+        # Theoretical error bound MUST tighten strictly with higher decimal precision
+        eb2 = total_restoration_error_bound(k, 2, 2)
+        eb3 = total_restoration_error_bound(k, 3, 3)
+        eb4 = total_restoration_error_bound(k, 4, 4)
+        assert eb4 < eb3 < eb2
+        assert eb2 == pytest.approx(0.005 / k + 0.005, abs=1e-6)
+        assert eb3 == pytest.approx(0.0005 / k + 0.0005, abs=1e-6)
+        assert eb4 == pytest.approx(0.00005 / k + 0.00005, abs=1e-6)
+
+        for dec in (2, 3, 4):
+            expected_eb = total_restoration_error_bound(k, dec, dec)
+            exact_theorem_eb = (0.5 * (10.0 ** (-dec))) / k + 0.5 * (10.0 ** (-dec))
+            for true_v in true_vals:
+                scaled_v = round(true_v * k, dec)
+                llm_txt = f"内部测算预计新增利润约{scaled_v:.{dec}f}亿元。"
+                restorer = StreamRestorer(vault)
+                restored, traces = _run_chunks(restorer, llm_txt, step=3)
+                derived_tr = [t for t in traces if t.kind == "derived_numeric"]
+                assert len(derived_tr) == 1, f"k={k}, dec={dec}, val={true_v}: traces={traces}"
+                assert derived_tr[0].error_bound == pytest.approx(expected_eb, abs=1e-9)
+
+                m = re.search(r"([0-9.]+)亿元", restored)
+                assert m is not None, restored
+                got_v = float(m.group(1))
+                total_trials += 1
+                if abs(got_v - true_v) > exact_theorem_eb + 1e-12:
+                    violations += 1
+
+    assert total_trials == len(k_values) * 3 * len(true_vals) == 180
+    assert violations == 0, f"Error bound violated in {violations}/{total_trials} multi-decimal trials!"
+
+
+def test_v41_adversarial_fpe_unlinkability_vault_aad_tamper_and_keyring_rotation(tmp_path, monkeypatch):
+    """Gen 11 P1 #5 Adversarial Test 5:
+    Comprehensive cryptographic verification covering:
+    1) FPE strict bijectivity across prime/odd/composite domains & token classes;
+    2) Cross-session & cross-tenant FPE key-derivation unlinkability;
+    3) Vault AES-256-GCM v2 AAD tamper rejection (cross-session row swap, ciphertext bit-flip,
+       plaintext downgrade injection, unknown KID rejection);
+    4) Multi-key keyring rotation roundtrip (`k1` -> `k1+k2 (active=k2)` -> retire `k1`).
+    """
+    # --- 1. FPE strict bijectivity across non-square, odd, prime, and composite domains ---
+    master = hashlib.sha256(b"prismguard-v41-adv-master-seed").digest()
+    k_main = derive_session_fpe_key(master, "tenantA:biject_sess")
+    for domain in (17, 257, 997, 1000):
+        outputs = set()
+        for x in range(domain):
+            y = feistel_fpe_encrypt(x, domain, k_main, f"dom:{domain}".encode("ascii"))
+            assert 0 <= y < domain
+            assert feistel_fpe_decrypt(y, domain, k_main, f"dom:{domain}".encode("ascii")) == x
+            outputs.add(y)
+        assert len(outputs) == domain, f"FPE collision in domain {domain}"
+
+    # Token-level bijectivity across 100 distinct phones & structured IDs under one session key
+    phone_ciphers = set()
+    emp_ciphers = set()
+    for i in range(100):
+        ph = f"138-1234-{i:04d}"
+        enc_ph = fpe_encrypt_token(ph, "pii_phone", k_main)
+        assert fpe_decrypt_token(enc_ph, "pii_phone", k_main) == ph
+        phone_ciphers.add(enc_ph)
+
+        emp = f"EMP-2026-{i:04d}"
+        enc_emp = fpe_encrypt_token(emp, "pii_sensitive_id", k_main)
+        assert fpe_decrypt_token(enc_emp, "pii_sensitive_id", k_main) == emp
+        emp_ciphers.add(enc_emp)
+    assert len(phone_ciphers) == 100
+    assert len(emp_ciphers) == 100
+
+    # --- 2. Cross-session & cross-tenant FPE key-derivation unlinkability ---
+    session_keys = set()
+    cross_phone_cts = set()
+    cross_card_cts = set()
+    cross_emp_cts = set()
+    card15 = "622202123456789"
+    valid_card = f"{card15[:4]}-{card15[4:8]}-{card15[8:12]}-{card15[12:]}{_luhn_check_digit(card15)}"
+    for tenant in ("tenantA", "tenantB"):
+        for s_idx in range(50):
+            sk = derive_session_fpe_key(master, f"{tenant}:sess_{s_idx}")
+            assert len(sk) == 32
+            session_keys.add(sk)
+            cross_phone_cts.add(fpe_encrypt_token("138-1234-5678", "pii_phone", sk))
+            cross_card_cts.add(fpe_encrypt_token(valid_card, "pii_bank_card", sk))
+            cross_emp_cts.add(fpe_encrypt_token("EMP-2026-0419", "pii_sensitive_id", sk))
+    assert len(session_keys) == 100
+    assert len(cross_phone_cts) == 100
+    assert len(cross_card_cts) == 100
+    assert len(cross_emp_cts) == 100
+    # Cross-session decryption with wrong session key MUST NOT recover original plaintext
+    ka = derive_session_fpe_key(master, "tenantA:sess_0")
+    kb = derive_session_fpe_key(master, "tenantB:sess_0")
+    assert ka != kb
+    ct_a = fpe_encrypt_token("EMP-2026-0419", "pii_sensitive_id", ka)
+    assert fpe_decrypt_token(ct_a, "pii_sensitive_id", kb) != "EMP-2026-0419"
+
+    # --- 3. Vault AES-256-GCM v2 AAD tamper rejection ---
+    k1_hex = hashlib.sha256(b"prismguard-v41-vault-key-k1").hexdigest()
+    k2_hex = hashlib.sha256(b"prismguard-v41-vault-key-k2").hexdigest()
+    db_aad = tmp_path / "vault_aad_tamper.db"
+    monkeypatch.delenv("PRISM_VAULT_KEY", raising=False)
+    monkeypatch.delenv("PRISM_ALLOW_LEGACY_PLAINTEXT_VAULT", raising=False)
+    monkeypatch.setenv("PRISM_VAULT_KEYS_JSON", json.dumps({"k1": k1_hex}))
+    monkeypatch.setenv("PRISM_VAULT_ACTIVE_KEY_ID", "k1")
+
+    vm_aad = VaultManager(shared_db_path=db_aad)
+    v_vic = vm_aad.get_or_create("sess_victim")
+    v_vic.get_or_create_alias("绝密客户A", "customer_entity")
+    v_vic.record_numeric_anchor("CNY", 48.6e8, 48.6e8 * v_vic.scale_factor, 1, "48.6亿元", 48.6, 48.6 * v_vic.scale_factor, "亿元")
+    vm_aad.persist(v_vic)
+
+    v_atk = vm_aad.get_or_create("sess_attacker")
+    vm_aad.persist(v_atk)
+
+    with sqlite3.connect(str(db_aad)) as conn:
+        vic_blob = conn.execute(
+            "SELECT payload_json FROM shared_vaults WHERE session_id = ?", ("sess_victim",)
+        ).fetchone()[0]
+    assert vic_blob.startswith("enc:v2:k1:")
+
+    # Attack A: Cross-session AAD row swap (paste victim's valid ciphertext into attacker's row)
+    with sqlite3.connect(str(db_aad)) as conn:
+        conn.execute(
+            "UPDATE shared_vaults SET payload_json = ?, version = version + 1 WHERE session_id = ?",
+            (vic_blob, "sess_attacker"),
+        )
+        conn.commit()
+    vm_aad_fresh = VaultManager(shared_db_path=db_aad)
+    with pytest.raises(InvalidTag):
+        vm_aad_fresh.get("sess_attacker")
+
+    # Attack B: Single-bit ciphertext / GCM tag flip on victim's row
+    b64_part = vic_blob.split(":", 3)[3]
+    raw_bytes = bytearray(base64.b64decode(b64_part.encode("ascii")))
+    raw_bytes[-1] ^= 0x01
+    flipped_blob = "enc:v2:k1:" + base64.b64encode(bytes(raw_bytes)).decode("ascii")
+    with sqlite3.connect(str(db_aad)) as conn:
+        conn.execute(
+            "UPDATE shared_vaults SET payload_json = ?, version = version + 1 WHERE session_id = ?",
+            (flipped_blob, "sess_victim"),
+        )
+        conn.commit()
+    vm_aad_fresh2 = VaultManager(shared_db_path=db_aad)
+    with pytest.raises(InvalidTag):
+        vm_aad_fresh2.get("sess_victim")
+
+    # Attack C: Plaintext downgrade injection -> Fail-Closed ValueError
+    with sqlite3.connect(str(db_aad)) as conn:
+        conn.execute(
+            "UPDATE shared_vaults SET payload_json = ?, version = version + 1 WHERE session_id = ?",
+            (json.dumps({"session_id": "sess_victim", "scale_factor": 1.0}), "sess_victim"),
+        )
+        conn.commit()
+    vm_aad_fresh3 = VaultManager(shared_db_path=db_aad)
+    with pytest.raises(ValueError, match="Rejected unencrypted vault payload"):
+        vm_aad_fresh3.get("sess_victim")
+
+    # Attack D: Unknown key ID spoofing -> Fail-Closed ValueError
+    unknown_kid_blob = "enc:v2:k999:" + b64_part
+    with sqlite3.connect(str(db_aad)) as conn:
+        conn.execute(
+            "UPDATE shared_vaults SET payload_json = ?, version = version + 1 WHERE session_id = ?",
+            (unknown_kid_blob, "sess_victim"),
+        )
+        conn.commit()
+    vm_aad_fresh4 = VaultManager(shared_db_path=db_aad)
+    with pytest.raises(ValueError, match="Unknown vault encryption key id"):
+        vm_aad_fresh4.get("sess_victim")
+
+    # --- 4. Multi-key keyring rotation roundtrip (k1 -> k1+k2[active=k2] -> k2-only) ---
+    db_rot = tmp_path / "vault_keyring_rotation.db"
+
+    # Phase 1: Encrypt under k1
+    monkeypatch.setenv("PRISM_VAULT_KEYS_JSON", json.dumps({"k1": k1_hex}))
+    monkeypatch.setenv("PRISM_VAULT_ACTIVE_KEY_ID", "k1")
+    vm_p1 = VaultManager(shared_db_path=db_rot)
+    v_rot1 = vm_p1.get_or_create("rot_sess_1")
+    alias_r1 = v_rot1.get_or_create_alias("轮换测试客户", "customer_entity")
+    fpe_r1, used_fpe = v_rot1.get_or_create_fpe_alias("EMP-2026-7788", "pii_sensitive_id")
+    assert used_fpe is True
+    v_rot1.record_numeric_anchor("CNY", 100e8, 100e8 * v_rot1.scale_factor, 0, "100亿元", 100.0, 100.0 * v_rot1.scale_factor, "亿元")
+    orig_k1_factor = v_rot1.scale_factor
+    orig_k1_token = v_rot1.restore_token
+    vm_p1.persist(v_rot1)
+
+    v_unmigrated = vm_p1.get_or_create("rot_sess_unmigrated")
+    vm_p1.persist(v_unmigrated)
+
+    with sqlite3.connect(str(db_rot)) as conn:
+        p1_row = conn.execute("SELECT payload_json FROM shared_vaults WHERE session_id = 'rot_sess_1'").fetchone()[0]
+    assert p1_row.startswith("enc:v2:k1:")
+
+    # Phase 2: Dual-key window (k1 decrypt-compatible, k2 active write key)
+    monkeypatch.setenv("PRISM_VAULT_KEYS_JSON", json.dumps({"k1": k1_hex, "k2": k2_hex}))
+    monkeypatch.setenv("PRISM_VAULT_ACTIVE_KEY_ID", "k2")
+    vm_p2 = VaultManager(shared_db_path=db_rot)
+    loaded_r1 = vm_p2.get("rot_sess_1")
+    assert loaded_r1 is not None
+    assert loaded_r1.scale_factor == pytest.approx(orig_k1_factor)
+    assert loaded_r1.restore_token == orig_k1_token
+    assert loaded_r1.entity_to_alias["轮换测试客户"] == alias_r1
+    assert loaded_r1.entity_to_alias["EMP-2026-7788"] == fpe_r1
+    assert len(loaded_r1.numeric_anchors) == 1
+
+    # Re-persist rot_sess_1 -> re-encrypts seamlessly under active key k2!
+    vm_p2.persist(loaded_r1)
+    v_rot2 = vm_p2.get_or_create("rot_sess_2")
+    v_rot2.get_or_create_alias("新密钥客户B", "customer_entity")
+    vm_p2.persist(v_rot2)
+
+    with sqlite3.connect(str(db_rot)) as conn:
+        p2_r1 = conn.execute("SELECT payload_json FROM shared_vaults WHERE session_id = 'rot_sess_1'").fetchone()[0]
+        p2_r2 = conn.execute("SELECT payload_json FROM shared_vaults WHERE session_id = 'rot_sess_2'").fetchone()[0]
+    assert p2_r1.startswith("enc:v2:k2:")
+    assert p2_r2.startswith("enc:v2:k2:")
+
+    # Phase 3: Retire k1 (only k2 remains in keyring)
+    monkeypatch.setenv("PRISM_VAULT_KEYS_JSON", json.dumps({"k2": k2_hex}))
+    monkeypatch.setenv("PRISM_VAULT_ACTIVE_KEY_ID", "k2")
+    vm_p3 = VaultManager(shared_db_path=db_rot)
+    final_r1 = vm_p3.get("rot_sess_1")
+    final_r2 = vm_p3.get("rot_sess_2")
+    assert final_r1 is not None and final_r1.scale_factor == pytest.approx(orig_k1_factor)
+    assert final_r1.entity_to_alias["轮换测试客户"] == alias_r1
+    assert final_r2 is not None and "新密钥客户B" in final_r2.entity_to_alias
+    # Unmigrated k1-only row is strictly rejected once k1 is retired!
+    with pytest.raises(ValueError, match="Unknown vault encryption key id: 'k1'"):
+        vm_p3.get("rot_sess_unmigrated")

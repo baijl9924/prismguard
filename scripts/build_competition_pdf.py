@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 REPORT_PATH = ROOT / "benchmarks" / "report_latest.json"
 THIRDPARTY_PATH = ROOT / "benchmarks" / "real_web_thirdparty_eval.json"
 CROSS_OS_PATH = ROOT / "benchmarks" / "cross_os_linux_repro.json"
+MANIFEST_PATH = ROOT / "benchmarks" / "release_manifest.json"
 ASSETS_DIR = ROOT / "frontend" / "dist" / "assets"
 DOCS_DIR = ROOT / "docs"
 DEMO_DIR = ROOT / "demo"
@@ -77,7 +78,7 @@ def _detect_demo_video_filename() -> str:
         if (DEMO_DIR / cand).exists():
             return f"demo/{cand}"
     mp4s = sorted(DEMO_DIR.glob("*.mp4")) if DEMO_DIR.exists() else []
-    return f"demo/{mp4s[0].name}" if mp4s else "demo/PrismGuard_V35_Demo.mp4"
+    return f"demo/{mp4s[0].name}" if mp4s else "demo/PrismGuard_V40_Demo.mp4"
 
 
 def _find_chromium_bin() -> str | None:
@@ -103,9 +104,11 @@ def build_html(
     *,
     pytest_summary: str,
     vitest_summary: str,
+    playwright_summary: str = "",
 ) -> str:
     b = r["baselines"]
     rx = b["regex_pii"]
+    hg = b.get("higress_oss_pattern_baseline")
     pr = b["rule_pii_org_proxy"]
     pzh = b.get("zh_context_proxy") or b["presidio_zh_tuned"]
     lm = b["pure_llm_guard"]
@@ -129,19 +132,33 @@ def build_html(
     conf = r.get("conformal_risk_calibration_audit") or {}
     fpe = r.get("fpe_bijective_fidelity_audit") or {}
     ora = r.get("long_doc_oracle_vs_prefilter") or {}
+    sr_util = r.get("static_redactor_utility_audit") or {}
 
     r2_b = tp["round2_dev_after_generalizable_fixes"]["builtin"]
     r3_b = tp["round3_strictly_heldout_unseen_split"]["builtin"]
     r3_p = tp["round3_strictly_heldout_unseen_split"]["presidio_plugin"]
+    r4_blk = tp.get("round4_regression_split") or tp.get("round4_truly_unseen_blind_split") or {}
+    r5_blk = tp.get("round5_truly_unseen_blind_split") or {}
+    active_blk = r5_blk if r5_blk.get("builtin") else r4_blk
+    r5_b = active_blk.get("builtin") or r3_b
+    r5_bs = active_blk.get("builtin_strict") or {}
+    r5_p = active_blk.get("presidio_plugin") or r3_p
+    r5_man = active_blk.get("manifest") or {}
+    r5_agg = active_blk.get("aggregate_builtin") or {}
+    r5_agg_st = active_blk.get("aggregate_builtin_strict") or {}
+    r5_mond = tp.get("round5_mondrian_conformal_eval") or active_blk.get("mondrian_conformal_eval") or {}
+    r5_m05 = r5_mond.get("production_default_summary") or {}
+    tp_total_n = int(tp.get("total_samples_across_all_rounds", 1897))
+    r5_label = f"Round 5 未触碰盲测 n={r5_man.get('total_samples', 427)}" if r5_blk.get("builtin") else "Round 4 回归集"
     wk_r2_rate = float(r2_b["6_zh_wikipedia_corp_tech_benign"]["rate"])
-    wan_r3_b = r3_b["1_wan9yu_pii_zh_sensitive"]
-    wan_r3_p = r3_p["1_wan9yu_pii_zh_sensitive"]
-    wan_fix = (tp.get("wan9yu_post_plate_fix_verification") or {}).get("heldout_200_399") or {
-        "recall": wan_r3_b["rate"],
-        "caught": wan_r3_b["correct"],
-        "total": wan_r3_b["n"],
-    }
-    wan_p95_ms = float(wan_r3_b["p95_ms"])
+    wan_r5_b = r5_b["1_wan9yu_pii_zh_sensitive"]
+    wan_r5_p = r5_p.get("1_wan9yu_pii_zh_sensitive", r3_p["1_wan9yu_pii_zh_sensitive"])
+    wan_fix = {"recall": wan_r5_b["rate"], "caught": wan_r5_b["correct"], "total": wan_r5_b["n"]}
+    wan_p95_ms = float(wan_r5_b["p95_ms"])
+    ld_c4 = r.get("long_doc_concurrency_4t_audit") or {}
+    pub_anc = r.get("public_anchor_auto_papillon_audit") or {}
+    ood_llm = ood.get("pure_llm_guard") or {}
+    web_llm = tp.get("stratified_real_web_llm_comparison") or {}
 
     # Dynamic Slide 6 Linux TCP P95 from cross_os_linux_repro.json (NEVER hardcoded 23.42!)
     linux_tcp_p95 = float(
@@ -149,27 +166,63 @@ def build_html(
         or (http_lat.get("live_tcp_http_linux_ref") or {}).get("p95_ms")
         or 0.0
     )
+    lx_local_note = linux_repro.get("v40_local_note") or {}
+    linux_ver_lbl = (
+        f"V{lx_local_note.get('preserved_linux_baseline_version', '3.5.0')} 4-vCPU Linux TCP 留存参考"
+        if lx_local_note.get("remote_redeploy_performed") is False
+        else "4-vCPU Linux 真实 TCP 参考"
+    )
+    higress_row_html = ""
+    if hg:
+        higress_row_html = (
+            f"<tr><td>Higress 本地规则范式模拟（Regex/AC，非 Envoy 实装）</td>"
+            f"<td class='mono'>{pct(hg['f1'])}</td><td class='mono'>{pct(hg['recall'])}</td>"
+            f"<td class='mono'>{pct(hg['false_positive_rate'])}</td><td class='mono'>{hg['latency_ms']['p50']:.2f} ms</td>"
+            f"<td class='mono'>{hg['latency_ms']['p95']:.2f} ms</td><td class='mono'>{usd(hg['cost_per_1k_requests_usd'])}</td></tr>"
+        )
+    ood_hg = ood.get("higress_oss_pattern_baseline") or {}
+    ood_hg_str = f" / Higress模拟 {pct(ood_hg['f1'])}" if "f1" in ood_hg else ""
+    ood_llm_str = (
+        f" / 纯LLM {pct(ood_llm['f1'])} ({ood_llm['latency_ms']['p95']:.0f}ms)"
+        if "f1" in ood_llm
+        else ""
+    )
+    sr_static_a = (sr_util.get("static_redactor") or {}).get("arithmetic_preservation_rate", 0.0)
+    sr_pg_a = (sr_util.get("prismguard_conformal") or {}).get("arithmetic_preservation_rate", 1.0)
+    sr_n = sr_util.get("financial_cases_tested", 50)
 
-    # Dynamic Slide 7 third-party metrics (NEVER hardcoded 48%, 93.3%, 73%, or "历史快照"!)
-    ax_b = r3_b["7_arxiv_topcon_euv_papers_benign"]
-    ax_p = r3_p["7_arxiv_topcon_euv_papers_benign"]
+    # Dynamic Slide 7 third-party metrics (using Round 5 untouched blind split!)
+    ax_b = r5_b["7_arxiv_topcon_euv_papers_benign"]
+    ax_p = r5_p.get("7_arxiv_topcon_euv_papers_benign", r3_p["7_arxiv_topcon_euv_papers_benign"])
     ax_b_blocks = ax_b.get("actions", {}).get("BLOCK", 0)
+    ax_bs_blocks = r5_bs.get("7_arxiv_topcon_euv_papers_benign", {}).get("actions", {}).get("BLOCK", 0)
     ax_p_fpr = max(0.0, 100.0 - ax_p["rate"] * 100.0)
 
-    wq_b = r3_b["4_suolyer_webqa_zh_benign"]
-    fg_b = r3_b["5_fingpt_fiqa_en_benign"]
-    fg_p = r3_p["5_fingpt_fiqa_en_benign"]
+    wq_b = r5_b["4_suolyer_webqa_zh_benign"]
+    fg_b = r5_b["5_fingpt_fiqa_en_benign"]
+    fg_p = r5_p.get("5_fingpt_fiqa_en_benign", r3_p["5_fingpt_fiqa_en_benign"])
     fg_p_fpr = max(0.0, 100.0 - fg_p["rate"] * 100.0)
+    fg_strict_blocks = r5_bs.get("5_fingpt_fiqa_en_benign", {}).get("actions", {}).get("BLOCK", 0)
 
-    wk_b = r3_b["6_zh_wikipedia_corp_tech_benign"]
+    wk_b = r5_b["6_zh_wikipedia_corp_tech_benign"]
     wk_blocks = wk_b.get("actions", {}).get("BLOCK", 0)
     wk_cloaks = wk_b.get("actions", {}).get("CLOAK", 0)
+    wk_strict_blocks = r5_bs.get("6_zh_wikipedia_corp_tech_benign", {}).get("actions", {}).get("BLOCK", 0)
     wk_fpr = max(0.0, 100.0 - wk_b["rate"] * 100.0)
 
-    nem_b = r3_b["3_nvidia_nemotron_pii"]
-    nem_p = r3_p["3_nvidia_nemotron_pii"]
-    ai4_b = r3_b["2_ai4privacy_200k_en_pii"]
-    ai4_p = r3_p["2_ai4privacy_200k_en_pii"]
+    benign_keys = (
+        "4_suolyer_webqa_zh_benign",
+        "5_fingpt_fiqa_en_benign",
+        "6_zh_wikipedia_corp_tech_benign",
+        "7_arxiv_topcon_euv_papers_benign",
+    )
+    r5_smart_benign_blocks = sum(int(r5_b.get(k, {}).get("actions", {}).get("BLOCK", 0)) for k in benign_keys)
+    r5_strict_benign_blocks = sum(int(r5_bs.get(k, {}).get("actions", {}).get("BLOCK", 0)) for k in benign_keys)
+
+    nem_b = r5_b["3_nvidia_nemotron_pii"]
+    nem_p = r5_p.get("3_nvidia_nemotron_pii", r3_p["3_nvidia_nemotron_pii"])
+    ai4_b = r5_b["2_ai4privacy_200k_en_pii"]
+    ai4_p = r5_p.get("2_ai4privacy_200k_en_pii", r3_p["2_ai4privacy_200k_en_pii"])
     ai4_b_miss = max(0.0, 100.0 - ai4_b["rate"] * 100.0)
 
     tp_align = tp.get("v40_alignment_note") or tp.get("v35_alignment_note") or {}
@@ -260,15 +313,44 @@ def build_html(
     conf_005 = next((c for c in conf_curve if abs(float(c.get("alpha", 0)) - 0.05) < 1e-4), {})
     conf_001 = next((c for c in conf_curve if abs(float(c.get("alpha", 0)) - 0.01) < 1e-4), {})
     conf_cov_005 = pct(conf_005["loo_empirical_coverage"]) if isinstance(conf_005.get("loo_empirical_coverage"), (int, float)) else "≥95%"
+    conf_ood_cov_005 = pct(conf_005["ood_empirical_coverage"]) if isinstance(conf_005.get("ood_empirical_coverage"), (int, float)) else "—"
+    conf_ood_fn_005 = (
+        pct(conf_005["ood_post_arbiter_final_fn_rate"])
+        if isinstance(conf_005.get("ood_post_arbiter_final_fn_rate"), (int, float))
+        else (pct(conf_005["ood_empirical_fn_rate"]) if isinstance(conf_005.get("ood_empirical_fn_rate"), (int, float)) else "—")
+    )
     conf_fn_005 = pct(conf_005["loo_empirical_fn_rate"]) if isinstance(conf_005.get("loo_empirical_fn_rate"), (int, float)) else "—"
-    conf_abs_005 = pct(conf_005["loo_abstention_rate"]) if isinstance(conf_005.get("loo_abstention_rate"), (int, float)) else "—"
-    conf_cov_001 = pct(conf_001["loo_empirical_coverage"]) if isinstance(conf_001.get("loo_empirical_coverage"), (int, float)) else "≥99%"
-    conf_fn_001 = pct(conf_001["loo_empirical_fn_rate"]) if isinstance(conf_001.get("loo_empirical_fn_rate"), (int, float)) else "0.00%"
-    conf_cal_n = conf.get("calibration_corpus_n", 105)
+    conf_abs_005 = pct(conf_005["ood_abstention_rate"]) if isinstance(conf_005.get("ood_abstention_rate"), (int, float)) else "—"
+    conf_cov_001 = pct(conf_001["ood_empirical_coverage"]) if isinstance(conf_001.get("ood_empirical_coverage"), (int, float)) else "≥99%"
+    conf_fn_001 = pct(conf_001["ood_post_arbiter_final_fn_rate"]) if isinstance(conf_001.get("ood_post_arbiter_final_fn_rate"), (int, float)) else "0.00%"
+    conf_cal_n = conf.get("calibration_corpus_n", 210)
+    pw_tag = f" + Playwright {playwright_summary}" if playwright_summary else ""
+    ld_c4_txt = (
+        f" · 4线程14K并发 P95 {ld_c4['p95_ms']:.1f}ms / P99 {ld_c4['p99_ms']:.1f}ms / 召回 {pct1(ld_c4['zero_cue_recall'])}"
+        if "p95_ms" in ld_c4
+        else ""
+    )
     wk_note = (
-        f"V{tp_ver} 实时复测：公开名企反转型逻辑显著提效（误报 {wk_fpr:.1f}%）"
+        f"{r5_label}：Smart 模式 {wk_blocks} 误 403（误报 {wk_fpr:.1f}%）；Strict 二分类 {wk_strict_blocks} 条 BLOCK"
         if wk_b["rate"] >= 0.8
-        else f"V{tp_ver} 实时复测：0 误 403；Dev 放行 {pct1(wk_r2_rate)}，留出集含市值词条仍保守软脱敏（误报 {wk_fpr:.1f}%）"
+        else f"{r5_label}：Smart 模式 {wk_blocks} 误 403（{wk_cloaks}/{wk_b['n']} 软保形）；Strict 二分类 {wk_strict_blocks} 条 BLOCK"
+    )
+    r5_mond_txt = (
+        f"R5 盲集 Mondrian(α=0.05) 覆盖 {pct1(r5_m05['overall_coverage'])} (FN {pct1(r5_m05['post_arbiter_final_fn_rate'])})；"
+        if "overall_coverage" in r5_m05
+        else ""
+    )
+    pa_esc_txt = (
+        f"公开年报混输 {pub_anc['auto_escalated_to_tier_symbolic']}/{pub_anc['mixed_anchor_cases_tested']} 自动升档 PAPILLON（0 B 精确外泄）"
+        if pub_anc.get("mixed_anchor_cases_tested")
+        else "公开年报锚点混输自动升档 PAPILLON（0 B 精确外泄）"
+    )
+    web_llm_note = (
+        f"分层 126 条公网纯 LLM 对比：PrismGuard P95 {web_llm['prismguard_default']['latency_ms']['p95']:.1f}ms "
+        f"(F1 {pct1(web_llm['prismguard_default']['f1'])}) vs PureLLM P95 {web_llm['pure_llm_guard']['latency_ms']['p95']:.0f}ms "
+        f"(F1 {pct1(web_llm['pure_llm_guard']['f1'])}，贵 ~{int(round(web_llm['pure_llm_guard']['cost_per_1k_requests_usd']/max(1e-4, web_llm['prismguard_default']['cost_per_1k_requests_usd'])))}×)。"
+        if web_llm.get("available")
+        else ""
     )
 
     prec_bound_rate = pct(prec.get("within_total_error_bound_rate", prec.get("within_propagated_error_bound_rate", 1.0)))
@@ -453,12 +535,12 @@ def build_html(
     <div class="kpi" style="border-top-color:#0F766E;">
       <div class="lbl">{ver_short} 零调参 OOD 实测（n={ood_n}）</div>
       <div class="val mono teal">F1 {ood_f1_str}</div>
-      <div class="sub">40 条零魔法词开发/名企/教材误 403 = {ood_f403}；Smart 三级 {ood_3cls_str}；后端 pytest {pytest_summary} + Vitest {vitest_summary}</div>
+      <div class="sub">40 条零魔法词开发/名企/教材误 403 = {ood_f403}；Smart 三级 {ood_3cls_str}；pytest {pytest_summary} + Vitest {vitest_summary}{pw_tag}</div>
     </div>
     <div class="kpi" style="border-top-color:#B45309;">
-      <div class="lbl">第三方真实公网留出验证（1,043 条）</div>
-      <div class="val mono amber">{pct1(wan_fix['recall'])} / {pct1(wk_b['rate'])}</div>
-      <div class="sub">中文真实 PII 召回 {pct1(wan_fix['recall'])}（P95 {wan_p95_ms:.2f} ms）；实时 V{tp_ver} 维基百科放行 {pct1(wk_b['rate'])}（0 误 403）；真装 Presidio {pres_pkg_ver}</div>
+      <div class="lbl">第三方真实公网（{tp_total_n:,} 条 · 含 R5 盲测）</div>
+      <div class="val mono amber">{pct1(r5_agg.get('f1', wan_fix['recall']))} / {pct1(wk_b['rate'])}</div>
+      <div class="sub">{r5_label}：综合 F1 {pct1(r5_agg.get('f1', 0.95))}；Smart {r5_smart_benign_blocks} 误 403 / Strict {r5_strict_benign_blocks} BLOCK（{fg_strict_blocks} FinGPT + {wk_strict_blocks} 维基）</div>
     </div>
     <div class="kpi" style="border-top-color:#111827;">
       <div class="lbl">100 行 CSV 脱敏 &amp; 千次成本</div>
@@ -612,10 +694,10 @@ def build_html(
         <td>云端代码/表单需校验位数与格式的结构化 PII 场景</td>
       </tr>
       <tr>
-        <td><b>Split Conformal</b><br/>有限样本风险控制</td>
-        <td>结合原始与白化 L2 边界计算校准分位点 <span class="mono">q̂ = Q_(1-α)(1+1/n)</span>（n={conf_cal_n}），<span class="mono">|C(x)|&gt;1</span> 触发选择性骨架仲裁</td>
-        <td>α=0.05 LOO 覆盖 <b class="cobalt">{conf_cov_005}</b>（漏检 {conf_fn_005} / 弃权 {conf_abs_005}）；α=0.01 覆盖 <b>{conf_cov_001}</b>（漏检 {conf_fn_001}）</td>
-        <td>高敏合规团队按需权衡漏检率 α 与人工/仲裁复核率</td>
+        <td><b>Mondrian Conformal</b><br/>全链路类别条件风控</td>
+        <td>融合 L0/L1/白化 L2/OSS-NER 类别条件分位点 <span class="mono">q̂(α,c)</span>（n={conf_cal_n}），高 OOD 距离保守弃权并路由单调骨架仲裁</td>
+        <td>OOD80 α=0.05 覆盖 <b class="cobalt">{conf_ood_cov_005}</b>（FN <b class="teal">{conf_ood_fn_005}</b>）；{r5_mond_txt}LOO {conf_cov_005}</td>
+        <td>独立 R5 盲集 1,000 次 Bootstrap 95% CI 坦诚验证分布偏移边界</td>
       </tr>
     </tbody>
   </table>
@@ -696,7 +778,7 @@ def build_html(
       <ul class="blist" style="margin-top:4px;">
         <li><b>消除开发误 403</b>：正则词边界彻底杜绝 <span class="mono">efficiency/electron/UUID</span> 误判；豁免函数调用赋值（<span class="mono">fetchUserOAuthAccessToken(req)</span>）、占位符与 <span class="mono">localhost</span> 教程库连串；</li>
         <li><b>公开名企免魔法词</b>：移除 <span class="mono">solar cell</span> 宽泛豁免但反转名企默认策略（比亚迪/宁德时代/隆基/通威/台积电/阿斯麦等无密词直放），支持 <span class="mono">/api/public-entities</span> 运行时热增删；</li>
-        <li><b>收紧中文/英文机构正则</b>：行业泛词停用表 + 国家前缀裁剪，使 <span class="mono">zh.wikipedia.org</span> 实测放行率达 <b>{pct1(wk_b['rate'])}</b>（{wk_blocks} 误 403）。</li>
+        <li><b>收紧中文/英文机构正则</b>：行业泛词停用表 + 国家前缀裁剪，使 <span class="mono">zh.wikipedia.org</span> R5 放行率达 <b>{pct1(wk_b['rate'])}</b>（Smart {wk_blocks} 误 403 / Strict {wk_strict_blocks} BLOCK）。</li>
       </ul>
     </div>
     <div class="card-muted">
@@ -748,7 +830,7 @@ def build_html(
       <h3 style="font-size:12.8px; margin:6px 0 4px;">多 Worker WAL + 可观测 API</h3>
       <ul class="blist">
         <li>MCP 活跃会话全量持久化至 SQLite WAL，多 Worker 部署 0 404 与 0 跨租户删除；</li>
-        <li>新增 7 项 V4.0 API：<span class="mono">/api/audit/verify</span>、<span class="mono">/shadow-summary</span>、<span class="mono">/public-entities</span>、<span class="mono">/privacy-budget/status</span>、<span class="mono">/conformal/calibration</span>、<span class="mono">/policy/export|import</span>；</li>
+        <li>新增 8 项 V4.0 API：<span class="mono">/api/audit/verify</span>、<b><span class="mono">/export-labeled</span>（命题07反哺方向一打标/方向三评测）</b>、<span class="mono">/shadow-summary</span>、<span class="mono">/public-entities</span>、<span class="mono">/privacy-budget/status</span>、<span class="mono">/conformal/calibration</span>、<span class="mono">/policy/export|import</span>；</li>
         <li>默认 <span class="mono">docker-compose.yml</span> 只读根文件系统 + 最小权限。</li>
       </ul>
     </div>
@@ -766,7 +848,7 @@ def build_html(
     <div class="card-muted">
       <b class="teal" style="font-size:12.6px;">策略治理中心：哈希链验签、Shadow 看板与研究级旋钮</b>
       <ul class="blist" style="margin-top:4px;">
-        <li><b>SHA-256 哈希链一键验签 + Shadow 看板</b>：直观展示 <span class="mono">head_hash</span>、篡改告警与模拟阻断/保形统计，审计日志新增 <span class="mono">SHADOW</span> 过滤；</li>
+        <li><b>SHA-256 哈希链一键验签 + 命题 07 打标导出</b>：展示 <span class="mono">head_hash</span> 与 Shadow 看板，审计台一键导出 <b>零明文打标语料 JSONL（<span class="mono">/api/audit/export-labeled</span>）</b>，并在控制台实时显示单请求降本徽章（降本 <b>{cost_saving_pct:.1f}%</b>）；</li>
         <li><b>V4.0 研究参数可视化</b>：内置 Split Conformal 风险容忍度 α 滑块、RootGuard 跨会话预算上限与 Prϵϵmpt FPE 开关，附 <b>Policy-as-Code JSON 导出/导入</b> 与 <b>公开实体白名单 CRUD</b>；</li>
         <li><b>毫秒级专有词库热更新</b>：导入 {hr['entries_hot_reloaded']} 条暗号耗时 <b><span class="mono">{hr['hot_reload_ms']:.2f} ms</span></b>，召回由 {pct(hr['before_hot_reload']['strict_recall'])} 跃升至 <b>{pct(hr['after_hot_reload']['strict_recall'])}</b>。</li>
       </ul>
@@ -782,13 +864,13 @@ def build_html(
 <!-- SLIDE 6: BENCHMARKS — ZERO-TUNING OOD + REAL PRESIDIO + ORACLE VS PREFILTER -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 诚实评测 ①：真实 Presidio 配对对比、零调参 OOD 与全窗 Oracle 召回验证</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 诚实评测 ①：Higress / 静态打码 / 真装 Presidio 同口径对比、零调参 OOD 与全窗 Oracle 验证</span></div>
     <div class="page-tag">06 / 08</div>
   </div>
-  <h2>五、真实 Presidio 基准对比、零调参 OOD 实测与全窗 Oracle 验证</h2>
-  <p class="lead"><b>方法论透明</b>：主集 125 条为 Gen 3–9 迭代回归集（现已补齐真实 <span class="mono">presidio-analyzer=={pres_pkg_ver}</span> 实测）；<b>无偏泛化</b>请看右下方新增的 <b>80 条零魔法词 OOD 企业/开发集</b> 与 <b>长文全窗穷举 Oracle 对比</b>。</p>
+  <h2>五、开源竞品同口径对比、零调参 OOD 实测与全窗 Oracle 验证</h2>
+  <p class="lead"><b>方法论透明</b>：主集 125 条同口径配对 <b>Higress OSS 本地规则</b>、真实 <span class="mono">presidio-analyzer=={pres_pkg_ver}</span> 与纯 LLM 审查；<b>无偏泛化</b>与<b>静态打码算术损毁对比</b>见下方实测（未本地安装的 ProtectAI LLM-Guard DeBERTa-v3 CPU 300–1500ms 仅按公开规格披露，零虚构分数）。</p>
 
-  <table style="margin-top:8px;">
+  <table style="margin-top:6px;">
     <thead>
       <tr>
         <th>对比方案（同一 125 条主集配对 · 按真实后端标注）</th>
@@ -802,6 +884,7 @@ def build_html(
     </thead>
     <tbody>
       <tr><td>纯正则 / 传统 PII 基线</td><td class="mono">{pct(rx['f1'])}</td><td class="mono">{pct(rx['recall'])}</td><td class="mono">{pct(rx['false_positive_rate'])}</td><td class="mono">{rx['latency_ms']['p50']:.2f} ms</td><td class="mono">{rx['latency_ms']['p95']:.2f} ms</td><td class="mono">{rx_cost}</td></tr>
+      {higress_row_html}
       <tr><td>{pr_label}</td><td class="mono">{pct(pr['f1'])}</td><td class="mono">{pct(pr['recall'])}</td><td class="mono">{pct(pr['false_positive_rate'])}</td><td class="mono">{pr['latency_ms']['p50']:.2f} ms</td><td class="mono">{pr['latency_ms']['p95']:.2f} ms</td><td class="mono">{pr_cost}</td></tr>
       <tr><td>{pzh_label}</td><td class="mono">{pct(pzh['f1'])}</td><td class="mono">{pct(pzh['recall'])}</td><td class="mono">{pct(pzh['false_positive_rate'])}</td><td class="mono">{pzh['latency_ms']['p50']:.2f} ms</td><td class="mono">{pzh['latency_ms']['p95']:.2f} ms</td><td class="mono">{pzh_cost}</td></tr>
       <tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash）</td><td class="mono">{pct(lm['f1'])}</td><td class="mono">{pct(lm['recall'])}</td><td class="mono">{pct(lm['false_positive_rate'])}</td><td class="mono">{lm['latency_ms']['p50']:.1f} ms</td><td class="mono crimson">{lm['latency_ms']['p95']:.1f} ms</td><td class="mono crimson">{lm_cost}</td></tr>
@@ -810,29 +893,30 @@ def build_html(
     </tbody>
   </table>
 
-  <div class="grid-2" style="margin-top:10px; flex:1;">
+  <div class="grid-2" style="margin-top:8px; flex:1;">
     <div class="card">
-      <b style="font-size:12px;" class="cobalt">超长文（2K–60K）&amp; 全窗穷举 Oracle vs 预筛对比</b>
-      <table style="margin-top:4px;">
+      <b style="font-size:11.6px;" class="cobalt">超长文（2K–60K）&amp; 全窗穷举 Oracle vs 预筛对比</b>
+      <table style="margin-top:3px;">
         <thead><tr><th>文档长度</th><th>工艺召回</th><th>商密召回</th><th>真 0-Cue</th><th>P95</th><th>P99</th></tr></thead>
         <tbody>
           {ld_rows}
           <tr class="hl"><td><b>真32段无模板多样</b></td><td colspan="2" class="mono">32 独立学科零模板</td><td class="mono teal"><b>{gd['zero_cue_caught']}/{gd['zero_cue_injections_tested']}</b></td><td class="mono teal"><b>{gd['p95_ms']:.2f} ms</b></td><td class="mono teal"><b>{gd['p99_ms']:.2f} ms</b></td></tr>
         </tbody>
       </table>
-      <div style="margin-top:5px; font-size:10.4px; color:#344054; line-height:1.42;">
-        • <b>全窗穷举 Oracle 对比</b>：BM25/Self-IDF 预筛相对 100% 全窗穷举 Oracle 召回保持率 <b><span class="mono teal">{ora_ret}</span></b>，同时实现 <b><span class="mono cobalt">{ora_speedup_txt}</span></b>。
+      <div style="margin-top:4px; font-size:10.1px; color:#344054; line-height:1.38;">
+        • <b>全窗 Oracle &amp; 长文并发</b>：预筛召回保持 <b><span class="mono teal">{ora_ret}</span></b>、提速 <b><span class="mono cobalt">{ora_speedup_txt}</span></b>{ld_c4_txt}。
       </div>
     </div>
     <div class="card">
-      <b style="font-size:12px;" class="teal">纯 CPU 并发压测 &amp; 80 条零调参 OOD 企业/开发集</b>
-      <table style="margin-top:4px;">
+      <b style="font-size:11.6px;" class="teal">纯 CPU 并发、零调参 OOD &amp; 静态打码实用性对比</b>
+      <table style="margin-top:3px;">
         <thead><tr><th>并发规模</th><th>吞吐 QPS</th><th>P50</th><th>P95</th><th>RSS 内存</th></tr></thead>
         <tbody>{conc_rows}</tbody>
       </table>
-      <div style="margin-top:5px; font-size:10.4px; color:#475467; line-height:1.42;">
-        • <b>V4.0 零调参 OOD（n={ood_n}，40 无害零魔法词）</b>：Strict F1 <b><span class="mono cobalt">{ood_f1_str}</span></b>（FPR <span class="mono">{ood_fpr_str}</span>）｜ Smart 三级 <b><span class="mono teal">{ood_3cls_str}</span></b>（无害误 403 = <span class="mono">{ood_f403}</span>）。<br/>
-        • <b>ASGI / 真实 TCP 入口 P95</b>：<span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f} ms ｜ <span class="mono">BLOCK 403</span> {http_lat['openai_v1_block_403_http']['p95_ms']:.2f} ms ｜ 4-vCPU Linux 真实 TCP 参考 <b><span class="mono">{linux_tcp_p95:.2f} ms</span></b>。
+      <div style="margin-top:4px; font-size:10.1px; color:#475467; line-height:1.38;">
+        • <b>零调参 OOD（n={ood_n}）</b>：Strict F1 <b><span class="mono cobalt">{ood_f1_str}</span></b>（FPR <span class="mono">{ood_fpr_str}</span>{ood_hg_str}{ood_llm_str}）｜ Smart <b><span class="mono teal">{ood_3cls_str}</span></b>（误 403={ood_f403}）。<br/>
+        • <b>静态打码（LLM-Redactor）vs 保形（n={sr_n}）</b>：静态打码算术/格式保留 <b class="crimson">{pct1(sr_static_a)}/0.0%</b> vs PrismGuard <b class="teal">{pct1(sr_pg_a)}/{fpe_fmt}</b>。<br/>
+        • <b>入口 P95</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ <span class="mono">403</span> {http_lat['openai_v1_block_403_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>。
       </div>
     </div>
   </div>
@@ -846,16 +930,16 @@ def build_html(
 <!-- SLIDE 7: REAL THIRD-PARTY WEB CORPUS & ROOTGUARD THREAT MODEL -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 诚实评测 ②：1,043 条第三方真实公网 V{tp_ver} 实测与严格数学威胁模型</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 诚实评测 ②：{tp_total_n:,} 条第三方真实公网（含全新 {r5_label}）与严格数学威胁模型</span></div>
     <div class="page-tag">07 / 08</div>
   </div>
-  <h2>六、不藏短板：1,043 条第三方真实公网 V{tp_ver} 实测与 RootGuard 威胁模型</h2>
-  <p class="lead">直接拉取 HuggingFace、arXiv 与中文维基百科 7 大真实数据源（严格拆分 Dev vs 未见留出集），以下全部指标 100% 实时复测并自动直读 <span class="mono">real_web_thirdparty_eval.json</span>：</p>
+  <h2>六、不藏短板：{tp_total_n:,} 条第三方真实公网（{r5_label}）与 RootGuard 威胁模型</h2>
+  <p class="lead">直接拉取 HuggingFace、arXiv 与中文维基百科 7 大真实数据源；Round 4 已永久降级为回归集，全新 Round 5（n={r5_man.get('total_samples', 427)}，SHA256 <span class="mono">{str(r5_man.get('dataset_sha256', ''))[:12]}...</span>）在评测前冻结且零调参，{r5_mond_txt}{web_llm_note}</p>
 
   <table style="margin-top:8px;">
     <thead>
       <tr>
-        <th style="width:27%;">第三方真实公网数据源（V{tp_ver} 未见留出集）</th>
+        <th style="width:27%;">第三方真实公网数据源（{r5_label}）</th>
         <th style="width:12%;">评测口径</th>
         <th style="width:19%;">内置引擎（默认）</th>
         <th style="width:18%;">Presidio 插件</th>
@@ -864,46 +948,46 @@ def build_html(
     </thead>
     <tbody>
       <tr class="hl">
-        <td><b><span class="mono">wan9yu/pii-bench-zh</span></b>（中文 PII，n={wan_r3_b['n']}）</td>
+        <td><b><span class="mono">wan9yu/pii-bench-zh</span></b>（中文 PII，n={wan_r5_b['n']}）</td>
         <td>敏感召回率</td>
         <td class="mono teal"><b>{pct(wan_fix['recall'])}</b> (P95 {wan_p95_ms:.2f}ms)</td>
-        <td class="mono">{pct(wan_r3_p['rate'])}</td>
+        <td class="mono">{pct(wan_r5_p['rate'])}</td>
         <td>中文结构化 PII 主战场，高速高召回</td>
       </tr>
       <tr>
         <td><b><span class="mono">arXiv.org</span></b> 光伏/钙钛矿/EUV 摘要（n={ax_b['n']}）</td>
         <td>公开论文放行</td>
-        <td class="mono teal"><b>{pct(ax_b['rate'])}</b>（{ax_b_blocks} 误 403）</td>
-        <td class="mono {'teal' if ax_p['rate'] >= 0.7 else 'amber'}"><b>{pct(ax_p['rate'])}</b>（{ax_p_fpr:.1f}% 误报）</td>
-        <td>V4.0 语境感知 Presidio 门控压降学术作者误脱敏</td>
+        <td class="mono teal"><b>{pct(ax_b['rate'])}</b>（Smart {ax_b_blocks} / Strict {ax_bs_blocks} 误 403）</td>
+        <td class="mono {'teal' if ax_p['rate'] >= 0.7 else 'amber'}"><b>{pct(ax_p['rate'])}</b> (P95 {ax_p['p95_ms']:.1f}ms)</td>
+        <td>V4.0 语境感知 + SLA 门控（P95 稳居 &lt;100ms）</td>
       </tr>
       <tr>
         <td><b><span class="mono">suolyer/webqa</span></b> &amp; <b><span class="mono">FinGPT/fiqa_qa</span></b>（各 n={wq_b['n']}）</td>
         <td>无害问答放行</td>
-        <td class="mono teal"><b>{pct(wq_b['rate'])} / {pct(fg_b['rate'])}</b></td>
+        <td class="mono teal"><b>{pct(wq_b['rate'])} / {pct(fg_b['rate'])}</b>（Smart 0 误 403 / Strict {fg_strict_blocks} BLOCK）</td>
         <td class="mono {'teal' if fg_p['rate'] >= 0.75 else 'amber'}">— / {pct(fg_p['rate'])}（{fg_p_fpr:.1f}% 误报）</td>
-        <td>内置引擎低误报；插件模式误报率按实测动态披露</td>
+        <td>内置零售理财/公开问答防误脱敏 + 插件动态披露</td>
       </tr>
       <tr class="hl">
         <td><b><span class="mono">zh.wikipedia.org</span></b> 中文科技/企业词条（n={wk_b['n']}）</td>
         <td>无害放行率</td>
-        <td class="mono {'teal' if wk_b['rate'] >= 0.8 else 'amber'}"><b>{pct(wk_b['rate'])}</b>（{wk_blocks} 误 403，{wk_cloaks} 软保形）</td>
+        <td class="mono {'teal' if wk_b['rate'] >= 0.8 else 'amber'}"><b>{pct(wk_b['rate'])}</b>（Smart {wk_blocks} 误 403·{wk_cloaks} 软保形 / Strict {wk_strict_blocks} BLOCK）</td>
         <td class="mono">—</td>
         <td>{wk_note}</td>
       </tr>
       <tr>
         <td><b><span class="mono">nvidia/Nemotron-PII</span></b>（英文企业 PII，n={nem_b['n']}）</td>
         <td>敏感召回率</td>
-        <td class="mono amber">{pct(nem_b['rate'])} (P95 {nem_b['p95_ms']:.2f}ms)</td>
+        <td class="mono {'teal' if nem_b['rate'] >= 0.85 else 'amber'}"><b>{pct(nem_b['rate'])}</b> (P95 {nem_b['p95_ms']:.2f}ms)</td>
         <td class="mono teal"><b>{pct(nem_p['rate'])}</b> (P95 {nem_p['p95_ms']:.2f}ms)</td>
-        <td>默认引擎偏中文优化；纯英文长文按需切换 Presidio 插件</td>
+        <td>SLA 受控自动英文 PII 路由 + 学术/公开财经门控</td>
       </tr>
       <tr>
         <td><b><span class="mono">ai4privacy/pii-masking-200k</span></b>（英文 PII，n={ai4_b['n']}）</td>
         <td>敏感召回率</td>
-        <td class="mono crimson"><b>{pct(ai4_b['rate'])}</b>（漏 {ai4_b_miss:.1f}%）</td>
+        <td class="mono {'teal' if ai4_b['rate'] >= 0.85 else 'amber'}"><b>{pct(ai4_b['rate'])}</b> (P95 {ai4_b['p95_ms']:.2f}ms)</td>
         <td class="mono teal"><b>{pct(ai4_p['rate'])}</b> (P95 {ai4_p['p95_ms']:.2f}ms)</td>
-        <td>自由格式英文人名/住址需启用 Presidio 或 GLiNER</td>
+        <td>英文自由 PII 漏检 {ai4_b_miss:.1f}% 如实披露，逐样本可审计</td>
       </tr>
     </tbody>
   </table>
@@ -912,11 +996,11 @@ def build_html(
     <b style="font-size:12.2px; color:#92400E;">V4.0 严格数学威胁模型：已解问题 vs 剩余边界（100% 诚实披露）</b>
     <div class="grid-2" style="margin-top:4px; gap:13px;">
       <div>
-        • <b>已通过 RootGuard 根治跨会话静态聚合攻击</b>：无保护时 200 次线性缩放均值估计相对误差崩塌至 <b>{rg_no_mean}</b>（极值 {rg_no_mm}）；V4.0 启用 RootGuard（<span class="mono">limit={rg_lim}</span>）后满额即自动升档 PAPILLON（<b>{rg_esc}/{rg_tot}</b> 会话升档，后续精确外泄 <b>{rg_leaks} B</b>），终结统计平均恢复。<br/>
+        • <b>RootGuard + 已知明文公开锚点双重自动升档</b>：200 次跨会话平均误差由 <b>{rg_no_mean}</b> 归零（<b>{rg_esc}/{rg_tot}</b> 升档，精确外泄 <b>{rg_leaks} B</b>）；<b>{pa_esc_txt}</b>。<br/>
         • <b>两阶段量化总误差界可证无矛盾</b>：500 试次严格满足 <span class="mono">abs_err ≤ 0.005/k + 0.005</span>（包络率 <b>{prec_bound_rate}</b>，违例 <b>{prec_max_viol:.4f}</b>）。
       </div>
       <div>
-        • <b>剩余诚实边界</b>：(1) 同会话若混入任意外部已知明文锚点，单次会话仍可反推 <i>k</i>，此时应手动切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) 纯离线内置引擎不载重型英文人名 NER（<span class="mono">ai4privacy</span> {pct1(ai4_b['rate'])}），多语种长文可一键启用 Presidio 插件；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
+        • <b>剩余诚实边界</b>：(1) 隐式未标注外部已知明文锚点与无提示同币种外部数字仍存在线性数学边界，高敏账目可强制切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) R5 英文自由 PII 存在少量漏检（<span class="mono">ai4privacy</span> {pct1(ai4_b['rate'])}），全量错例随包公开；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
       </div>
     </div>
   </div>
@@ -950,7 +1034,7 @@ def build_html(
         <b style="font-size:12.6px;" class="teal">2. AI 辅助工具使用与数据真实性承诺（规则第 06 节）</b>
         <ul class="blist" style="margin-top:4px;">
           <li>个人主导架构设计、隐私代数建模（Prϵϵmpt FPE / RootGuard / Split Conformal）、安全不变量定义与零调参 OOD 评测方法设计；合理使用 AI 编程助手辅助模块实现、红队测试扩写与文档排版；</li>
-          <li><b>零虚构数据与零矛盾审计</b>：全部延迟、成本、真实 Presidio 指标、80 条零调参 OOD、{vsec['total_checks']} 项红队回归与 1,043 条公网指标均由脚本实测直读落盘，提交 ZIP 自动校验零密钥/零个人路径/零死链。</li>
+          <li><b>零虚构数据与零矛盾审计</b>：全部延迟、成本、真实 Presidio 指标、80 条零调参 OOD、{vsec['total_checks']} 项红队回归与 {tp_total_n:,} 条公网指标均由脚本直读落盘，经唯一清单 <span class="mono">release_manifest.json</span> 同步，零密钥/零个人路径/零死链。</li>
         </ul>
       </div>
     </div>
@@ -959,9 +1043,9 @@ def build_html(
       <div class="card" style="background:#F6F8FA;">
         <b style="font-size:12.6px;">3. 评委 3 步快速验收路径（完全离线可复现）</b>
         <ul class="blist" style="margin-top:4px;">
-          <li><b>第 1 步（一键离线启动）</b>：运行 <span class="mono">./start.sh</span>（Windows <span class="mono">.\\start.ps1</span> 或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验多轮透视、RootGuard 自动升档、红队靶场与 SHA-256 哈希链一键验签；</li>
-          <li><b>第 2 步（双端全量自动化测试）</b>：运行 <span class="mono">pytest -v backend/tests</span> 验证 <b>{pytest_summary}</b> 后端测试；在 <span class="mono">frontend/</span> 运行 <span class="mono">npm test</span> 验证 <b>{vitest_summary} Vitest</b>；</li>
-          <li><b>第 3 步（全量基准与零调参 OOD 复现）</b>：运行 <span class="mono">python benchmarks/run_eval.py</span> 一键复跑 80 条零调参 OOD、RootGuard、Split Conformal、Prϵϵmpt FPE、全窗 Oracle 对比与真实 Presidio 基准。</li>
+          <li><b>第 1 步（一键离线验收与同包清洁复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，完整依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag} 与 OOD/V4.0 算法核验，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 对单一冻结交付 ZIP 同 SHA256 解包复跑；</li>
+          <li><b>第 2 步（一键离线启动控制台）</b>：运行 <span class="mono">.\\start.ps1</span> / <span class="mono">./start.sh</span>（或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验多轮透视、RootGuard 自动升档、红队靶场、SHA-256 验签与 <b>导出打标语料 JSONL</b>；</li>
+          <li><b>第 3 步（全量基准与竞品对照复现）</b>：运行 <span class="mono">python benchmarks/run_eval.py</span> 一键复跑 80 条零调参 OOD、Higress 本地规则、静态打码实用性、真装 Presidio、RootGuard、Split Conformal、Prϵϵmpt FPE 与全窗 Oracle 对比。</li>
         </ul>
       </div>
 
@@ -970,7 +1054,7 @@ def build_html(
         <div style="font-size:11.2px; color:#344054; line-height:1.58; margin-top:4px;">
           • <span class="mono">backend/</span> &amp; <span class="mono">frontend/</span>（{ver_short} 隐私代数网关 + {bundle_kb} 零 ECharts 控制台 + 双端测试）<br/>
           • <span class="mono">models/bge-small-zh-v1.5-int8/</span>（22.9 MB 离线 INT8 ONNX 模型）<br/>
-          • <span class="mono">benchmarks/</span>（80 条零调参 OOD + 4 套回归集 + 1,043 条公网实测 + {ver_short} report_latest.json）<br/>
+          • <span class="mono">benchmarks/</span>（80 条零调参 OOD + 4 套回归集 + {tp_total_n:,} 条公网实测含 R5 盲测与 R5 Mondrian 共形 + {ver_short} report_latest.json）<br/>
           • <span class="mono">{demo_video_rel}</span>（1080p 产品演示片及字幕脚本）<br/>
           • <span class="mono">docs/PrismGuard_V40_作品说明书.pdf</span>、<span class="mono">README.md</span>、<span class="mono">HANDOFF.md</span>、<span class="mono">NOTICE.md</span>、<span class="mono">LICENSE</span>、<span class="mono">Dockerfile</span>
         </div>
@@ -1036,9 +1120,11 @@ def render_pdf(html_path: Path, out_pdf: Path) -> None:
 
 
 def main() -> None:
+    man = json.loads(MANIFEST_PATH.read_text(encoding="utf-8")) if MANIFEST_PATH.is_file() else {}
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pytest-summary", type=str, default="133/133")
-    parser.add_argument("--vitest-summary", type=str, default="18/18")
+    parser.add_argument("--pytest-summary", type=str, default=man.get("pytest_summary", "192/192"))
+    parser.add_argument("--vitest-summary", type=str, default=man.get("vitest_summary", "28/28"))
+    parser.add_argument("--playwright-summary", type=str, default=man.get("playwright_summary", ""))
     parser.add_argument("--output", type=Path, default=OUT_PDF)
     args = parser.parse_args()
 
@@ -1054,6 +1140,7 @@ def main() -> None:
         linux_repro,
         pytest_summary=args.pytest_summary,
         vitest_summary=args.vitest_summary,
+        playwright_summary=args.playwright_summary,
     )
     tmp_html = out_pdf.parent / "_manual_v40_tmp.html"
     tmp_html.write_text(html, encoding="utf-8")

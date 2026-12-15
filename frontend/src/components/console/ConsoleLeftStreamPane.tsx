@@ -178,7 +178,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
     prevTurnCountRef.current = turns.length
-  }, [turns.length])
+  }, [turns.length, selectedTurnId])
 
   return (
     <section className="w-full lg:w-[58%] min-w-0 flex flex-col bg-white min-h-0 flex-1 lg:flex-initial">
@@ -230,7 +230,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       {/* Center Scrollable Multi-Turn Conversation Canvas */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-5 lg:pr-[86px] xl:pl-8 xl:pr-[96px] py-5"
+        className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-5 lg:pr-[86px] xl:pl-8 xl:pr-[96px] py-3.5"
       >
         <div className="max-w-[760px]">
           {turns.length === 0 ? (
@@ -305,9 +305,10 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               </div>
             </div>
           ) : (
-            <div className="space-y-6 pb-4">
+            <div className="space-y-3 pb-3">
               {turns.map((turn) => {
                 const isSelected = turn.id === selectedTurnId
+                const isCompactPastTurn = turns.length >= 2 && !isSelected
                 const isShadowBypass = Boolean(
                   turn.inspect?.shadow_mode || turn.inspect?.mode === 'shadow',
                 )
@@ -326,6 +327,9 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
 
                 const budgetEscalated = Boolean(
                   turn.cloaked?.privacy_budget_escalated || turn.doneInfo?.privacy_budget_escalated,
+                )
+                const publicAnchorEscalated = Boolean(
+                  turn.cloaked?.public_anchor_escalated || turn.doneInfo?.public_anchor_escalated,
                 )
                 const budgetExposures =
                   turn.cloaked?.privacy_budget_max_exposures ??
@@ -353,6 +357,70 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                     }`}
                   >
                     {/* Per-Turn Status & V4.0 Telemetry Ribbon */}
+                    {isCompactPastTurn ? (
+                      <div className="px-3 py-2 flex items-center justify-between gap-2 text-[12px] cursor-pointer">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                          <span className="font-mono font-semibold text-[#111827] tabular-nums shrink-0">
+                            #{turn.turnNumber}
+                          </span>
+                          {turn.badge && (
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-[#D0D5DD] text-[#344054] font-medium shrink-0">
+                              {turn.badge}
+                            </span>
+                          )}
+                          {turn.inspect && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-mono font-semibold border leading-none shrink-0 ${
+                                turn.inspect.action === 'BLOCK'
+                                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                                  : turn.inspect.action === 'CLOAK'
+                                    ? 'bg-[#EFF4FF] border-[#BFDBFE] text-[#1B4FD8]'
+                                    : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0F766E]'
+                              }`}
+                            >
+                              {turn.inspect.action}
+                            </span>
+                          )}
+                          {publicAnchorEscalated && (
+                            <span
+                              data-testid="turn-public-anchor-badge"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[#065F46] font-medium shrink-0"
+                            >
+                              <ShieldCheck className="w-3 h-3 text-[#0F766E]" />
+                              <span>已知明文公开锚点防护 · 自动升档 PAPILLON</span>
+                            </span>
+                          )}
+                          {fpeCount > 0 && (
+                            <span
+                              data-testid="turn-fpe-badge"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[#1B4FD8] shrink-0"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Prϵϵmpt FPE ×{fpeCount}</span>
+                            </span>
+                          )}
+                          {conformalSet.length > 0 && (
+                            <span
+                              data-testid="turn-conformal-badge"
+                              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[#344054] shrink-0"
+                            >
+                              <Layers className="w-3 h-3 text-[#1B4FD8]" />
+                              <span>C(x)=[{conformalSet.join(',')}]</span>
+                            </span>
+                          )}
+                          <span className="truncate text-[#475467] min-w-0">{turn.prompt}</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {turn.traces.length > 0 && (
+                            <span className="font-mono text-[#1B4FD8] tabular-nums">
+                              已还原 {turn.traces.length} 处
+                            </span>
+                          )}
+                          <span className="text-[#667085] hover:text-[#1B4FD8]">展开抓包</span>
+                        </div>
+                      </div>
+                    ) : (
+                    <>
                     <div className="px-3.5 py-2 border-b border-[#E4E7EC] bg-[#F8FAFC] rounded-t-lg flex flex-wrap items-center justify-between gap-2 text-[12px]">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span className="font-mono font-semibold text-[#111827] tabular-nums">
@@ -398,6 +466,15 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                             </span>
                           </span>
                         )}
+                        {publicAnchorEscalated && (
+                          <span
+                            data-testid="turn-public-anchor-badge"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[#065F46] font-medium"
+                          >
+                            <ShieldCheck className="w-3 h-3 text-[#0F766E]" />
+                            <span>已知明文公开锚点防护 · 自动升档 PAPILLON</span>
+                          </span>
+                        )}
                         {fpeCount > 0 && (
                           <span
                             data-testid="turn-fpe-badge"
@@ -422,22 +499,18 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                         <span className="font-mono text-[#667085] hidden sm:inline">
                           {turn.sessionId}
                         </span>
-                        {isSelected ? (
-                          <span className="px-1.5 py-0.5 rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium">
-                            已同步抓包
-                          </span>
-                        ) : (
-                          <span className="text-[#667085] hover:text-[#1B4FD8]">点击查看抓包</span>
-                        )}
+                        <span className="px-1.5 py-0.5 rounded bg-[#EFF4FF] text-[#1B4FD8] font-medium">
+                          已同步抓包
+                        </span>
                       </div>
                     </div>
 
-                    <div className="p-4 space-y-4">
+                    <div className="p-3.5 space-y-2.5">
                       {/* User Prompt Block */}
                       <div
-                        className={`bg-[#F8FAFC] border-l-2 rounded-r-md px-3.5 py-3 transition-colors duration-200 ${userAccentBarCls}`}
+                        className={`bg-[#F8FAFC] border-l-2 rounded-r-md px-3.5 py-2 transition-colors duration-200 ${userAccentBarCls}`}
                       >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center justify-between gap-2 mb-1">
                           <span className="text-[12px] font-medium text-[#475467]">员工原始提问</span>
                           {turn.inspect && turn.inspect.hits.length > 0 && (
                             <span className="text-[12px] font-mono text-[#475467] tabular-nums">
@@ -445,15 +518,17 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                             </span>
                           )}
                         </div>
-                        <PromptWithInlineHighlights
-                          text={turn.prompt}
-                          hits={turn.inspect?.hits || []}
-                          mappings={turn.cloaked?.mappings || []}
-                          activeOriginal={isSelected ? activeOriginal : null}
-                          activeIndex={isSelected ? activeMappingIndex : null}
-                          onHoverOriginal={isSelected ? onHoverOriginal : () => {}}
-                          onToggleOriginal={isSelected ? onToggleOriginal : () => {}}
-                        />
+                        <div className={turn.prompt.split('\n').length > 6 ? 'max-h-[168px] overflow-y-auto pr-1' : ''}>
+                          <PromptWithInlineHighlights
+                            text={turn.prompt}
+                            hits={turn.inspect?.hits || []}
+                            mappings={turn.cloaked?.mappings || []}
+                            activeOriginal={isSelected ? activeOriginal : null}
+                            activeIndex={isSelected ? activeMappingIndex : null}
+                            onHoverOriginal={isSelected ? onHoverOriginal : () => {}}
+                            onToggleOriginal={isSelected ? onToggleOriginal : () => {}}
+                          />
+                        </div>
                       </div>
 
                       {isShadowBypass && turn.inspect && (
@@ -612,7 +687,8 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                                           title={
                                             turn.doneInfo.restore_verification.verified
                                               ? `已核验 ${turn.doneInfo.restore_verification.checked_anchors} 个会话锚点，输出正文 0 残留密值`
-                                              : `检测到未还原残留：${turn.doneInfo.restore_verification.residual_tokens.join(', ')}`
+                                              : turn.doneInfo.restore_verification.warning ||
+                                                `检测到未还原残留：${turn.doneInfo.restore_verification.residual_tokens.join(', ')}`
                                           }
                                         >
                                           {turn.doneInfo.restore_verification.verified ? (
@@ -625,7 +701,14 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                                               <AlertTriangle className="w-3 h-3 shrink-0" />
                                               <span>
                                                 残留未还原（
-                                                {turn.doneInfo.restore_verification.residual_tokens
+                                                {(
+                                                  turn.doneInfo.restore_verification
+                                                    .unrestored_symbolic_slots?.length
+                                                    ? turn.doneInfo.restore_verification
+                                                        .unrestored_symbolic_slots
+                                                    : turn.doneInfo.restore_verification
+                                                        .residual_tokens
+                                                )
                                                   .slice(0, 2)
                                                   .join(', ')}
                                                 ）
@@ -661,6 +744,8 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                         )}
                       </div>
                     </div>
+                    </>
+                    )}
                   </article>
                 )
               })}
@@ -670,7 +755,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       </div>
 
       {/* Bottom Pinned Multi-Turn Composer */}
-      <div className="border-t border-[#E4E7EC] bg-white px-4 lg:pl-5 lg:pr-[86px] xl:pl-8 xl:pr-[96px] py-3 shrink-0">
+      <div className="border-t border-[#E4E7EC] bg-white px-4 lg:pl-5 lg:pr-[86px] xl:pl-8 xl:pr-[96px] py-2 shrink-0">
         <div className="max-w-[760px]">
           <div className="border border-[#D0D5DD] focus-within:border-[#1B4FD8] rounded-lg bg-white transition-colors">
             <textarea

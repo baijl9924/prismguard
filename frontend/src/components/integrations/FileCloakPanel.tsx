@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, Download, FileText, ImageOff, Lock, Presentation, Upload } from 'lucide-react'
+import { AlertCircle, Download, FileSpreadsheet, FileText, ImageOff, Lock, Presentation, ShieldCheck, Upload } from 'lucide-react'
 import {
   cloakFile,
   cloakFileInline,
@@ -24,6 +24,39 @@ const SAMPLE_SECRET_TXT = `TOPCon 5.0 中试线核心工艺卡（绝密）：
 2. 隧穿氧化层厚度：1.35nm
 3. 三溴化硼流量：260 sccm
 4. 生产库连接串：postgres://admin:P9xK2mQ7zR4wL8nB@10.24.8.12:5432/prod_erp`
+
+const OFFICE_FORMAT_MATRIX = [
+  {
+    ext: '.xlsx',
+    title: '行式 P&L + 公式白名单',
+    detail: '识别行式财报与安全公式字面量，清洗 app.xml / 批注 / 跨表引用，护图表坐标轴。',
+    badge: 'OOXML 净洗',
+  },
+  {
+    ext: '.docx',
+    title: '<w:delText> 修订 + 零毁排版',
+    detail: '扫描修订删痕、批注与嵌套文本框，原位替换 XML 文本节点，零破坏原排版。',
+    badge: '原位保形',
+  },
+  {
+    ext: '.pptx',
+    title: '备注 + 母版全量扫描',
+    detail: '同步脱敏正文、演讲者备注、slideMasters 母版与批注作者，保留版式完整。',
+    badge: '母版防漏',
+  },
+  {
+    ext: '.pdf',
+    title: '/Annots + /AcroForm + 扫描拦截',
+    detail: '解析 TJ 字距、注释、表单与 XMP 元数据；加密混淆及混合扫描件 Fail-Closed 拦截。',
+    badge: 'Fail-Closed',
+  },
+  {
+    ext: '.csv / .json / .txt / .md',
+    title: '整表同会话 4 位保形 + Prϵϵmpt FPE',
+    detail: '跨单元格一致保形缩放与格式保持加密，本地凭证可逆还原；命中工艺/高熵密钥立即 403 阻断。',
+    badge: '4 格式通用',
+  },
+] as const
 
 export function FileCloakPanel() {
   const [docLoading, setDocLoading] = useState(false)
@@ -418,8 +451,8 @@ export function FileCloakPanel() {
                       <span className="font-mono">{docResult.file_format?.toUpperCase()}</span>
                     </div>
                     {docResult.file_format === 'csv' && docResult.preview_original ? (
-                      <div className="overflow-x-auto max-h-[220px] bg-white">
-                        <table className="w-full min-w-max text-left text-[12px] border-collapse">
+                      <div className="overflow-x-auto max-h-[200px] bg-white">
+                        <table className="w-full text-left text-[12px] border-collapse">
                           <tbody>
                             {parseCsvRows(docResult.preview_original, 6).map((cells, rIdx) => (
                               <tr
@@ -431,7 +464,14 @@ export function FileCloakPanel() {
                                 }
                               >
                                 {cells.map((cell, cIdx) => (
-                                  <td key={cIdx} className="py-1.5 px-2.5 font-mono whitespace-nowrap">
+                                  <td
+                                    key={cIdx}
+                                    className={`py-2 px-2.5 font-mono leading-snug ${
+                                      cIdx === cells.length - 1
+                                        ? 'whitespace-normal break-words min-w-[150px]'
+                                        : 'whitespace-nowrap'
+                                    }`}
+                                  >
                                     {cell}
                                   </td>
                                 ))}
@@ -441,20 +481,20 @@ export function FileCloakPanel() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="p-2.5 text-[12px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[210px] overflow-auto">
+                      <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[190px] overflow-auto">
                         {docResult.preview_original}
                       </pre>
                     )}
                   </div>
 
                   <div className="border border-[#BFDBFE] rounded-[5px] overflow-hidden flex flex-col">
-                    <div className="h-7 px-2.5 bg-[#EFF4FF] border-b border-[#BFDBFE] flex items-center justify-between text-[12px] text-[#1B4FD8]">
+                    <div className="h-7 px-3 bg-[#EFF4FF] border-b border-[#BFDBFE] flex items-center justify-between text-[12px] text-[#1B4FD8]">
                       <span>可外发脱敏副本（全表同会话一致）</span>
                       <span className="font-mono">{docResult.cloak_ms ?? 0} ms</span>
                     </div>
                     {docResult.file_format === 'csv' && docResult.preview_cloaked ? (
-                      <div className="overflow-x-auto max-h-[220px] bg-white">
-                        <table className="w-full min-w-max text-left text-[12px] border-collapse">
+                      <div className="overflow-x-auto max-h-[200px] bg-white">
+                        <table className="w-full text-left text-[12px] border-collapse">
                           <tbody>
                             {parseCsvRows(docResult.preview_cloaked, 6).map((cells, rIdx) => (
                               <tr
@@ -466,7 +506,14 @@ export function FileCloakPanel() {
                                 }
                               >
                                 {cells.map((cell, cIdx) => (
-                                  <td key={cIdx} className="py-1.5 px-2.5 font-mono whitespace-nowrap">
+                                  <td
+                                    key={cIdx}
+                                    className={`py-2 px-2.5 font-mono leading-snug ${
+                                      cIdx === cells.length - 1
+                                        ? 'whitespace-normal break-words min-w-[150px]'
+                                        : 'whitespace-nowrap'
+                                    }`}
+                                  >
                                     {cell}
                                   </td>
                                 ))}
@@ -476,7 +523,7 @@ export function FileCloakPanel() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="p-2.5 text-[12px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[210px] overflow-auto">
+                      <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[190px] overflow-auto">
                         {docResult.preview_cloaked}
                       </pre>
                     )}
@@ -486,11 +533,11 @@ export function FileCloakPanel() {
 
               {docRestoredText && (
                 <div className="border border-[#A7F3D0] rounded-[5px] overflow-hidden">
-                  <div className="h-7 px-2.5 bg-[#ECFDF5] border-b border-[#A7F3D0] text-[12px] font-medium text-[#0F766E] flex items-center justify-between">
+                  <div className="h-7 px-3 bg-[#ECFDF5] border-b border-[#A7F3D0] text-[12px] font-medium text-[#0F766E] flex items-center justify-between">
                     <span>本地受信任凭证还原校验结果（与原始真值一致）</span>
                     <span className="font-mono">session: {docResult.session_id}</span>
                   </div>
-                  <pre className="p-2.5 text-[12px] font-mono leading-5 text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[160px] overflow-auto">
+                  <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[160px] overflow-auto">
                     {docRestoredText}
                   </pre>
                 </div>
@@ -499,6 +546,48 @@ export function FileCloakPanel() {
           )}
         </div>
       )}
+
+      {/* Compact 8-Format Office & PDF Deep DLP Coverage Matrix (balances right column density) */}
+      <div
+        data-testid="file-cloak-format-matrix"
+        className="mt-auto border border-[#E4E7EC] rounded-[6px] bg-[#FAFBFD] overflow-hidden shrink-0"
+      >
+        <div className="px-3.5 py-2 bg-[#F6F8FA] border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+            <span>8 格式办公文档深度防泄密覆盖矩阵</span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0F766E]">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>隐匿元数据清洗 · 同会话可逆</span>
+          </span>
+        </div>
+        <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 gap-2">
+          {OFFICE_FORMAT_MATRIX.map((row, idx) => (
+            <div
+              key={row.ext}
+              className={`p-2 rounded-[5px] bg-white border border-[#E4E7EC] space-y-1 ${
+                idx === OFFICE_FORMAT_MATRIX.length - 1 ? 'md:col-span-2' : ''
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[11.5px] font-semibold text-[#1B4FD8] shrink-0">
+                    {row.ext}
+                  </span>
+                  <span className="text-[12px] font-semibold text-[#111827] truncate" title={row.title}>
+                    {row.title}
+                  </span>
+                </div>
+                <span className="px-1.5 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-medium text-[#0F766E] shrink-0">
+                  {row.badge}
+                </span>
+              </div>
+              <p className="text-[11.5px] text-[#475467] leading-snug">{row.detail}</p>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
