@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import re
 import threading
 import time
@@ -228,7 +229,10 @@ def _has_corp_espionage_signal(
     return False
 
 
-_DETECT_PARALLEL_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="pg_par")
+_DETECT_PARALLEL_POOL = ThreadPoolExecutor(
+    max_workers=min(16, max(8, os.cpu_count() or 8)),
+    thread_name_prefix="pg_par",
+)
 
 # General Chinese encyclopedia / listed-company biography structural markers (ZERO entity-name hardcoding!)
 _ENCYC_MARKER_RES: tuple[re.Pattern[str], ...] = (
@@ -413,7 +417,9 @@ class PolicyDecisionEngine:
     ) -> None:
         self.l1 = l1
         self.l2 = l2
-        self.oss_ner = oss_ner or OpenSourceNEREngine()
+        self.oss_ner = oss_ner or OpenSourceNEREngine(eager_warmup=True)
+        if os.environ.get("PRISM_EAGER_EN_NER", "1").strip() != "0":
+            self.oss_ner.warmup_en_ner()
         self.arbiter = arbiter or MonotonicSkeletonArbiter(default_settings)
         self._inspect_cache: OrderedDict[tuple[Any, ...], tuple[InspectResult, L1ScanOutput]] = OrderedDict()
         self._cache_lock = threading.Lock()
@@ -731,11 +737,11 @@ class PolicyDecisionEngine:
             or l1_out.pii_hits
             or l1_out.finance_trigger_hits
         )
-        sla_budget_ms = max(0.0, 82.0 - l1_out.elapsed_ms)
+        sla_budget_ms = max(0.0, 44.0 - l1_out.elapsed_ms)
         t_par = time.perf_counter()
         if (
             policy.l2_enabled
-            and len(text) >= 100
+            and len(text) >= 40
             and self.oss_ner.should_run_en_ner(text, policy.oss_ner_backend)
         ):
             fut_oss = _DETECT_PARALLEL_POOL.submit(

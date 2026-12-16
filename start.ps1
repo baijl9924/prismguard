@@ -57,8 +57,8 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
     }
 }
 
-# 2. Verify core backend dependencies (including pypdf & Pillow added in V3.5)
-& .\.venv\Scripts\python.exe -c "import fastapi, uvicorn, onnxruntime, tokenizers, cryptography, defusedxml, pypdf, PIL" 2>$null
+# 2. Verify core backend dependencies (including pypdf, Pillow & EN NER stack)
+& .\.venv\Scripts\python.exe -c "import fastapi, uvicorn, onnxruntime, tokenizers, cryptography, defusedxml, pypdf, PIL, presidio_analyzer, spacy, en_core_web_sm" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[PrismGuard] Installing/updating missing backend dependencies..." -ForegroundColor Yellow
     if (Get-Command uv -ErrorAction SilentlyContinue) {

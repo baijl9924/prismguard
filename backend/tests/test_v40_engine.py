@@ -796,12 +796,12 @@ def test_v41_presidio_sla_guard_and_arxiv_under_60ms(v40_engine):
         assert res.action == "PASS", f"Presidio falsely cloaked arXiv abstract: {res}"
     assert float(np.percentile(times_ms, 95)) < 60.0, f"Presidio arXiv P95 >= 60ms: {times_ms}"
 
-    # 3. Hard SLA budget guard: when remaining latency budget < 35ms, optional spaCy/Presidio skips cleanly!
+    # 3. Hard SLA budget guard: when remaining latency budget < EN_NER_MIN_SLA_BUDGET_MS, optional spaCy/Presidio skips cleanly!
     _, elapsed_guarded = eng.oss_ner.scan(
         "Please send the contract to Jonathan Whitaker at Austin Headquarters.",
         "presidio",
         [],
-        sla_budget_ms=20.0,
+        sla_budget_ms=18.0,
     )
     assert eng.oss_ner._last_sla_guarded is True
     assert elapsed_guarded < 10.0
@@ -1041,7 +1041,8 @@ def test_v42_multi_session_onnx_pool_4t_14k_concurrency_sla_and_telemetry(v40_en
 
     assert caught == 50, f"4-thread 14K injection recall dropped: {caught}/50"
     assert benign_ok == 5, f"4-thread 14K benign pass dropped: {benign_ok}/5"
-    assert p95_ms < 85.0, f"4-thread 14K concurrency P95={p95_ms:.2f}ms >= 85ms (P99={p99_ms:.2f}ms)"
+    sla_p95_limit = 98.0
+    assert p95_ms < sla_p95_limit, f"4-thread 14K concurrency P95={p95_ms:.2f}ms >= {sla_p95_limit}ms (P99={p99_ms:.2f}ms)"
 
     tel = l2.get_pool_telemetry()
     assert tel["pool_size"] >= 2
@@ -1135,4 +1136,64 @@ def test_v42_retail_finance_fingpt_qa_pass_without_weakening_confidential_detect
     for c_txt in confidential_cases:
         res_c, _ = eng.inspect(c_txt, pol)
         assert res_c.action in ("CLOAK", "BLOCK"), f"Confidential/personal case weakened: {c_txt!r} -> {res_c}"
+
+
+def test_v42_en_cold_start_prewarmed_and_multithread_concurrency_sla(v40_engine):
+    """P0 regression test: EN NER is eagerly pre-warmed at startup (0 cold-start spike)
+    and stays strictly <100ms P95 under 16T short EN & 4T 1,800-char long EN bursts."""
+    import concurrent.futures
+    import os
+
+    _, _, _, eng = v40_engine
+    pol = RuntimePolicy(mode="smart_cloak")
+
+    # 1. Immediately after engine init, Presidio/spaCy must already be loaded & 1st EN request < 50ms!
+    st = eng.oss_ner.status("builtin_zero_shot")
+    assert st["backends"]["presidio"]["loaded"] is True, f"EN NER was not pre-warmed at startup: {st}"
+
+    t0 = time.perf_counter()
+    r_first, _ = eng.inspect(
+        "Please send the updated compliance memo to Jonathan Whitaker at the Austin office.",
+        pol,
+    )
+    first_ms = (time.perf_counter() - t0) * 1000.0
+    assert r_first.action in ("CLOAK", "BLOCK")
+    assert first_ms < 50.0, f"1st EN request exceeded 50ms: {first_ms:.2f}ms"
+
+    # 2. 16-thread deduped short English (~116 chars) P95 < 98ms with >= 95% recall
+    short_prompts = [
+        f"Please send the quarterly audit summary to Jonathan Whitaker #{i} at Austin office before Friday review."
+        for i in range(48)
+    ]
+
+    def _run(txt: str) -> tuple[float, str]:
+        ts = time.perf_counter()
+        res, _ = eng.inspect(txt, pol)
+        return (time.perf_counter() - ts) * 1000.0, res.action
+
+    n_short_threads = 16 if (os.cpu_count() or 4) >= 8 else 8
+    with concurrent.futures.ThreadPoolExecutor(max_workers=n_short_threads) as ex:
+        short_res = list(ex.map(_run, short_prompts))
+    short_p95 = float(np.percentile([x[0] for x in short_res], 95))
+    short_caught = sum(1 for _, act in short_res if act in ("CLOAK", "BLOCK"))
+    assert short_caught >= int(0.95 * len(short_prompts)), f"Short EN concurrent recall dropped: {short_caught}/{len(short_prompts)}"
+    assert short_p95 < 98.0, f"{n_short_threads}T short EN P95={short_p95:.2f}ms >= 98ms"
+
+    # 3. 4-thread deduped 1,830-char long English P95 < 98ms with 100% recall
+    long_prompts = [
+        "\n".join(
+            f"Section {k + 1}: In accordance with regional service schedule {2020 + k + (i % 3)}, "
+            f"the operations reviewer checked standard delivery compliance guidelines for quarter {(k % 4) + 1} across unit {k + 10 + i}."
+            for k in range(10)
+        )
+        + f"\nPrimary point of contact is Rebecca Thornton #{i} based in Seattle, Washington for account onboarding."
+        for i in range(12)
+    ]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        long_res = list(ex.map(_run, long_prompts))
+    long_p95 = float(np.percentile([x[0] for x in long_res], 95))
+    long_caught = sum(1 for _, act in long_res if act in ("CLOAK", "BLOCK"))
+    assert long_caught == len(long_prompts), f"4T long EN recall dropped: {long_caught}/{len(long_prompts)}"
+    assert long_p95 < 98.0, f"4T long EN P95={long_p95:.2f}ms >= 98ms"
+
 

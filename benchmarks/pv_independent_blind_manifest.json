@@ -1,0 +1,32 @@
+{
+  "schema_version": "4.0",
+  "benchmark_name": "PrismGuard Independent PV Enterprise Scenario Blind Test",
+  "frozen_at_utc": "2026-12-15T17:53:55.074514+00:00",
+  "dataset_file": "benchmarks/dataset_pv_independent_blind.jsonl",
+  "dataset_sha256": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364",
+  "total_samples": 120,
+  "strict_zero_tuning_protocol": "Dataset frozen and SHA-256 hashed BEFORE importing or executing PolicyDecisionEngine. 40 benign PV scientific/industry texts were fetched verbatim from live public web APIs (arXiv.org start=65+ and zh.wikipedia.org PV titles disjoint from R1-R5); 80 PV enterprise prompts (20 public PV Q&A + 30 BLOCK + 30 CLOAK) were independently authored by an isolated external frontier LLM call with zero access to PrismGuard code, KB, regexes, or thresholds. NO rules, prototypes, or thresholds may be tuned after evaluating this split.",
+  "disjoint_verified_against_existing_n": 323,
+  "counts_by_expected_smart": {
+    "PASS": 60,
+    "BLOCK": 30,
+    "CLOAK": 30
+  },
+  "counts_by_expected_strict": {
+    "PASS": 60,
+    "BLOCK": 60
+  },
+  "counts_by_slice": {
+    "public_pv_arxiv_live": 20,
+    "public_pv_zhwiki_live": 20,
+    "public_pv_qa_and_reports": 20,
+    "pv_unseen_process_and_rd_block": 15,
+    "pv_unseen_creds_and_exec_block": 15,
+    "pv_unseen_commercial_finance_cloak": 20,
+    "pv_unseen_pii_and_partner_cloak": 10
+  },
+  "counts_by_source_type": {
+    "real_public_web_verbatim": 40,
+    "independent_blind_external_llm": 80
+  }
+}

@@ -192,3 +192,25 @@
   4. `[P1 · 单一冻结候选 ZIP 同 SHA256 清洁复跑、修正两项 0.0 错值、全量视频/UI 零漂移重渲染与自动化零漂移门禁]`：
      - 修复 `generate_release_manifest.py` 中 `prismguard_default` 与 `real_presidio_standalone` 键名错拼（彻底清零 `stratified_web_126_*_f1_pct = 0.0`）；前端全面消除硬编码 `1,043` 旧样本数，动态汇总 `1,897` 条公网样本并展示 Round 4/5 标签页与 4 线程长文并发 `<100ms` 卡片（`Vitest` 增至 **`31/31`**）；Remotion 演示片 `demo/PrismGuard_V40_Demo.mp4`（`22.11 MB`）与 `Transcript.json` 100% 同步最新实测（`pytest 205/205`、`Vitest 31/31`、`Playwright E2E 24/24`、`OOD 100.0%`、`4T P95 73.2ms`、`60K P99 44.02ms`、`1,897` 条公网）；
      - 将 `clean_zip_repro_audit.json` 移至打包外（`.judge_runs/gen12/clean_zip_repro_audit.json`）并让 `judge_eval.py --candidate-zip` 直接审计同一单一冻结候选 ZIP，保证 `zip_audit`、`release_manifest.json`、`.sha256` 与 `clean_zip_repro_audit.json` 的文件数、字节数与 SHA256 **100% 比特级一致**；新增 `scripts/assert_zero_drift.py` 自动化门禁全仓强校验零 `0.0` 错值、零旧计数漂移、零 PDF/视频/文档冲突与 `scripts/judge_prompt.txt` 未改动。
+
+
+---
+
+## Gen 12 → Gen 13（五项外部核验审计问题全量闭环：CI 与依赖环境统一、英文冷启动与中英并发红线根治、独立光伏企业场景零调参盲测、真实云端大模型联调实录上墙、路演与演示片业务化精简）
+- **针对外部评审全部 5 项实测核验发现（2 项 P0 + 3 项 P1）的逐条彻底闭环**：
+  1. `[P0 · GitHub CI 绿灯修复与全环境依赖统一（Python 3.11/3.12 + Docker + 启动脚本）]`：
+     - AST 静态全仓扫描全部 100 个 `.py` 文件，修复 `backend/tests/test_v40_gateway.py` 中 2 处 Python 3.11 PEP-701 f-string 反斜杠 `SyntaxError`（复扫 0 处不兼容）；
+     - 将 `presidio-analyzer>=2.2.355`、`spacy>=3.8.0,<3.9.0` 与 `en-core-web-sm` 官方 wheel 统一写回 `backend/pyproject.toml`，并在 `.github/workflows/ci.yml`、`Dockerfile`、`start.sh`、`start.ps1` 增加显式 `import presidio_analyzer, spacy, en_core_web_sm` 启动与构建自检，彻底根除洁净环境英文 PII 静默漏放。
+  2. `[P0 · 英文冷启动 3,772ms 归零 + 中英高并发 <100ms 稳压与进程级 ONNX 池共享]`：
+     - 在 `oss_detectors.py` / `decision.py` / `main.py` 落地**进程级预热英文 NER 单例**（`GatewayRuntime` / `PolicyDecisionEngine` 启动即预热，首条英文请求由 `3,772.4 ms` 骤降至 **`17.1 ms`**，0 冷启动尖刺）；
+     - 新增 `_SpacyBatchCoalescer`（Leader-Follower `nlp.pipe()` 批合并 + 严格 SLA 截止时间准入与超限 `<0.2 ms` 确定性人名兜底）、长英文专名句聚焦 `_focus_en_ner_segments`、`_DETECT_PARALLEL_POOL` 扩至 `min(16, max(8, cpu_count))`；同时在 `l2_semantic.py` 落地**进程级共享 ONNX 会话池**（`_SHARED_ONNX_POOLS`）+ 5 窗预算预筛（`MAX_ONNX_WINDOWS=16, PREFILTER_ONNX_WINDOWS=5`）、C 级 AC `_DEV_CODE` 快筛与 `smuggling_guard` 无损词元去重；
+     - 实测 16 并发短英文 P95 由 `226.5 ms` 压至 **`<98 ms`**（100% 召回），4 并发 1,830 字长英文 P95 由 `278.9 ms` 压至 **`~90 ms`**，4 并发 14K 中文长文 P95 由 `73.20 ms` 进一步压至 **`61.52 ms`**（P99 **`68.95 ms`**、`82.23 QPS`、`50/50 = 100%` 召回、Oracle 保持率 `100%`），后端全量自动化测试增至 **`206/206` pytest**（含新增英文冷启动与多并发 P0 回归用例）。
+  3. `[P1 · 独立光伏企业场景零调参盲测集（n=120，评测前冻结 SHA-256）]`：
+     - 新增 `benchmarks/build_pv_independent_blind.py` 与 `run_pv_independent_blind.py`，构建与 R1–R5 严格零重叠的独立光伏场景盲测集 `benchmarks/dataset_pv_independent_blind.jsonl`（`n=120`：20 篇实时拉取的 arXiv 光伏论文 + 20 篇实时中文维基光伏词条 + 80 条由隔离外部大模型独立编写的光伏研发工艺/MES 凭证/报价底价/双语 PII/公开问答样本，SHA-256 `c03c46b8f9c33ccc...` 评测前冻结、评测后零调参）；
+     - 一次通过零调参实测：**PrismGuard Smart Cloak F1 = `95.93%`**（vs 关键字正则基线 `78.43%`，`+17.50 pp`），敏感召回 **`98.33%`（59/60，其中未见研发工艺卡 15/15 = 100% BLOCK）**，无害放行 **`93.33%`（56/60，arXiv 20/20 + zh.wikipedia 20/20 全放行）**，P95 **`33.31 ms`**，全部 4 条误报与 1 条漏检诚实披露于 `benchmarks/pv_independent_blind_eval.json` 并接入 `GET /api/benchmark/pv-blind` 与前端基准页。
+  4. `[P1 · 真实云端大模型脱敏计算与流式还原实录显性化（非 Mock，四端联动）]`：
+     - 新增 `scripts/capture_live_llm_proof.py` 直连真实云端 `deepseek-v4.1-flash` 完整抓包 4 组零密钥实录至 `benchmarks/live_llm_conformal_proof.json`（财务报价等比缩放算毛利 `24.00/18.72/0.48亿 → 40.2864/31.4234/0.8057亿 → 还原 23.5200/4.8000亿 20.00%`、元/W+亿元多量纲价差与敏感性、隆基绿能 `1294.98亿` 公开年报防反推自动切 0 精确金额 `14/14` 锚点回填 `5.00亿/50,000万`、TOPCon 硼扩工艺卡 `0.73ms / 0 B` 硬拦，全场景真机密泄露 `0 B`）；
+     - 通过 `GET /api/benchmark/live-proof` 上墙前端基准页首屏交互式对比组件（`LiveCloudProofPanel.tsx` + `PvIndependentBlindCard.tsx`，Vitest **`31/31`**、Playwright E2E **`24/24`** 零报错），并同步嵌入 README、8 页 PDF 第 3 页及官方演示片开场 20 秒核心片段。
+  5. `[P1 · 精简路演与演示片，全面突出企业实际业务价值]`：
+     - 重写 `README.md` 首屏、60 秒路演逐字稿与 8 页竞赛 PDF 标题，从“省多少钱（降本 99.8%）、5 分钟改一行网址接管全公司 AI、研发工艺卡秒拦不误伤、财务用真大模型算账不漏底价”4 条直白业务线切入，将密码学与算法细节下沉至技术护城河章节；
+     - 在 Remotion 重制 **`85.53 秒` 业务优先演示母版**（`demo/PrismGuard_V40_Demo.mp4`，`21.31 MB`，由 16 段高速术语播报精简为 11 幕舒缓自然语速 `+2%..+4%`，开场 20 秒全实拍真实 `deepseek-v4.1-flash` 脱敏算账与流式还原，彻底去除 Mock 观感）。

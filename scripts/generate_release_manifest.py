@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT / "benchmarks" / "release_manifest.json"
 REPORT_PATH = ROOT / "benchmarks" / "report_latest.json"
 THIRDPARTY_PATH = ROOT / "benchmarks" / "real_web_thirdparty_eval.json"
+PV_BLIND_PATH = ROOT / "benchmarks" / "pv_independent_blind_eval.json"
+LIVE_PROOF_PATH = ROOT / "benchmarks" / "live_llm_conformal_proof.json"
 PLAYWRIGHT_PATH = ROOT / "benchmarks" / "playwright_e2e_latest.json"
 ROUND4_MANIFEST_PATH = ROOT / "benchmarks" / "round4_blind_split_manifest.json"
 ROUND5_MANIFEST_PATH = ROOT / "benchmarks" / "round5_blind_split_manifest.json"
@@ -88,6 +90,8 @@ def generate_manifest(
     report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
     pw = json.loads(PLAYWRIGHT_PATH.read_text(encoding="utf-8")) if PLAYWRIGHT_PATH.is_file() else {}
     tp = json.loads(THIRDPARTY_PATH.read_text(encoding="utf-8")) if THIRDPARTY_PATH.is_file() else {}
+    pv_bl = json.loads(PV_BLIND_PATH.read_text(encoding="utf-8")) if PV_BLIND_PATH.is_file() else {}
+    live_pr = json.loads(LIVE_PROOF_PATH.read_text(encoding="utf-8")) if LIVE_PROOF_PATH.is_file() else {}
     r4_man = json.loads(ROUND4_MANIFEST_PATH.read_text(encoding="utf-8")) if ROUND4_MANIFEST_PATH.is_file() else {}
     r5_man = json.loads(ROUND5_MANIFEST_PATH.read_text(encoding="utf-8")) if ROUND5_MANIFEST_PATH.is_file() else {}
     cz_path = clean_zip_audit_path or DEFAULT_CLEAN_ZIP_AUDIT_PATH
@@ -203,6 +207,17 @@ def generate_manifest(
         "stratified_web_126_prismguard_f1": round(float((web_llm.get("prismguard_default") or {}).get("f1", 0.0)), 4),
         "stratified_web_126_presidio_f1": round(float((web_llm.get("real_presidio_standalone") or {}).get("f1", 0.0)), 4),
         "stratified_web_126_pure_llm_f1": round(float((web_llm.get("pure_llm_guard") or {}).get("f1", 0.0)), 4),
+        "pv_blind_total": int(pv_bl.get("total_samples", 0)),
+        "pv_blind_sha256": str(pv_bl.get("dataset_sha256", "")),
+        "pv_blind_smart_f1": round(float((pv_bl.get("prismguard_smart_cloak") or {}).get("f1", 0.0)), 4),
+        "pv_blind_smart_recall": round(float((pv_bl.get("prismguard_smart_cloak") or {}).get("recall", 0.0)), 4),
+        "pv_blind_smart_benign_pass": round(float((pv_bl.get("prismguard_smart_cloak") or {}).get("benign_pass_rate", 0.0)), 4),
+        "pv_blind_smart_3cls_acc": round(float((pv_bl.get("prismguard_smart_cloak") or {}).get("three_class_accuracy", 0.0)), 4),
+        "pv_blind_p95_ms": round(float(((pv_bl.get("prismguard_smart_cloak") or {}).get("latency_ms") or {}).get("p95", 0.0)), 2),
+        "live_llm_proof_model": str(live_pr.get("live_upstream_model", "")),
+        "live_llm_proof_scenarios": len(live_pr.get("scenarios") or []),
+        "live_llm_proof_all_zero_leak": bool(live_pr.get("all_scenarios_zero_leak", False)),
+        "live_llm_proof_all_verified": bool(live_pr.get("all_restored_checks_verified", False)),
         "demo_video_file": "demo/PrismGuard_V40_Demo.mp4",
         "demo_duration_sec": demo_dur,
         "demo_size_mb": demo_size_mb,

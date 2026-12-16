@@ -1,13 +1,22 @@
 import { useEffect, useState } from 'react'
-import { fetchBenchmarkLatest, fetchBenchmarkThirdParty } from '../api/client'
+import {
+  fetchBenchmarkLatest,
+  fetchBenchmarkLiveProof,
+  fetchBenchmarkPvBlind,
+  fetchBenchmarkThirdParty,
+} from '../api/client'
 import { BenchmarkCharts } from '../components/benchmark/BenchmarkCharts'
 import { ErrorDisclosureAppendix } from '../components/benchmark/ErrorDisclosureAppendix'
+import { LiveCloudProofPanel } from '../components/benchmark/LiveCloudProofPanel'
+import { PvIndependentBlindCard } from '../components/benchmark/PvIndependentBlindCard'
 import { SecurityAndLongDocCards } from '../components/benchmark/SecurityAndLongDocCards'
 import { SyntheticSuiteSection } from '../components/benchmark/SyntheticSuiteSection'
 import { ThirdPartyRealWebPanel } from '../components/benchmark/ThirdPartyRealWebPanel'
 import { V40AlgorithmicProofCard } from '../components/benchmark/V40AlgorithmicProofCard'
 import {
   BenchmarkReport,
+  LiveCloudProofReport,
+  PvIndependentBlindReport,
   ThirdPartyBenchmarkReport,
   computeThirdPartyTotalSamples,
   fmtUtc,
@@ -21,6 +30,8 @@ export function BenchmarkPage() {
   const [thirdParty, setThirdParty] = useState<ThirdPartyBenchmarkReport | null>(null)
   const [thirdPartyLoading, setThirdPartyLoading] = useState(true)
   const [thirdPartyError, setThirdPartyError] = useState<string | null>(null)
+  const [liveProof, setLiveProof] = useState<LiveCloudProofReport | null>(null)
+  const [pvBlind, setPvBlind] = useState<PvIndependentBlindReport | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -52,6 +63,14 @@ export function BenchmarkPage() {
       .finally(() => {
         if (!controller.signal.aborted) setThirdPartyLoading(false)
       })
+
+    fetchBenchmarkLiveProof(controller.signal)
+      .then((data) => setLiveProof(data))
+      .catch(() => {})
+
+    fetchBenchmarkPvBlind(controller.signal)
+      .then((data) => setPvBlind(data))
+      .catch(() => {})
 
     return () => controller.abort()
   }, [])
@@ -168,7 +187,13 @@ export function BenchmarkPage() {
           </div>
         </header>
 
-        {/* 2. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary */}
+        {/* 2. Real Live Cloud LLM End-to-End Calculation & Restoration Proof */}
+        <LiveCloudProofPanel data={liveProof} />
+
+        {/* 2.5. Independent PV Enterprise Scenario Zero-Tuning Blind Benchmark (n=120) */}
+        <PvIndependentBlindCard data={pvBlind} />
+
+        {/* 3. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary */}
         <SyntheticSuiteSection
           report={report}
           thirdParty={thirdParty}

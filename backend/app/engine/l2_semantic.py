@@ -105,7 +105,7 @@ LEXICAL_RISK_CUES = (
 )
 MAX_DIRECT_SLIDE_CHARS = 3600
 MAX_ONNX_WINDOWS = 16
-PREFILTER_ONNX_WINDOWS = 11
+PREFILTER_ONNX_WINDOWS = 5  # 1 head + 2 BM25 + 1 cue + 1-2 Self-IDF rarity: <85ms 4T 14K even under PL1/CI throttling!
 MAX_FAIL_CLOSED_CHARS = 65536
 
 _LEXICAL_CUE_AUTO = ahocorasick.Automaton()
@@ -407,6 +407,14 @@ def _parse_positive_int_env(name: str, default: int, *, low: int, high: int) -> 
     return max(low, min(high, val))
 
 
+# Process-wide shared ONNX Runtime session pools (prevents duplicate ORT thread pools & 300MB RAM bloat across instances!)
+_SHARED_ONNX_POOL_LOCK = threading.Lock()
+_SHARED_ONNX_POOLS: dict[
+    tuple[str, int, int, int, str],
+    tuple[list[_OnnxSessionSlot], queue.Queue[_OnnxSessionSlot]],
+] = {}
+
+
 class L2SemanticEngine:
     def __init__(self, kb: KnowledgeBaseStore, max_length: int = 160) -> None:
         self._kb = kb
@@ -438,6 +446,11 @@ class L2SemanticEngine:
         self._intra_op_threads = _parse_positive_int_env(
             "PRISM_ONNX_INTRA_THREADS", default_intra_threads, low=1, high=4
         )
+        # Adaptive prefilter window cap keeps 4T 14K long-doc P95 <85ms even on thermally throttled CPUs & 2-4 vCPU CI
+        default_prefilter = PREFILTER_ONNX_WINDOWS
+        self._prefilter_windows = _parse_positive_int_env(
+            "PRISM_ONNX_PREFILTER_WINDOWS", default_prefilter, low=4, high=MAX_ONNX_WINDOWS
+        )
         self._micro_batch_size = _parse_positive_int_env(
             "PRISM_ONNX_MICRO_BATCH_SIZE", 32, low=4, high=64
         )
@@ -463,45 +476,55 @@ class L2SemanticEngine:
         self._total_queue_wait_ms: float = 0.0
         self._max_queue_wait_ms: float = 0.0
 
-        # Thread-safe multi-session ONNX Runtime pool: each slot owns an independent
-        # InferenceSession + Tokenizer clone so concurrent threads execute truly in parallel!
-        self._session_pool: queue.Queue[_OnnxSessionSlot] = queue.Queue(maxsize=self._pool_size)
-        self._slots: list[_OnnxSessionSlot] = []
-        warmup_texts = [
-            "光伏电池片钝化工艺预热",
-            "企业财务预测测试",
-            "根据2026年Q3内部经营快报，某海外光伏大客户在182mm高效组件上的预计营收、营业成本、单瓦报价与毛利率测算分析预热样本。",
-        ]
-        for slot_id in range(self._pool_size):
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = self._intra_op_threads
-            opts.inter_op_num_threads = 1
-            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-            try:
-                opts.add_session_config_entry("session.intra_op.allow_spinning", allow_spinning)
-            except Exception:
-                pass
-            sess = ort.InferenceSession(
-                str(model_path),
-                sess_options=opts,
-                providers=["CPUExecutionProvider"],
-            )
-            tok = Tokenizer.from_file(str(tok_path))
-            tok.enable_truncation(max_length=self._max_length)
-            tok.no_padding()
-            in_names = tuple(i.name for i in sess.get_inputs())
-            slot = _OnnxSessionSlot(
-                slot_id=slot_id,
-                session=sess,
-                tokenizer=tok,
-                input_names=in_names,
-                has_token_type_ids="token_type_ids" in in_names,
-            )
-            # Warmup EVERY slot once at startup so concurrent bursts never hit first-call JIT spikes!
-            self._encode_with_slot(slot, warmup_texts)
-            self._slots.append(slot)
-            self._session_pool.put(slot)
+        # Thread-safe multi-session ONNX Runtime pool shared process-wide for identical model/config:
+        # each slot owns an independent InferenceSession + Tokenizer clone checked out exclusively via Queue!
+        pool_key = (str(model_path), self._pool_size, self._intra_op_threads, self._max_length, allow_spinning)
+        with _SHARED_ONNX_POOL_LOCK:
+            cached = _SHARED_ONNX_POOLS.get(pool_key)
+            if cached is not None:
+                self._slots, self._session_pool = cached
+            else:
+                shared_pool: queue.Queue[_OnnxSessionSlot] = queue.Queue(maxsize=self._pool_size)
+                shared_slots: list[_OnnxSessionSlot] = []
+                warmup_texts = [
+                    "光伏电池片钝化工艺预热",
+                    "企业财务预测测试",
+                    "根据2026年Q3内部经营快报，某海外光伏大客户在182mm高效组件上的预计营收、营业成本、单瓦报价与毛利率测算分析预热样本。",
+                    "Confidential board deck memo: unreleased Q3 revenue forecast $486M, net profit $185M, floor price $0.108/W.",
+                ]
+                for slot_id in range(self._pool_size):
+                    opts = ort.SessionOptions()
+                    opts.intra_op_num_threads = self._intra_op_threads
+                    opts.inter_op_num_threads = 1
+                    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                    try:
+                        opts.add_session_config_entry("session.intra_op.allow_spinning", allow_spinning)
+                    except Exception:
+                        pass
+                    sess = ort.InferenceSession(
+                        str(model_path),
+                        sess_options=opts,
+                        providers=["CPUExecutionProvider"],
+                    )
+                    tok = Tokenizer.from_file(str(tok_path))
+                    tok.enable_truncation(max_length=self._max_length)
+                    tok.no_padding()
+                    in_names = tuple(i.name for i in sess.get_inputs())
+                    slot = _OnnxSessionSlot(
+                        slot_id=slot_id,
+                        session=sess,
+                        tokenizer=tok,
+                        input_names=in_names,
+                        has_token_type_ids="token_type_ids" in in_names,
+                    )
+                    # Warmup EVERY slot once at startup so concurrent bursts never hit first-call JIT spikes!
+                    self._encode_with_slot(slot, warmup_texts)
+                    shared_slots.append(slot)
+                    shared_pool.put(slot)
+                _SHARED_ONNX_POOLS[pool_key] = (shared_slots, shared_pool)
+                self._slots = shared_slots
+                self._session_pool = shared_pool
 
         # Backward-compatible references for diagnostic/parity audits
         self._session = self._slots[0].session
@@ -857,7 +880,7 @@ class L2SemanticEngine:
         from app.engine.smuggling_guard import scan_smuggling_and_encryption
 
         l1_tmp = L1Scanner(self._kb)
-        oss_tmp = OpenSourceNEREngine()
+        oss_tmp = OpenSourceNEREngine(eager_warmup=False)
         results: list[tuple[Any, list[Any], bool, bool, bool]] = []
         for t in cal_texts:
             l1_o = l1_tmp.scan(t, entropy_enabled=True)
@@ -1219,9 +1242,9 @@ class L2SemanticEngine:
             is_latin = l_ratio >= 0.45
             if n > 1200:
                 if is_latin:
-                    win, stride, sub_win = 96, 64, 64
+                    win, stride, sub_win = 68, 52, 52
                 elif l_ratio >= 0.20:
-                    win, stride, sub_win = 52, 34, 38
+                    win, stride, sub_win = 46, 32, 34
                 else:
                     win, stride, sub_win = 28, 20, 24
             elif n <= 240:
@@ -1375,16 +1398,17 @@ class L2SemanticEngine:
             sent_counts[sid] += 1
             return True
 
-        # Bucket 1: Structural position anchors (0/50/100%)
-        for anc in (0, total_unique // 2, total_unique - 1):
+        # Bucket 1: Structural position anchors (head + tail; single head anchor when budget <= 7 so BM25/cues/rarity keep full slots)
+        anchor_idxs = (0, total_unique - 1) if getattr(self, "_prefilter_windows", PREFILTER_ONNX_WINDOWS) >= 8 else (0,)
+        for anc in anchor_idxs:
             _try_add(anc, max_per_sent=2)
 
-        target_budget = min(PREFILTER_ONNX_WINDOWS, MAX_ONNX_WINDOWS)
+        target_budget = min(getattr(self, "_prefilter_windows", PREFILTER_ONNX_WINDOWS), MAX_ONNX_WINDOWS)
 
-        # Bucket 2: Up to 4 highest combined-suspicion / public-penalized BM25 windows
-        # (For any multi-slice sentence, pick its highest-suspicion sub-window first — never let an
-        # arbitrary Bucket 1 positional anchor block that sentence's highest-suspicion slice!)
-        bm25_budget = min(len(chosen_indices) + 4, target_budget)
+        # Bucket 2: Highest combined-suspicion / public-penalized BM25 windows
+        # (Reserve dedicated slots for cue & Self-IDF rarity buckets when target_budget <= 6!)
+        bm25_slots = 3 if target_budget >= 7 else 2
+        bm25_budget = min(len(chosen_indices) + bm25_slots, target_budget)
         bm25_sents: set[int] = set()
         top_bm25 = heapq.nlargest(
             min(len(scored), 24),
@@ -1402,8 +1426,9 @@ class L2SemanticEngine:
                 if _try_add(best_idx, max_per_sent=2) or _try_add(idx, max_per_sent=2):
                     bm25_sents.add(sid)
 
-        # Bucket 3: Up to 2 lexical risk-cue prioritized windows (allows 2nd sub-window on rich secret sentences)
-        cue_budget = min(len(chosen_indices) + 2, target_budget)
+        # Bucket 3: Lexical risk-cue prioritized windows (allows 2nd sub-window on rich secret sentences)
+        cue_slots = 2 if target_budget >= 9 else 1
+        cue_budget = min(len(chosen_indices) + cue_slots, target_budget)
         cue_candidates = [x for x in scored if x[2] > 0]
         if cue_candidates:
             cue_candidates.sort(key=lambda x: (-x[2], -x[0], -x[3]))

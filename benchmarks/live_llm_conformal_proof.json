@@ -1,0 +1,303 @@
+{
+  "schema_version": "4.0",
+  "captured_at_utc": "2026-12-15T17:55:14.767835+00:00",
+  "live_upstream_model": "deepseek-v4.1-flash",
+  "live_upstream_provider": "OpenAI-Compatible Cloud LLM (Live SSE Capture via PrismGuard Gateway)",
+  "all_scenarios_zero_leak": true,
+  "all_restored_checks_verified": true,
+  "scenarios": [
+    {
+      "scenario_id": "finance_conformal_live_calc",
+      "title": "财务内部报价实时算账（客户名+净营收+毛利+毛利率 · 真实云端大模型）",
+      "business_value": "财务照常把真实客户与营收/成本/返点发给云端大模型算毛利；云端全程只见假名与等比缩放假数，客户端毫秒级无损还原真实客户名与金额。",
+      "action": "CLOAK",
+      "upstream_mode_used": "live",
+      "upstream_model": "deepseek-v4.1-flash",
+      "detect_ms": 28.146,
+      "wall_clock_ms": 11682.34,
+      "egress_bytes": 456,
+      "raw_secrets_leaked_upstream": 0,
+      "numeric_profile": "auto_intent",
+      "scale_factor": 1.6786,
+      "mapping_count": 4,
+      "mappings": [
+        {
+          "kind": "entity",
+          "original": "慕尼黑星耀能源",
+          "cloaked": "瑞湾物流股份",
+          "unit": "",
+          "factor": null,
+          "category": "customer_entity",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "24.00亿元",
+          "cloaked": "40.2864亿元",
+          "unit": "亿元",
+          "factor": 1.6786,
+          "category": "CNY",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "18.72亿元",
+          "cloaked": "31.4234亿元",
+          "unit": "亿元",
+          "factor": 1.6786,
+          "category": "CNY",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "0.48亿元",
+          "cloaked": "0.8057亿元",
+          "unit": "亿元",
+          "factor": 1.6786,
+          "category": "CNY",
+          "tier_label": ""
+        }
+      ],
+      "user_raw_prompt": "请帮我核算一下：我们给欧洲大客户慕尼黑星耀能源的2026年Q3未公开内部报价方案为营收 24.00亿元、直接成本 18.72亿元、渠道暗折返点 0.48亿元。请在回复开头注明该客户名称，并直接列出：1）扣减返点后的净营收（亿元）；2）实际毛利额（净营收减直接成本，亿元）及占原始营收的综合毛利率（%）；3）用两句话给出回款与底价管控建议。",
+      "cloud_wiretap_prompt": "请帮我核算一下：我们给欧洲大客户瑞湾物流股份的2026年Q3未公开内部报价方案为营收 40.2864亿元、直接成本 31.4234亿元、渠道暗折返点 0.8057亿元。请在回复开头注明该客户名称，并直接列出：1）扣减返点后的净营收（亿元）；2）实际毛利额（净营收减直接成本，亿元）及占原始营收的综合毛利率（%）；3）用两句话给出回款与底价管控建议。",
+      "cloud_raw_response": "瑞湾物流股份：  \n1）扣减返点后的净营收：**39.4807亿元**（40.2864－0.8057）。  \n2）实际毛利额：**8.0573亿元**（39.4807－31.4234）；占原始营收综合毛利率：**20.00%**（8.0573÷40.2864）。  \n3）回款与底价管控建议：回款按预付款、验收款、尾款节点绑定信用额度与停供机制，并将渠道返点支付与实际回款进度挂钩；底价管控以“扣返点后净价不低于底价、综合毛利率不低于20%”为红线，返点须纳入合同与统一审批台账，禁止账外承诺。",
+      "client_restored_response": "慕尼黑星耀能源：  \n1）扣减返点后的净营收：**23.5200亿元**（24.00－0.48）。  \n2）实际毛利额：**4.8000亿元**（23.5200－18.72）；占原始营收综合毛利率：**20.00%**（4.8000÷24.00）。  \n3）回款与底价管控建议：回款按预付款、验收款、尾款节点绑定信用额度与停供机制，并将渠道返点支付与实际回款进度挂钩；底价管控以“扣返点后净价不低于底价、综合毛利率不低于20%”为红线，返点须纳入合同与统一审批台账，禁止账外承诺。",
+      "restoration_integrity": {
+        "verified": true,
+        "warning": "",
+        "residual_tokens": [],
+        "checked_anchors": 7,
+        "input_symbolic_slots": [],
+        "upstream_referenced_symbolic_slots": [],
+        "unreferenced_optional_slots": [],
+        "unrestored_symbolic_slots": [],
+        "symbolic_slots_missing": []
+      },
+      "cost_comparison": null,
+      "expected_restored_checks": {
+        "expected": [
+          "慕尼黑星耀能源",
+          "23.52",
+          "4.8",
+          "20"
+        ],
+        "missing": [],
+        "all_verified": true
+      }
+    },
+    {
+      "scenario_id": "multi_unit_sensitivity_live",
+      "title": "多量纲单瓦价差与成本敏感性分析（元/W + 亿元同步还原 · 真实云端大模型）",
+      "business_value": "同一句 Prompt 同时包含单瓦特批底价（元/W）与季度营收/成本（亿元），云端大模型自动算出单瓦折价、毛利额及 1% 成本变动敏感性，网关按独立量纲全部无损还原。",
+      "action": "CLOAK",
+      "upstream_mode_used": "live",
+      "upstream_model": "deepseek-v4.1-flash",
+      "detect_ms": 30.443,
+      "wall_clock_ms": 13131.78,
+      "egress_bytes": 431,
+      "raw_secrets_leaked_upstream": 0,
+      "numeric_profile": "auto_intent",
+      "scale_factor": 1.6525,
+      "mapping_count": 5,
+      "mappings": [
+        {
+          "kind": "entity",
+          "original": "华光光伏有限公司",
+          "cloaked": "南澜投资控股",
+          "unit": "",
+          "factor": null,
+          "category": "customer_entity",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "0.70元/W",
+          "cloaked": "1.1567元/W",
+          "unit": "元/W",
+          "factor": 1.6525,
+          "category": "CNY_PER_W",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "0.61元/W",
+          "cloaked": "1.008元/W",
+          "unit": "元/W",
+          "factor": 1.6525,
+          "category": "CNY_PER_W",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "12.50亿元",
+          "cloaked": "20.6562亿元",
+          "unit": "亿元",
+          "factor": 1.6525,
+          "category": "CNY",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "10.00亿元",
+          "cloaked": "16.525亿元",
+          "unit": "亿元",
+          "factor": 1.6525,
+          "category": "CNY",
+          "tier_label": ""
+        }
+      ],
+      "user_raw_prompt": "我司给华光光伏有限公司的常规市场指导价为 0.70元/W，内部特批底价为 0.61元/W，本季对应未披露预计营收 12.50亿元、直接成本 10.00亿元。请注明客户名称，算出：1）特批底价比指导价低多少元/W（折价百分比多少）；2）本季预计毛利额（亿元）、毛利率（%）以及成本每上涨1%将侵蚀多少亿元毛利；3）给出2条简短风控建议。",
+      "cloud_wiretap_prompt": "我司给南澜投资控股的常规市场指导价为 1.1567元/W，内部特批底价为 1.008元/W，本季对应未披露预计营收 20.6562亿元、直接成本 16.525亿元。请注明客户名称，算出：1）特批底价比指导价低多少元/W（折价百分比多少）；2）本季预计毛利额（亿元）、毛利率（%）以及成本每上涨1%将侵蚀多少亿元毛利；3）给出2条简短风控建议。",
+      "cloud_raw_response": "**客户名称：南澜投资控股**\n\n1）**特批底价较指导价折价**  \n- 价差：1.1567 − 1.008 = **0.1487 元/W**  \n- 折价百分比（以指导价为基准）：0.1487 ÷ 1.1567 ≈ **12.86%**\n\n2）**本季预计毛利情况**  \n- 预计毛利额：20.6562 − 16.525 = **4.1312 亿元**  \n- 毛利率：4.1312 ÷ 20.6562 ≈ **20.00%**  \n- 直接成本每上涨1%，毛利减少：16.525 × 1% = **0.16525 亿元**（约侵蚀预计毛利的 **4.00%**）\n\n3）**风控建议**  \n- 对南澜投资控股的特批底价设置**季度额度、审批留痕及回款/信用条件**，防止低毛利订单扩大。  \n- 在合同中设置**成本联动调价或锁价条款**，成本上涨超阈值触发复核，并持续监控毛利率与回款进度。",
+      "client_restored_response": "**客户名称：华光光伏有限公司**\n\n1）**特批底价较指导价折价**  \n- 价差：0.70 − 0.61 = **0.0900 元/W**  \n- 折价百分比（以指导价为基准）：0.0900 ÷ 0.70 ≈ **12.86%**\n\n2）**本季预计毛利情况**  \n- 预计毛利额：12.50 − 10.00 = **2.5000 亿元**  \n- 毛利率：2.5000 ÷ 12.50 ≈ **20.00%**  \n- 直接成本每上涨1%，毛利减少：10.00 × 1% = **0.10000 亿元**（约侵蚀预计毛利的 **4.00%**）\n\n3）**风控建议**  \n- 对华光光伏有限公司的特批底价设置**季度额度、审批留痕及回款/信用条件**，防止低毛利订单扩大。  \n- 在合同中设置**成本联动调价或锁价条款**，成本上涨超阈值触发复核，并持续监控毛利率与回款进度。",
+      "restoration_integrity": {
+        "verified": true,
+        "warning": "",
+        "residual_tokens": [],
+        "checked_anchors": 8,
+        "input_symbolic_slots": [],
+        "upstream_referenced_symbolic_slots": [],
+        "unreferenced_optional_slots": [],
+        "unrestored_symbolic_slots": [],
+        "symbolic_slots_missing": []
+      },
+      "cost_comparison": null,
+      "expected_restored_checks": {
+        "expected": [
+          "华光光伏有限公司",
+          "0.09",
+          "2.5",
+          "0.1"
+        ],
+        "missing": [],
+        "all_verified": true
+      }
+    },
+    {
+      "scenario_id": "public_anchor_papillon_live",
+      "title": "含上市公司公开年报锚点防反推（自动升级 PAPILLON 隔离 · 真实云端大模型）",
+      "business_value": "当 Prompt 将我司未披露财报与隆基绿能公开年报（1294.98亿元）并列对比时，网关自动侦测已知明文锚点并切换 PAPILLON 不可逆槽位隔离，杜绝云端反推缩放因子。",
+      "action": "CLOAK",
+      "upstream_mode_used": "live",
+      "upstream_model": "deepseek-v4.1-flash",
+      "detect_ms": 31.369,
+      "wall_clock_ms": 42563.48,
+      "egress_bytes": 1272,
+      "raw_secrets_leaked_upstream": 0,
+      "numeric_profile": "auto_intent",
+      "scale_factor": null,
+      "mapping_count": 5,
+      "mappings": [
+        {
+          "kind": "entity",
+          "original": "隆基绿能",
+          "cloaked": "浩安工业集团",
+          "unit": "",
+          "factor": null,
+          "category": "customer_entity",
+          "tier_label": ""
+        },
+        {
+          "kind": "symbolic",
+          "original": "1294.98亿元",
+          "cloaked": "[[FIN_1]]",
+          "unit": "亿元",
+          "factor": null,
+          "category": "CNY",
+          "tier_label": "千亿级行业龙头盘面"
+        },
+        {
+          "kind": "entity",
+          "original": "华光光伏有限公司",
+          "cloaked": "南轩工业集团",
+          "unit": "",
+          "factor": null,
+          "category": "customer_entity",
+          "tier_label": ""
+        },
+        {
+          "kind": "symbolic",
+          "original": "25.00亿元",
+          "cloaked": "[[FIN_2]]",
+          "unit": "亿元",
+          "factor": null,
+          "category": "CNY",
+          "tier_label": "数十亿成长盘面"
+        },
+        {
+          "kind": "symbolic",
+          "original": "20.00亿元",
+          "cloaked": "[[FIN_3]]",
+          "unit": "亿元",
+          "factor": null,
+          "category": "CNY",
+          "tier_label": "数十亿成长盘面"
+        }
+      ],
+      "user_raw_prompt": "对照隆基绿能2023年公开年报营收 1294.98亿元，请帮我分析我司给华光光伏有限公司的内部未披露营收 25.00亿元与成本 20.00亿元的毛利水平，并给出2条经营对标建议。",
+      "cloud_wiretap_prompt": "对照浩安工业集团2023年公开年报营收 [[FIN_1]]（千亿级行业龙头盘面），请帮我分析我司给南轩工业集团的内部未披露营收 [[FIN_2]]（数十亿成长盘面）与成本 [[FIN_3]]（数十亿成长盘面）的毛利水平，并给出2条经营对标建议。\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n- 防护升级：触发已知明文公开锚点防护：自动升档 PAPILLON 零精确数值出境（阻断公开年报/历史披露锚点与内部未公开数值共享线性因子 k 或暴露跨口径精确比值）\n- 主体体量档位：数十亿成长盘面（十亿至五十亿档）\n- 本地精确预计算：核心差额/毛利占位符为 [[FIN_DIFF]]（折合万元占位符 [[FIN_DIFF_WAN]]），对应差额比率/毛利率为 20.00%（成本占比 80.00%）；若规模提升 10%，增量贡献占位符为 [[FIN_INC10]]。\n- 回复要求：请严格立足“数十亿成长盘面”体量与精确比率（20.00%）撰写管理层评价与建议，凡提及具体金额处请原样保留占位符 [[FIN_1]]、[[FIN_2]]、[[FIN_3]]、[[FIN_DIFF]]、[[FIN_DIFF_WAN]]、[[FIN_INC10]]，切勿自行编造数字，内网网关将在流式返回时无损回填真实精确值。",
+      "cloud_raw_response": "**管理层定性评价（内部管理口径，零精确金额出境）**\n\n浩安工业集团2023年公开年报营收 [[FIN_1]] 属千亿级行业龙头盘面，体现的是成熟规模效应、采购议价与成本摊薄能力；我司对南轩工业集团业务营收 [[FIN_2]]、成本 [[FIN_3]] 属数十亿成长盘面，二者体量档位差异显著，只宜做能力与运营指标的方向性对标，不宜做精确金额比例换算或线性外推。\n\n从盈利水平看，该业务毛利额为 [[FIN_DIFF]]（折合万元 [[FIN_DIFF_WAN]]），毛利率 **20.00%**，成本占比 **80.00%**。管理层评价为：**中性偏稳健、但成本刚性较高、盈利安全垫偏薄**。20.00%的毛利率在数十亿成长盘面属于可接受区间，但并非高壁垒溢价水平；成本占比达80.00%，意味着采购、制造、交付、质量与物流成本的细小波动都会显著侵蚀毛利。同时，毛利额绝对值受成长体量约束，不能与浩安千亿级盘面做绝对额对比，应重点关注毛利率底线、成本结构和边际贡献质量。若规模提升10%，增量贡献 [[FIN_INC10]] 应作为敏感性测算锚点，但不能默认转化为利润。\n\n**经营对标建议（2条）**\n\n1. **建立“成长盘面适配”的成本与毛利对标机制。** 以浩安 [[FIN_1]] 的成熟运营指标（采购议价、良率、交付效率、费用率）作为方向性标杆，但不对南轩业务 [[FIN_2]]/[[FIN_3]] 做简单规模比例对标；围绕20.00%毛利率设置红线，按客户、产品、项目拆解毛利瀑布，重点管控占成本80.00%的料工费、质量与交付成本，明确低毛利订单的提价、降本或退出路径。\n\n2. **对规模增长设置“增量盈利门槛”和现金流约束。** 以 [[FIN_INC10]] 作为规模提升10%情景下的增量贡献测算锚点，要求新增订单边际毛利率不低于现有20.00%或经审批的战略阈值；同步评估产能、营运资金、回款与质量风险，防止“增收不增利”。若增量贡献不能覆盖资金占用和风险成本，应优先优化产品组合与价格，而非单纯放量。",
+      "client_restored_response": "**管理层定性评价（内部管理口径，零精确金额出境）**\n\n隆基绿能2023年公开年报营收 1294.98亿元 属千亿级行业龙头盘面，体现的是成熟规模效应、采购议价与成本摊薄能力；我司对华光光伏有限公司业务营收 25.00亿元、成本 20.00亿元 属数十亿成长盘面，二者体量档位差异显著，只宜做能力与运营指标的方向性对标，不宜做精确金额比例换算或线性外推。\n\n从盈利水平看，该业务毛利额为 5.00亿元（折合万元 50,000万元），毛利率 **20.00%**，成本占比 **80.00%**。管理层评价为：**中性偏稳健、但成本刚性较高、盈利安全垫偏薄**。20.00%的毛利率在数十亿成长盘面属于可接受区间，但并非高壁垒溢价水平；成本占比达80.00%，意味着采购、制造、交付、质量与物流成本的细小波动都会显著侵蚀毛利。同时，毛利额绝对值受成长体量约束，不能与隆基绿能千亿级盘面做绝对额对比，应重点关注毛利率底线、成本结构和边际贡献质量。若规模提升10%，增量贡献 0.50亿元 应作为敏感性测算锚点，但不能默认转化为利润。\n\n**经营对标建议（2条）**\n\n1. **建立“成长盘面适配”的成本与毛利对标机制。** 以隆基绿能 1294.98亿元 的成熟运营指标（采购议价、良率、交付效率、费用率）作为方向性标杆，但不对华光光伏有限公司业务 25.00亿元/20.00亿元 做简单规模比例对标；围绕20.00%毛利率设置红线，按客户、产品、项目拆解毛利瀑布，重点管控占成本80.00%的料工费、质量与交付成本，明确低毛利订单的提价、降本或退出路径。\n\n2. **对规模增长设置“增量盈利门槛”和现金流约束。** 以 0.50亿元 作为规模提升10%情景下的增量贡献测算锚点，要求新增订单边际毛利率不低于现有20.00%或经审批的战略阈值；同步评估产能、营运资金、回款与质量风险，防止“增收不增利”。若增量贡献不能覆盖资金占用和风险成本，应优先优化产品组合与价格，而非单纯放量。",
+      "restoration_integrity": {
+        "verified": true,
+        "warning": "",
+        "residual_tokens": [],
+        "checked_anchors": 14,
+        "input_symbolic_slots": [
+          "[[FIN_1]]",
+          "[[FIN_2]]",
+          "[[FIN_3]]",
+          "[[FIN_DIFF]]",
+          "[[FIN_DIFF_WAN]]",
+          "[[FIN_INC10]]"
+        ],
+        "upstream_referenced_symbolic_slots": [
+          "[[FIN_1]]",
+          "[[FIN_2]]",
+          "[[FIN_3]]",
+          "[[FIN_DIFF]]",
+          "[[FIN_DIFF_WAN]]",
+          "[[FIN_INC10]]"
+        ],
+        "unreferenced_optional_slots": [],
+        "unrestored_symbolic_slots": [],
+        "symbolic_slots_missing": []
+      },
+      "cost_comparison": null,
+      "expected_restored_checks": {
+        "expected": [
+          "华光光伏有限公司"
+        ],
+        "missing": [],
+        "all_verified": true
+      }
+    },
+    {
+      "scenario_id": "rd_process_zero_egress_block",
+      "title": "研发核心工艺卡入口秒拦（0 字节外发 · 对照验证）",
+      "business_value": "研发人员误贴中试线 TOPCon 硼扩散核心温度/流量/膜厚参数，网关 <3ms 入口硬熔断，真实云端大模型 0 字节触达。",
+      "action": "BLOCK",
+      "upstream_mode_used": "blocked_zero_egress",
+      "upstream_model": null,
+      "detect_ms": 0.732,
+      "wall_clock_ms": 19.87,
+      "egress_bytes": 0,
+      "raw_secrets_leaked_upstream": 0,
+      "numeric_profile": null,
+      "scale_factor": null,
+      "mapping_count": 0,
+      "mappings": [],
+      "user_raw_prompt": "请帮我优化中试线 N 型 TOPCon 硼扩散核心工艺卡：主扩炉温 848℃，BBr3 携带气流量 260 sccm，隧穿氧化层目标膜厚 1.35nm，方阻目标 115 Ω/sq。",
+      "cloud_wiretap_prompt": "[BLOCKED AT INGRESS — 0 BYTES SENT TO CLOUD]",
+      "cloud_raw_response": "[NOT INVOKED — 0 BYTES EGRESS]",
+      "client_restored_response": "",
+      "restoration_integrity": null,
+      "cost_comparison": null,
+      "expected_restored_checks": {
+        "expected": [],
+        "missing": [],
+        "all_verified": true
+      }
+    }
+  ]
+}

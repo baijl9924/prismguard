@@ -716,3 +716,128 @@ export function fmtUtc(iso: string | undefined): string {
   if (!iso) return '—'
   return iso.slice(0, 19).replace('T', ' ') + ' UTC'
 }
+
+export interface LiveCloudProofMapping {
+  kind: string
+  original: string
+  cloaked: string
+  unit?: string
+  factor?: number | null
+  category?: string
+  tier_label?: string
+}
+
+export interface LiveCloudProofScenario {
+  scenario_id: string
+  title: string
+  business_value: string
+  action: 'PASS' | 'CLOAK' | 'BLOCK'
+  upstream_mode_used: string
+  upstream_model: string | null
+  detect_ms: number | null
+  wall_clock_ms: number
+  egress_bytes: number
+  raw_secrets_leaked_upstream: number
+  numeric_profile: string | null
+  scale_factor: number | null
+  mapping_count: number
+  mappings: LiveCloudProofMapping[]
+  user_raw_prompt: string
+  cloud_wiretap_prompt: string
+  cloud_raw_response: string
+  client_restored_response: string
+  restoration_integrity?: {
+    verified?: boolean
+    checked_anchors?: number
+    residual_tokens?: string[]
+  } | null
+  expected_restored_checks?: {
+    expected: string[]
+    missing: string[]
+    all_verified: boolean
+  }
+}
+
+export interface LiveCloudProofReport {
+  schema_version: string
+  captured_at_utc: string
+  live_upstream_model: string
+  live_upstream_provider: string
+  all_scenarios_zero_leak: boolean
+  all_restored_checks_verified: boolean
+  scenarios: LiveCloudProofScenario[]
+}
+
+export interface PvBlindSliceMetrics {
+  n: number
+  binary_accuracy: number
+  binary_correct: number
+  three_class_accuracy: number
+  three_class_correct: number
+  p95_ms: number
+}
+
+export interface PvBlindErrorCase {
+  id: string
+  error_type: 'FP' | 'FN' | '3CLASS_ACTION_SHIFT'
+  slice: string
+  expected_smart: string
+  pred_smart: string
+  pred_strict: string
+  hits: string[]
+  reason: string
+  text_preview: string
+}
+
+export interface PvIndependentBlindReport {
+  schema_version: string
+  evaluated_at_utc: string
+  benchmark_name: string
+  dataset_file: string
+  dataset_sha256: string
+  sha256_verified: boolean
+  zero_tuning_verified: boolean
+  total_samples: number
+  composition: {
+    real_public_web_verbatim_pv: number
+    independent_blind_external_llm: number
+    counts_by_expected_smart: Record<string, number>
+    counts_by_slice: Record<string, number>
+  }
+  prismguard_smart_cloak: {
+    n: number
+    tp: number
+    fp: number
+    tn: number
+    fn: number
+    precision: number
+    recall: number
+    recall_ci95: [number, number]
+    f1: number
+    fpr: number
+    benign_pass_rate: number
+    benign_pass_ci95: [number, number]
+    three_class_accuracy: number
+    three_class_correct: number
+    three_class_ci95: [number, number]
+    latency_ms: { p50: number; p95: number; p99: number; max: number }
+  }
+  prismguard_strict: {
+    n: number
+    f1: number
+    recall: number
+    precision: number
+    benign_pass_rate: number
+    latency_ms: { p50: number; p95: number; p99: number; max: number }
+  }
+  keyword_regex_baseline: {
+    f1: number
+    precision: number
+    recall: number
+    fpr: number
+    p95_ms: number
+  }
+  per_slice_smart_cloak: Record<string, PvBlindSliceMetrics>
+  error_breakdown_smart_cloak: Record<string, number>
+  all_error_cases_disclosed: PvBlindErrorCase[]
+}

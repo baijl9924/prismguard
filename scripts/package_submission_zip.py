@@ -77,8 +77,10 @@ EXCLUDED_SUFFIXES = {
 # so only secret-token regexes are skipped on them — personal path & public IP checks run on ALL files!
 SYNTHETIC_SECRET_FIXTURE_PREFIXES = (
     "benchmarks/dataset_",
+    "benchmarks/pv_independent_blind_",
     "benchmarks/build_dataset.py",
     "benchmarks/build_ood_v40.py",
+    "benchmarks/build_pv_independent_blind.py",
     "benchmarks/suites/security_audit.py",
     "backend/tests/",
 )

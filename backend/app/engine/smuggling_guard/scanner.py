@@ -69,6 +69,9 @@ _HAS_HEX_TRIPLE_RE = re.compile(
 )
 
 
+_CHUNK_NON_PROSE_RE = re.compile(r"[+/=_0-9A-Z]")
+
+
 def _scan_layer(
     text: str,
     depth: int,
@@ -275,13 +278,17 @@ def _scan_layer(
     # 3. Single-token Base64 (std & URL-safe), Hex, Salted__, short >=12-char Base64, & high-entropy ciphertext
     matched_spans: list[tuple[int, int]] = []
     if has_ascii_run12:
+        seen_enc_benign: set[str] = set()
         for m in _ENCODED_TOKEN_RE.finditer(text):
             s_idx, e_idx = m.start(), m.end()
             tok = m.group(0)
+            if tok in seen_enc_benign:
+                continue
             # V3.5 FIX: ONLY skip genuine 3-segment JWTs (NEVER skip `eyJ...==.`!)
             if tok.startswith("eyJ") and _FULL_JWT_RE.match(text, s_idx):
                 continue
 
+            tok_hit = False
             for cs, ce, cand in _iter_delimiter_subcandidates(tok, s_idx):
                 rs, re_ = orig_span if orig_span is not None else (cs, ce)
                 snip = orig_snippet if orig_snippet is not None else cand[:32]
@@ -303,7 +310,10 @@ def _scan_layer(
                 )
                 if hit:
                     matched_spans.append((s_idx, e_idx))
+                    tok_hit = True
                     break
+            if not tok_hit:
+                seen_enc_benign.add(tok)
 
         # 3B. Base32 (`[A-Z2-7]{16,}={0,6}`)
         for m in _BASE32_RE.finditer(text):
@@ -367,11 +377,14 @@ def _scan_layer(
                     recurse_fn=_recurse,
                 )
 
+        seen_b85_benign: set[str] = set()
         for m in _BASE85_TOKEN_RE.finditer(text):
             s_idx, e_idx = m.start(), m.end()
             if any(ms <= s_idx and e_idx <= me for ms, me in matched_spans):
                 continue
             tok = m.group(0)
+            if tok in seen_b85_benign:
+                continue
             b85_cands = [tok]
             stripped_outer = tok.strip("\"'")
             if stripped_outer != tok and len(stripped_outer) >= 15:
@@ -379,6 +392,7 @@ def _scan_layer(
             colon_pos = tok.find(":")
             if 0 < colon_pos < 16 and len(tok) - colon_pos - 1 >= 15:
                 b85_cands.append(tok[colon_pos + 1 :].strip("\"'"))
+            b85_hit = False
             for b_cand in b85_cands:
                 res85 = _try_b85_decode(b_cand)
                 if not res85:
@@ -406,7 +420,10 @@ def _scan_layer(
                     recurse_fn=_recurse,
                 ):
                     matched_spans.append((s_idx, e_idx))
+                    b85_hit = True
                     break
+            if not b85_hit:
+                seen_b85_benign.add(tok)
 
     # 4. Line-wrapped / space-chunked Base64 (e.g. 16-char space-chunked or 76-col MIME wrapped runs)
     has_ws = (" " in text) or ("\n" in text) or ("\t" in text)
@@ -414,8 +431,8 @@ def _scan_layer(
         for run_m in _CHUNKED_RUN_RE.finditer(text):
             run_s, run_e = run_m.start(), run_m.end()
             run_str = run_m.group(0)
-            # Fast-skip pure ordinary prose runs (no digits, no +/=, no internal uppercase letters)
-            if not any(ch in "+/=_0123456789" for ch in run_str) and not any(ch.isupper() for ch in run_str[1:]):
+            # Fast-skip pure ordinary prose runs (no digits, no +/=, no internal uppercase letters) at C regex speed
+            if run_str and run_str[0] not in "+/=_0123456789" and _CHUNK_NON_PROSE_RE.search(run_str, 1) is None:
                 continue
             chunk_matches = list(_CHUNK_TOKEN_RE.finditer(text, run_s, run_e))
             if len(chunk_matches) < 2:

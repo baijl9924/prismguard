@@ -25,7 +25,12 @@ import {
   SnippetsResponse,
   UpstreamMode,
 } from '../types'
-import { BenchmarkReport, ThirdPartyBenchmarkReport } from '../components/benchmark/types'
+import {
+  BenchmarkReport,
+  LiveCloudProofReport,
+  PvIndependentBlindReport,
+  ThirdPartyBenchmarkReport,
+} from '../components/benchmark/types'
 
 const ADMIN_TOKEN_KEY = 'prismguard_admin_token'
 const LEGACY_ADMIN_TOKEN_KEY = 'X-PrismGuard-Admin-Token'
@@ -212,6 +217,32 @@ export async function fetchBenchmarkThirdParty(
   }
   const data = (await res.json()) as ThirdPartyBenchmarkReport
   return data
+}
+
+export async function fetchBenchmarkLiveProof(
+  signal?: AbortSignal,
+): Promise<LiveCloudProofReport | null> {
+  const res = await fetch('/api/benchmark/live-proof', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404 || !res.ok) {
+    return null
+  }
+  return (await res.json()) as LiveCloudProofReport
+}
+
+export async function fetchBenchmarkPvBlind(
+  signal?: AbortSignal,
+): Promise<PvIndependentBlindReport | null> {
+  const res = await fetch('/api/benchmark/pv-blind', {
+    signal,
+    headers: buildHeaders(),
+  })
+  if (res.status === 404 || !res.ok) {
+    return null
+  }
+  return (await res.json()) as PvIndependentBlindReport
 }
 
 // ---------------------------------------------------------------------------

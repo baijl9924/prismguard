@@ -643,11 +643,13 @@ def test_responses_native_upstream_streaming_restores_text_and_function_call_arg
 
         # Split alias across SSE delta chunks to prove streaming restoration across chunk boundaries!
         a1, a2 = alias_name[:2], alias_name[2:]
+        fc_delta1 = '{"company":"' + a1
+        fc_delta2 = a2 + '"}'
         sse_lines = [
             f'event: response.created\ndata: {json.dumps({"type": "response.created", "response": {"id": "resp_up_1", "object": "response", "status": "in_progress"}})}\n\n',
             f'event: response.output_item.added\ndata: {json.dumps({"type": "response.output_item.added", "output_index": 0, "item": {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": sent_tool_name, "arguments": ""}})}\n\n',
-            f'event: response.function_call_arguments.delta\ndata: {json.dumps({"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "fc_1", "delta": "{\"company\":\"" + a1}, ensure_ascii=False)}\n\n',
-            f'event: response.function_call_arguments.delta\ndata: {json.dumps({"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "fc_1", "delta": a2 + "\"}"}, ensure_ascii=False)}\n\n',
+            f'event: response.function_call_arguments.delta\ndata: {json.dumps({"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "fc_1", "delta": fc_delta1}, ensure_ascii=False)}\n\n',
+            f'event: response.function_call_arguments.delta\ndata: {json.dumps({"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "fc_1", "delta": fc_delta2}, ensure_ascii=False)}\n\n',
             f'event: response.function_call_arguments.done\ndata: {json.dumps({"type": "response.function_call_arguments.done", "output_index": 0, "item_id": "fc_1", "arguments": json.dumps({"company": alias_name}, ensure_ascii=False)}, ensure_ascii=False)}\n\n',
             f'event: response.output_text.delta\ndata: {json.dumps({"type": "response.output_text.delta", "output_index": 1, "content_index": 0, "delta": "客户" + a1}, ensure_ascii=False)}\n\n',
             f'event: response.output_text.delta\ndata: {json.dumps({"type": "response.output_text.delta", "output_index": 1, "content_index": 0, "delta": a2 + "核验完成"}, ensure_ascii=False)}\n\n',

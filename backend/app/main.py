@@ -174,7 +174,7 @@ class GatewayRuntime:
             self.kb = KnowledgeBaseStore()
         self.l1 = L1Scanner(self.kb)
         self.l2 = L2SemanticEngine(self.kb)
-        self.oss_ner = OpenSourceNEREngine()
+        self.oss_ner = OpenSourceNEREngine(eager_warmup=True)
         self.arbiter = MonotonicSkeletonArbiter(settings)
         self.decision = PolicyDecisionEngine(self.l1, self.l2, self.oss_ner, self.arbiter)
         # Enable SQLite WAL shared vault so HTTP gateway, multi-workers, & stdio MCP share sessions!

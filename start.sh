@@ -58,8 +58,8 @@ if [ ! -f ".venv/bin/python" ]; then
   fi
 fi
 
-# 3. Verify core backend dependencies (including pypdf & Pillow added in V3.5)
-if ! .venv/bin/python -c "import fastapi, uvicorn, onnxruntime, tokenizers, cryptography, defusedxml, pypdf, PIL" 2>/dev/null; then
+# 3. Verify core backend dependencies (including pypdf, Pillow & EN NER stack)
+if ! .venv/bin/python -c "import fastapi, uvicorn, onnxruntime, tokenizers, cryptography, defusedxml, pypdf, PIL, presidio_analyzer, spacy, en_core_web_sm" 2>/dev/null; then
   echo "[PrismGuard] Installing/updating missing backend dependencies from backend/pyproject.toml..."
   if command -v uv >/dev/null 2>&1; then
     uv pip install --python .venv/bin/python -e "./backend"

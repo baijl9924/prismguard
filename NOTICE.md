@@ -30,7 +30,7 @@
 
 | 组件 / 语料 | 用途 | 许可证 | 来源 |
 | :--- | :--- | :--- | :--- |
-| `pytest` / `pytest-asyncio` | **205 项**后端单元测试、全协议集成（含 `/v1/responses`、Anthropic Extended Thinking、MCP WAL）、V4.0 隐私代数与红队安全回归测试 | MIT / Apache-2.0 | pytest-dev |
+| `pytest` / `pytest-asyncio` | **206 项**后端单元测试、全协议集成（含 `/v1/responses`、Anthropic Extended Thinking、MCP WAL）、V4.0 隐私代数与红队安全回归测试 | MIT / Apache-2.0 | pytest-dev |
 | **`Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom`** | **前端 5 套件 31 项自动化单元与防漂移真实 JSON 契约测试** | **MIT** | **Vitest & Testing Library Contributors** |
 | **`Playwright`** | **V4.0 24/24 真实浏览器全链路自动化 E2E 回归验证与 1440×900 视觉审计** | **Apache-2.0** | **Microsoft (`microsoft/playwright-python`)** |
 | **`psutil`** | **评测脚本 CPU/内存 RSS 采集与硬件环境元数据记录** | **BSD-3-Clause** | **Giampaolo Rodola (`giampaolo/psutil`)** |
@@ -60,7 +60,7 @@ PrismGuard V4.0 将多项近期顶会/前沿隐私与安全路由思想转化为
 ## 三、AI 工具辅助范围披露与真实性承诺（对齐大赛说明第 06 节）
 
 1. **AI 工具辅助范围**：本项目在个人主导系统架构设计、隐私代数建模（Prϵϵmpt FPE / RootGuard / Split Conformal / 两阶段误差界）、安全不变量定义与零调参 OOD 评测方法设计的前提下，合理使用 AI 编程助手辅助模块化重构、红队测试扩写、前端交互实现与文档排版。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的每一项延迟、准确率、真实 Presidio 指标、80 条零调参 OOD、71 项红队回归与 1,897 条公网指标，均由本地自动化测试（后端 `pytest` 205/205 + 前端 Vitest 31/31 + Playwright E2E 24/24）与评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）真实运行生成并可一键复现，**绝不将未经核实的 AI 生成内容当作实测结果**。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的每一项延迟、准确率、真实 Presidio 指标、80 条零调参 OOD、71 项红队回归与 1,897 条公网指标，均由本地自动化测试（后端 `pytest` 206/206 + 前端 Vitest 31/31 + Playwright E2E 24/24）与评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）真实运行生成并可一键复现，**绝不将未经核实的 AI 生成内容当作实测结果**。
 3. **过程留痕可核查**：完整测试套件（`backend/tests/`、`frontend/src/__tests__/`）、逐样本配对预测（`benchmarks/paired_predictions_125.jsonl`、`benchmarks/paired_predictions_ood80.jsonl`、`benchmarks/paired_predictions_real_web_126.jsonl`、`benchmarks/thirdparty_predictions_r3_r4_r5.jsonl`）、500 次精度日志（`benchmarks/numeric_precision_500_trials.jsonl`）、Round 4/5 冻结盲测清单（`benchmarks/round4_blind_split_manifest.json`、`benchmarks/round5_blind_split_manifest.json`）、唯一版本化清单（`benchmarks/release_manifest.json`）、自动化零漂移门禁（`scripts/assert_zero_drift.py`）与清洁同包复跑验证脚本（`scripts/verify_clean_zip_repro.py`）及完整跨代迭代记录（`EVOLUTION_LOG.md`）均随包保留以备复核。
 4. **评测基线透明度**：`Higress OSS Local-Rule Paradigm` 明确标注为本地 Regex/AC 规则范式模拟而非真实 Envoy Wasm 部署；`verify_clean_zip_repro.py` 为本机完全隔离临时目录解包复跑（产物写于包外以保证单一冻结候选 ZIP 同 SHA256 核验），尚未包含外部第三方独立机器复测。
 

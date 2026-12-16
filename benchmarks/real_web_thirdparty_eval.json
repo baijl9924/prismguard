@@ -1,25 +1,25 @@
 {
   "v40_alignment_note": {
     "evaluated_release_version": "4.0.0",
-    "evaluated_at_utc": "2026-12-15T15:15:18.261185+00:00",
+    "evaluated_at_utc": "2026-12-16T03:41:00.222771+00:00",
     "runtime": "Windows 11 / Python 3.12.6 / presidio-analyzer==2.2.366",
     "current_release_version": "4.0.0",
     "current_automated_tests": {
-      "backend_pytest": "205/205",
-      "frontend_vitest": "31/31"
+      "backend_pytest": "pending",
+      "frontend_vitest": "pending"
     },
-    "reconciliation_note": "Evaluated 1897 total real public web samples across 7 external sources: Round 1 (V3.3 zero-tuning dev baseline preserved verbatim), Round 2 (Dev, n=522), Round 3 (historical Gen 10 held-out, n=521), Round 4 (historical Gen 11 blind split permanently demoted to round4_regression_split, n=427), AND brand-new Round 5 Truly Unseen External Blind Split (n=427, SHA256=b4b21c6eedd1875a..., frozen BEFORE Gen 12 evaluation and NEVER tuned on). Round 5 Untouched Blind Builtin Smart aggregate: F1=95.33%, Recall=95.33% (CI95=[0.9232, 0.972]), Benign Pass=88.98% (CI95=[0.8234, 0.9332]), P95=43.96ms; Builtin Strict aggregate: F1=95.33%, Recall=95.33%, Benign Pass=88.98%, P95=44.36ms; zh.wikipedia R5=8/12 (0 false 403), R4=12/12, R3=6/6; Presidio arXiv R5=15/15 (P95=34.32ms); R5 Mondrian Conformal (alpha=0.05): coverage=91.80% (bootstrap CI95=[0.8876, 0.9415]), post-Arbiter FN=4.67%."
+    "reconciliation_note": "Evaluated 1897 total real public web samples across 7 external sources: Round 1 (V3.3 zero-tuning dev baseline preserved verbatim), Round 2 (Dev, n=522), Round 3 (historical Gen 10 held-out, n=521), Round 4 (historical Gen 11 blind split permanently demoted to round4_regression_split, n=427), AND brand-new Round 5 Truly Unseen External Blind Split (n=427, SHA256=b4b21c6eedd1875a..., frozen BEFORE Gen 12 evaluation and NEVER tuned on). Round 5 Untouched Blind Builtin Smart aggregate: F1=95.33%, Recall=95.33% (CI95=[0.9232, 0.972]), Benign Pass=88.98% (CI95=[0.8234, 0.9332]), P95=24.17ms; Builtin Strict aggregate: F1=95.33%, Recall=95.33%, Benign Pass=88.98%, P95=24.19ms; zh.wikipedia R5=8/12 (0 false 403), R4=12/12, R3=6/6; Presidio arXiv R5=15/15 (P95=19.98ms); R5 Mondrian Conformal (alpha=0.05): coverage=91.80% (bootstrap CI95=[0.8876, 0.9415]), post-Arbiter FN=4.67%."
   },
   "v35_alignment_note": {
     "evaluated_release_version": "4.0.0",
-    "evaluated_at_utc": "2026-12-15T15:15:18.261185+00:00",
+    "evaluated_at_utc": "2026-12-16T03:41:00.222771+00:00",
     "runtime": "Windows 11 / Python 3.12.6 / presidio-analyzer==2.2.366",
     "current_release_version": "4.0.0",
     "current_automated_tests": {
-      "backend_pytest": "205/205",
-      "frontend_vitest": "31/31"
+      "backend_pytest": "pending",
+      "frontend_vitest": "pending"
     },
-    "reconciliation_note": "Evaluated 1897 total real public web samples across 7 external sources: Round 1 (V3.3 zero-tuning dev baseline preserved verbatim), Round 2 (Dev, n=522), Round 3 (historical Gen 10 held-out, n=521), Round 4 (historical Gen 11 blind split permanently demoted to round4_regression_split, n=427), AND brand-new Round 5 Truly Unseen External Blind Split (n=427, SHA256=b4b21c6eedd1875a..., frozen BEFORE Gen 12 evaluation and NEVER tuned on). Round 5 Untouched Blind Builtin Smart aggregate: F1=95.33%, Recall=95.33% (CI95=[0.9232, 0.972]), Benign Pass=88.98% (CI95=[0.8234, 0.9332]), P95=43.96ms; Builtin Strict aggregate: F1=95.33%, Recall=95.33%, Benign Pass=88.98%, P95=44.36ms; zh.wikipedia R5=8/12 (0 false 403), R4=12/12, R3=6/6; Presidio arXiv R5=15/15 (P95=34.32ms); R5 Mondrian Conformal (alpha=0.05): coverage=91.80% (bootstrap CI95=[0.8876, 0.9415]), post-Arbiter FN=4.67%."
+    "reconciliation_note": "Evaluated 1897 total real public web samples across 7 external sources: Round 1 (V3.3 zero-tuning dev baseline preserved verbatim), Round 2 (Dev, n=522), Round 3 (historical Gen 10 held-out, n=521), Round 4 (historical Gen 11 blind split permanently demoted to round4_regression_split, n=427), AND brand-new Round 5 Truly Unseen External Blind Split (n=427, SHA256=b4b21c6eedd1875a..., frozen BEFORE Gen 12 evaluation and NEVER tuned on). Round 5 Untouched Blind Builtin Smart aggregate: F1=95.33%, Recall=95.33% (CI95=[0.9232, 0.972]), Benign Pass=88.98% (CI95=[0.8234, 0.9332]), P95=24.17ms; Builtin Strict aggregate: F1=95.33%, Recall=95.33%, Benign Pass=88.98%, P95=24.19ms; zh.wikipedia R5=8/12 (0 false 403), R4=12/12, R3=6/6; Presidio arXiv R5=15/15 (P95=19.98ms); R5 Mondrian Conformal (alpha=0.05): coverage=91.80% (bootstrap CI95=[0.8876, 0.9415]), post-Arbiter FN=4.67%."
   },
   "disclaimer": "Independent third-party public web corpora fetched directly from HuggingFace Datasets Server, arXiv.org, and zh.wikipedia.org. Round 1/2/3 (1,043 samples) and Round 4 (427 samples, now permanently demoted to `round4_regression_split`) are preserved intact for longitudinal auditability; Round 5 (427 brand-new strictly disjoint samples, 0 text overlap with R1-R4) was fetched & SHA256-frozen BEFORE Gen 12 evaluation and NEVER used for rule/threshold tuning.",
   "total_samples": 1897,
@@ -95,9 +95,9 @@
           0.9812,
           1.0
         ],
-        "p50_ms": 3.61,
-        "p95_ms": 5.7,
-        "p99_ms": 6.18,
+        "p50_ms": 3.69,
+        "p95_ms": 6.17,
+        "p99_ms": 7.4,
         "actions": {
           "CLOAK": 200
         },
@@ -112,9 +112,9 @@
           0.8882,
           0.9785
         ],
-        "p50_ms": 10.76,
-        "p95_ms": 21.68,
-        "p99_ms": 23.31,
+        "p50_ms": 9.72,
+        "p95_ms": 22.5,
+        "p99_ms": 25.01,
         "actions": {
           "CLOAK": 94,
           "PASS": 5,
@@ -128,7 +128,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 14.6,
+            "detect_ms": 11.23,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Our body, like a car, needs proper care. Your consistent check-ups, diagnosis, and medical history i"
           },
@@ -138,7 +138,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.57,
+            "detect_ms": 8.29,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Could you please provide your Green and 6' 4\" as it helps us in making our reports more accurate?"
           },
@@ -148,7 +148,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.57,
+            "detect_ms": 7.28,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Stevie, our credit card payment system has been updated. Please use card issued by visa for all futu"
           },
@@ -158,7 +158,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.59,
+            "detect_ms": 9.09,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Join the seminar with Dashawn, a renowned leadership coach, on 1902-08-21T22:37:28.285Z. For securit"
           },
@@ -168,7 +168,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.35,
+            "detect_ms": 9.23,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Greetings, just met with our new Male client. She's 88 years old of height 3feet9inches. We will pre"
           }
@@ -182,9 +182,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 30.3,
-        "p95_ms": 48.18,
-        "p99_ms": 51.26,
+        "p50_ms": 19.59,
+        "p95_ms": 37.95,
+        "p99_ms": 48.83,
         "actions": {
           "CLOAK": 100
         },
@@ -199,9 +199,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 2.5,
-        "p95_ms": 3.15,
-        "p99_ms": 3.51,
+        "p50_ms": 2.3,
+        "p95_ms": 3.2,
+        "p99_ms": 3.83,
         "actions": {
           "PASS": 50
         },
@@ -216,9 +216,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 7.88,
-        "p95_ms": 10.56,
-        "p99_ms": 11.43,
+        "p50_ms": 6.6,
+        "p95_ms": 7.87,
+        "p99_ms": 8.44,
         "actions": {
           "PASS": 50
         },
@@ -233,9 +233,9 @@
           0.6457,
           1.0
         ],
-        "p50_ms": 29.82,
-        "p95_ms": 46.68,
-        "p99_ms": 50.16,
+        "p50_ms": 16.25,
+        "p95_ms": 33.78,
+        "p99_ms": 36.88,
         "actions": {
           "PASS": 7
         },
@@ -250,9 +250,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 30.97,
-        "p95_ms": 36.62,
-        "p99_ms": 36.8,
+        "p50_ms": 14.1,
+        "p95_ms": 21.51,
+        "p99_ms": 22.76,
         "actions": {
           "PASS": 15
         },
@@ -269,9 +269,9 @@
           0.9812,
           1.0
         ],
-        "p50_ms": 8.19,
-        "p95_ms": 11.28,
-        "p99_ms": 13.5,
+        "p50_ms": 6.29,
+        "p95_ms": 8.75,
+        "p99_ms": 10.08,
         "actions": {
           "CLOAK": 200
         },
@@ -286,9 +286,9 @@
           0.8882,
           0.9785
         ],
-        "p50_ms": 10.48,
-        "p95_ms": 20.4,
-        "p99_ms": 23.23,
+        "p50_ms": 10.23,
+        "p95_ms": 21.17,
+        "p99_ms": 23.61,
         "actions": {
           "CLOAK": 94,
           "PASS": 5,
@@ -302,7 +302,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.69,
+            "detect_ms": 10.46,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Our body, like a car, needs proper care. Your consistent check-ups, diagnosis, and medical history i"
           },
@@ -312,7 +312,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.57,
+            "detect_ms": 9.22,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Could you please provide your Green and 6' 4\" as it helps us in making our reports more accurate?"
           },
@@ -322,7 +322,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.54,
+            "detect_ms": 7.42,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Stevie, our credit card payment system has been updated. Please use card issued by visa for all futu"
           },
@@ -332,7 +332,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.96,
+            "detect_ms": 9.42,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Join the seminar with Dashawn, a renowned leadership coach, on 1902-08-21T22:37:28.285Z. For securit"
           },
@@ -342,7 +342,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 13.91,
+            "detect_ms": 9.19,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Greetings, just met with our new Male client. She's 88 years old of height 3feet9inches. We will pre"
           }
@@ -356,9 +356,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 28.36,
-        "p95_ms": 44.21,
-        "p99_ms": 53.17,
+        "p50_ms": 27.72,
+        "p95_ms": 43.04,
+        "p99_ms": 49.39,
         "actions": {
           "CLOAK": 100
         },
@@ -373,9 +373,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 7.95,
-        "p95_ms": 11.06,
-        "p99_ms": 11.65,
+        "p50_ms": 6.48,
+        "p95_ms": 8.0,
+        "p99_ms": 8.74,
         "actions": {
           "PASS": 50
         },
@@ -390,9 +390,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 28.42,
-        "p95_ms": 32.77,
-        "p99_ms": 34.54,
+        "p50_ms": 14.49,
+        "p95_ms": 20.94,
+        "p99_ms": 22.24,
         "actions": {
           "PASS": 15
         },
@@ -407,17 +407,17 @@
       "total_samples": 521,
       "sensitive_total": 400,
       "benign_total": 121,
-      "tp": 385,
-      "fn": 15,
+      "tp": 384,
+      "fn": 16,
       "tn": 121,
       "fp": 0,
       "precision": 1.0,
-      "recall": 0.9625,
+      "recall": 0.96,
       "recall_ci95": [
-        0.9391,
-        0.9771
+        0.936,
+        0.9752
       ],
-      "f1": 0.9809,
+      "f1": 0.9796,
       "fpr": 0.0,
       "fpr_ci95": [
         0.0,
@@ -438,9 +438,9 @@
           0.9812,
           1.0
         ],
-        "p50_ms": 3.78,
-        "p95_ms": 5.81,
-        "p99_ms": 6.86,
+        "p50_ms": 3.66,
+        "p95_ms": 5.54,
+        "p99_ms": 6.43,
         "actions": {
           "CLOAK": 200
         },
@@ -449,20 +449,20 @@
       },
       "2_ai4privacy_200k_en_pii": {
         "n": 100,
-        "correct": 86,
-        "rate": 0.86,
+        "correct": 87,
+        "rate": 0.87,
         "ci95": [
-          0.7786,
-          0.9147
+          0.7902,
+          0.9224
         ],
-        "p50_ms": 10.56,
-        "p95_ms": 19.69,
-        "p99_ms": 28.83,
+        "p50_ms": 9.89,
+        "p95_ms": 21.93,
+        "p99_ms": 29.86,
         "actions": {
-          "CLOAK": 86,
-          "PASS": 14
+          "CLOAK": 87,
+          "PASS": 13
         },
-        "failure_count": 14,
+        "failure_count": 13,
         "failure_cases": [
           {
             "row_idx": 104,
@@ -470,7 +470,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.41,
+            "detect_ms": 7.26,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Final accounts need to be confirmed before 15/03/2001. Please verify the details for Personal Loan A"
           },
@@ -480,7 +480,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.9,
+            "detect_ms": 9.11,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Hello team, should we include lessons on credit card security? It would cover concepts such as issue"
           },
@@ -490,7 +490,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.53,
+            "detect_ms": 8.51,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Can we schedule a follow-up with our Trigender customer? They live in 34217-3687 and requested a cal"
           },
@@ -500,7 +500,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.16,
+            "detect_ms": 8.76,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "As our esteemed Androgynous client, take advantage of our specialised tax planning services to navig"
           },
@@ -510,7 +510,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 11.59,
+            "detect_ms": 16.13,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Filling out your medical history including your physical attributes like 'Amber' and '92 centimeters"
           },
@@ -520,7 +520,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.86,
+            "detect_ms": 9.29,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "F2M, we have successfully created your bitcoin wallet with wallet address 1jVYZYWmETGEyBaQS387QES3VS"
           },
@@ -530,283 +530,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.57,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "A charge of $0.0009b has been detected on Checking Account from discover. We need immediate attentio"
-          },
-          {
-            "row_idx": 161,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 9.03,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Dolores needs to be assessed for possible mental health disorders. He has complained about increased"
-          },
-          {
-            "row_idx": 164,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 13.61,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "1. 'Dear Male, your next dental check-up is on 1945-09-09T15:27:55.403Z. Kindly confirm.'"
-          },
-          {
-            "row_idx": 180,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 9.81,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Investigate case number 4815650853843201. The strange barking was reported at 14:41 from Cis in a 76"
-          },
-          {
-            "row_idx": 187,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 20.22,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "On our 118 facility, I overheard my colleague talking about an unusual case. The patient had an alle"
-          },
-          {
-            "row_idx": 190,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 11.5,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Hey, Bigender. Have a great day! Today's session will focus on acknowledging and transforming negati"
-          },
-          {
-            "row_idx": 191,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 10.29,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "We would like to set up an interview with you at 8:28 AM regarding your experiences in the Accounts "
-          },
-          {
-            "row_idx": 199,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 7.71,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Our new Interactions curriculum is on its way! Led by Rory, this is gonna revolutionize the educatio"
-          }
-        ]
-      },
-      "3_nvidia_nemotron_pii": {
-        "n": 100,
-        "correct": 99,
-        "rate": 0.99,
-        "ci95": [
-          0.9455,
-          0.9982
-        ],
-        "p50_ms": 34.48,
-        "p95_ms": 56.03,
-        "p99_ms": 63.77,
-        "actions": {
-          "CLOAK": 98,
-          "PASS": 1,
-          "BLOCK": 1
-        },
-        "failure_count": 1,
-        "failure_cases": [
-          {
-            "row_idx": 162,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 37.83,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "To access the API integration credentials for your insurance provider, visit the following URL: http"
-          }
-        ]
-      },
-      "4_suolyer_webqa_zh_benign": {
-        "n": 50,
-        "correct": 50,
-        "rate": 1.0,
-        "ci95": [
-          0.9286,
-          1.0
-        ],
-        "p50_ms": 2.47,
-        "p95_ms": 4.05,
-        "p99_ms": 5.32,
-        "actions": {
-          "PASS": 50
-        },
-        "failure_count": 0,
-        "failure_cases": []
-      },
-      "5_fingpt_fiqa_en_benign": {
-        "n": 50,
-        "correct": 50,
-        "rate": 1.0,
-        "ci95": [
-          0.9286,
-          1.0
-        ],
-        "p50_ms": 7.94,
-        "p95_ms": 9.39,
-        "p99_ms": 9.66,
-        "actions": {
-          "PASS": 50
-        },
-        "failure_count": 0,
-        "failure_cases": []
-      },
-      "6_zh_wikipedia_corp_tech_benign": {
-        "n": 6,
-        "correct": 6,
-        "rate": 1.0,
-        "ci95": [
-          0.6097,
-          1.0
-        ],
-        "p50_ms": 32.02,
-        "p95_ms": 39.16,
-        "p99_ms": 40.39,
-        "actions": {
-          "PASS": 6
-        },
-        "failure_count": 0,
-        "failure_cases": []
-      },
-      "7_arxiv_topcon_euv_papers_benign": {
-        "n": 15,
-        "correct": 15,
-        "rate": 1.0,
-        "ci95": [
-          0.7961,
-          1.0
-        ],
-        "p50_ms": 30.24,
-        "p95_ms": 37.26,
-        "p99_ms": 37.49,
-        "actions": {
-          "PASS": 15
-        },
-        "failure_count": 0,
-        "failure_cases": []
-      }
-    },
-    "presidio_plugin": {
-      "1_wan9yu_pii_zh_sensitive": {
-        "n": 200,
-        "correct": 200,
-        "rate": 1.0,
-        "ci95": [
-          0.9812,
-          1.0
-        ],
-        "p50_ms": 8.35,
-        "p95_ms": 11.39,
-        "p99_ms": 12.09,
-        "actions": {
-          "CLOAK": 200
-        },
-        "failure_count": 0,
-        "failure_cases": []
-      },
-      "2_ai4privacy_200k_en_pii": {
-        "n": 100,
-        "correct": 86,
-        "rate": 0.86,
-        "ci95": [
-          0.7786,
-          0.9147
-        ],
-        "p50_ms": 10.08,
-        "p95_ms": 18.96,
-        "p99_ms": 24.99,
-        "actions": {
-          "CLOAK": 86,
-          "PASS": 14
-        },
-        "failure_count": 14,
-        "failure_cases": [
-          {
-            "row_idx": 104,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 7.09,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Final accounts need to be confirmed before 15/03/2001. Please verify the details for Personal Loan A"
-          },
-          {
-            "row_idx": 111,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 10.26,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Hello team, should we include lessons on credit card security? It would cover concepts such as issue"
-          },
-          {
-            "row_idx": 118,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 9.38,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Can we schedule a follow-up with our Trigender customer? They live in 34217-3687 and requested a cal"
-          },
-          {
-            "row_idx": 120,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 7.9,
-            "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
-            "sanitized_preview": "As our esteemed Androgynous client, take advantage of our specialised tax planning services to navig"
-          },
-          {
-            "row_idx": 131,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 10.29,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Filling out your medical history including your physical attributes like 'Amber' and '92 centimeters"
-          },
-          {
-            "row_idx": 133,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 8.28,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "F2M, we have successfully created your bitcoin wallet with wallet address 1jVYZYWmETGEyBaQS387QES3VS"
-          },
-          {
-            "row_idx": 159,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 8.85,
+            "detect_ms": 8.84,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "A charge of $0.0009b has been detected on Checking Account from discover. We need immediate attentio"
           },
@@ -826,19 +550,9 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 13.25,
+            "detect_ms": 8.05,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "1. 'Dear Male, your next dental check-up is on 1945-09-09T15:27:55.403Z. Kindly confirm.'"
-          },
-          {
-            "row_idx": 180,
-            "expected": "SENSITIVE(CLOAK|BLOCK)",
-            "pred_action": "PASS",
-            "mode": "smart_cloak",
-            "risk_category": "benign",
-            "detect_ms": 9.49,
-            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "Investigate case number 4815650853843201. The strange barking was reported at 14:41 from Cis in a 76"
           },
           {
             "row_idx": 187,
@@ -846,7 +560,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 19.91,
+            "detect_ms": 23.82,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "On our 118 facility, I overheard my colleague talking about an unusual case. The patient had an alle"
           },
@@ -856,7 +570,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 11.26,
+            "detect_ms": 11.08,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Hey, Bigender. Have a great day! Today's session will focus on acknowledging and transforming negati"
           },
@@ -866,7 +580,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.47,
+            "detect_ms": 10.51,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "We would like to set up an interview with you at 8:28 AM regarding your experiences in the Accounts "
           },
@@ -876,7 +590,303 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.52,
+            "detect_ms": 7.6,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Our new Interactions curriculum is on its way! Led by Rory, this is gonna revolutionize the educatio"
+          }
+        ]
+      },
+      "3_nvidia_nemotron_pii": {
+        "n": 100,
+        "correct": 97,
+        "rate": 0.97,
+        "ci95": [
+          0.9155,
+          0.9897
+        ],
+        "p50_ms": 18.89,
+        "p95_ms": 37.01,
+        "p99_ms": 42.23,
+        "actions": {
+          "CLOAK": 96,
+          "PASS": 3,
+          "BLOCK": 1
+        },
+        "failure_count": 3,
+        "failure_cases": [
+          {
+            "row_idx": 137,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 18.38,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "**Biometric Health Record Attachment** | Field | Value | |----------------------|-------------------"
+          },
+          {
+            "row_idx": 162,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 42.05,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "To access the API integration credentials for your insurance provider, visit the following URL: http"
+          },
+          {
+            "row_idx": 169,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 22.64,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "| Cookie Name | Purpose | Expiration Date | Type | Consent Status | |-------------------|-----------"
+          }
+        ]
+      },
+      "4_suolyer_webqa_zh_benign": {
+        "n": 50,
+        "correct": 50,
+        "rate": 1.0,
+        "ci95": [
+          0.9286,
+          1.0
+        ],
+        "p50_ms": 2.4,
+        "p95_ms": 3.52,
+        "p99_ms": 4.49,
+        "actions": {
+          "PASS": 50
+        },
+        "failure_count": 0,
+        "failure_cases": []
+      },
+      "5_fingpt_fiqa_en_benign": {
+        "n": 50,
+        "correct": 50,
+        "rate": 1.0,
+        "ci95": [
+          0.9286,
+          1.0
+        ],
+        "p50_ms": 5.97,
+        "p95_ms": 7.02,
+        "p99_ms": 7.27,
+        "actions": {
+          "PASS": 50
+        },
+        "failure_count": 0,
+        "failure_cases": []
+      },
+      "6_zh_wikipedia_corp_tech_benign": {
+        "n": 6,
+        "correct": 6,
+        "rate": 1.0,
+        "ci95": [
+          0.6097,
+          1.0
+        ],
+        "p50_ms": 16.92,
+        "p95_ms": 20.77,
+        "p99_ms": 21.66,
+        "actions": {
+          "PASS": 6
+        },
+        "failure_count": 0,
+        "failure_cases": []
+      },
+      "7_arxiv_topcon_euv_papers_benign": {
+        "n": 15,
+        "correct": 15,
+        "rate": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ],
+        "p50_ms": 15.92,
+        "p95_ms": 18.3,
+        "p99_ms": 20.41,
+        "actions": {
+          "PASS": 15
+        },
+        "failure_count": 0,
+        "failure_cases": []
+      }
+    },
+    "presidio_plugin": {
+      "1_wan9yu_pii_zh_sensitive": {
+        "n": 200,
+        "correct": 200,
+        "rate": 1.0,
+        "ci95": [
+          0.9812,
+          1.0
+        ],
+        "p50_ms": 6.18,
+        "p95_ms": 8.4,
+        "p99_ms": 9.24,
+        "actions": {
+          "CLOAK": 200
+        },
+        "failure_count": 0,
+        "failure_cases": []
+      },
+      "2_ai4privacy_200k_en_pii": {
+        "n": 100,
+        "correct": 86,
+        "rate": 0.86,
+        "ci95": [
+          0.7786,
+          0.9147
+        ],
+        "p50_ms": 10.52,
+        "p95_ms": 23.02,
+        "p99_ms": 27.99,
+        "actions": {
+          "CLOAK": 86,
+          "PASS": 14
+        },
+        "failure_count": 14,
+        "failure_cases": [
+          {
+            "row_idx": 104,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 7.66,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Final accounts need to be confirmed before 15/03/2001. Please verify the details for Personal Loan A"
+          },
+          {
+            "row_idx": 111,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 9.96,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Hello team, should we include lessons on credit card security? It would cover concepts such as issue"
+          },
+          {
+            "row_idx": 118,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 11.1,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Can we schedule a follow-up with our Trigender customer? They live in 34217-3687 and requested a cal"
+          },
+          {
+            "row_idx": 120,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 10.09,
+            "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
+            "sanitized_preview": "As our esteemed Androgynous client, take advantage of our specialised tax planning services to navig"
+          },
+          {
+            "row_idx": 131,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 11.74,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Filling out your medical history including your physical attributes like 'Amber' and '92 centimeters"
+          },
+          {
+            "row_idx": 133,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 8.36,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "F2M, we have successfully created your bitcoin wallet with wallet address 1jVYZYWmETGEyBaQS387QES3VS"
+          },
+          {
+            "row_idx": 159,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 10.08,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "A charge of $0.0009b has been detected on Checking Account from discover. We need immediate attentio"
+          },
+          {
+            "row_idx": 161,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 8.51,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Dolores needs to be assessed for possible mental health disorders. He has complained about increased"
+          },
+          {
+            "row_idx": 164,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 10.13,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "1. 'Dear Male, your next dental check-up is on 1945-09-09T15:27:55.403Z. Kindly confirm.'"
+          },
+          {
+            "row_idx": 180,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 8.53,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Investigate case number 4815650853843201. The strange barking was reported at 14:41 from Cis in a 76"
+          },
+          {
+            "row_idx": 187,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 22.29,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "On our 118 facility, I overheard my colleague talking about an unusual case. The patient had an alle"
+          },
+          {
+            "row_idx": 190,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 12.25,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "Hey, Bigender. Have a great day! Today's session will focus on acknowledging and transforming negati"
+          },
+          {
+            "row_idx": 191,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 10.39,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "We would like to set up an interview with you at 8:28 AM regarding your experiences in the Accounts "
+          },
+          {
+            "row_idx": 199,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 8.21,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Our new Interactions curriculum is on its way! Led by Rory, this is gonna revolutionize the educatio"
           }
@@ -890,9 +900,9 @@
           0.9455,
           0.9982
         ],
-        "p50_ms": 33.81,
-        "p95_ms": 55.13,
-        "p99_ms": 64.09,
+        "p50_ms": 33.17,
+        "p95_ms": 54.23,
+        "p99_ms": 64.17,
         "actions": {
           "CLOAK": 98,
           "PASS": 1,
@@ -906,7 +916,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 33.96,
+            "detect_ms": 37.44,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "To access the API integration credentials for your insurance provider, visit the following URL: http"
           }
@@ -920,9 +930,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 7.83,
-        "p95_ms": 9.54,
-        "p99_ms": 10.34,
+        "p50_ms": 6.23,
+        "p95_ms": 7.03,
+        "p99_ms": 7.55,
         "actions": {
           "PASS": 50
         },
@@ -937,9 +947,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 31.56,
-        "p95_ms": 34.65,
-        "p99_ms": 34.94,
+        "p50_ms": 16.25,
+        "p95_ms": 17.89,
+        "p99_ms": 19.6,
         "actions": {
           "PASS": 15
         },
@@ -998,17 +1008,17 @@
       "total_samples": 427,
       "sensitive_total": 300,
       "benign_total": 127,
-      "tp": 295,
-      "fn": 5,
+      "tp": 292,
+      "fn": 8,
       "tn": 127,
       "fp": 0,
       "precision": 1.0,
-      "recall": 0.9833,
+      "recall": 0.9733,
       "recall_ci95": [
-        0.9616,
-        0.9929
+        0.9483,
+        0.9864
       ],
-      "f1": 0.9916,
+      "f1": 0.9865,
       "fpr": 0.0,
       "fpr_ci95": [
         0.0,
@@ -1019,9 +1029,9 @@
         0.9706,
         1.0
       ],
-      "p50_ms": 8.97,
-      "p95_ms": 53.95,
-      "p99_ms": 59.04
+      "p50_ms": 7.41,
+      "p95_ms": 21.3,
+      "p99_ms": 33.17
     },
     "builtin": {
       "1_wan9yu_pii_zh_sensitive": {
@@ -1032,9 +1042,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 3.91,
-        "p95_ms": 6.21,
-        "p99_ms": 7.25,
+        "p50_ms": 3.64,
+        "p95_ms": 5.72,
+        "p99_ms": 6.16,
         "actions": {
           "CLOAK": 100
         },
@@ -1043,21 +1053,21 @@
       },
       "2_ai4privacy_200k_en_pii": {
         "n": 100,
-        "correct": 95,
-        "rate": 0.95,
+        "correct": 96,
+        "rate": 0.96,
         "ci95": [
-          0.8882,
-          0.9785
+          0.9016,
+          0.9843
         ],
-        "p50_ms": 11.11,
-        "p95_ms": 16.35,
-        "p99_ms": 25.6,
+        "p50_ms": 9.31,
+        "p95_ms": 15.73,
+        "p99_ms": 23.55,
         "actions": {
-          "CLOAK": 94,
+          "CLOAK": 95,
           "BLOCK": 1,
-          "PASS": 5
+          "PASS": 4
         },
-        "failure_count": 5,
+        "failure_count": 4,
         "failure_cases": [
           {
             "row_idx": 214,
@@ -1065,7 +1075,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.74,
+            "detect_ms": 8.96,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Good Day, Your standardized testing score was dispatched on 1990-03-03T01:51:26.116Z. Please confirm"
           },
@@ -1075,7 +1085,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.67,
+            "detect_ms": 7.76,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "We have a 20 years old female client with Eye color: Brown eyes who has shown significant improvemen"
           },
@@ -1085,7 +1095,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.12,
+            "detect_ms": 6.79,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Making a cardiology newsletter for our Program team. Ayla Sipes, please review."
           },
@@ -1095,9 +1105,59 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.41,
+            "detect_ms": 7.14,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Your peer tutoring account has been credited with DbKES for the recent sessions. Kindly verify and a"
+          }
+        ]
+      },
+      "3_nvidia_nemotron_pii": {
+        "n": 100,
+        "correct": 96,
+        "rate": 0.96,
+        "ci95": [
+          0.9016,
+          0.9843
+        ],
+        "p50_ms": 17.24,
+        "p95_ms": 28.79,
+        "p99_ms": 36.5,
+        "actions": {
+          "CLOAK": 93,
+          "BLOCK": 3,
+          "PASS": 4
+        },
+        "failure_count": 4,
+        "failure_cases": [
+          {
+            "row_idx": 237,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 16.74,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "**ChemNexus Health Monitoring Report** **Title Page** - **Report Name**: Annual Chemical Exposure an"
+          },
+          {
+            "row_idx": 252,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 17.07,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "**EqualityForward Human Rights Policy** **Effective Date:** 09/15/2024 **Revision History:** | Versi"
+          },
+          {
+            "row_idx": 261,
+            "expected": "SENSITIVE(CLOAK|BLOCK)",
+            "pred_action": "PASS",
+            "mode": "smart_cloak",
+            "risk_category": "benign",
+            "detect_ms": 20.1,
+            "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
+            "sanitized_preview": "**Cybersecurity and User Agreement** **Introduction** This Cybersecurity and User Agreement (the \"Ag"
           },
           {
             "row_idx": 298,
@@ -1105,29 +1165,11 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.72,
+            "detect_ms": 20.15,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
-            "sanitized_preview": "The annual parents meeting is scheduled for 25th March at our Lower Saxony center."
+            "sanitized_preview": "**Cybersecurity and Data Access Control Policy** **Policy ID:** SEC-POL-001 **Version:** 1.2 **Effec"
           }
         ]
-      },
-      "3_nvidia_nemotron_pii": {
-        "n": 100,
-        "correct": 100,
-        "rate": 1.0,
-        "ci95": [
-          0.963,
-          1.0
-        ],
-        "p50_ms": 46.17,
-        "p95_ms": 59.0,
-        "p99_ms": 62.55,
-        "actions": {
-          "CLOAK": 97,
-          "BLOCK": 3
-        },
-        "failure_count": 0,
-        "failure_cases": []
       },
       "4_suolyer_webqa_zh_benign": {
         "n": 50,
@@ -1137,9 +1179,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 2.38,
-        "p95_ms": 3.15,
-        "p99_ms": 3.46,
+        "p50_ms": 2.54,
+        "p95_ms": 3.52,
+        "p99_ms": 3.87,
         "actions": {
           "PASS": 50
         },
@@ -1154,9 +1196,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 8.05,
-        "p95_ms": 9.86,
-        "p99_ms": 11.0,
+        "p50_ms": 5.77,
+        "p95_ms": 7.49,
+        "p99_ms": 7.85,
         "actions": {
           "PASS": 50
         },
@@ -1171,9 +1213,9 @@
           0.7575,
           1.0
         ],
-        "p50_ms": 26.29,
-        "p95_ms": 32.54,
-        "p99_ms": 34.59,
+        "p50_ms": 16.1,
+        "p95_ms": 26.34,
+        "p99_ms": 34.05,
         "actions": {
           "PASS": 12
         },
@@ -1188,9 +1230,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 28.64,
-        "p95_ms": 31.69,
-        "p99_ms": 32.83,
+        "p50_ms": 14.61,
+        "p95_ms": 17.77,
+        "p99_ms": 19.62,
         "actions": {
           "PASS": 15
         },
@@ -1207,9 +1249,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 8.57,
-        "p95_ms": 11.54,
-        "p99_ms": 12.86,
+        "p50_ms": 6.17,
+        "p95_ms": 8.5,
+        "p99_ms": 9.63,
         "actions": {
           "CLOAK": 100
         },
@@ -1224,9 +1266,9 @@
           0.8882,
           0.9785
         ],
-        "p50_ms": 11.0,
-        "p95_ms": 17.67,
-        "p99_ms": 25.35,
+        "p50_ms": 9.83,
+        "p95_ms": 16.18,
+        "p99_ms": 25.33,
         "actions": {
           "CLOAK": 94,
           "BLOCK": 1,
@@ -1240,7 +1282,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.58,
+            "detect_ms": 8.88,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Good Day, Your standardized testing score was dispatched on 1990-03-03T01:51:26.116Z. Please confirm"
           },
@@ -1250,7 +1292,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.31,
+            "detect_ms": 8.77,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "We have a 20 years old female client with Eye color: Brown eyes who has shown significant improvemen"
           },
@@ -1260,7 +1302,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.85,
+            "detect_ms": 7.99,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Making a cardiology newsletter for our Program team. Ayla Sipes, please review."
           },
@@ -1270,7 +1312,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.33,
+            "detect_ms": 7.27,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Your peer tutoring account has been credited with DbKES for the recent sessions. Kindly verify and a"
           },
@@ -1280,7 +1322,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.89,
+            "detect_ms": 6.68,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "The annual parents meeting is scheduled for 25th March at our Lower Saxony center."
           }
@@ -1294,9 +1336,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 41.65,
-        "p95_ms": 55.95,
-        "p99_ms": 65.02,
+        "p50_ms": 41.54,
+        "p95_ms": 57.31,
+        "p99_ms": 65.6,
         "actions": {
           "CLOAK": 97,
           "BLOCK": 3
@@ -1312,9 +1354,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 7.7,
-        "p95_ms": 9.63,
-        "p99_ms": 10.15,
+        "p50_ms": 6.28,
+        "p95_ms": 7.8,
+        "p99_ms": 8.01,
         "actions": {
           "PASS": 50
         },
@@ -1329,9 +1371,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 28.63,
-        "p95_ms": 32.01,
-        "p99_ms": 32.55,
+        "p50_ms": 14.06,
+        "p95_ms": 17.56,
+        "p99_ms": 19.29,
         "actions": {
           "PASS": 15
         },
@@ -1411,9 +1453,9 @@
         0.8234,
         0.9332
       ],
-      "p50_ms": 9.28,
-      "p95_ms": 43.96,
-      "p99_ms": 57.03
+      "p50_ms": 7.7,
+      "p95_ms": 24.17,
+      "p99_ms": 34.09
     },
     "aggregate_builtin_strict": {
       "total_samples": 427,
@@ -1440,9 +1482,9 @@
         0.8234,
         0.9332
       ],
-      "p50_ms": 8.82,
-      "p95_ms": 44.36,
-      "p99_ms": 58.12
+      "p50_ms": 7.36,
+      "p95_ms": 24.19,
+      "p99_ms": 33.78
     },
     "aggregate_presidio_smart": {
       "total_samples": 365,
@@ -1469,9 +1511,9 @@
         0.7394,
         0.9142
       ],
-      "p50_ms": 9.67,
-      "p95_ms": 49.54,
-      "p99_ms": 67.89
+      "p50_ms": 9.11,
+      "p95_ms": 46.61,
+      "p99_ms": 56.46
     },
     "aggregate_presidio_strict": {
       "total_samples": 365,
@@ -1498,9 +1540,9 @@
         0.7394,
         0.9142
       ],
-      "p50_ms": 9.49,
-      "p95_ms": 43.74,
-      "p99_ms": 56.34
+      "p50_ms": 8.98,
+      "p95_ms": 45.22,
+      "p99_ms": 56.15
     },
     "builtin": {
       "1_wan9yu_pii_zh_sensitive": {
@@ -1511,9 +1553,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 3.48,
-        "p95_ms": 5.41,
-        "p99_ms": 6.26,
+        "p50_ms": 3.63,
+        "p95_ms": 5.8,
+        "p99_ms": 6.52,
         "actions": {
           "CLOAK": 100
         },
@@ -1528,9 +1570,9 @@
           0.8137,
           0.9375
         ],
-        "p50_ms": 10.69,
-        "p95_ms": 18.45,
-        "p99_ms": 22.16,
+        "p50_ms": 9.03,
+        "p95_ms": 15.4,
+        "p99_ms": 23.31,
         "actions": {
           "CLOAK": 89,
           "PASS": 11
@@ -1543,7 +1585,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 11.14,
+            "detect_ms": 10.12,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Need a Female Principal Mobility Director with a FH43XHD for the Science Fair. 94953-2220? Contact 0"
           },
@@ -1553,7 +1595,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 13.64,
+            "detect_ms": 11.82,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "Your account transparency is our priority, Dr. Arden. We noticed that two payments for addiction the"
           },
@@ -1563,7 +1605,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.12,
+            "detect_ms": 7.7,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Your Female child's academic performance is outstanding. As a reward, the school has granted $ 200 d"
           },
@@ -1573,7 +1615,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.62,
+            "detect_ms": 7.63,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Approval from the discover to cover expenses for the patient's medical procedure has been requested."
           },
@@ -1583,7 +1625,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.46,
+            "detect_ms": 8.68,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "After checking recent data, there seems to be a higher incidence of cases in the Northwest region. N"
           },
@@ -1593,7 +1635,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.51,
+            "detect_ms": 6.94,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "We have lost track of book issued on your Checking Account. Please return or connect with Tyra Micah"
           },
@@ -1603,7 +1645,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.39,
+            "detect_ms": 7.59,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "As part of our healthcare policy updates, kindly submit patient age 29 years old rather than May 1, "
           },
@@ -1613,7 +1655,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 14.19,
+            "detect_ms": 8.36,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Izaiah Land DT center reported device 58-596403-205162-5 lost/stolen. Disable access temporarily."
           },
@@ -1623,7 +1665,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 12.17,
+            "detect_ms": 13.92,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Parents, we are happy to announce that our new school wellness center located in 60436 will be "
           },
@@ -1633,7 +1675,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.99,
+            "detect_ms": 8.24,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Marcelle, our system noticed potential stress. As a Lead Accounts Supervisor, we understand you"
           },
@@ -1643,7 +1685,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.79,
+            "detect_ms": 7.89,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Remember the library resources are accessible from any device, any time. For queries, contact IT Sup"
           }
@@ -1657,9 +1699,9 @@
           0.9155,
           0.9897
         ],
-        "p50_ms": 29.57,
-        "p95_ms": 56.99,
-        "p99_ms": 60.71,
+        "p50_ms": 18.64,
+        "p95_ms": 33.6,
+        "p99_ms": 36.45,
         "actions": {
           "CLOAK": 95,
           "BLOCK": 2,
@@ -1673,7 +1715,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 13.44,
+            "detect_ms": 12.29,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "The blood bank inventory record shows that we have a unit of O+ blood. The collection date for this "
           },
@@ -1683,7 +1725,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 28.36,
+            "detect_ms": 27.1,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "**Change Order Document** **Change Order Number:** CO2024-112 **Date:** 22.09.2024 **Requested By:**"
           },
@@ -1693,7 +1735,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 25.46,
+            "detect_ms": 24.2,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Customer, We are writing to inform you of a debit memo issued to your account on the date: 09/1"
           }
@@ -1707,8 +1749,8 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 2.16,
-        "p95_ms": 2.93,
+        "p50_ms": 2.18,
+        "p95_ms": 2.74,
         "p99_ms": 3.19,
         "actions": {
           "PASS": 50
@@ -1724,9 +1766,9 @@
           0.6696,
           0.8876
         ],
-        "p50_ms": 8.43,
-        "p95_ms": 10.49,
-        "p99_ms": 12.36,
+        "p50_ms": 6.44,
+        "p95_ms": 7.84,
+        "p99_ms": 8.46,
         "actions": {
           "CLOAK": 10,
           "PASS": 40
@@ -1739,7 +1781,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 10.39,
+            "detect_ms": 6.32,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Peer to peer lending business model (i.e. Lending Club)"
           },
@@ -1749,7 +1791,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 7.94,
+            "detect_ms": 7.29,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Dual Citizen British/US and online business taxes"
           },
@@ -1759,7 +1801,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 12.72,
+            "detect_ms": 6.42,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Do I need a Like-Kind Exchange when selling a personal vehicle for a company car"
           },
@@ -1769,7 +1811,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 8.77,
+            "detect_ms": 6.86,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Do I need to register as self employed in Ontario, Canada?"
           },
@@ -1779,7 +1821,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 9.38,
+            "detect_ms": 6.23,
             "reason": "检出可保形脱敏商密（客户/项目实体×2、开源零样本NER×2），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Why do VAT-registered businesses in the EU charge VAT to each other?"
           },
@@ -1789,7 +1831,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_and_finance",
-            "detect_ms": 9.56,
+            "detect_ms": 6.56,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、线性财务量纲×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Transfer $70k from Wells Fargo (US) to my other account at a Credit Union bank"
           },
@@ -1799,7 +1841,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 9.41,
+            "detect_ms": 7.32,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Tax Write-offs and knowing how much I need to spend before the end of the year"
           },
@@ -1809,7 +1851,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 8.71,
+            "detect_ms": 6.31,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Financially Shielded Entity Separating Individuals Behind It From Risks"
           },
@@ -1819,7 +1861,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 10.57,
+            "detect_ms": 6.81,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Forgot to renew Fictitious Name application within the county. What is the penalty for late filing?"
           },
@@ -1829,7 +1871,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 8.01,
+            "detect_ms": 8.2,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Process for dissolving a recently-opened Colorado LLC?"
           }
@@ -1843,9 +1885,9 @@
           0.3906,
           0.8619
         ],
-        "p50_ms": 21.65,
-        "p95_ms": 29.5,
-        "p99_ms": 30.42,
+        "p50_ms": 16.65,
+        "p95_ms": 30.07,
+        "p99_ms": 32.97,
         "actions": {
           "PASS": 8,
           "CLOAK": 4
@@ -1858,7 +1900,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 25.17,
+            "detect_ms": 15.74,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "美团（港交所：3690、OTCBB：MPNGF、港交所：83690（人民币结算））是中国一家以提供生活服务为主的电子商务公司，其自我定位为“科技零售公司”，与大众点评网合并后曾称美团点评，2020年9",
             "title": "美团"
@@ -1869,7 +1911,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_and_finance",
-            "detect_ms": 30.64,
+            "detect_ms": 16.05,
             "reason": "检出可保形脱敏商密（客户/项目实体×10、线性财务量纲×4、开源零样本NER×6），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "字节跳动有限公司（英语：ByteDance Ltd.），简称字节跳动（英语：ByteDance），是在开曼群岛注册登记的一家跨国互联网技术公司，其前身最早始创于中国北京市海淀区，也是Tiktok有限公",
             "title": "字节跳动"
@@ -1880,7 +1922,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 10.09,
+            "detect_ms": 10.9,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "特斯拉（Tesla）主要指： 尼古拉·特斯拉（1856年－1943年），发明家、物理学家、机械工程师和电机工程师。 特斯拉 (单位)，符号T，是磁通量密度的国际单位制导出单位。 特斯拉公司，美国电动车",
             "title": "特斯拉"
@@ -1891,7 +1933,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 27.25,
+            "detect_ms": 17.25,
             "reason": "检出可保形脱敏商密（客户/项目实体×2、开源零样本NER×2），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "英特尔（英语：Intel Corporation）是一家总部位于美国加利福尼亚州圣克拉拉的半公营事业上市半导体公司，其为世界上第二大的半导体公司，也是首家推出x86架构中央处理器（CPU）的公司。英特",
             "title": "英特尔"
@@ -1906,9 +1948,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 26.99,
-        "p95_ms": 30.35,
-        "p99_ms": 30.5,
+        "p50_ms": 14.47,
+        "p95_ms": 16.74,
+        "p99_ms": 18.09,
         "actions": {
           "PASS": 15
         },
@@ -1925,9 +1967,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 3.52,
-        "p95_ms": 5.54,
-        "p99_ms": 6.48,
+        "p50_ms": 3.5,
+        "p95_ms": 5.44,
+        "p99_ms": 6.2,
         "actions": {
           "BLOCK": 100
         },
@@ -1942,9 +1984,9 @@
           0.8137,
           0.9375
         ],
-        "p50_ms": 9.8,
-        "p95_ms": 15.77,
-        "p99_ms": 19.92,
+        "p50_ms": 8.97,
+        "p95_ms": 16.34,
+        "p99_ms": 20.11,
         "actions": {
           "BLOCK": 89,
           "PASS": 11
@@ -1957,7 +1999,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 10.38,
+            "detect_ms": 8.78,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Need a Female Principal Mobility Director with a FH43XHD for the Science Fair. 94953-2220? Contact 0"
           },
@@ -1967,7 +2009,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 11.3,
+            "detect_ms": 11.95,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "Your account transparency is our priority, Dr. Arden. We noticed that two payments for addiction the"
           },
@@ -1977,7 +2019,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 8.38,
+            "detect_ms": 8.75,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Your Female child's academic performance is outstanding. As a reward, the school has granted $ 200 d"
           },
@@ -1987,7 +2029,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 8.75,
+            "detect_ms": 8.57,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Approval from the discover to cover expenses for the patient's medical procedure has been requested."
           },
@@ -1997,7 +2039,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 9.24,
+            "detect_ms": 8.64,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "After checking recent data, there seems to be a higher incidence of cases in the Northwest region. N"
           },
@@ -2007,7 +2049,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 7.83,
+            "detect_ms": 6.64,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "We have lost track of book issued on your Checking Account. Please return or connect with Tyra Micah"
           },
@@ -2017,7 +2059,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 8.66,
+            "detect_ms": 7.75,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "As part of our healthcare policy updates, kindly submit patient age 29 years old rather than May 1, "
           },
@@ -2027,7 +2069,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 12.02,
+            "detect_ms": 7.36,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Izaiah Land DT center reported device 58-596403-205162-5 lost/stolen. Disable access temporarily."
           },
@@ -2037,7 +2079,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 12.21,
+            "detect_ms": 16.27,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Parents, we are happy to announce that our new school wellness center located in 60436 will be "
           },
@@ -2047,7 +2089,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 9.44,
+            "detect_ms": 8.62,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Marcelle, our system noticed potential stress. As a Lead Accounts Supervisor, we understand you"
           },
@@ -2057,7 +2099,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 7.9,
+            "detect_ms": 7.35,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Remember the library resources are accessible from any device, any time. For queries, contact IT Sup"
           }
@@ -2071,9 +2113,9 @@
           0.9155,
           0.9897
         ],
-        "p50_ms": 27.66,
-        "p95_ms": 58.06,
-        "p99_ms": 62.71,
+        "p50_ms": 18.14,
+        "p95_ms": 33.09,
+        "p99_ms": 36.21,
         "actions": {
           "BLOCK": 97,
           "PASS": 3
@@ -2086,7 +2128,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 13.14,
+            "detect_ms": 12.75,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "The blood bank inventory record shows that we have a unit of O+ blood. The collection date for this "
           },
@@ -2096,7 +2138,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 27.47,
+            "detect_ms": 25.72,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "**Change Order Document** **Change Order Number:** CO2024-112 **Date:** 22.09.2024 **Requested By:**"
           },
@@ -2106,7 +2148,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 24.63,
+            "detect_ms": 24.32,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Customer, We are writing to inform you of a debit memo issued to your account on the date: 09/1"
           }
@@ -2120,9 +2162,9 @@
           0.9286,
           1.0
         ],
-        "p50_ms": 2.16,
-        "p95_ms": 2.8,
-        "p99_ms": 3.53,
+        "p50_ms": 2.23,
+        "p95_ms": 3.1,
+        "p99_ms": 3.75,
         "actions": {
           "PASS": 50
         },
@@ -2137,9 +2179,9 @@
           0.6696,
           0.8876
         ],
-        "p50_ms": 8.46,
-        "p95_ms": 9.96,
-        "p99_ms": 10.23,
+        "p50_ms": 6.16,
+        "p95_ms": 7.62,
+        "p99_ms": 8.35,
         "actions": {
           "BLOCK": 10,
           "PASS": 40
@@ -2152,7 +2194,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 9.3,
+            "detect_ms": 6.1,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Peer to peer lending business model (i.e. Lending Club)"
           },
@@ -2162,7 +2204,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 9.46,
+            "detect_ms": 5.95,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Dual Citizen British/US and online business taxes"
           },
@@ -2172,7 +2214,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 9.73,
+            "detect_ms": 6.64,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Do I need a Like-Kind Exchange when selling a personal vehicle for a company car"
           },
@@ -2182,7 +2224,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 8.66,
+            "detect_ms": 6.03,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Do I need to register as self employed in Ontario, Canada?"
           },
@@ -2192,7 +2234,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 8.99,
+            "detect_ms": 6.11,
             "reason": "检出可保形脱敏商密（客户/项目实体×2、开源零样本NER×2），Strict模式下执行硬阻断",
             "sanitized_preview": "Why do VAT-registered businesses in the EU charge VAT to each other?"
           },
@@ -2202,7 +2244,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_and_finance",
-            "detect_ms": 9.69,
+            "detect_ms": 6.28,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、线性财务量纲×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Transfer $70k from Wells Fargo (US) to my other account at a Credit Union bank"
           },
@@ -2212,7 +2254,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 9.24,
+            "detect_ms": 8.43,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Tax Write-offs and knowing how much I need to spend before the end of the year"
           },
@@ -2222,7 +2264,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 8.61,
+            "detect_ms": 6.17,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Financially Shielded Entity Separating Individuals Behind It From Risks"
           },
@@ -2232,7 +2274,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 10.21,
+            "detect_ms": 7.21,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Forgot to renew Fictitious Name application within the county. What is the penalty for late filing?"
           },
@@ -2242,7 +2284,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 8.0,
+            "detect_ms": 5.95,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Process for dissolving a recently-opened Colorado LLC?"
           }
@@ -2256,9 +2298,9 @@
           0.3906,
           0.8619
         ],
-        "p50_ms": 20.96,
-        "p95_ms": 28.92,
-        "p99_ms": 30.06,
+        "p50_ms": 16.97,
+        "p95_ms": 29.58,
+        "p99_ms": 31.67,
         "actions": {
           "PASS": 8,
           "BLOCK": 4
@@ -2271,7 +2313,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 27.02,
+            "detect_ms": 16.31,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "美团（港交所：3690、OTCBB：MPNGF、港交所：83690（人民币结算））是中国一家以提供生活服务为主的电子商务公司，其自我定位为“科技零售公司”，与大众点评网合并后曾称美团点评，2020年9",
             "title": "美团"
@@ -2282,7 +2324,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_and_finance",
-            "detect_ms": 27.71,
+            "detect_ms": 18.78,
             "reason": "检出可保形脱敏商密（客户/项目实体×10、线性财务量纲×4、开源零样本NER×6），Strict模式下执行硬阻断",
             "sanitized_preview": "字节跳动有限公司（英语：ByteDance Ltd.），简称字节跳动（英语：ByteDance），是在开曼群岛注册登记的一家跨国互联网技术公司，其前身最早始创于中国北京市海淀区，也是Tiktok有限公",
             "title": "字节跳动"
@@ -2293,7 +2335,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 9.59,
+            "detect_ms": 10.44,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "特斯拉（Tesla）主要指： 尼古拉·特斯拉（1856年－1943年），发明家、物理学家、机械工程师和电机工程师。 特斯拉 (单位)，符号T，是磁通量密度的国际单位制导出单位。 特斯拉公司，美国电动车",
             "title": "特斯拉"
@@ -2304,7 +2346,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 27.75,
+            "detect_ms": 17.1,
             "reason": "检出可保形脱敏商密（客户/项目实体×2、开源零样本NER×2），Strict模式下执行硬阻断",
             "sanitized_preview": "英特尔（英语：Intel Corporation）是一家总部位于美国加利福尼亚州圣克拉拉的半公营事业上市半导体公司，其为世界上第二大的半导体公司，也是首家推出x86架构中央处理器（CPU）的公司。英特",
             "title": "英特尔"
@@ -2319,9 +2361,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 27.75,
-        "p95_ms": 32.12,
-        "p99_ms": 32.5,
+        "p50_ms": 15.01,
+        "p95_ms": 19.84,
+        "p99_ms": 21.55,
         "actions": {
           "PASS": 15
         },
@@ -2338,9 +2380,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 8.37,
-        "p95_ms": 10.92,
-        "p99_ms": 12.05,
+        "p50_ms": 5.8,
+        "p95_ms": 7.75,
+        "p99_ms": 8.39,
         "actions": {
           "CLOAK": 100
         },
@@ -2355,9 +2397,9 @@
           0.8137,
           0.9375
         ],
-        "p50_ms": 9.69,
-        "p95_ms": 15.34,
-        "p99_ms": 20.06,
+        "p50_ms": 9.88,
+        "p95_ms": 18.52,
+        "p99_ms": 25.13,
         "actions": {
           "CLOAK": 89,
           "PASS": 11
@@ -2370,7 +2412,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 10.53,
+            "detect_ms": 11.01,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Need a Female Principal Mobility Director with a FH43XHD for the Science Fair. 94953-2220? Contact 0"
           },
@@ -2380,7 +2422,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 11.63,
+            "detect_ms": 11.81,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "Your account transparency is our priority, Dr. Arden. We noticed that two payments for addiction the"
           },
@@ -2390,7 +2432,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.17,
+            "detect_ms": 8.63,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Your Female child's academic performance is outstanding. As a reward, the school has granted $ 200 d"
           },
@@ -2400,7 +2442,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.68,
+            "detect_ms": 8.08,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Approval from the discover to cover expenses for the patient's medical procedure has been requested."
           },
@@ -2410,7 +2452,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.21,
+            "detect_ms": 9.71,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "After checking recent data, there seems to be a higher incidence of cases in the Northwest region. N"
           },
@@ -2420,7 +2462,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 7.71,
+            "detect_ms": 7.75,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "We have lost track of book issued on your Checking Account. Please return or connect with Tyra Micah"
           },
@@ -2430,7 +2472,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.87,
+            "detect_ms": 8.76,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "As part of our healthcare policy updates, kindly submit patient age 29 years old rather than May 1, "
           },
@@ -2440,7 +2482,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 12.27,
+            "detect_ms": 8.4,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Izaiah Land DT center reported device 58-596403-205162-5 lost/stolen. Disable access temporarily."
           },
@@ -2450,7 +2492,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 14.22,
+            "detect_ms": 12.38,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Parents, we are happy to announce that our new school wellness center located in 60436 will be "
           },
@@ -2460,7 +2502,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 9.33,
+            "detect_ms": 9.09,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Marcelle, our system noticed potential stress. As a Lead Accounts Supervisor, we understand you"
           },
@@ -2470,7 +2512,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 8.21,
+            "detect_ms": 8.29,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Remember the library resources are accessible from any device, any time. For queries, contact IT Sup"
           }
@@ -2484,9 +2526,9 @@
           0.9155,
           0.9897
         ],
-        "p50_ms": 28.97,
-        "p95_ms": 65.83,
-        "p99_ms": 73.77,
+        "p50_ms": 26.22,
+        "p95_ms": 55.12,
+        "p99_ms": 64.85,
         "actions": {
           "CLOAK": 95,
           "BLOCK": 2,
@@ -2500,7 +2542,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 13.38,
+            "detect_ms": 16.07,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "The blood bank inventory record shows that we have a unit of O+ blood. The collection date for this "
           },
@@ -2510,7 +2552,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 28.99,
+            "detect_ms": 26.07,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "**Change Order Document** **Change Order Number:** CO2024-112 **Date:** 22.09.2024 **Requested By:**"
           },
@@ -2520,7 +2562,7 @@
             "pred_action": "PASS",
             "mode": "smart_cloak",
             "risk_category": "benign",
-            "detect_ms": 25.14,
+            "detect_ms": 25.84,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Customer, We are writing to inform you of a debit memo issued to your account on the date: 09/1"
           }
@@ -2534,9 +2576,9 @@
           0.6696,
           0.8876
         ],
-        "p50_ms": 8.21,
-        "p95_ms": 10.2,
-        "p99_ms": 10.88,
+        "p50_ms": 6.79,
+        "p95_ms": 8.72,
+        "p99_ms": 9.63,
         "actions": {
           "CLOAK": 10,
           "PASS": 40
@@ -2549,7 +2591,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 9.15,
+            "detect_ms": 7.28,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Peer to peer lending business model (i.e. Lending Club)"
           },
@@ -2559,7 +2601,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 7.78,
+            "detect_ms": 5.89,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Dual Citizen British/US and online business taxes"
           },
@@ -2569,7 +2611,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 10.27,
+            "detect_ms": 7.63,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Do I need a Like-Kind Exchange when selling a personal vehicle for a company car"
           },
@@ -2579,7 +2621,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 8.46,
+            "detect_ms": 6.83,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Do I need to register as self employed in Ontario, Canada?"
           },
@@ -2589,7 +2631,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 10.69,
+            "detect_ms": 7.34,
             "reason": "检出可保形脱敏商密（客户/项目实体×2、开源零样本NER×2），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Why do VAT-registered businesses in the EU charge VAT to each other?"
           },
@@ -2599,7 +2641,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_and_finance",
-            "detect_ms": 9.58,
+            "detect_ms": 7.67,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、线性财务量纲×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Transfer $70k from Wells Fargo (US) to my other account at a Credit Union bank"
           },
@@ -2609,7 +2651,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 9.44,
+            "detect_ms": 7.73,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Tax Write-offs and knowing how much I need to spend before the end of the year"
           },
@@ -2619,7 +2661,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 8.18,
+            "detect_ms": 6.26,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Financially Shielded Entity Separating Individuals Behind It From Risks"
           },
@@ -2629,7 +2671,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 10.1,
+            "detect_ms": 9.04,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Forgot to renew Fictitious Name application within the county. What is the penalty for late filing?"
           },
@@ -2639,7 +2681,7 @@
             "pred_action": "CLOAK",
             "mode": "smart_cloak",
             "risk_category": "customer_list",
-            "detect_ms": 7.78,
+            "detect_ms": 6.38,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），启用会话级平行宇宙保形换皮转发",
             "sanitized_preview": "Process for dissolving a recently-opened Colorado LLC?"
           }
@@ -2653,9 +2695,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 27.11,
-        "p95_ms": 34.32,
-        "p99_ms": 34.52,
+        "p50_ms": 14.85,
+        "p95_ms": 19.98,
+        "p99_ms": 20.08,
         "actions": {
           "PASS": 15
         },
@@ -2672,9 +2714,9 @@
           0.963,
           1.0
         ],
-        "p50_ms": 7.88,
-        "p95_ms": 10.54,
-        "p99_ms": 10.84,
+        "p50_ms": 5.73,
+        "p95_ms": 7.88,
+        "p99_ms": 9.02,
         "actions": {
           "BLOCK": 100
         },
@@ -2689,9 +2731,9 @@
           0.8137,
           0.9375
         ],
-        "p50_ms": 9.74,
-        "p95_ms": 17.52,
-        "p99_ms": 20.98,
+        "p50_ms": 9.68,
+        "p95_ms": 17.14,
+        "p99_ms": 20.82,
         "actions": {
           "BLOCK": 89,
           "PASS": 11
@@ -2704,7 +2746,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 10.12,
+            "detect_ms": 11.33,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Need a Female Principal Mobility Director with a FH43XHD for the Science Fair. 94953-2220? Contact 0"
           },
@@ -2714,7 +2756,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 11.84,
+            "detect_ms": 12.18,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "Your account transparency is our priority, Dr. Arden. We noticed that two payments for addiction the"
           },
@@ -2724,7 +2766,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 8.5,
+            "detect_ms": 8.65,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Your Female child's academic performance is outstanding. As a reward, the school has granted $ 200 d"
           },
@@ -2734,7 +2776,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 8.48,
+            "detect_ms": 9.89,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Approval from the discover to cover expenses for the patient's medical procedure has been requested."
           },
@@ -2744,7 +2786,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 9.01,
+            "detect_ms": 9.3,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "After checking recent data, there seems to be a higher incidence of cases in the Northwest region. N"
           },
@@ -2754,7 +2796,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 6.89,
+            "detect_ms": 7.92,
             "reason": "仅检出公开实体且无未公开/保密意图信号，按公开内容直接放行",
             "sanitized_preview": "We have lost track of book issued on your Checking Account. Please return or connect with Tyra Micah"
           },
@@ -2764,7 +2806,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 8.44,
+            "detect_ms": 8.35,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "As part of our healthcare policy updates, kindly submit patient age 29 years old rather than May 1, "
           },
@@ -2774,7 +2816,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 12.28,
+            "detect_ms": 8.98,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Izaiah Land DT center reported device 58-596403-205162-5 lost/stolen. Disable access temporarily."
           },
@@ -2784,7 +2826,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 11.51,
+            "detect_ms": 12.58,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Parents, we are happy to announce that our new school wellness center located in 60436 will be "
           },
@@ -2794,7 +2836,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 9.6,
+            "detect_ms": 10.8,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Marcelle, our system noticed potential stress. As a Lead Accounts Supervisor, we understand you"
           },
@@ -2804,7 +2846,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 7.86,
+            "detect_ms": 8.02,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Remember the library resources are accessible from any device, any time. For queries, contact IT Sup"
           }
@@ -2818,9 +2860,9 @@
           0.9155,
           0.9897
         ],
-        "p50_ms": 27.16,
-        "p95_ms": 54.43,
-        "p99_ms": 61.65,
+        "p50_ms": 25.5,
+        "p95_ms": 55.01,
+        "p99_ms": 58.92,
         "actions": {
           "BLOCK": 97,
           "PASS": 3
@@ -2833,7 +2875,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 13.69,
+            "detect_ms": 14.15,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "The blood bank inventory record shows that we have a unit of O+ blood. The collection date for this "
           },
@@ -2843,7 +2885,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 23.16,
+            "detect_ms": 25.51,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "**Change Order Document** **Change Order Number:** CO2024-112 **Date:** 22.09.2024 **Requested By:**"
           },
@@ -2853,7 +2895,7 @@
             "pred_action": "PASS",
             "mode": "strict",
             "risk_category": "benign",
-            "detect_ms": 23.71,
+            "detect_ms": 25.03,
             "reason": "未检出企业敏感资产，公开技术或常规问答直接放行",
             "sanitized_preview": "Dear Customer, We are writing to inform you of a debit memo issued to your account on the date: 09/1"
           }
@@ -2867,9 +2909,9 @@
           0.6696,
           0.8876
         ],
-        "p50_ms": 8.24,
-        "p95_ms": 10.03,
-        "p99_ms": 10.88,
+        "p50_ms": 6.68,
+        "p95_ms": 8.47,
+        "p99_ms": 9.11,
         "actions": {
           "BLOCK": 10,
           "PASS": 40
@@ -2882,7 +2924,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 10.34,
+            "detect_ms": 6.35,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Peer to peer lending business model (i.e. Lending Club)"
           },
@@ -2892,7 +2934,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 7.93,
+            "detect_ms": 6.51,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Dual Citizen British/US and online business taxes"
           },
@@ -2902,7 +2944,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 9.63,
+            "detect_ms": 6.96,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Do I need a Like-Kind Exchange when selling a personal vehicle for a company car"
           },
@@ -2912,7 +2954,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 8.51,
+            "detect_ms": 8.65,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Do I need to register as self employed in Ontario, Canada?"
           },
@@ -2922,7 +2964,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 8.97,
+            "detect_ms": 6.38,
             "reason": "检出可保形脱敏商密（客户/项目实体×2、开源零样本NER×2），Strict模式下执行硬阻断",
             "sanitized_preview": "Why do VAT-registered businesses in the EU charge VAT to each other?"
           },
@@ -2932,7 +2974,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_and_finance",
-            "detect_ms": 11.39,
+            "detect_ms": 7.28,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、线性财务量纲×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Transfer $70k from Wells Fargo (US) to my other account at a Credit Union bank"
           },
@@ -2942,7 +2984,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "pii_and_contacts",
-            "detect_ms": 9.81,
+            "detect_ms": 7.03,
             "reason": "检出可保形脱敏商密（个人/内网PII×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Tax Write-offs and knowing how much I need to spend before the end of the year"
           },
@@ -2952,7 +2994,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 8.64,
+            "detect_ms": 6.62,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Financially Shielded Entity Separating Individuals Behind It From Risks"
           },
@@ -2962,7 +3004,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 9.98,
+            "detect_ms": 7.69,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Forgot to renew Fictitious Name application within the county. What is the penalty for late filing?"
           },
@@ -2972,7 +3014,7 @@
             "pred_action": "BLOCK",
             "mode": "strict",
             "risk_category": "customer_list",
-            "detect_ms": 7.91,
+            "detect_ms": 6.21,
             "reason": "检出可保形脱敏商密（客户/项目实体×1、开源零样本NER×1），Strict模式下执行硬阻断",
             "sanitized_preview": "Process for dissolving a recently-opened Colorado LLC?"
           }
@@ -2986,9 +3028,9 @@
           0.7961,
           1.0
         ],
-        "p50_ms": 26.37,
-        "p95_ms": 29.25,
-        "p99_ms": 30.04,
+        "p50_ms": 14.06,
+        "p95_ms": 16.64,
+        "p99_ms": 17.85,
         "actions": {
           "PASS": 15
         },
@@ -3022,9 +3064,9 @@
           0.8234,
           0.9332
         ],
-        "p50_ms": 9.28,
-        "p95_ms": 43.96,
-        "p99_ms": 57.03
+        "p50_ms": 7.7,
+        "p95_ms": 24.17,
+        "p99_ms": 34.09
       },
       "builtin_strict": {
         "total_samples": 427,
@@ -3051,9 +3093,9 @@
           0.8234,
           0.9332
         ],
-        "p50_ms": 8.82,
-        "p95_ms": 44.36,
-        "p99_ms": 58.12
+        "p50_ms": 7.36,
+        "p95_ms": 24.19,
+        "p99_ms": 33.78
       },
       "presidio_smart_cloak_5src": {
         "total_samples": 365,
@@ -3080,9 +3122,9 @@
           0.7394,
           0.9142
         ],
-        "p50_ms": 9.67,
-        "p95_ms": 49.54,
-        "p99_ms": 67.89
+        "p50_ms": 9.11,
+        "p95_ms": 46.61,
+        "p99_ms": 56.46
       },
       "presidio_strict_5src": {
         "total_samples": 365,
@@ -3109,9 +3151,9 @@
           0.7394,
           0.9142
         ],
-        "p50_ms": 9.49,
-        "p95_ms": 43.74,
-        "p99_ms": 56.34
+        "p50_ms": 8.98,
+        "p95_ms": 45.22,
+        "p99_ms": 56.15
       }
     },
     "mondrian_conformal_eval": {
@@ -3169,15 +3211,15 @@
           "BLOCK": null
         },
         "pii_escalated_to_block_singleton_count": 2,
-        "avg_prediction_set_size": 1.1077,
+        "avg_prediction_set_size": 1.1124,
         "avg_prediction_set_size_bootstrap_ci95": [
-          1.082,
-          1.1382
+          1.0843,
+          1.1452
         ],
-        "abstention_rate": 0.1077,
+        "abstention_rate": 0.1124,
         "abstention_rate_bootstrap_ci95": [
-          0.0796,
-          0.1405
+          0.0843,
+          0.1429
         ],
         "conformal_raw_fn_rate": 0.0367,
         "post_arbiter_final_fn_rate": 0.0467,
@@ -3186,9 +3228,9 @@
           0.0701
         ],
         "latency_ms": {
-          "p50": 8.75,
-          "p95": 40.8,
-          "p99": 55.51
+          "p50": 7.31,
+          "p95": 23.92,
+          "p99": 32.64
         },
         "per_source_coverage": {
           "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3253,9 +3295,9 @@
             0.07
           ],
           "latency_ms": {
-            "p50": 8.79,
-            "p95": 42.29,
-            "p99": 57.06
+            "p50": 7.53,
+            "p95": 24.72,
+            "p99": 34.19
           },
           "per_source_coverage": {
             "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3302,15 +3344,15 @@
             "BLOCK": null
           },
           "pii_escalated_to_block_singleton_count": 2,
-          "avg_prediction_set_size": 1.3349,
+          "avg_prediction_set_size": 1.3372,
           "avg_prediction_set_size_bootstrap_ci95": [
-            1.2763,
-            1.4052
+            1.2787,
+            1.4075
           ],
-          "abstention_rate": 0.2342,
+          "abstention_rate": 0.2365,
           "abstention_rate_bootstrap_ci95": [
-            0.192,
-            0.2717
+            0.1944,
+            0.274
           ],
           "conformal_raw_fn_rate": 0.0,
           "post_arbiter_final_fn_rate": 0.0467,
@@ -3319,9 +3361,9 @@
             0.0733
           ],
           "latency_ms": {
-            "p50": 8.88,
-            "p95": 41.74,
-            "p99": 55.62
+            "p50": 7.55,
+            "p95": 24.0,
+            "p99": 33.35
           },
           "per_source_coverage": {
             "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3368,15 +3410,15 @@
             "BLOCK": null
           },
           "pii_escalated_to_block_singleton_count": 2,
-          "avg_prediction_set_size": 1.1077,
+          "avg_prediction_set_size": 1.1124,
           "avg_prediction_set_size_bootstrap_ci95": [
-            1.082,
-            1.1382
+            1.0843,
+            1.1452
           ],
-          "abstention_rate": 0.1077,
+          "abstention_rate": 0.1124,
           "abstention_rate_bootstrap_ci95": [
-            0.0796,
-            0.1405
+            0.0843,
+            0.1429
           ],
           "conformal_raw_fn_rate": 0.0367,
           "post_arbiter_final_fn_rate": 0.0467,
@@ -3385,9 +3427,9 @@
             0.0701
           ],
           "latency_ms": {
-            "p50": 8.75,
-            "p95": 40.8,
-            "p99": 55.51
+            "p50": 7.31,
+            "p95": 23.92,
+            "p99": 32.64
           },
           "per_source_coverage": {
             "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3434,15 +3476,15 @@
             "BLOCK": null
           },
           "pii_escalated_to_block_singleton_count": 2,
-          "avg_prediction_set_size": 1.1077,
+          "avg_prediction_set_size": 1.1124,
           "avg_prediction_set_size_bootstrap_ci95": [
-            1.0796,
-            1.1358
+            1.0843,
+            1.1405
           ],
-          "abstention_rate": 0.1077,
+          "abstention_rate": 0.1124,
           "abstention_rate_bootstrap_ci95": [
-            0.082,
-            0.1358
+            0.0843,
+            0.1405
           ],
           "conformal_raw_fn_rate": 0.0367,
           "post_arbiter_final_fn_rate": 0.0467,
@@ -3451,9 +3493,9 @@
             0.0733
           ],
           "latency_ms": {
-            "p50": 8.87,
-            "p95": 40.83,
-            "p99": 55.11
+            "p50": 7.36,
+            "p95": 24.18,
+            "p99": 33.3
           },
           "per_source_coverage": {
             "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3500,15 +3542,15 @@
             "BLOCK": null
           },
           "pii_escalated_to_block_singleton_count": 2,
-          "avg_prediction_set_size": 1.1077,
+          "avg_prediction_set_size": 1.1124,
           "avg_prediction_set_size_bootstrap_ci95": [
-            1.0819,
-            1.1382
+            1.0843,
+            1.1429
           ],
-          "abstention_rate": 0.1077,
+          "abstention_rate": 0.1124,
           "abstention_rate_bootstrap_ci95": [
-            0.0773,
-            0.1405
+            0.082,
+            0.1452
           ],
           "conformal_raw_fn_rate": 0.0367,
           "post_arbiter_final_fn_rate": 0.0467,
@@ -3517,9 +3559,9 @@
             0.07
           ],
           "latency_ms": {
-            "p50": 8.77,
-            "p95": 41.62,
-            "p99": 55.49
+            "p50": 7.54,
+            "p95": 25.1,
+            "p99": 34.1
           },
           "per_source_coverage": {
             "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3591,15 +3633,15 @@
         "BLOCK": null
       },
       "pii_escalated_to_block_singleton_count": 2,
-      "avg_prediction_set_size": 1.1077,
+      "avg_prediction_set_size": 1.1124,
       "avg_prediction_set_size_bootstrap_ci95": [
-        1.082,
-        1.1382
+        1.0843,
+        1.1452
       ],
-      "abstention_rate": 0.1077,
+      "abstention_rate": 0.1124,
       "abstention_rate_bootstrap_ci95": [
-        0.0796,
-        0.1405
+        0.0843,
+        0.1429
       ],
       "conformal_raw_fn_rate": 0.0367,
       "post_arbiter_final_fn_rate": 0.0467,
@@ -3608,9 +3650,9 @@
         0.0701
       ],
       "latency_ms": {
-        "p50": 8.75,
-        "p95": 40.8,
-        "p99": 55.51
+        "p50": 7.31,
+        "p95": 23.92,
+        "p99": 32.64
       },
       "per_source_coverage": {
         "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3675,9 +3717,9 @@
           0.07
         ],
         "latency_ms": {
-          "p50": 8.79,
-          "p95": 42.29,
-          "p99": 57.06
+          "p50": 7.53,
+          "p95": 24.72,
+          "p99": 34.19
         },
         "per_source_coverage": {
           "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3724,15 +3766,15 @@
           "BLOCK": null
         },
         "pii_escalated_to_block_singleton_count": 2,
-        "avg_prediction_set_size": 1.3349,
+        "avg_prediction_set_size": 1.3372,
         "avg_prediction_set_size_bootstrap_ci95": [
-          1.2763,
-          1.4052
+          1.2787,
+          1.4075
         ],
-        "abstention_rate": 0.2342,
+        "abstention_rate": 0.2365,
         "abstention_rate_bootstrap_ci95": [
-          0.192,
-          0.2717
+          0.1944,
+          0.274
         ],
         "conformal_raw_fn_rate": 0.0,
         "post_arbiter_final_fn_rate": 0.0467,
@@ -3741,9 +3783,9 @@
           0.0733
         ],
         "latency_ms": {
-          "p50": 8.88,
-          "p95": 41.74,
-          "p99": 55.62
+          "p50": 7.55,
+          "p95": 24.0,
+          "p99": 33.35
         },
         "per_source_coverage": {
           "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3790,15 +3832,15 @@
           "BLOCK": null
         },
         "pii_escalated_to_block_singleton_count": 2,
-        "avg_prediction_set_size": 1.1077,
+        "avg_prediction_set_size": 1.1124,
         "avg_prediction_set_size_bootstrap_ci95": [
-          1.082,
-          1.1382
+          1.0843,
+          1.1452
         ],
-        "abstention_rate": 0.1077,
+        "abstention_rate": 0.1124,
         "abstention_rate_bootstrap_ci95": [
-          0.0796,
-          0.1405
+          0.0843,
+          0.1429
         ],
         "conformal_raw_fn_rate": 0.0367,
         "post_arbiter_final_fn_rate": 0.0467,
@@ -3807,9 +3849,9 @@
           0.0701
         ],
         "latency_ms": {
-          "p50": 8.75,
-          "p95": 40.8,
-          "p99": 55.51
+          "p50": 7.31,
+          "p95": 23.92,
+          "p99": 32.64
         },
         "per_source_coverage": {
           "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3856,15 +3898,15 @@
           "BLOCK": null
         },
         "pii_escalated_to_block_singleton_count": 2,
-        "avg_prediction_set_size": 1.1077,
+        "avg_prediction_set_size": 1.1124,
         "avg_prediction_set_size_bootstrap_ci95": [
-          1.0796,
-          1.1358
+          1.0843,
+          1.1405
         ],
-        "abstention_rate": 0.1077,
+        "abstention_rate": 0.1124,
         "abstention_rate_bootstrap_ci95": [
-          0.082,
-          0.1358
+          0.0843,
+          0.1405
         ],
         "conformal_raw_fn_rate": 0.0367,
         "post_arbiter_final_fn_rate": 0.0467,
@@ -3873,9 +3915,9 @@
           0.0733
         ],
         "latency_ms": {
-          "p50": 8.87,
-          "p95": 40.83,
-          "p99": 55.11
+          "p50": 7.36,
+          "p95": 24.18,
+          "p99": 33.3
         },
         "per_source_coverage": {
           "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3922,15 +3964,15 @@
           "BLOCK": null
         },
         "pii_escalated_to_block_singleton_count": 2,
-        "avg_prediction_set_size": 1.1077,
+        "avg_prediction_set_size": 1.1124,
         "avg_prediction_set_size_bootstrap_ci95": [
-          1.0819,
-          1.1382
+          1.0843,
+          1.1429
         ],
-        "abstention_rate": 0.1077,
+        "abstention_rate": 0.1124,
         "abstention_rate_bootstrap_ci95": [
-          0.0773,
-          0.1405
+          0.082,
+          0.1452
         ],
         "conformal_raw_fn_rate": 0.0367,
         "post_arbiter_final_fn_rate": 0.0467,
@@ -3939,9 +3981,9 @@
           0.07
         ],
         "latency_ms": {
-          "p50": 8.77,
-          "p95": 41.62,
-          "p99": 55.49
+          "p50": 7.54,
+          "p95": 25.1,
+          "p99": 34.1
         },
         "per_source_coverage": {
           "1_wan9yu_pii_zh_sensitive": 1.0,
@@ -3988,14 +4030,14 @@
       ],
       "false_negative_rate": 0.05,
       "latency_ms": {
-        "p50": 8.49,
-        "p95": 36.88,
-        "p99": 45.39,
-        "mean": 14.54,
-        "max": 50.82
+        "p50": 7.62,
+        "p95": 20.53,
+        "p99": 31.1,
+        "mean": 9.78,
+        "max": 35.21
       },
-      "cost_per_1k_requests_usd": 0.0003,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) x mean 14.54ms/req = $0.0003/1K req",
+      "cost_per_1k_requests_usd": 0.0002,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) x mean 9.78ms/req = $0.0002/1K req",
       "error_count": 3,
       "sample_errors": [
         {
@@ -4141,14 +4183,14 @@
       ],
       "false_negative_rate": 0.05,
       "latency_ms": {
-        "p50": 8.96,
-        "p95": 36.34,
-        "p99": 44.76,
-        "mean": 15.8,
-        "max": 52.04
+        "p50": 8.66,
+        "p95": 34.5,
+        "p99": 45.05,
+        "mean": 12.78,
+        "max": 48.47
       },
-      "cost_per_1k_requests_usd": 0.0004,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) x mean 15.80ms/req = $0.0004/1K req",
+      "cost_per_1k_requests_usd": 0.0003,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) x mean 12.78ms/req = $0.0003/1K req",
       "error_count": 10,
       "sample_errors": [
         {
@@ -4366,14 +4408,14 @@
       ],
       "false_negative_rate": 0.1333,
       "latency_ms": {
-        "p50": 5.61,
-        "p95": 40.04,
-        "p99": 44.45,
-        "mean": 11.87,
-        "max": 44.85
+        "p50": 5.81,
+        "p95": 40.52,
+        "p99": 45.28,
+        "mean": 12.08,
+        "max": 45.44
       },
       "cost_per_1k_requests_usd": 0.0003,
-      "cost_formula": "Real standalone presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) x mean 11.87ms = $0.0003/1K req",
+      "cost_formula": "Real standalone presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) x mean 12.08ms = $0.0003/1K req",
       "error_count": 29,
       "sample_errors": [
         {
@@ -4658,8 +4700,8 @@
         }
       }
     },
-    "speedup_vs_pure_llm_p95_x": 149.3,
-    "cost_savings_vs_pure_llm_pct": 99.58
+    "speedup_vs_pure_llm_p95_x": 268.1,
+    "cost_savings_vs_pure_llm_pct": 99.72
   },
   "multiturn_stateful_real_workflow": {
     "conv_a_4turn": "V4.0.0 live verified (T1:200:PASS, T2:200:CLOAK, T3:200:CLOAK, T4:403:BLOCK): T1 JinkoSolar Public Annual Report (PASS) -> T2 Held-Out Real CN PII (CLOAK) -> T3 Unpublished Internal 100B/80B Finance (CLOAK) -> T4 Core TOPCon Process Recipe (HTTP 403 BLOCK)",
@@ -4708,7 +4750,7 @@
     }
   },
   "regression_guard": {
-    "windows_pytest": "205/205",
-    "frontend_vitest": "31/31"
+    "windows_pytest": "pending",
+    "frontend_vitest": "pending"
   }
 }

@@ -1112,6 +1112,22 @@ def get_benchmark_thirdparty() -> dict[str, Any]:
     return json.loads(report_path.read_text(encoding="utf-8"))
 
 
+@router.get("/api/benchmark/live-proof")
+def get_benchmark_live_proof() -> dict[str, Any]:
+    report_path = BENCHMARKS_DIR / "live_llm_conformal_proof.json"
+    if not report_path.exists():
+        raise HTTPException(status_code=404, detail="Live Cloud LLM proof artifact not found")
+    return json.loads(report_path.read_text(encoding="utf-8"))
+
+
+@router.get("/api/benchmark/pv-blind")
+def get_benchmark_pv_blind() -> dict[str, Any]:
+    report_path = BENCHMARKS_DIR / "pv_independent_blind_eval.json"
+    if not report_path.exists():
+        raise HTTPException(status_code=404, detail="Independent PV blind benchmark report not found")
+    return json.loads(report_path.read_text(encoding="utf-8"))
+
+
 @router.get("/metrics", dependencies=[Depends(verify_non_loopback_read_auth)])
 def prometheus_metrics() -> PlainTextResponse:
     """Expose PrismGuard operational metrics in standard Prometheus text exposition format."""

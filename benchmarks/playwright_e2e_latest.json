@@ -21,12 +21,12 @@
     {
       "check": "four_decimal_scale_factor_display",
       "passed": true,
-      "detail": "seam_factor=k=1.3156"
+      "detail": "seam_factor=k=2.2208"
     },
     {
       "check": "console_per_request_cost_savings_badge",
       "passed": true,
-      "detail": "badge=网关成本 $0.0008/千次 vs 纯LLM $0.0652 · 降本 98.8%"
+      "detail": "badge=网关成本 $0.0007/千次 vs 纯LLM $0.0652 · 降本 98.9%"
     },
     {
       "check": "console_multiturn_rootguard_escalation",
@@ -61,7 +61,7 @@
     {
       "check": "audit_sha256_verify_and_shadow_bar",
       "passed": true,
-      "detail": "seal=SHA-256 审计哈希链核验通过（完整防篡改）\n共 2985 条链上记录\nhead: 3dfd7581ebe63517, shadow_bar=True"
+      "detail": "seal=SHA-256 审计哈希链核验通过（完整防篡改）\n共 3943 条链上记录\nhead: 3f3895593fbc7fae, shadow_bar=True"
     },
     {
       "check": "audit_topic07_labeled_export_button_visible",

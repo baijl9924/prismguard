@@ -34,11 +34,12 @@ COPY backend/pyproject.toml /tmp/prismguard-build/pyproject.toml
 COPY backend/app /tmp/prismguard-build/app
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir /tmp/prismguard-build \
+    && python -c "import presidio_analyzer, spacy, en_core_web_sm" \
     && rm -rf /tmp/prismguard-build
 
 # Copy offline int8 ONNX model, benchmark evidence JSONs, and built frontend assets
 COPY models/ /app/models/
-COPY benchmarks/report_latest.json benchmarks/real_web_thirdparty_eval.json benchmarks/cross_os_linux_repro.json /app/benchmarks/
+COPY benchmarks/report_latest.json benchmarks/real_web_thirdparty_eval.json benchmarks/cross_os_linux_repro.json benchmarks/pv_independent_blind_eval.json benchmarks/live_llm_conformal_proof.json /app/benchmarks/
 COPY --from=frontend-builder /build/frontend/dist /app/frontend/dist
 
 RUN chown -R prismguard:prismguard /app/backend/data /app/models /app/benchmarks /app/frontend
