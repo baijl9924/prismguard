@@ -124,7 +124,7 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
         {/* Central Architectural Prism Badge (Widened to 136px for 4-decimal factor & clear directional cues) */}
         <div
           data-testid="prism-seam-badge"
-          className={`w-[136px] bg-white border rounded-md px-2.5 py-2.5 shadow-sm text-center transition-colors duration-200 ${badgeBorderCls}`}
+          className={`w-[136px] bg-white border rounded-[4px] px-2.5 py-2.5 text-center transition-colors duration-200 ${badgeBorderCls}`}
         >
           {inspect ? (
             <>
@@ -224,17 +224,18 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
             </div>
           ) : (
             <div className="flex flex-col items-center gap-1.5 py-0.5">
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <polygon
                   points="10,2.5 17.5,16 2.5,16"
-                  stroke="#475467"
+                  stroke="#0F172A"
                   strokeWidth="1.5"
-                  fill="#F6F8FA"
+                  fill="#FFFFFF"
                 />
-                <line x1="10" y1="3" x2="10" y2="16" stroke="#1B4FD8" strokeWidth="1.2" />
+                <polygon points="10,2.5 17.5,16 10,16" fill="#EFF4FF" />
+                <line x1="10" y1="3" x2="10" y2="16" stroke="#1B4FD8" strokeWidth="1.3" />
               </svg>
-              <span className="text-[12px] font-medium text-[#475467] leading-none">棱镜就绪</span>
-              <span className="text-[12px] text-[#667085] leading-tight">脱敏出域 →</span>
+              <span className="text-[12px] font-semibold text-[#0F172A] leading-none">棱镜就绪</span>
+              <span className="text-[11.5px] text-[#667085] leading-tight">脱敏出域边界</span>
             </div>
           )}
         </div>

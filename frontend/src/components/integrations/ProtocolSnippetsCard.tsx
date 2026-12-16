@@ -173,7 +173,7 @@ export function ProtocolSnippetsCard({
               </button>
             </div>
           ) : !snippets ? (
-            <div className="mt-3 space-y-2 animate-pulse" aria-label="加载接入配置中">
+            <div className="mt-3 space-y-2" aria-label="加载接入配置中">
               <div className="flex gap-1.5">
                 <div className="h-7 w-24 rounded bg-[#F2F4F7]" />
                 <div className="h-7 w-28 rounded bg-[#F2F4F7]" />
@@ -348,7 +348,9 @@ export function ProtocolSnippetsCard({
                 )
               })
             ) : (
-              <div className="h-20 rounded-[4px] bg-white border border-[#E4E7EC] animate-pulse" />
+              <div className="h-20 rounded-[4px] bg-white border border-[#E4E7EC] flex items-center justify-center text-[12px] text-[#667085]">
+                正在读取引擎状态...
+              </div>
             )}
           </div>
         </div>

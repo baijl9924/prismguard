@@ -34,8 +34,12 @@ interface PolicyHubProps {
   onKBChanged: () => void
 }
 
+const preloadPolicyHub = () => import('./pages/PolicyHubPage')
+const preloadBenchmark = () => import('./pages/BenchmarkPage')
+const preloadIntegrations = () => import('./pages/IntegrationsPage')
+
 const PolicyHubPage = lazy(() =>
-  import('./pages/PolicyHubPage').then((m) => {
+  preloadPolicyHub().then((m) => {
     const mod = m as unknown as {
       default?: React.ComponentType<PolicyHubProps>
       PolicyHubPage?: React.ComponentType<PolicyHubProps>
@@ -45,7 +49,7 @@ const PolicyHubPage = lazy(() =>
 )
 
 const BenchmarkPage = lazy(() =>
-  import('./pages/BenchmarkPage').then((m) => {
+  preloadBenchmark().then((m) => {
     const mod = m as unknown as {
       default?: React.ComponentType
       BenchmarkPage?: React.ComponentType
@@ -55,7 +59,7 @@ const BenchmarkPage = lazy(() =>
 )
 
 const IntegrationsPage = lazy(() =>
-  import('./pages/IntegrationsPage').then((m) => {
+  preloadIntegrations().then((m) => {
     const mod = m as unknown as {
       default?: React.ComponentType
       IntegrationsPage?: React.ComponentType
@@ -462,9 +466,11 @@ export default function App() {
             <button
               type="button"
               data-testid="nav-kb"
+              onMouseEnter={() => void preloadPolicyHub()}
+              onFocus={() => void preloadPolicyHub()}
               onClick={() => navigateTab('policy')}
               className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'policy' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
+                tab === 'policy' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
               }`}
             >
               词库与策略
@@ -476,9 +482,11 @@ export default function App() {
             <button
               type="button"
               data-testid="nav-benchmark"
+              onMouseEnter={() => void preloadBenchmark()}
+              onFocus={() => void preloadBenchmark()}
               onClick={() => navigateTab('benchmark')}
               className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'benchmark' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
+                tab === 'benchmark' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
               }`}
             >
               实测基准
@@ -490,9 +498,11 @@ export default function App() {
             <button
               type="button"
               data-testid="nav-integrations"
+              onMouseEnter={() => void preloadIntegrations()}
+              onFocus={() => void preloadIntegrations()}
               onClick={() => navigateTab('integrations')}
               className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'integrations' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
+                tab === 'integrations' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
               }`}
             >
               工具接入
@@ -846,14 +856,14 @@ export default function App() {
       {showDemoModal && (
         <div
           data-testid="demo-video-modal"
-          className="fixed inset-0 z-50 bg-[#0F172A]/80 backdrop-blur-[2px] flex items-center justify-center p-4 lg:p-8"
+          className="fixed inset-0 z-50 bg-[#0F172A]/75 flex items-center justify-center p-4 lg:p-8"
           onClick={() => setShowDemoModal(false)}
           role="dialog"
           aria-modal="true"
           aria-label={`PrismGuard ${appVersionLabel} 官方实拍演示片`}
         >
           <div
-            className="w-full max-w-[1040px] bg-white rounded-[8px] border border-[#E4E7EC] shadow-2xl overflow-hidden"
+            className="w-full max-w-[1040px] bg-white rounded-[6px] border border-[#D0D5DD] shadow-lg overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="h-11 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3">

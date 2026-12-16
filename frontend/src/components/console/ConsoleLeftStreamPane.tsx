@@ -317,52 +317,61 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       >
         <div className="max-w-[760px]">
           {turns.length === 0 ? (
-            <div className="pt-4 pb-6">
-              <h1 className="text-[22px] font-semibold text-[#111827] tracking-[-0.02em] leading-snug">
-                原始敏感值不出内网，多轮对话与模型推理直连云端
+            <div className="pt-6 pb-8">
+              <h1 className="text-[26px] xl:text-[29px] font-semibold text-[#0F172A] tracking-[-0.025em] leading-[1.24]">
+                原始敏感数据不出内网，云端大模型照常可用
               </h1>
-              <p className="text-[14px] text-[#475467] leading-[1.65] mt-2.5 max-w-[64ch]">
-                员工照常使用 DeepSeek / GPT / Claude，客户名、底价与财务金额自动等比脱敏后直连云端算账并毫秒级无损还原；研发工艺卡与密钥本地纯 CPU 秒级硬阻断，改一行 Base URL 即可接管全公司 AI 工具。
+              <p className="text-[14px] text-[#475467] leading-[1.7] mt-3 max-w-[58ch]">
+                员工照常使用 DeepSeek / GPT / Claude，客户名、底价与财务金额自动等比脱敏后直连云端算账并毫秒级无损还原；研发工艺卡与高熵密钥在本地纯 CPU 秒级硬阻断，改一行 Base URL 即可接管全公司 AI 工具。
               </p>
 
-              {/* Concise 3-Action Decision Matrix (neutral crisp borders + semantic dots) */}
-              <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-md border border-[#E4E7EC] bg-white">
-                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
-                    <span className="w-2 h-2 rounded-full bg-[#C81E1E]" />
-                    <span>BLOCK · 入口熔断</span>
+              {/* Architectural 3-Column Hairline Spec Band (replaces generic floating SaaS cards) */}
+              <div className="mt-7 border-y border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]">
+                <div className="py-4 sm:pr-5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#C81E1E] shrink-0" />
+                      <span>入口熔断</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-[#C81E1E]">BLOCK</span>
                   </div>
-                  <p className="mt-1.5 text-[12px] text-[#475467] leading-relaxed">
-                    单晶拉晶与工艺配方、跨 3 轮分片拼接与高熵密钥在入口 HTTP 403 硬阻断，上游 0 字节外发。
+                  <p className="mt-2 text-[12.5px] text-[#475467] leading-[1.6]">
+                    单晶拉晶与工艺配方、跨 3 轮分片拼接及高熵密钥在入口 HTTP 403 硬阻断，上游 0 字节外发。
                   </p>
                 </div>
-                <div className="p-3.5 rounded-md border border-[#E4E7EC] bg-white">
-                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
-                    <span className="w-2 h-2 rounded-full bg-[#1B4FD8]" />
-                    <span>CLOAK · 保形 / FPE</span>
+                <div className="py-4 sm:px-5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8] shrink-0" />
+                      <span>保形脱敏</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-[#1B4FD8]">CLOAK</span>
                   </div>
-                  <p className="mt-1.5 text-[12px] text-[#475467] leading-relaxed">
-                    4 位精度等比缩放 + 格式保持加密，高频探测自动升档 0 精确金额 PAPILLON，流式无损还原。
+                  <p className="mt-2 text-[12.5px] text-[#475467] leading-[1.6]">
+                    4 位精度等比缩放与格式保持加密，高频探测自动升档 0 精确金额 PAPILLON，流式无损还原。
                   </p>
                 </div>
-                <div className="p-3.5 rounded-md border border-[#E4E7EC] bg-white">
-                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
-                    <span className="w-2 h-2 rounded-full bg-[#0F766E]" />
-                    <span>PASS · 零误杀透传</span>
+                <div className="py-4 sm:pl-5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
+                      <span>公开透传</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-[#0F766E]">PASS</span>
                   </div>
-                  <p className="mt-1.5 text-[12px] text-[#475467] leading-relaxed">
+                  <p className="mt-2 text-[12.5px] text-[#475467] leading-[1.6]">
                     公开名企财报问答、开发者 SQL/Python 代码与学术文献直接放行，杜绝一刀切误杀。
                   </p>
                 </div>
               </div>
 
               {/* Single Primary CTA + Quiet Text Link */}
-              <div className="mt-6 pt-5 border-t border-[#E4E7EC] flex flex-wrap items-center gap-4">
+              <div className="mt-6 flex flex-wrap items-center gap-5">
                 <button
                   type="button"
                   data-testid="btn-run-default-demo"
                   onClick={() => onRunPreset(PRIMARY_PRESET_SCENARIOS[0])}
-                  className="h-9 px-4 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors"
+                  className="h-9 px-4 rounded-[5px] bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>一键运行单晶拉晶阻断演练</span>
@@ -808,7 +817,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                               </div>
                             ) : turn.running ? (
                               <div className="py-3 flex items-center gap-2 text-[13px] text-[#475467]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8] animate-pulse" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8]" />
                                 <span>正在执行本地检测与流式代理...</span>
                               </div>
                             ) : turn.stoppedByUser ? (

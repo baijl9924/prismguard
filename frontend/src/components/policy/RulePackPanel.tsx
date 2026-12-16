@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   Check,
@@ -173,13 +173,18 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
     }
   }
 
-  const filteredLines = useMemo(() => {
+  const deferredSearchTerm = useDeferredValue(searchTerm)
+
+  const allLines = useMemo(() => {
     const src = snapshot?.default_yaml_source || ''
-    const allLines = src.split('\n').map((line, idx) => ({ no: idx + 1, line }))
-    const q = searchTerm.trim().toLowerCase()
+    return src.split('\n').map((line, idx) => ({ no: idx + 1, line, low: line.toLowerCase() }))
+  }, [snapshot?.default_yaml_source])
+
+  const filteredLines = useMemo(() => {
+    const q = deferredSearchTerm.trim().toLowerCase()
     if (!q) return allLines
-    return allLines.filter((item) => item.line.toLowerCase().includes(q))
-  }, [snapshot?.default_yaml_source, searchTerm])
+    return allLines.filter((item) => item.low.includes(q))
+  }, [allLines, deferredSearchTerm])
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-white">
@@ -393,22 +398,29 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
               )}
             </div>
 
-            <div className="border border-[#E4E7EC] rounded-[6px] bg-[#0F172A] text-[#E2E8F0] overflow-x-auto">
-              <pre className="p-3 text-[11.5px] leading-[1.6] font-mono">
-                {filteredLines.map((item) => (
-                  <div key={item.no} className="flex">
-                    <span className="select-none w-9 pr-3 text-right text-[#64748B] shrink-0">
-                      {item.no}
-                    </span>
-                    <span className="whitespace-pre-wrap break-all">
-                      {item.line.trimStart().startsWith('#') ? (
-                        <span className="text-[#94A3B8]">{item.line}</span>
-                      ) : (
-                        item.line
-                      )}
-                    </span>
-                  </div>
-                ))}
+            <div className="border border-[#E2E8F0] rounded-[5px] bg-[#0F172A] text-[#E2E8F0] overflow-x-auto">
+              <pre className="p-3.5 text-[12px] leading-[1.65] font-mono">
+                {filteredLines.map((item) => {
+                  const trimmed = item.line.trimStart()
+                  const isComment = trimmed.startsWith('#')
+                  const isKeyLine = !isComment && !trimmed.startsWith('-') && trimmed.includes(':')
+                  return (
+                    <div key={item.no} className="flex">
+                      <span className="select-none w-10 pr-3.5 text-right text-[#64748B] shrink-0 tabular-nums">
+                        {item.no}
+                      </span>
+                      <span className="whitespace-pre-wrap break-all">
+                        {isComment ? (
+                          <span className="text-[#94A3B8]">{item.line}</span>
+                        ) : isKeyLine ? (
+                          <span className="text-[#93C5FD]">{item.line}</span>
+                        ) : (
+                          item.line
+                        )}
+                      </span>
+                    </div>
+                  )
+                })}
               </pre>
             </div>
           </div>

@@ -2,13 +2,38 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --surface-cleanroom: #ffffff;
+  --surface-wiretap: #f5f7fa;
+  --ink-primary: #0f172a;
+  --ink-secondary: #475467;
+  --rule-hairline: #e2e8f0;
+  --accent-prism: #1b4fd8;
+  --signal-block: #c81e1e;
+  --signal-ok: #0f766e;
+}
+
 @layer base {
   html,
   body {
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-    background-color: #ffffff;
-    color: #111827;
+    background-color: var(--surface-cleanroom);
+    color: var(--ink-primary);
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid rgba(27, 79, 216, 0.35);
+    outline-offset: 1px;
+  }
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 360px;
 }
 
 .tabular-nums {

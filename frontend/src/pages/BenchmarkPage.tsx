@@ -22,7 +22,18 @@ import {
   fmtUtc,
 } from '../components/benchmark/types'
 
+const BENCHMARK_SECTIONS = [
+  { id: 'bench-live-proof', label: '云端联调实录' },
+  { id: 'bench-pv-blind', label: '光伏盲测 (n=120)' },
+  { id: 'bench-baselines', label: '多基线对比' },
+  { id: 'bench-v40-proof', label: '算法与防探测' },
+  { id: 'bench-third-party', label: '真实网页语料' },
+  { id: 'bench-long-doc', label: '长文本与并发' },
+  { id: 'bench-appendix', label: '误差披露' },
+] as const
+
 export function BenchmarkPage() {
+  const [activeSection, setActiveSection] = useState<string>(BENCHMARK_SECTIONS[0].id)
   const [report, setReport] = useState<BenchmarkReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -151,7 +162,7 @@ export function BenchmarkPage() {
         {/* 1. Report Header */}
         <header className="pb-4 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[21px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight">
+            <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-[#0F172A] leading-tight">
               多基线实测基准报告
             </h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#475467]">
@@ -187,48 +198,46 @@ export function BenchmarkPage() {
           </div>
         </header>
 
-        {/* Quick In-Page Section Anchor Strip */}
+        {/* Sticky In-Page Section Anchor Strip */}
         <nav
           aria-label="实测基准章节导航"
           data-testid="benchmark-section-nav"
-          className="mb-4 pb-2.5 border-b border-[#E4E7EC] flex items-center gap-1.5 overflow-x-auto text-[12px]"
+          className="sticky top-0 z-20 -mx-6 lg:-mx-8 px-6 lg:px-8 mb-5 py-2 bg-white border-y border-[#E2E8F0] flex items-center gap-1 overflow-x-auto text-[12px]"
         >
-          {(
-            [
-              { id: 'bench-live-proof', label: '云端联调实录' },
-              { id: 'bench-pv-blind', label: '光伏盲测 (n=120)' },
-              { id: 'bench-baselines', label: '多基线对比' },
-              { id: 'bench-v40-proof', label: '算法与防探测' },
-              { id: 'bench-third-party', label: '真实网页语料' },
-              { id: 'bench-long-doc', label: '长文本与并发' },
-              { id: 'bench-appendix', label: '误差披露' },
-            ] as const
-          ).map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => {
-                document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-              }}
-              className="px-2.5 py-1 rounded-md text-[#475467] hover:text-[#111827] hover:bg-[#F6F8FA] transition-colors whitespace-nowrap shrink-0"
-            >
-              {sec.label}
-            </button>
-          ))}
+          {BENCHMARK_SECTIONS.map((sec) => {
+            const isActive = activeSection === sec.id
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => {
+                  setActiveSection(sec.id)
+                  document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}
+                className={`px-2.5 py-1 rounded-[4px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'bg-[#EFF4FF] text-[#1B4FD8]'
+                    : 'text-[#475467] hover:text-[#0F172A] hover:bg-[#F5F7FA]'
+                }`}
+              >
+                {sec.label}
+              </button>
+            )
+          })}
         </nav>
 
         {/* 2. Real Live Cloud LLM End-to-End Calculation & Restoration Proof */}
-        <div id="bench-live-proof" className="scroll-mt-4">
+        <div id="bench-live-proof" className="scroll-mt-14">
           <LiveCloudProofPanel data={liveProof} />
         </div>
 
         {/* 2.5. Independent PV Enterprise Scenario Zero-Tuning Blind Benchmark (n=120) */}
-        <div id="bench-pv-blind" className="scroll-mt-4">
+        <div id="bench-pv-blind" className="scroll-mt-14">
           <PvIndependentBlindCard data={pvBlind} />
         </div>
 
         {/* 3. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary & Charts */}
-        <div id="bench-baselines" className="scroll-mt-4">
+        <div id="bench-baselines" className="scroll-mt-14">
           <SyntheticSuiteSection
             report={report}
             thirdParty={thirdParty}
@@ -240,12 +249,12 @@ export function BenchmarkPage() {
         </div>
 
         {/* 3.5. V4.0 Conformal Risk Calibration & RootGuard Attack Defense Card */}
-        <div id="bench-v40-proof" className="scroll-mt-4">
+        <div id="bench-v40-proof" className="scroll-mt-14 cv-auto">
           <V40AlgorithmicProofCard report={report} thirdParty={thirdParty} />
         </div>
 
         {/* 4. Honest Dynamic-Sample Third-Party Real Public Web Corpus Evaluation */}
-        <div id="bench-third-party" className="scroll-mt-4">
+        <div id="bench-third-party" className="scroll-mt-14 cv-auto">
           <ThirdPartyRealWebPanel
             data={thirdParty}
             loading={thirdPartyLoading}
@@ -254,12 +263,12 @@ export function BenchmarkPage() {
         </div>
 
         {/* 5. Scientific Robustness, Long-Doc Sweep & Concurrency Stress */}
-        <div id="bench-long-doc" className="scroll-mt-4">
+        <div id="bench-long-doc" className="scroll-mt-14 cv-auto">
           <SecurityAndLongDocCards report={report} minZeroCueRecall={minZeroCueRecall} />
         </div>
 
         {/* 6. Transparent Error Disclosure & Cost Formula Appendix */}
-        <div id="bench-appendix" className="scroll-mt-4">
+        <div id="bench-appendix" className="scroll-mt-14 cv-auto">
           <ErrorDisclosureAppendix
             report={report}
             minZeroCueRecall={minZeroCueRecall}

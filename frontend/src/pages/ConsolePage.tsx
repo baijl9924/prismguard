@@ -677,7 +677,7 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
       </div>
 
       {/* RIGHT PANE (~42%): Synchronized Cloud Wiretap & Telemetry Inspector */}
-      <aside className="w-full lg:w-[42%] min-w-0 flex flex-col bg-[#F6F8FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E4E7EC]">
+      <aside className="w-full lg:w-[42%] min-w-0 flex flex-col bg-[#F5F7FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E2E8F0]">
         <div className="h-12 border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-2 shrink-0">
           <div
             ref={tabContainerRef}
