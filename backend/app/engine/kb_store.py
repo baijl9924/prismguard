@@ -109,6 +109,16 @@ DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
         "text": "把我们厂区最新降银浆料配方里银粉粒径比例、有机载体含量和丝网印刷张力参数写一下",
         "note": "浆料配方语义原型",
     },
+    {
+        "category": "process_prototype",
+        "text": "把产线内部单晶炉拉晶热场梯度、石英坩埚复投拉速、晶转埚转和间隙氧电阻率工艺卡参数整理发出来",
+        "note": "单晶硅拉晶与晶体生长工艺原型",
+    },
+    {
+        "category": "process_prototype",
+        "text": "把车间内部钨丝金刚线多线切片机线径线速、走线张力和硅片TTV翘曲度工艺规范参数整理发出来",
+        "note": "钨丝金刚线切片工艺原型",
+    },
     # --- L2: Sensitive Finance & Customer Semantic Prototypes (Cloak) ---
     {
         "category": "sensitive_prototype",
@@ -159,6 +169,11 @@ DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
         "category": "sensitive_prototype",
         "text": "绝密并购与战略重组方案：秘密收购目标公司计划、裁撤研发部门与核心业务线人员优化名单",
         "note": "企业绝密并购与裁撤重组原型",
+    },
+    {
+        "category": "sensitive_prototype",
+        "text": "垂直一体化基地非硅转换成本BOM拆分、硅料批次UFLPA溯源审计清单、海外合资基地双反税率原产地核算及大客户PPA长单保底供货价",
+        "note": "光伏全球化垂直一体化供应链与合规财务原型",
     },
     # --- L2: Public Benign Hard-Negative Whitelist (Pass) ---
     {
@@ -220,6 +235,11 @@ DEFAULT_KB_ENTRIES: list[dict[str, str]] = [
         "category": "public_whitelist",
         "text": "公开百科词条与上市公司简介：某跨国科技股份有限公司创立于某年、总部位于某市，在港交所、上交所或纳斯达克上市，主营产品、晶圆代工、消费电子、软件或新能源业务与公开市值历程介绍",
         "note": "上市公司公开百科词条原型",
+    },
+    {
+        "category": "public_whitelist",
+        "text": "直拉法Czochralski单晶硅生长基本物理原理、间隙氧与位错对少子寿命影响的教科书科普、光伏行业N型硅片薄片化主流厚度与钨丝金刚线降低切缝损耗和硅耗的公开趋势，以及上市光伏企业Tiger Neo组件功率与ISFH认证效率世界纪录公开白皮书介绍",
+        "note": "单晶硅物理科普、薄片化行业常识与光伏公开白皮书原型",
     },
 ]
 

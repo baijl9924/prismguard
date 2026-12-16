@@ -21,6 +21,7 @@ dependencies = [
     "defusedxml>=0.7.1",
     "pypdf>=5.0.0",
     "Pillow>=10.0.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -43,7 +44,7 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-"app.engine" = ["packs/*.json"]
+"app.engine" = ["packs/*.yaml", "packs/*.yml", "packs/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

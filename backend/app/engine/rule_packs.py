@@ -1,8 +1,9 @@
-"""Declarative Domain Rule Pack Loader (`packs/*.json` + optional YAML overlays via `PRISM_RULE_PACKS`).
+"""Declarative Domain Rule Pack Loader (`packs/*.yaml` / `packs/*.json` + optional overlays via `PRISM_RULE_PACKS`).
 
-Decouples industry-specific process terms, public physical-constant whitelists, financial cues,
-and long-document lexical risk cues from the generic PrismGuard gateway engine while guaranteeing
-100% bit-exact parity with the built-in `pv_semiconductor` default pack.
+Decouples industry-specific process terms (monocrystalline silicon pulling, wafering,
+JinkoSolar HOT/TOPCon cell, 0BB module & ESS), public physical-constant whitelists,
+financial/compliance cues, and long-document lexical risk cues from the generic PrismGuard
+gateway engine.
 """
 
 from __future__ import annotations
@@ -59,11 +60,20 @@ def _resolve_pack_path(spec: str) -> Path:
     cand = Path(s)
     if cand.is_file():
         return cand.resolve()
-    for ext in ("", ".json", ".yaml", ".yml"):
+    for ext in ("", ".yaml", ".yml", ".json"):
         built = PACKS_DIR / f"{s}{ext}"
         if built.is_file():
             return built.resolve()
     raise FileNotFoundError(f"Rule pack not found: {spec!r} (checked path and {PACKS_DIR})")
+
+
+def _resolve_default_pack_path() -> Path:
+    """Resolve built-in default pack preferring declarative YAML (`.yaml`/`.yml`) over `.json`."""
+    for ext in (".yaml", ".yml", ".json"):
+        cand = PACKS_DIR / f"{DEFAULT_PACK_ID}{ext}"
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(f"Default rule pack {DEFAULT_PACK_ID!r} not found under {PACKS_DIR}")
 
 
 def _dedup_str_list(items: list[str]) -> list[str]:
@@ -130,8 +140,8 @@ def _merge_pack_dicts(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str
 
 
 def load_rule_pack(extra_specs: tuple[str, ...] = ()) -> DomainRulePack:
-    """Load the built-in `pv_semiconductor` default pack plus any optional industry overlays."""
-    base_path = PACKS_DIR / f"{DEFAULT_PACK_ID}.json"
+    """Load the built-in `pv_semiconductor` default YAML/JSON pack plus any optional industry overlays."""
+    base_path = _resolve_default_pack_path()
     merged = _load_raw_pack_file(base_path)
     loaded_ids: list[str] = [str(merged.get("pack_id") or DEFAULT_PACK_ID)]
 

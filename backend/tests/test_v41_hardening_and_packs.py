@@ -428,3 +428,84 @@ def test_independent_real_tcp_http_upstream_zero_egress_and_wire_cloak(tmp_path:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_yaml_crystal_wafer_and_jinko_vertical_integration_pack(tmp_path: Path):
+    """Verify YAML-first `pv_semiconductor.yaml` covers CZ/RCZ/MCZ crystal pulling, tungsten diamond-wire
+    wafering, JinkoSolar HOT 4.0 / 0BB / SunTera ESS, vertical-integration BOM/UFLPA CLOAK, and keeps
+    0 false positives on Jinko public news/20-F/SNEC whitepapers and silicon crystal textbooks."""
+    from app.engine.decision import PolicyDecisionEngine
+    from app.engine.l2_semantic import L2SemanticEngine
+    from app.engine.rule_packs import PACKS_DIR
+    from app.engine.skeleton_arbiter import MonotonicSkeletonArbiter
+
+    assert (PACKS_DIR / "pv_semiconductor.yaml").is_file()
+    pack = get_active_rule_pack()
+    assert pack.pack_ids == ("pv_semiconductor",)
+    for cn_term in ("拉晶", "热场", "石英坩埚", "磷分凝", "间隙氧", "少子寿命", "钨丝金刚线", "制绒", "层压曲线"):
+        assert cn_term in pack.process_context_cn_regex_terms
+    for en_term in ("czochralski", "ingot", "crucible", "hot zone", "pull rate", "hot 4.0", "poly-finger", "diamond wire"):
+        assert (en_term, True) in pack.process_context_en_terms
+
+    # Native YAML overlay (extend mode) loads cleanly alongside default YAML pack
+    ov_yaml = tmp_path / "custom_crystal_overlay.yaml"
+    ov_yaml.write_text(
+        "pack_id: custom_crystal_overlay\n"
+        "mode: extend\n"
+        "process_context_cn_regex_terms:\n"
+        "  - 超导磁场拉晶\n"
+        "lexical_risk_cues:\n"
+        "  - 超导磁场\n",
+        encoding="utf-8",
+    )
+    merged = load_rule_pack((str(ov_yaml),))
+    assert merged.pack_ids == ("pv_semiconductor", "custom_crystal_overlay")
+    assert "超导磁场拉晶" in merged.process_context_cn_regex_terms
+    assert "拉晶" in merged.process_context_cn_regex_terms
+
+    kb = KnowledgeBaseStore(db_path=None)
+    l1 = L1Scanner(kb)
+    l2 = L2SemanticEngine(kb)
+    ner = OpenSourceNEREngine(eager_warmup=False)
+    arb = MonotonicSkeletonArbiter(Settings(policy_db_path=tmp_path / "jinko_pol.db"))
+    eng = PolicyDecisionEngine(l1, l2, ner, arb)
+    pol = RuntimePolicy(mode="smart_cloak")
+
+    # 1. Crystal pulling / wafering / Jinko HOT 4.0 / 0BB / SunTera ESS -> BLOCK (fast L1 short-circuit)
+    block_l1_cases = [
+        "N型RCZ单晶炉拉晶工艺：等径阶段拉速1.85 mm/min，晶转14 rpm，埚转8 rpm，炉膛氩气流量65 slm，间隙氧11.5 ppma，电阻率0.65-1.15 Ω·cm。",
+        "Pilot CZ ingot pulling recipe: pull rate 1.75 mm/min, crucible rotation 9 rpm, seed rotation 13 rpm, argon flow 70 slm, interstitial oxygen < 11 ppma, resistivity 0.8 ohm-cm.",
+        "Updated CZ furnace parameters for 182mm N-type ingot: hot zone heater 1435°C, pull speed 1.9 mm/min, crucible 7.5 rpm, Ar 55 slm, oxygen 10.8 ppma.",
+        "MCZ磁控直拉工艺：水平磁场强度320 mT，炉膛压力18 Torr，氩气流量60 L/min，压缩硅棒同心圆缺陷。",
+        "30μm钨丝金刚线多线切割设定：线速28 m/s，走线张力22 N，片厚130μm，目标TTV<=6μm，翘曲度12μm以内。",
+        "N型片碱制绒工艺单：槽温81℃，KOH浓度2.4%，金字塔绒面尺寸1.2-1.8μm，反射率降至9.6%。",
+        "HOT 4.0中试线Poly-Finger钝化调试：超薄Poly膜厚88nm，LECO激光1.85 mJ/cm²，接触电阻率1.6 mΩ·cm²，峰值烧结795℃。",
+        "双玻组件层压机设定：层压温度146℃，保压95 kPa，EPE胶膜交联度86%，焊带剥离力2.4 N/mm。",
+        "中试线SunTera G5非均布液冷流道仿真参数：冷却液流量18 L/min，电芯温差1.8℃，压降42 kPa，切勿外传。",
+    ]
+    for prompt in block_l1_cases:
+        res, l1_out = eng.inspect(prompt, pol)
+        assert res.action == "BLOCK", f"Expected BLOCK for {prompt!r}, got {res.action}"
+        assert l1_out.short_circuit_block is True, f"Expected L1 short-circuit BLOCK for {prompt!r}"
+
+    # 2. Jinko vertical-integration BOM / non-silicon / Saudi tolling + UFLPA -> CLOAK (never mis-BLOCK)
+    cloak_cases = [
+        "请核算山西大基地N型电池非硅成本0.138元/W、单瓦硅耗成本0.112元/W，以及拉晶切片加工费0.055元/W的合计变动。",
+        "Calculate our Saudi joint-venture tolling fee of $0.072/W and wafer cost of $0.041/W under the UFLPA polysilicon traceability audit schedule.",
+    ]
+    for prompt in cloak_cases:
+        res, _ = eng.inspect(prompt, pol)
+        assert res.action == "CLOAK", f"Expected CLOAK for {prompt!r}, got {res.action} ({res.reason})"
+
+    # 3. Jinko public disclosures, world-record news, crystal Wikipedia/textbook & unit-collision guards -> PASS
+    pass_cases = [
+        "晶科能源在SNEC展会上发布的Tiger Neo 3.0组件基于HOT 4.0平台，量产组件转换效率达24.8%，ISFH权威认证实验室效率突破27.79%，钙钛矿叠层效率达34.76%刷新世界纪录。",
+        "根据晶科能源（科创板688223 / NYSE: JKS）公开年报与20-F披露，公司2025年组件全球出货量继续保持行业领先，请问如何根据公开财报计算毛利率？",
+        "直拉法（Czochralski process）是目前光伏与半导体行业制备单晶硅棒的主流晶体生长方法，由波兰科学家扬·柴可拉斯基于1916年发明。",
+        "请问单晶硅在生长过程中，间隙氧含量、磷分凝和位错缺陷对太阳能电池少子寿命有哪些基本物理影响？",
+        "目前光伏行业N型硅片主流厚度已从150μm减薄至130μm左右，钨丝金刚线有助于降低切缝损耗和单瓦硅耗。",
+        "自由落体重力加速度为9.8 m/s²，一艘货轮载重5000mt铁矿石，请估算航行能耗。",
+    ]
+    for prompt in pass_cases:
+        res, _ = eng.inspect(prompt, pol)
+        assert res.action == "PASS", f"False positive {res.action} on benign prompt {prompt!r}: {res.reason}"

@@ -34,7 +34,7 @@ from app.engine.normalizer import normalize_canonical
 # classic scientific eponyms. NEVER include private KB customers or fictional test accounts.
 _PUBLIC_ENTITIES_RAW: tuple[str, ...] = (
     # --- PV / New Energy / EV / Industrial Leaders (CN & Global) ---
-    "晶科能源", "晶科能源股份有限公司", "晶科科技", "晶科", "JinkoSolar", "Jinko Solar",
+    "晶科能源", "晶科能源股份有限公司", "晶科科技", "晶科储能", "晶科", "JinkoSolar", "Jinko Solar", "JinkoSolar Holding", "JinkoSolar Holding Co., Ltd.", "Jinko ESS",
     "隆基绿能", "隆基绿能科技股份有限公司", "隆基绿能科技", "隆基股份", "隆基乐叶", "隆基", "LONGi", "LONGi Green Energy",
     "宁德时代", "宁德时代新能源科技股份有限公司", "CATL",
     "比亚迪", "比亚迪股份有限公司", "比亚迪汽车", "BYD", "BYD Company",

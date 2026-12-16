@@ -513,12 +513,21 @@ export default function App() {
         {/* Right Controls: Desktop Inline (>= 1280px) + Compact Overflow Drawer (< 1280px) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="hidden xl:flex items-center gap-2">
+            {import.meta.env.VITE_GITHUB_PAGES === 'true' && (
+              <span
+                className="hidden lg:inline-flex items-center px-2 py-0.5 rounded bg-[#ECFDF3] border border-[#ABEFC6] text-[#067647] text-[11px] font-medium whitespace-nowrap"
+                title="当前运行在 GitHub Pages 静态交互模式：实时加载 pv_semiconductor.yaml 规则与仓库真实评测数据；完整 ONNX BGE L2 与多协议代理请本地或 Docker 启动"
+              >
+                Pages 交互演示
+              </span>
+            )}
             {demoAvailable && (
               <button
                 type="button"
                 data-testid="btn-demo-video"
                 onClick={() => {
-                  setDemoVideoSrc('/demo/prismguard-v40-demo.mp4')
+                  const base = import.meta.env.BASE_URL || '/'
+                  setDemoVideoSrc(`${base.endsWith('/') ? base : `${base}/`}demo/prismguard-v40-demo.mp4`)
                   setShowDemoModal(true)
                 }}
                 className="h-8 px-2.5 rounded-md bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"

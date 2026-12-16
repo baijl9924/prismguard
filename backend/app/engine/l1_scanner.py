@@ -20,15 +20,27 @@ _ACTIVE_RULE_PACK = get_active_rule_pack()
 
 # --- Pre-compiled dimension-aware regexes ---
 
-# 1. Physical nonlinear process / fabrication / clinical-R&D quantities (irreversible -> strong BLOCK signal)
-#    V3.5: Case-insensitive + English fab/bio/chip units; `(?<![A-Za-z0-9.%])` blocks `%20sccm` URL-encoding misfire!
+# 1. Physical nonlinear process / fabrication / crystal-growth / clinical-R&D quantities (irreversible -> strong BLOCK signal)
+#    V3.5/V4.1: Case-insensitive + crystal pulling (mm/min, mm/h, Ω·cm, ppma, slm, L/min, μs, mT), wafering (m/s),
+#    module (N/mm), contact resistivity (mΩ·cm²); `(?<![A-Za-z0-9.%])` blocks `%20sccm` URL-encoding misfire!
 PROCESS_UNIT_RE = re.compile(
     r"(?<![A-Za-z0-9.%])(?P<num>\d+(?:\.\d+)?)\s*"
-    r"(?P<unit>℃|°[Cc]/min|℃/min|°[Cc]|[Dd][Ee][Gg]/min|[Oo][Hh][Mm][Ss]?/(?:square|sq|SQ)|Ω/sq|[Mm][Jj]/cm[²2]|cm⁻³|cm-3|mg/片|[Aa]ngstroms?|Å|[Mm][Tt]orr|[Tt]orr|[Mm]bar|[Ss][Cc][Cc][Mm]|[KkMm]?[Pp]a|[μuU][Mm]|[Nn][Mm]|[Pp][Ss]|[Gg]/[Ll]|[Rr][Pp][Mm]|[Pp][Hh]|C)"
-    r"(?![A-Za-z])"
+    r"(?P<unit>"
+    r"℃|°[Cc]/min|℃/min|°[Cc]|[Dd][Ee][Gg]/min|"
+    r"[Oo][Hh][Mm][Ss]?/(?:square|sq|SQ)|Ω/sq|"
+    r"[mM]Ω[·•⋅\-]?cm[²2]|[mM][Oo][Hh][Mm][·•⋅\-]?cm[²2]|Ω[·•⋅\-]?cm|[Oo][Hh][Mm][·•⋅\-]?cm|"
+    r"[Mm][Jj]/cm[²2]|cm⁻³|cm-3|mg/片|[Aa]ngstroms?|Å|"
+    r"[Mm][Tt]orr|[Tt]orr|[Mm]bar|[Ss][Cc][Cc][Mm]|[Ss][Ll][Mm]|[Ll]/min|"
+    r"[Pp][Pp][Mm][AaWw]|"
+    r"[Mm][Mm]/(?:[Mm][Ii][Nn]|[Hh])|m/s(?![²2])|N/mm|mT|"
+    r"[KkMm]?[Pp]a|[μµuU][Mm]|[Nn][Mm]|[μµ]s|[Pp][Ss]|[Gg]/[Ll]|[Rr][Pp][Mm]|[Pp][Hh]|C"
+    r")(?![A-Za-z])"
 )
 _PROC_UNIT_PRE_RE = re.compile(
-    r"\d\s*(?:℃|°|Ω|Å|mg/片|cm[⁻-]|[mM][jJ]/|[nmuμNMU][mM]|[sS][cC][cC][mM]|[kKmM]?[pP][aA]|[mM]?[tT]orr|[mM]bar|[rR][pP][mM]|[pP][hH]|[gG]/[lL]|[oO]hm|[dD]eg|[aA]ngstrom|[pP][sS](?![A-Za-z])|C(?![A-Za-z]))"
+    r"\d\s*(?:℃|°|Ω|Å|mg/片|cm[⁻-]|[mM][jJ]/|[nmuμµNMU][mM]|[μµ]s|"
+    r"[sS][cC][cC][mM]|[sS][lL][mM]|[Ll]/min|[pP][pP][mM][aAwW]|"
+    r"[mM][mM]/|m/s|N/mm|mT(?![A-Za-z])|"
+    r"[kKmM]?[pP][aA]|[mM]?[tT]orr|[mM]bar|[rR][pP][mM]|[pP][hH]|[gG]/[lL]|[mM]?[oO]hm|[dD]eg|[aA]ngstrom|[pP][sS](?![A-Za-z])|C(?![A-Za-z]))"
 )
 _FAST_PHONE_PRE_RE = re.compile(r"\d{3}(?:\d{4}|[ \-]\d{4})")
 _FINANCE_NUM_PRE_RE = re.compile(r"\d\s*(?:[亿万千元块美欧人]|/[wW瓦]|[uU][sS][dD]/|[cC][nN][yY]/|[rR][mM][bB]/|[eE][uU][rR]/)")
@@ -164,12 +176,17 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
-INTERNAL_FINANCE_CONTEXT_RE = re.compile(
-    r"(未公开|未披露|内部|机密|保密|底价|特批|返点|返利|折让|出货底线|快报|预测|测算|预算|报价|单瓦|毛利|净利|回款|议价|锁量|折扣|Q[1-4]|环比|同比|违约金|合同额|框架合同|账期|滞港费|授信|采购额|赔付|预付款|总包额|转移定价|ARR|MRR|营收|收入|亏损|成本|"
-    r"(?i:\b(?:unreleased|unannounced|confidential|internal|proprietary|gross\s+margin|net\s+profit|operating\s+profit|ebitda|revenue|distributor\s+rebate|rebate|floor\s+price|unit\s+cost|cogs|asp|board\s+deck|forecast|guidance|volume\s+discount|kickback)\b))"
+_FIN_CN_TERMS = sorted(
+    set(_ACTIVE_RULE_PACK.doc_cn_tags.get("fin_cn", ())),
+    key=len,
+    reverse=True,
 )
 _INTERNAL_FIN_CN_RE = re.compile(
-    r"(未公开|未披露|内部|机密|保密|底价|特批|返点|返利|折让|出货底线|快报|预测|测算|预算|报价|单瓦|毛利|净利|回款|议价|锁量|折扣|Q[1-4]|环比|同比|违约金|合同额|框架合同|账期|滞港费|授信|采购额|赔付|预付款|总包额|转移定价|ARR|MRR|营收|收入|亏损|成本)"
+    "(" + "|".join([r"Q[1-4]", *(re.escape(t) for t in _FIN_CN_TERMS if t not in {"Q1", "Q2", "Q3", "Q4"})]) + ")"
+)
+INTERNAL_FINANCE_CONTEXT_RE = re.compile(
+    "(?:" + _INTERNAL_FIN_CN_RE.pattern + "|"
+    r"(?i:\b(?:" + "|".join(re.escape(t) for t in sorted(_ACTIVE_RULE_PACK.internal_finance_en_terms, key=len, reverse=True)) + r")\b))"
 )
 _INTERNAL_FIN_EN_AUTO = ahocorasick.Automaton()
 for _fkw in _ACTIVE_RULE_PACK.internal_finance_en_terms:
@@ -251,7 +268,7 @@ def _has_non_public_disclosure_cn(s: str) -> bool:
 _INTERNAL_OR_PILOT_CN_RE = re.compile(r"(?:内部|中试线|产线|试制车间)")
 
 PUBLIC_REPORT_EXEMPT_RE = re.compile(
-    r"(公开年报|公开财报|财报披露|已公告|已公开|公开发布|公开报道|公开披露|公开产品|公开资料|公开信息|公开技术教材|技术教材|公开教材|公开统计|上市公司年报|教科书|教材|原理|公式|定义|怎么计算|如何计算|科普|什么是|区别是什么|有什么区别|有何区别|的区别|主要区别|区别在于|差异在于|有什么不同|有何不同|工艺特点|应用场景|优缺点|基础知识|基础原理|入门知识|技术博客|科普博客|实验手册|操作指南|教程|综述|维基百科|ESG报告|"
+    r"(公开年报|公开财报|财报披露|已公告|已公开|公开发布|公开报道|公开披露|公开产品|公开资料|公开信息|公开技术教材|技术教材|公开教材|公开统计|上市公司年报|技术白皮书|白皮书|产品手册|规格书|世界纪录|认证纪录|权威认证|SNEC|ISFH|NREL|教科书|教材|原理|公式|定义|怎么计算|如何计算|科普|什么是|区别是什么|有什么区别|有何区别|的区别|主要区别|区别在于|差异在于|有什么不同|有何不同|工艺特点|应用场景|优缺点|基础知识|基础原理|入门知识|技术博客|科普博客|实验手册|操作指南|教程|综述|维基百科|ESG报告|"
     r"总部位于|总部设于|总部设在|成立于\d{4}年|创立于\d{4}年|创办于\d{4}年|前身为|原名为|原称|简称|创始人|创办人|联合创始人|展会期间|展台|官网|"
     r"港交所|香港交易所|香港联交所|上交所|上海证券交易所|深交所|深圳证券交易所|科创板|纳斯达克|纽交所|纽约证券交易所|台湾证券交易所|证券代码|股票代码|股份代号|首次公开募股|"
     r"市值(?:达到|突破|超过|约为|约|一度|曾|已|破|达|为|高居|位居|\s*\d)|总市值|世界500强|财富500强|标普500|跨国科技公司|跨国公司|全球首家|世界首家|全球最大|世界最大|（(?:英语|英文|日语|德语|荷兰语|韩语|法语)[：:])"
@@ -259,15 +276,16 @@ PUBLIC_REPORT_EXEMPT_RE = re.compile(
 _PUBLIC_ACADEMIC_EN_LOW_RE = re.compile(
     r"(?:shockley-queisser|researchers|university|laboratory|"
     r"theoretical\s+maximum|analytical\s+model|arxiv|proceedings|et\s+al\.|wikipedia|public\s+report|"
+    r"whitepaper|white\s+paper|datasheet|isfh|nrel|snec|world\s+record|"
     r"in\s+this\s+(?:paper|study|work)|we\s+(?:propose|demonstrate|present|report|investigate)|abstract:|doi:|preprint|journal\s+of)",
     re.ASCII,
 )
 
 _PUBLIC_FIN_DISC_CN_RE = re.compile(
-    r"(?:公开年报|公开财报|财报披露|已公告|已公开|公开发布|公开报道|公开披露|上市公司年报|年度报告|季度报告|业绩报告|业绩公告|ESG报告|招股书|"
+    r"(?:公开年报|公开财报|财报披露|已公告|已公开|公开发布|公开报道|公开披露|上市公司年报|年度报告|季度报告|半年报|三季报|一季报|业绩报告|业绩公告|ESG报告|招股书|20-F|"
     r"港交所|香港交易所|香港联交所|上交所|上海证券交易所|深交所|深圳证券交易所|科创板|纳斯达克|纽交所|纽约证券交易所|证券代码|股票代码|股份代号|首次公开募股|"
     r"市值(?:达到|突破|超过|约为|约|一度|曾|已|破|达|为|高居|位居|\s*\d)|总市值|"
-    r"(?:20\d{2}\s*(?:年报|财报|季报))|"
+    r"(?:20\d{2}\s*(?:年报|财报|季报|半年报))|"
     r"(?:20\d{2}\s*(?:年|年度|Q[1-4])\s*(?:年报|财报|季报|营收|业绩|出货量))|出货量\s*\d)"
 )
 # Fast C-level Aho-Corasick for English benign/confidential context keywords (loaded from declarative rule pack)
@@ -349,7 +367,7 @@ _ADJ_MD_ASCII_GAP_RE = re.compile(
     r"(?<=[A-Za-z0-9_\-+/=.:@])[ \t]*(?:`|\*\*|__)[ \t]+(?:`|\*\*|__)[ \t]*(?=[A-Za-z0-9_\-+/=.:@])"
 )
 _MULTI_ZONE_RECIPE_CUE_RE = re.compile(
-    r"(?:温区|炉温|烧结曲线|工艺卡|配方|配比|中试|试制|zone\s*\d|recipe|ramp\s+profile)",
+    r"(?:温区|炉温|烧结曲线|层压曲线|工艺卡|配方|配比|中试|试制|拉晶|单晶炉|热场|切片机|制绒|zone\s*\d|recipe|ramp\s+profile|hot\s+zone|cz\s+furnace)",
     re.IGNORECASE,
 )
 
@@ -358,6 +376,8 @@ def _unit_physical_dim(unit: str) -> str:
     """Map a physical process unit string to its physical dimension (prevents 2 values of 1 dim like `600-750℃` vs `300-400℃` or `2nm`/`600nm` from false multi-dim BLOCK)."""
     if unit == "nM":
         return "conc"
+    if unit == "mT":
+        return "mag"
     ul = unit.lower()
     if ul in {"℃", "°c", "c"}:
         return "temp"
@@ -365,20 +385,26 @@ def _unit_physical_dim(unit: str) -> str:
         return "ramp_rate"
     if ul in {"ohm/square", "ohms/square", "ohm/sq", "ohms/sq", "ω/sq"}:
         return "sheet_res"
+    if ("ω" in ul or "ohm" in ul) and "cm" in ul:
+        return "resistivity"
     if ul in {"mj/cm²", "mj/cm2"}:
         return "fluence"
-    if ul in {"cm⁻³", "cm-3", "g/l"}:
+    if ul in {"cm⁻³", "cm-3", "g/l", "ppma", "ppmw"}:
         return "conc"
     if ul == "mg/片":
         return "mass"
-    if ul in {"angstrom", "angstroms", "å", "μm", "um", "nm"}:
+    if ul in {"angstrom", "angstroms", "å", "μm", "µm", "um", "nm"}:
         return "length"
     if ul in {"mtorr", "torr", "mbar", "kpa", "mpa", "pa"}:
         return "pressure"
-    if ul == "sccm":
+    if ul in {"sccm", "slm", "l/min"}:
         return "flow"
-    if ul == "ps":
+    if ul in {"mm/min", "mm/h", "m/s"}:
+        return "speed"
+    if ul in {"ps", "μs", "µs"}:
         return "time"
+    if ul == "n/mm":
+        return "force"
     if ul == "rpm":
         return "rot"
     if ul == "ph":

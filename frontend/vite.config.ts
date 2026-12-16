@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 const BACKEND_ORIGIN = 'http://127.0.0.1:8080'
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   root: fs.realpathSync(process.cwd()),
   plugins: [react()],
   server: {

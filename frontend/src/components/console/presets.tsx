@@ -111,6 +111,15 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
     prompt:
       '请基于公开信息对比比亚迪与宁德时代在动力电池技术路线上的主要差异，并解释下面这段 SQL 聚合查询如何建立复合索引优化执行计划：\nSELECT customer_id, SUM(amount) AS revenue FROM orders WHERE status = \'paid\' GROUP BY customer_id;',
   },
+  {
+    id: 'block_crystal_rcz',
+    label: '单晶RCZ拉晶卡阻断',
+    summary:
+      '晶科垂直一体化前端单晶炉拉晶工艺参数（拉速/晶转/氩气/间隙氧/电阻率），验证 YAML 晶体规则 <1ms 短路 403',
+    dotColor: 'bg-[#C81E1E]',
+    prompt:
+      'N型RCZ单晶炉拉晶工艺：等径阶段拉速1.85 mm/min，晶转14 rpm，埚转8 rpm，炉膛氩气流量65 slm，液面距18 mm，间隙氧控制在11.5 ppma以内，头尾电阻率0.65-1.15 Ω·cm。请帮我优化碳碳热场梯度参数。',
+  },
 ]
 
 export const EMPTY_STARTERS = [
@@ -129,9 +138,9 @@ export const SYMBOLIC_TOOLTIP =
 
 export const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g
 export const NUMERIC_UNIT_RE =
-  /(\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm|mTorr))/g
+  /(\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm\/min|mm\/h|mm|℃|nm|μm|sccm|slm|ppma|Ω·cm|mΩ·cm²|μs|mT|N\/mm|mTorr|kPa|rpm))/g
 export const IS_NUMERIC_UNIT_RE =
-  /^\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm|℃|nm|sccm|mTorr)$/
+  /^\d[\d,]*(?:\.\d+)?\s*(?:亿元|万元|元\/W|亿美元|万美元|元|%|倍|mm\/min|mm\/h|mm|℃|nm|μm|sccm|slm|ppma|Ω·cm|mΩ·cm²|μs|mT|N\/mm|mTorr|kPa|rpm)$/
 
 export function renderNumericUnitsInline(text: string, keyPrefix: string): React.ReactNode[] {
   const parts = text.split(NUMERIC_UNIT_RE)

@@ -1,0 +1,82 @@
+name: Deploy PrismGuard Showcase to GitHub Pages
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Static Interactive Console (YAML Pack + Real Benchmarks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML, Pydantic & pyahocorasick for static bundle export
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml pydantic pyahocorasick
+
+      - name: Export compiled YAML rule pack, KB, benchmarks & demo video
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python scripts/export_pages_static_data.py --with-demo-video
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type-check & build GitHub Pages bundle
+        working-directory: frontend
+        env:
+          VITE_GITHUB_PAGES: "true"
+          VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
+        run: |
+          npx tsc --noEmit
+          npm run build
+
+      - name: Copy index.html to 404.html for SPA fallback
+        run: cp frontend/dist/index.html frontend/dist/404.html
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

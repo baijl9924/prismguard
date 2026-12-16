@@ -31,6 +31,14 @@ import {
   PvIndependentBlindReport,
   ThirdPartyBenchmarkReport,
 } from '../components/benchmark/types'
+import { handlePagesDemoFetch, isGitHubPagesMode } from './pagesDemoRuntime'
+
+function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (isGitHubPagesMode()) {
+    return handlePagesDemoFetch(input, init)
+  }
+  return fetch(input, init)
+}
 
 const ADMIN_TOKEN_KEY = 'prismguard_admin_token'
 const LEGACY_ADMIN_TOKEN_KEY = 'X-PrismGuard-Admin-Token'
@@ -131,7 +139,7 @@ async function parseErrorDetail(res: Response): Promise<{ detail: string; body: 
 }
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     ...init,
     headers: buildHeaders(init.headers as Record<string, string> | undefined),
   })
@@ -150,7 +158,7 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 // ---------------------------------------------------------------------------
 
 export async function fetchAuthStatus(signal?: AbortSignal): Promise<AuthStatusResponse> {
-  const res = await fetch('/api/auth/status', {
+  const res = await apiFetch('/api/auth/status', {
     signal,
     headers: buildHeaders(),
   })
@@ -201,7 +209,7 @@ export function fetchBenchmarkLatest(signal?: AbortSignal): Promise<BenchmarkRep
 export async function fetchBenchmarkThirdParty(
   signal?: AbortSignal,
 ): Promise<ThirdPartyBenchmarkReport | null> {
-  const res = await fetch('/api/benchmark/thirdparty', {
+  const res = await apiFetch('/api/benchmark/thirdparty', {
     signal,
     headers: buildHeaders(),
   })
@@ -222,7 +230,7 @@ export async function fetchBenchmarkThirdParty(
 export async function fetchBenchmarkLiveProof(
   signal?: AbortSignal,
 ): Promise<LiveCloudProofReport | null> {
-  const res = await fetch('/api/benchmark/live-proof', {
+  const res = await apiFetch('/api/benchmark/live-proof', {
     signal,
     headers: buildHeaders(),
   })
@@ -235,7 +243,7 @@ export async function fetchBenchmarkLiveProof(
 export async function fetchBenchmarkPvBlind(
   signal?: AbortSignal,
 ): Promise<PvIndependentBlindReport | null> {
-  const res = await fetch('/api/benchmark/pv-blind', {
+  const res = await apiFetch('/api/benchmark/pv-blind', {
     signal,
     headers: buildHeaders(),
   })
@@ -328,7 +336,7 @@ export async function exportAuditLogs(params: {
     qs.set('risk_category', params.risk_category.trim())
   }
 
-  const res = await fetch(`/api/audit/export?${qs.toString()}`, {
+  const res = await apiFetch(`/api/audit/export?${qs.toString()}`, {
     method: 'GET',
     headers: buildHeaders(),
   })
@@ -374,7 +382,7 @@ export async function exportLabeledAuditCorpus(params: {
   }
 
   const query = qs.toString()
-  const res = await fetch(query ? `/api/audit/export-labeled?${query}` : '/api/audit/export-labeled', {
+  const res = await apiFetch(query ? `/api/audit/export-labeled?${query}` : '/api/audit/export-labeled', {
     method: 'GET',
     headers: buildHeaders(),
   })
@@ -410,7 +418,7 @@ export function fetchAuditMetrics(signal?: AbortSignal): Promise<AuditMetrics> {
 export async function verifyAuditHashChain(
   signal?: AbortSignal,
 ): Promise<AuditHashChainVerifyResponse> {
-  const res = await fetch('/api/audit/verify', {
+  const res = await apiFetch('/api/audit/verify', {
     signal,
     headers: buildHeaders(),
   })
@@ -443,7 +451,7 @@ export async function verifyAuditHashChain(
 export async function fetchAuditShadowSummary(
   signal?: AbortSignal,
 ): Promise<ShadowSummaryResponse | null> {
-  const res = await fetch('/api/audit/shadow-summary', {
+  const res = await apiFetch('/api/audit/shadow-summary', {
     signal,
     headers: buildHeaders(),
   })
@@ -495,7 +503,7 @@ function normalizePublicEntitiesPayload(raw: unknown): PublicEntitiesResponse {
 export async function fetchPublicEntities(
   signal?: AbortSignal,
 ): Promise<PublicEntitiesResponse | null> {
-  const res = await fetch('/api/public-entities', {
+  const res = await apiFetch('/api/public-entities', {
     signal,
     headers: buildHeaders(),
   })
@@ -529,7 +537,7 @@ export async function removePublicEntity(entity: string): Promise<PublicEntities
 export async function fetchPrivacyBudgetStatus(
   signal?: AbortSignal,
 ): Promise<PrivacyBudgetStatusResponse | null> {
-  const res = await fetch('/api/privacy-budget/status', {
+  const res = await apiFetch('/api/privacy-budget/status', {
     signal,
     headers: buildHeaders(),
   })
@@ -775,7 +783,7 @@ export function normalizeConformalCalibration(raw: unknown): ConformalCalibratio
 export async function fetchConformalCalibration(
   signal?: AbortSignal,
 ): Promise<ConformalCalibrationResponse | null> {
-  const res = await fetch('/api/conformal/calibration', {
+  const res = await apiFetch('/api/conformal/calibration', {
     signal,
     headers: buildHeaders(),
   })
@@ -790,7 +798,7 @@ export async function fetchConformalCalibration(
 }
 
 export async function exportPolicyConfig(): Promise<Record<string, unknown>> {
-  const res = await fetch('/api/policy/export', {
+  const res = await apiFetch('/api/policy/export', {
     method: 'GET',
     headers: buildHeaders(),
   })
@@ -810,7 +818,7 @@ export async function exportPolicyConfig(): Promise<Record<string, unknown>> {
 export async function importPolicyConfig(
   payload: Record<string, unknown>,
 ): Promise<PolicyConfig> {
-  const res = await fetch('/api/policy/import', {
+  const res = await apiFetch('/api/policy/import', {
     method: 'POST',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
@@ -849,7 +857,7 @@ export async function openConsoleStream(
   },
   signal?: AbortSignal,
 ): Promise<Response> {
-  const res = await fetch('/api/console/stream', {
+  const res = await apiFetch('/api/console/stream', {
     method: 'POST',
     signal,
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
@@ -876,7 +884,7 @@ export function inspectText(payload: {
 export async function cloakText(payload: {
   text: string
 }): Promise<{ status: number; ok: boolean; data: Record<string, unknown> }> {
-  const res = await fetch('/api/v1/cloak', {
+  const res = await apiFetch('/api/v1/cloak', {
     method: 'POST',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
@@ -893,7 +901,7 @@ export async function restoreText(payload: {
   restore_token?: string
   text: string
 }): Promise<{ status: number; ok: boolean; data: Record<string, unknown>; detail?: string }> {
-  const res = await fetch('/api/v1/restore', {
+  const res = await apiFetch('/api/v1/restore', {
     method: 'POST',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
@@ -930,7 +938,7 @@ export function fetchIntegrationSnippets(
 export async function mcpCall(
   payload: Record<string, unknown>,
 ): Promise<{ status: number; ok: boolean; data: Record<string, unknown> }> {
-  const res = await fetch('/mcp', {
+  const res = await apiFetch('/mcp', {
     method: 'POST',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
@@ -997,7 +1005,7 @@ export function classifyFileCloakResponse(
 export async function cloakFile(file: File): Promise<DocCloakResponse> {
   const fd = new FormData()
   fd.append('file', file)
-  const res = await fetch('/api/v1/files/cloak', {
+  const res = await apiFetch('/api/v1/files/cloak', {
     method: 'POST',
     headers: buildHeaders(),
     body: fd,
@@ -1014,7 +1022,7 @@ export async function cloakFileInline(
   filename: string,
   contentText: string,
 ): Promise<DocCloakResponse> {
-  const res = await fetch('/api/v1/files/cloak-inline', {
+  const res = await apiFetch('/api/v1/files/cloak-inline', {
     method: 'POST',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ filename, content_text: contentText }),
@@ -1032,7 +1040,7 @@ export async function probeMultimodalImageBlock(fakePngDataUrl: string): Promise
   decision: string
   message: string
 }> {
-  const res = await fetch('/v1/chat/completions', {
+  const res = await apiFetch('/v1/chat/completions', {
     method: 'POST',
     headers: buildHeaders({
       'Content-Type': 'application/json',
