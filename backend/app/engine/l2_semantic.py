@@ -437,12 +437,16 @@ class L2SemanticEngine:
 
         cpu_cnt = os.cpu_count() or 4
         # Respect physical AVX2/FMA core count when available so parallel ONNX sessions never thrash L3/HT!
+        # Under multi-worker deployments (`PRISM_WORKERS >= 2`), default to 1 ONNX session per worker process
+        # so multi-worker RAM stays slim (~260-320 MB/worker) while scaling linearly across OS processes!
+        workers_hint = _parse_positive_int_env("PRISM_WORKERS", 1, low=1, high=16)
         phys_cores = max(2, cpu_cnt // 2) if cpu_cnt >= 8 else cpu_cnt
-        default_pool_size = min(4, max(2, phys_cores // 4))
+        default_pool_size = 1 if workers_hint >= 2 else min(4, max(2, phys_cores // 4))
         self._pool_size = _parse_positive_int_env(
             "PRISM_ONNX_POOL_SIZE", default_pool_size, low=1, high=8
         )
-        default_intra_threads = max(1, min(4, max(2, phys_cores) // self._pool_size))
+        per_worker_cores = max(1, phys_cores // workers_hint)
+        default_intra_threads = max(1, min(4, max(2, per_worker_cores) // self._pool_size))
         self._intra_op_threads = _parse_positive_int_env(
             "PRISM_ONNX_INTRA_THREADS", default_intra_threads, low=1, high=4
         )

@@ -1837,10 +1837,19 @@ class OpenSourceNEREngine:
         if eager_warmup and os.environ.get("PRISM_EAGER_EN_NER", "1").strip() != "0":
             self.warmup_en_ner()
 
-    def warmup_en_ner(self) -> dict[str, bool]:
-        """Eagerly pre-load & warm up shared spaCy + trimmed Presidio at startup (0ms cold-start on 1st EN request!)."""
+    def warmup_en_ner(self, *, load_full_presidio: bool = False) -> dict[str, bool]:
+        """Eagerly pre-load lightweight spaCy (`tok2vec+ner`) at startup (0ms cold-start on 1st EN request).
+
+        Full Presidio Analyzer (`phonenumbers` metadata + all regex recognizers) is only pre-loaded
+        when explicitly requested (`load_full_presidio=True` or `PRISM_OSS_NER_BACKEND=presidio`),
+        keeping single-worker RSS slim for multi-worker (`PRISM_WORKERS=2..4`) container deployments.
+        """
         spacy_ok = self._get_fast_spacy_nlp() is not None
-        presidio_ok = self._get_presidio() is not None
+        want_presidio = (
+            load_full_presidio
+            or os.environ.get("PRISM_OSS_NER_BACKEND", "").strip().lower() == "presidio"
+        )
+        presidio_ok = (self._get_presidio() is not None) if want_presidio else (self._presidio_analyzer is not None)
         return {"spacy_loaded": spacy_ok, "presidio_loaded": presidio_ok}
 
     def _trigger_bg_warmup_if_needed(self) -> None:
@@ -2055,7 +2064,9 @@ class OpenSourceNEREngine:
                 "presidio": {
                     "available": presidio_ok,
                     "version": self._presidio_version(),
-                    "loaded": self._presidio_analyzer is not None,
+                    "loaded": (self._presidio_analyzer is not None) or (self._fast_spacy_nlp is not None),
+                    "fast_spacy_loaded": self._fast_spacy_nlp is not None,
+                    "full_presidio_loaded": self._presidio_analyzer is not None,
                     "last_error": self._presidio_last_error or None,
                     "sla_max_chars": EN_NER_MAX_CHARS,
                     "sla_min_budget_ms": EN_NER_MIN_SLA_BUDGET_MS,

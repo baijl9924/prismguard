@@ -47,7 +47,7 @@ services:
       PRISM_TRUSTED_PROXIES: "${PRISM_TRUSTED_PROXIES:-}"
       # Optional comma-separated client API keys enforcing tenant auth across /v1/*, /mcp, /api/v1/*:
       PRISM_CLIENT_KEYS: "${PRISM_CLIENT_KEYS:-}"
-      # Worker count hint for multi-worker deployments (policy/KB/vaults sync via SQLite WAL; keep <= 4 on single node):
+      # Multi-worker scaling (SQLite WAL synced; PRISM_WORKERS>=2 auto-sets ONNX pool=1/worker to stay ~260-320MB/worker within mem_limit: 2g):
       PRISM_WORKERS: "${PRISM_WORKERS:-1}"
       PRISM_VAULT_KEY: "${PRISM_VAULT_KEY:-}"
       PRISM_VAULT_KEYS_JSON: "${PRISM_VAULT_KEYS_JSON:-}"

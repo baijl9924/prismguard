@@ -1,8 +1,9 @@
 ﻿# PrismGuard V4.0 — Single-Command Offline Judge Verification Suite (Windows PowerShell)
 # Runs:
-#   [1/3] Backend Pytest Suite (backend/tests)
-#   [2/3] Frontend Vitest Suite (frontend/ npm test)
-#   [3/3] Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check (RootGuard / FPE / Conformal)
+#   [1/4] Backend Pytest Suite (backend/tests)
+#   [2/4] Frontend Vitest Suite (frontend/ npm test)
+#   [3/4] Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check (RootGuard / FPE / Conformal)
+#   [4/4] Independent PV Blind (n=120) SHA-256 + Real Cloud LLM Proof Zero-Leak Audit
 
 $ErrorActionPreference = "Continue"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -39,10 +40,10 @@ $Results = @()
 $AnyFailed = $false
 
 # ----------------------------------------------------------------------------
-# [1/3] Backend Pytest Suite
+# [1/4] Backend Pytest Suite
 # ----------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[1/3] Running Backend Pytest Suite (pytest -q backend/tests) ..." -ForegroundColor Yellow
+Write-Host "[1/4] Running Backend Pytest Suite (pytest -q backend/tests) ..." -ForegroundColor Yellow
 $Sw1 = [System.Diagnostics.Stopwatch]::StartNew()
 $OldPyPath = $env:PYTHONPATH
 $env:PYTHONPATH = (Join-Path $Root "backend")
@@ -63,10 +64,10 @@ $Results += [PSCustomObject]@{
 }
 
 # ----------------------------------------------------------------------------
-# [2/3] Frontend Vitest Suite
+# [2/4] Frontend Vitest Suite
 # ----------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[2/3] Running Frontend Vitest Suite (frontend: npm test) ..." -ForegroundColor Yellow
+Write-Host "[2/4] Running Frontend Vitest Suite (frontend: npm test) ..." -ForegroundColor Yellow
 $Sw2 = [System.Diagnostics.Stopwatch]::StartNew()
 $NpmCmd = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $NpmCmd) {
@@ -101,10 +102,10 @@ if (-not $NpmCmd) {
 }
 
 # ----------------------------------------------------------------------------
-# [3/3] OOD 80 + V4.0 Algorithmic Audit Smoke Check
+# [3/4] OOD 80 + V4.0 Algorithmic Audit Smoke Check
 # ----------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[3/3] Running Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check ..." -ForegroundColor Yellow
+Write-Host "[3/4] Running Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check ..." -ForegroundColor Yellow
 $Sw3 = [System.Diagnostics.Stopwatch]::StartNew()
 
 $AuditScript = @'
@@ -196,6 +197,103 @@ $Results += [PSCustomObject]@{
     Status   = $Status3
     Duration = ("{0:N1}s" -f $Sw3.Elapsed.TotalSeconds)
     Detail   = $AuditSummaryLine
+}
+
+# ----------------------------------------------------------------------------
+# [4/4] Independent PV Blind (n=120) SHA-256 & Real Cloud LLM Proof Audit
+# ----------------------------------------------------------------------------
+Write-Host ""
+Write-Host "[4/4] Verifying PV Independent Blind (n=120) SHA-256 & Real Live LLM Proof Zero-Leak ..." -ForegroundColor Yellow
+$Sw4 = [System.Diagnostics.Stopwatch]::StartNew()
+
+$EvidenceScript = @'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+root = Path.cwd()
+bm = root / "benchmarks"
+pv_ds = bm / "dataset_pv_independent_blind.jsonl"
+pv_manifest = bm / "pv_independent_blind_manifest.json"
+pv_eval = bm / "pv_independent_blind_eval.json"
+live_proof = bm / "live_llm_conformal_proof.json"
+
+missing_files = [str(p.relative_to(root)) for p in (pv_ds, pv_manifest, pv_eval, live_proof) if not p.exists()]
+if missing_files:
+    print("MISSING_FILES:" + ", ".join(missing_files), file=sys.stderr)
+    raise SystemExit(1)
+
+actual_sha = hashlib.sha256(pv_ds.read_bytes()).hexdigest()
+manifest = json.loads(pv_manifest.read_text(encoding="utf-8"))
+eval_data = json.loads(pv_eval.read_text(encoding="utf-8"))
+live_data = json.loads(live_proof.read_text(encoding="utf-8"))
+
+smart = eval_data.get("prismguard_smart_cloak") or {}
+scenarios = live_data.get("scenarios") or []
+
+# Independently verify zero raw mapping originals leaked into any cloud_wiretap_prompt
+wiretap_leaks = 0
+for sc in scenarios:
+    if sc.get("action") == "BLOCK":
+        if int(sc.get("egress_bytes") or 0) != 0:
+            wiretap_leaks += 1
+        continue
+    wp = str(sc.get("cloud_wiretap_prompt") or "")
+    for mp in sc.get("mappings") or []:
+        orig = str(mp.get("original") or "").strip()
+        if orig and len(orig) >= 2 and orig in wp:
+            wiretap_leaks += 1
+
+models = []
+for sc in scenarios:
+    m = sc.get("upstream_model")
+    if m and m not in models:
+        models.append(m)
+
+print(f"  PV Blind Dataset      : n={eval_data.get('total_samples')} | SHA256={actual_sha[:12]}... (manifest_match={actual_sha == manifest.get('dataset_sha256')})")
+print(f"  PV Blind Zero-Tuning  : Smart F1={smart.get('f1', 0)*100:.2f}% | Recall={smart.get('recall', 0)*100:.2f}% | 3-Class={smart.get('three_class_accuracy', 0)*100:.2f}% | P95={smart.get('latency_ms', {}).get('p95', 0):.2f}ms")
+print(f"  Live Cloud LLM Proof  : {len(scenarios)} scenarios | models={','.join(models)} | zero_leak={live_data.get('all_scenarios_zero_leak')} | wiretap_leaks={wiretap_leaks} | restored_ok={live_data.get('all_restored_checks_verified')}")
+
+checks = [
+    ("PV Blind SHA256 matches manifest", actual_sha == manifest.get("dataset_sha256")),
+    ("PV Blind SHA256 matches eval", actual_sha == eval_data.get("dataset_sha256")),
+    ("PV Blind zero_tuning_verified", bool(eval_data.get("zero_tuning_verified"))),
+    ("PV Blind Smart F1 >= 90%", float(smart.get("f1", 0)) >= 0.90),
+    ("PV Blind Smart Recall >= 95%", float(smart.get("recall", 0)) >= 0.95),
+    ("Live Proof >= 4 scenarios", len(scenarios) >= 4),
+    ("Live Proof all_scenarios_zero_leak", bool(live_data.get("all_scenarios_zero_leak"))),
+    ("Live Proof independent wiretap 0 leaks", wiretap_leaks == 0),
+    ("Live Proof all_restored_checks_verified", bool(live_data.get("all_restored_checks_verified"))),
+]
+failed = [name for name, ok in checks if not ok]
+summary = (
+    f"PV-Blind n={eval_data.get('total_samples')} SHA256 OK F1={smart.get('f1', 0)*100:.2f}% | "
+    f"LiveProof {len(scenarios)}sc ({'+'.join(models)}) 0-leak"
+)
+print("VERIFY_SUMMARY:" + summary)
+if failed:
+    print("FAILED_CHECKS:" + ", ".join(failed), file=sys.stderr)
+    raise SystemExit(1)
+'@
+
+$EvidenceOut = $EvidenceScript | & $PythonBin - 2>&1
+$EvidenceCode = $LASTEXITCODE
+$Sw4.Stop()
+
+$EvidenceOut | ForEach-Object { Write-Host $_ }
+$EvidenceSummaryLine = ($EvidenceOut | ForEach-Object { "$_" } | Where-Object { $_ -like 'VERIFY_SUMMARY:*' } | Select-Object -Last 1)
+if ($EvidenceSummaryLine) {
+    $EvidenceSummaryLine = $EvidenceSummaryLine.Substring("VERIFY_SUMMARY:".Length)
+} else {
+    $EvidenceSummaryLine = "exit=$EvidenceCode"
+}
+$Status4 = if ($EvidenceCode -eq 0) { "PASS" } else { $AnyFailed = $true; "FAIL" }
+$Results += [PSCustomObject]@{
+    Stage    = "4. PV Blind & Live Proof"
+    Status   = $Status4
+    Duration = ("{0:N1}s" -f $Sw4.Elapsed.TotalSeconds)
+    Detail   = $EvidenceSummaryLine
 }
 
 # ----------------------------------------------------------------------------

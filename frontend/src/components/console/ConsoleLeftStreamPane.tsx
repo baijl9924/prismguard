@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -66,6 +67,7 @@ interface Props {
   onNumericProfileChange: (next: NumericCloakProfile) => void
   onHoverOriginal: (orig: string | null) => void
   onToggleOriginal: (orig: string) => void
+  onOpenLiveProof?: () => void
 }
 
 function TurnFormulaTable({ traces }: { traces: RestoreTrace[] }) {
@@ -169,6 +171,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   onNumericProfileChange,
   onHoverOriginal,
   onToggleOriginal,
+  onOpenLiveProof,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const prevTurnCountRef = useRef(0)
@@ -220,11 +223,23 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
             </span>
           )}
         </div>
-        <span className="text-[12px] text-[#475467] truncate">
-          {sequenceProgress
-            ? `自动演练进行中：${sequenceProgress.label}（${sequenceProgress.current}/${sequenceProgress.total}）`
-            : '员工真实输入与流式逆还原结果（点击任意轮次同步右侧抓包）'}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[12px] text-[#475467] truncate">
+            {sequenceProgress
+              ? `自动演练进行中：${sequenceProgress.label}（${sequenceProgress.current}/${sequenceProgress.total}）`
+              : '员工真实输入与流式逆还原结果（点击任意轮次同步右侧抓包）'}
+          </span>
+          {onOpenLiveProof && turns.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenLiveProof}
+              className="shrink-0 px-2 py-0.5 rounded-[3px] border border-[#A7F3D0] bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[11.5px] font-medium text-[#065F46] inline-flex items-center gap-1 transition-colors"
+            >
+              <span>真实云端实录</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Center Scrollable Multi-Turn Conversation Canvas */}
@@ -239,7 +254,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 原始敏感值不出内网，多轮对话与模型推理直连云端
               </h1>
               <p className="text-[14px] text-[#475467] leading-[1.65] mt-2.5 max-w-[64ch]">
-                在 LLM 入口执行本地纯 CPU 分层检测（常规 P95 &lt;15 ms，红线 100 ms），结合 4 位高精度保形缩放、Prϵϵmpt FPE、RootGuard 跨会话自动升档 PAPILLON 与 Split Conformal 风险校准。
+                员工照常使用 DeepSeek / GPT / Claude，客户名、底价与财务金额自动等比脱敏后直连云端算账并毫秒级无损还原；研发工艺卡与密钥本地纯 CPU 秒级硬阻断，改一行 Base URL 即可接管全公司 AI 工具。
               </p>
 
               {/* Concise 3-Action Decision Matrix */}
@@ -302,6 +317,17 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>RootGuard 自动升档演练</span>
                 </button>
+                {onOpenLiveProof && (
+                  <button
+                    type="button"
+                    data-testid="btn-jump-live-proof"
+                    onClick={onOpenLiveProof}
+                    className="h-9 px-3.5 rounded-md bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#A7F3D0] text-[#065F46] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <span>查看真实云端联调实录</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ) : (

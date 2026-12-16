@@ -661,6 +661,11 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                       <span className="font-mono text-[12px] text-[#667085]">
                         ({row.total_requests})
                       </span>
+                      {row.concurrency >= 16 && (
+                        <span className="ml-1.5 px-1 py-0.5 rounded-[3px] bg-[#FFFBEB] border border-[#FDE68A] text-[10.5px] font-normal text-[#B45309]">
+                          极限突发
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 px-1.5 text-right font-semibold text-[#1B4FD8] whitespace-nowrap">
                       {row.throughput_qps.toFixed(1)}
@@ -671,7 +676,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
                       }`}
                       title={
                         row.p95_ms > 100
-                          ? '超核单进程压测超 100ms 红线，生产请按核扩容 PRISM_WORKERS'
+                          ? '超核单进程极限突发压测，生产高并发请按核扩容 PRISM_WORKERS=2~4'
                           : '满足 <100ms 入口检测红线'
                       }
                     >
@@ -685,6 +690,10 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
               </tbody>
             </table>
           </div>
+          <p className="mt-1.5 text-[11px] text-[#667085] leading-relaxed">
+            注：单进程生产稳态建议 1–8 并发；16 线程属于单进程超核极限突发压力测试，生产高并发请通过{' '}
+            <code className="font-mono text-[#344054]">PRISM_WORKERS=2~4</code> 多进程水平扩容（4 Worker 单进程 RSS 仅 ~274 MB）。
+          </p>
           {longDoc4t && (
             <div
               data-testid="long-doc-concurrency-4t-card"

@@ -762,6 +762,7 @@ export interface LiveCloudProofReport {
   schema_version: string
   captured_at_utc: string
   live_upstream_model: string
+  live_upstream_models?: string[]
   live_upstream_provider: string
   all_scenarios_zero_leak: boolean
   all_restored_checks_verified: boolean

@@ -5,6 +5,7 @@ import App from '../App'
 import { ConsolePage } from '../pages/ConsolePage'
 import { BenchmarkCharts } from '../components/benchmark/BenchmarkCharts'
 import { ErrorDisclosureAppendix } from '../components/benchmark/ErrorDisclosureAppendix'
+import { LiveCloudProofPanel } from '../components/benchmark/LiveCloudProofPanel'
 import { SecurityAndLongDocCards } from '../components/benchmark/SecurityAndLongDocCards'
 import { SyntheticSuiteSection } from '../components/benchmark/SyntheticSuiteSection'
 import { ThirdPartyRealWebPanel } from '../components/benchmark/ThirdPartyRealWebPanel'
@@ -1071,5 +1072,80 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
     expect(screen.getByTestId('public-anchor-escalation-banner')).toHaveTextContent(
       '已知明文公开锚点防护 · 自动升档 PAPILLON',
     )
+  })
+
+  it('renders LiveCloudProofPanel markdown cleanly without literal ** and wires Console live-proof shortcut', () => {
+    const onOpenLiveProof = vi.fn()
+    render(
+      <>
+        <ConsoleLeftStreamPane
+          turns={[]}
+          selectedTurnId={null}
+          activePresetId={null}
+          composerText=""
+          running={false}
+          sequenceProgress={null}
+          activeOriginal={null}
+          activeMappingIndex={null}
+          numericProfile="auto_intent"
+          sessionId="sess_shortcut_01"
+          onComposerChange={() => {}}
+          onSelectTurn={() => {}}
+          onRunInspection={() => {}}
+          onRunPreset={() => {}}
+          onStopStream={() => {}}
+          onResetSession={() => {}}
+          onNumericProfileChange={() => {}}
+          onHoverOriginal={() => {}}
+          onToggleOriginal={() => {}}
+          onOpenLiveProof={onOpenLiveProof}
+        />
+        <LiveCloudProofPanel
+          data={{
+            schema_version: '4.0',
+            captured_at_utc: '2026-12-16T00:00:00Z',
+            live_upstream_model: 'deepseek-v4.1-flash',
+            live_upstream_models: ['deepseek-v4.1-flash', 'kimi-k3.1-pro'],
+            live_upstream_provider: 'OpenAI-Compatible Cloud LLM',
+            all_scenarios_zero_leak: true,
+            all_restored_checks_verified: true,
+            scenarios: [
+              {
+                scenario_id: 'finance_conformal_live_calc',
+                title: '财务内部报价实时算账',
+                business_value: '真数不出内网，员工端毫秒无损还原',
+                action: 'CLOAK',
+                upstream_mode_used: 'live',
+                upstream_model: 'deepseek-v4.1-flash',
+                detect_ms: 8.5,
+                wall_clock_ms: 2100,
+                egress_bytes: 280,
+                raw_secrets_leaked_upstream: 0,
+                numeric_profile: 'wide_anonymous',
+                scale_factor: 1.7628,
+                mapping_count: 1,
+                mappings: [{ original: '慕尼黑星耀能源', cloaked: '衡康投资控股', kind: 'entity' }],
+                user_raw_prompt: '慕尼黑星耀能源 营收 24.00亿元',
+                cloud_wiretap_prompt: '衡康投资控股 营收 42.3072亿元',
+                cloud_raw_response: '**客户：衡康投资控股**\n1）净营收为 **41.4611亿元**。',
+                client_restored_response: '**客户：慕尼黑星耀能源**\n1）净营收为 **23.5200亿元**。',
+                restoration_integrity: { verified: true, checked_anchors: 3, residual_tokens: [] },
+              },
+            ],
+          }}
+        />
+      </>,
+    )
+
+    fireEvent.click(screen.getByTestId('btn-jump-live-proof'))
+    expect(onOpenLiveProof).toHaveBeenCalledTimes(1)
+
+    const panel = screen.getByTestId('live-cloud-proof-panel')
+    expect(panel).toHaveTextContent('deepseek-v4.1-flash + kimi-k3.1-pro')
+    const cloudEl = screen.getByTestId('live-proof-cloud-response')
+    const restoredEl = screen.getByTestId('live-proof-restored-response')
+    expect(cloudEl.textContent).not.toContain('**')
+    expect(restoredEl.textContent).not.toContain('**')
+    expect(restoredEl).toHaveTextContent('23.5200亿元')
   })
 })

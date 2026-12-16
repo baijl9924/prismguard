@@ -11,15 +11,15 @@
     ]
   },
   "v40_sync_statement": {
-    "status": "100% freshly rendered in Remotion (Gen 13 Business-First + Real Live DeepSeek Edition) from live PrismGuard V4.0 UI textures, benchmarks/live_llm_conformal_proof.json, and benchmarks/release_manifest.json",
+    "status": "100% freshly rendered in Remotion (Gen 14 Business-First + Real Live Multi-Vendor Cloud Proof Edition) from live PrismGuard V4.0 UI textures, benchmarks/live_llm_conformal_proof.json, and benchmarks/release_manifest.json",
     "highlights_captured": [
       "S1 open: 企业用大模型三大痛点（工艺外泄/底价曝光/云端审查太贵）-> 棱镜护盾 V4.0",
-      "S2 liveDeepSeek (20.0s, 非 Mock 真实联调): 真实直连 deepseek-v4.1-flash，展示财务内部报价等比缩放算毛利（24.00/18.72/0.48亿 -> 云端 40.2864/31.4234/0.8057亿 -> 还原 23.5200/4.8000亿 20.00%）+ 隆基绿能 1294.98亿公开年报锚点防反推自动切 0 精确金额隔离（14/14 锚点无损回填 5.00亿/50,000万元）",
+      "S2 liveDeepSeek (20.0s, 非 Mock 真实联调): 真实直连 deepseek-v4.1-flash（并附 kimi-k3.1-pro 跨厂商对照共 5 组实录），展示财务内部报价等比缩放算毛利（24.00/18.72/0.48亿 -> 云端 40.2864/31.4234/0.8057亿 -> 还原 23.5200/4.8000亿 20.00%）+ 隆基绿能 1294.98亿公开年报锚点防反推自动切 0 精确金额隔离（14/14 锚点无损回填 5.00亿/50,000万元）",
       "S3-S5 cardGuard + blockPress + redteamLab: 中试线炉温/膜厚工艺卡入口 <3ms 硬拦断 (0 B 外发) + 6 类红队攻防一键连测 6/6 全拦",
       "S6-S8 cardDeploy + filesSmuggling + mcpIntegrations: 改一行网址 5 分钟接管全公司 AI 工具 + 8 类办公文档自动保形脱敏 + 伪造附件 403 拦截 + 本地一键无损还原",
       "S9 policyForensics: 影子试跑零中断评估影响 + 防篡改哈希链印章 + 命题 07 打标语料导出 + 32.59ms 敏感词热更新 (+90.0pp)",
-      "S10 benchmarkTour: 降本 99.8% ($0.0001/1K vs $0.0652) + 独立光伏企业零调参盲测 n=120 (Smart F1 95.93%, Recall 98.33%, P95 33.31ms) + 1,897 条真实公网(含 R5 盲测 n=427) + 英文冷启动 17.1ms / 16并发 97.0ms / 4T 长文 61.52ms 全线 <100ms",
-      "S11 outro: 8 份真实界面切片合影 + 206/206 pytest / 31/31 Vitest / 24/24 Playwright 全绿收尾"
+      "S10 benchmarkTour: 降本 99.8% ($0.0001/1K vs $0.0652) + 独立光伏企业零调参盲测 n=120 (Smart F1 95.93%, Recall 98.33%, P95 33.31ms) + 1,897 条真实公网(含 R5 盲测 n=427) + 英文冷启动 17.1ms / 1-8 并发稳态与 4T 长文 61.52ms 全线 <100ms（16 线程仅作单进程极限突发探测，生产按 PRISM_WORKERS=2~4 水平扩容且 4 Worker 单进程仅 274MB）",
+      "S11 outro: 8 份真实界面切片合影 + 206/206 pytest / 32/32 Vitest / 24/24 Playwright 全绿收尾"
     ]
   },
   "v40_verified_metrics": {
@@ -127,13 +127,17 @@
     },
     "live_llm_conformal_proof": {
       "model": "deepseek-v4.1-flash",
-      "scenarios_count": 4,
+      "models": [
+        "deepseek-v4.1-flash",
+        "kimi-k3.1-pro"
+      ],
+      "scenarios_count": 5,
       "all_scenarios_zero_leak": true,
       "all_restored_checks_verified": true
     },
     "automated_verification": {
       "backend_pytest": "206/206 passed (0 failures)",
-      "frontend_vitest": "31/31 passed (5 suites, zero ECharts)",
+      "frontend_vitest": "32/32 passed (5 suites, zero ECharts)",
       "playwright_e2e": "24/24 passed (0 console/page errors, canvas_count=0)",
       "clean_zip_repro_audit_ref": ".judge_runs/gen12/clean_zip_repro_audit.json",
       "clean_zip_repro_policy": "Verified externally post-pack against the exact sealed candidate ZIP (non-circular SHA-256 verification; see clean_zip_repro_audit_ref & benchmarks/release_manifest.json)",
@@ -142,14 +146,14 @@
   },
   "media_metadata": {
     "filename": "PrismGuard_V40_Demo.mp4",
-    "size_mb": 21.31,
-    "sha256": "21ce59aa6e17e4906a1c82eeefd7f4321148cecf24b9aa93be4b7df27a63f66a",
+    "size_mb": 21.28,
+    "sha256": "2de7ada57621ac396f744dcb5770b7952f1342642502464f04d8bd6635c410d1",
     "duration_sec": 85.59,
     "frames": 2566,
     "width": 1920,
     "height": 1080,
     "fps": 30,
-    "crf": 24,
+    "crf": 22,
     "video_codec": "h264",
     "audio_codec": "aac",
     "audio_sample_rate": 48000,

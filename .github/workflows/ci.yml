@@ -24,10 +24,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -37,7 +37,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e "./backend[dev]"
-          python -c "import presidio_analyzer, spacy, en_core_web_sm; print('EN NER ready:', spacy.__version__)"
+          python -c "import presidio_analyzer, spacy, en_core_web_sm, tokenizers; from tokenizers import Tokenizer; tok = Tokenizer.from_file('models/bge-small-zh-v1.5-int8/tokenizer.json'); assert hasattr(tok, 'enable_truncation'); print('EN NER & tokenizers ready:', spacy.__version__, tokenizers.__version__)"
 
       - name: Run full pytest suite
         env:
@@ -51,10 +51,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm

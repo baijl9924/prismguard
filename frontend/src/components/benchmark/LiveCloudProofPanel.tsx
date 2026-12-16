@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { RichTraceMarkdown } from '../RichTraceMarkdown'
 import { LiveCloudProofReport, fmtMs, fmtUtc } from './types'
 
 interface Props {
@@ -10,6 +11,7 @@ const SHORT_TAB_LABEL: Record<string, string> = {
   multi_unit_sensitivity_live: '2. 多量纲价差与敏感性',
   public_anchor_papillon_live: '3. 公开锚点防反推隔离',
   rd_process_zero_egress_block: '4. 研发工艺卡 0 字节拦截',
+  kimi_cross_vendor_live_calc: '5. Kimi 跨厂商保形对照',
 }
 
 export function LiveCloudProofPanel({ data }: Props) {
@@ -21,6 +23,16 @@ export function LiveCloudProofPanel({ data }: Props) {
 
   const sc = data.scenarios[Math.min(activeIdx, data.scenarios.length - 1)]
   const isBlock = sc.action === 'BLOCK'
+  const distinctModels = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(data.live_upstream_models) ? data.live_upstream_models : []),
+        ...data.scenarios.map((item) => item.upstream_model).filter((m): m is string => Boolean(m)),
+      ].filter(Boolean),
+    ),
+  )
+  const modelBadgeText =
+    distinctModels.length > 0 ? distinctModels.join(' + ') : data.live_upstream_model
 
   return (
     <section
@@ -35,7 +47,7 @@ export function LiveCloudProofPanel({ data }: Props) {
               真实云端大模型脱敏计算与流式还原实录（Live Proof）
             </h2>
             <span className="px-2 py-0.5 text-[11px] font-mono bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] rounded-[3px]">
-              真实云端 · {data.live_upstream_model}
+              真实云端 · {modelBadgeText}
             </span>
             {data.all_scenarios_zero_leak && (
               <span className="px-2 py-0.5 text-[11px] font-mono bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4] rounded-[3px]">
@@ -44,7 +56,7 @@ export function LiveCloudProofPanel({ data }: Props) {
             )}
           </div>
           <p className="mt-1 text-[12px] text-[#475467]">
-            以下 4 组实录直接通过 PrismGuard 实时连接真实云端大模型抓包生成（非 Mock），离线评审无需配置 API Key 亦可逐字核验「真输入 → 云端假数算账 → 客户端无损还原」完整链路。
+            以下 {data.scenarios.length} 组实录直接通过 PrismGuard 实时连接真实云端大模型抓包生成（非 Mock），离线评审无需配置 API Key 亦可逐字核验「真输入 → 云端假数算账 → 客户端无损还原」完整链路。
           </p>
         </div>
         <div className="text-[11px] font-mono text-[#667085] tabular-nums">
@@ -164,8 +176,17 @@ export function LiveCloudProofPanel({ data }: Props) {
           <div className="text-[11px] font-medium text-[#475467]">
             云端大模型基于脱敏数据算出的原始回复（未还原）
           </div>
-          <div className="p-3 rounded-[3px] bg-white border border-[#E4E7EC] text-[11.5px] leading-relaxed text-[#475467] whitespace-pre-wrap max-h-[210px] overflow-y-auto">
-            {sc.cloud_raw_response}
+          <div
+            data-testid="live-proof-cloud-response"
+            className="p-3 rounded-[3px] bg-white border border-[#E4E7EC] text-[12px] leading-relaxed text-[#475467] max-h-[240px] overflow-y-auto"
+          >
+            {isBlock ? (
+              <span className="font-mono text-[11.5px] text-[#667085]">
+                {sc.cloud_raw_response}
+              </span>
+            ) : (
+              <RichTraceMarkdown text={sc.cloud_raw_response} variant="cloud" />
+            )}
           </div>
         </div>
 
@@ -189,8 +210,11 @@ export function LiveCloudProofPanel({ data }: Props) {
               </div>
             </div>
           ) : (
-            <div className="p-3 rounded-[3px] bg-[#F0FDFA] border border-[#99F6E4] text-[12px] leading-relaxed text-[#111827] whitespace-pre-wrap max-h-[390px] overflow-y-auto">
-              {sc.client_restored_response}
+            <div
+              data-testid="live-proof-restored-response"
+              className="p-3 rounded-[3px] bg-[#F0FDFA] border border-[#99F6E4] text-[12px] leading-relaxed text-[#111827] max-h-[410px] overflow-y-auto"
+            >
+              <RichTraceMarkdown text={sc.client_restored_response} variant="restored" />
             </div>
           )}
         </div>

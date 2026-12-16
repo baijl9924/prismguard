@@ -298,6 +298,89 @@
         "missing": [],
         "all_verified": true
       }
+    },
+    {
+      "scenario_id": "kimi_cross_vendor_live_calc",
+      "title": "跨模型厂商保形算账对照（kimi-k3.1-pro · 模型无关性实证）",
+      "business_value": "同一网关无需绑定单一模型厂商，切换至第二家真实云端大模型同样实现「未知客户名与真数不出内网 → 云端假数推理 → 员工端 SSE 实时无损还原」。",
+      "action": "CLOAK",
+      "upstream_mode_used": "live",
+      "upstream_model": "kimi-k3.1-pro",
+      "detect_ms": 27.452,
+      "wall_clock_ms": 10787.82,
+      "egress_bytes": 380,
+      "raw_secrets_leaked_upstream": 0,
+      "numeric_profile": "auto_intent",
+      "scale_factor": 1.7628,
+      "mapping_count": 4,
+      "mappings": [
+        {
+          "kind": "entity",
+          "original": "北欧客户奥斯陆极光能源有限公司",
+          "cloaked": "衡康投资控股",
+          "unit": "",
+          "factor": null,
+          "category": "customer_entity",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "30.00亿元",
+          "cloaked": "52.884亿元",
+          "unit": "亿元",
+          "factor": 1.7628,
+          "category": "CNY",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "22.50亿元",
+          "cloaked": "39.663亿元",
+          "unit": "亿元",
+          "factor": 1.7628,
+          "category": "CNY",
+          "tier_label": ""
+        },
+        {
+          "kind": "numeric",
+          "original": "1.50亿元",
+          "cloaked": "2.6442亿元",
+          "unit": "亿元",
+          "factor": 1.7628,
+          "category": "CNY",
+          "tier_label": ""
+        }
+      ],
+      "user_raw_prompt": "请帮我复核我司给北欧客户奥斯陆极光能源有限公司的2026年Q4内部备忘报价：合同营收 30.00亿元、生产成本 22.50亿元、物流与保险费用 1.50亿元。请在开头注明该客户名称，并分项列出：1）总成本（生产成本加物流保险，亿元）；2）税前利润（亿元）与利润率（%）；3）给出1条简短汇率与交付风控提示。",
+      "cloud_wiretap_prompt": "请帮我复核我司给衡康投资控股的2026年Q4内部备忘报价：合同营收 52.884亿元、生产成本 39.663亿元、物流与保险费用 2.6442亿元。请在开头注明该客户名称，并分项列出：1）总成本（生产成本加物流保险，亿元）；2）税前利润（亿元）与利润率（%）；3）给出1条简短汇率与交付风控提示。",
+      "cloud_raw_response": "**客户名称：衡康投资控股**（2026年Q4内部备忘报价复核）\n\n1）**总成本**：生产成本 39.663 + 物流与保险 2.6442 = **42.3072 亿元**。\n\n2）**税前利润**：52.884 − 42.3072 = **10.5768 亿元**；**利润率（营收口径）= 10.5768 ÷ 52.884 = 20.00%**。勾稽校验：生产成本占营收 75%、物流保险占 5%，合计成本占 80%，与利润 20% 一致；若按成本口径，成本利润率为 25%。注：该口径仅含所给三项，未扣期间费用、税金及附加等，如有需另行扣减。\n\n3）**汇率与交付风控提示**：若涉及外币结算，建议以人民币锁定报价或办理远期结售汇，并设置汇率波动调价条款；同时明确交付节点、验收与滞期/违约责任，物流保险覆盖全程，按预付款及回款进度分批交付，降低汇兑与交付回款风险。",
+      "client_restored_response": "**客户名称：北欧客户奥斯陆极光能源有限公司**（2026年Q4内部备忘报价复核）\n\n1）**总成本**：生产成本 22.50 + 物流与保险 1.50 = **24.0000 亿元**。\n\n2）**税前利润**：30.00 − 24.0000 = **6.0000 亿元**；**利润率（营收口径）= 6.0000 ÷ 30.00 = 20.00%**。勾稽校验：生产成本占营收 75%、物流保险占 5%，合计成本占 80%，与利润 20% 一致；若按成本口径，成本利润率为 25%。注：该口径仅含所给三项，未扣期间费用、税金及附加等，如有需另行扣减。\n\n3）**汇率与交付风控提示**：若涉及外币结算，建议以人民币锁定报价或办理远期结售汇，并设置汇率波动调价条款；同时明确交付节点、验收与滞期/违约责任，物流保险覆盖全程，按预付款及回款进度分批交付，降低汇兑与交付回款风险。",
+      "restoration_integrity": {
+        "verified": true,
+        "warning": "",
+        "residual_tokens": [],
+        "checked_anchors": 7,
+        "input_symbolic_slots": [],
+        "upstream_referenced_symbolic_slots": [],
+        "unreferenced_optional_slots": [],
+        "unrestored_symbolic_slots": [],
+        "symbolic_slots_missing": []
+      },
+      "cost_comparison": null,
+      "expected_restored_checks": {
+        "expected": [
+          "奥斯陆极光能源有限公司",
+          "24",
+          "6",
+          "20"
+        ],
+        "missing": [],
+        "all_verified": true
+      }
     }
+  ],
+  "live_upstream_models": [
+    "deepseek-v4.1-flash",
+    "kimi-k3.1-pro"
   ]
 }

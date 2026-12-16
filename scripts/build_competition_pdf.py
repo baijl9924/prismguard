@@ -213,18 +213,29 @@ def build_html(
         )
 
     live_pr = json.loads(LIVE_PROOF_PATH.read_text(encoding="utf-8")) if LIVE_PROOF_PATH.exists() else {}
-    live_model = str(live_pr.get("live_upstream_model") or "deepseek-v4.1-flash")
     live_scs = live_pr.get("scenarios") or []
+    live_models: list[str] = []
+    for _m in list(live_pr.get("live_upstream_models") or []) + [x.get("upstream_model") for x in live_scs]:
+        if _m and _m not in live_models:
+            live_models.append(str(_m))
+    live_model = " + ".join(live_models) if live_models else str(live_pr.get("live_upstream_model") or "deepseek-v4.1-flash")
     live_s1 = next((x for x in live_scs if x.get("scenario_id") == "finance_conformal_live_calc"), None)
     live_s3 = next((x for x in live_scs if x.get("scenario_id") == "public_anchor_papillon_live"), None)
+    live_s5 = next((x for x in live_scs if x.get("scenario_id") == "kimi_cross_vendor_live_calc"), None)
     live_box_html = ""
     if live_s1:
         k1 = live_s1.get("scale_factor")
+        kimi_part = (
+            f"；③ <b>跨厂商对照（<span class='mono'>{live_s5.get('upstream_model')}</span>，k={live_s5.get('scale_factor')}）</b>："
+            f"新客户「奥斯陆极光能源有限公司 30.00/22.50/1.50亿」脱敏算完精确还原 <b>24.0000亿 / 6.0000亿 / 20.00%</b>（证明模型无关性）"
+            if live_s5
+            else ""
+        )
         live_box_html = (
-            f"<div style='margin-top:8px; padding:7px 10px; border:1px solid #99F6E4; border-left:4px solid #0F766E; border-radius:6px; background:#F0FDFA; font-size:10.6px; color:#134E4A; line-height:1.45;'>"
-            f"<b>真实云端大模型联调实录（Live Proof · <span class='mono'>{live_model}</span>，0 字节真机密出网，完整抓包见 <span class='mono'>live_llm_conformal_proof.json</span>）：</b>"
-            f"① <b>财务算账（k={k1}）</b>：内网输入「慕尼黑星耀能源 营收 24.00亿 / 成本 18.72亿 / 返点 0.48亿」→ 云端仅见假名与缩放假数「40.2864 / 31.4234 / 0.8057亿」并算出毛利 8.0573亿 (20.00%) → 网关流式无损还原为 <b>「慕尼黑星耀能源 净营收 23.5200亿 / 实际毛利 4.8000亿 / 20.00%」</b>；"
-            f"② <b>公开锚点防反推</b>：{'混入隆基绿能 1294.98亿公开年报时自动升级 PAPILLON（仅发 [[FIN_*]] 槽位），14 处锚点流式无损回填 5.00亿元（50,000万元）' if live_s3 else '自动升档零精确数隔离'}。"
+            f"<div style='margin-top:8px; padding:7px 10px; border:1px solid #99F6E4; border-left:4px solid #0F766E; border-radius:6px; background:#F0FDFA; font-size:10.4px; color:#134E4A; line-height:1.44;'>"
+            f"<b>真实云端大模型联调实录（Live Proof · <span class='mono'>{live_model}</span> 共 {len(live_scs)} 组抓包，0 字节真机密出网，见 <span class='mono'>live_llm_conformal_proof.json</span>）：</b>"
+            f"① <b>财务算账（k={k1}）</b>：内网输入「慕尼黑星耀能源 24.00/18.72/0.48亿」→ 云端仅见假数「40.2864/31.4234/0.8057亿」→ 网关流式无损还原 <b>「净营收 23.5200亿 / 毛利 4.8000亿 / 20.00%」</b>；"
+            f"② <b>公开锚点防反推</b>：{'混入隆基绿能 1294.98亿年报自动切 PAPILLON（[[FIN_*]] 槽位），14 锚点无损回填 5.00亿（50,000万）' if live_s3 else '自动升档零精确数隔离'}{kimi_part}。"
             f"</div>"
         )
 
@@ -296,7 +307,7 @@ def build_html(
         for x in ld
     )
     conc_rows = "".join(
-        f"<tr><td>{c['concurrency']} 线程 ({c['total_requests']} req)</td>"
+        f"<tr><td>{c['concurrency']} 线程{'（极限突发）' if int(c.get('concurrency', 0)) >= 16 else ''} ({c['total_requests']} req)</td>"
         f"<td class='mono'><b>{c['throughput_qps']:.1f} QPS</b></td>"
         f"<td class='mono'>{c['p50_ms']:.2f} ms</td>"
         f"<td class='mono'>{c['p95_ms']:.2f} ms</td>"
@@ -954,7 +965,7 @@ def build_html(
       <div style="margin-top:4px; font-size:10.1px; color:#475467; line-height:1.38;">
         • <b>零调参 OOD（n={ood_n}）</b>：Strict F1 <b><span class="mono cobalt">{ood_f1_str}</span></b>（FPR <span class="mono">{ood_fpr_str}</span>{ood_hg_str}{ood_llm_str}）｜ Smart <b><span class="mono teal">{ood_3cls_str}</span></b>（误 403={ood_f403}）。<br/>
         • <b>静态打码（LLM-Redactor）vs 保形（n={sr_n}）</b>：静态打码算术/格式保留 <b class="crimson">{pct1(sr_static_a)}/0.0%</b> vs PrismGuard <b class="teal">{pct1(sr_pg_a)}/{fpe_fmt}</b>。<br/>
-        • <b>入口 P95</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ <span class="mono">403</span> {http_lat['openai_v1_block_403_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>。
+        • <b>入口 P95 &amp; 多进程扩容</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>；生产稳态 1–8 并发 + <span class="mono">PRISM_WORKERS=2~4</span>（4 Worker 单进程 RSS 仅 274 MB）。
       </div>
     </div>
   </div>
@@ -1082,7 +1093,7 @@ def build_html(
       <div class="card" style="background:#F6F8FA;">
         <b style="font-size:12.6px;">3. 评委 3 步快速验收路径（完全离线可复现）</b>
         <ul class="blist" style="margin-top:4px;">
-          <li><b>第 1 步（一键离线验收与同包清洁复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，完整依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag} 与 OOD/V4.0 算法核验，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 对单一冻结交付 ZIP 同 SHA256 解包复跑；</li>
+          <li><b>第 1 步（一键 4 阶段离线验收与同包清洁复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，完整依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag}、OOD/V4.0 算法核验及 <b>独立光伏盲测 SHA-256 + 真实云端 0 泄露审计</b>，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 对单一冻结交付 ZIP 同 SHA256 解包复跑；</li>
           <li><b>第 2 步（一键离线启动控制台）</b>：运行 <span class="mono">.\\start.ps1</span> / <span class="mono">./start.sh</span>（或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验多轮透视、RootGuard 自动升档、红队靶场、SHA-256 验签与 <b>导出打标语料 JSONL</b>；</li>
           <li><b>第 3 步（全量基准与竞品对照复现）</b>：运行 <span class="mono">python benchmarks/run_eval.py</span> 一键复跑 80 条零调参 OOD、Higress 本地规则、静态打码实用性、真装 Presidio、RootGuard、Split Conformal、Prϵϵmpt FPE 与全窗 Oracle 对比。</li>
         </ul>

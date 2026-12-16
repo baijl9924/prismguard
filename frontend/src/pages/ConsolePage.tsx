@@ -21,6 +21,7 @@ import { getMappingKey, InspectorTab, PresetScenario } from '../components/conso
 interface Props {
   policy: PolicyConfig | null
   authEpoch?: number
+  onOpenLiveProof?: () => void
 }
 
 function makeSessionId(prefix = 'ui'): string {
@@ -60,7 +61,7 @@ function formatSavingsPct(pct: number, gwCost: number): string {
   return `${pct.toFixed(1)}%`
 }
 
-export function ConsolePage({ policy, authEpoch = 0 }: Props) {
+export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
   const [composerText, setComposerText] = useState('')
   const [turns, setTurns] = useState<ConsoleTurn[]>([])
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null)
@@ -661,6 +662,7 @@ export function ConsolePage({ policy, authEpoch = 0 }: Props) {
         onNumericProfileChange={handleNumericProfileChange}
         onHoverOriginal={handleHoverOriginal}
         onToggleOriginal={handleToggleOriginal}
+        onOpenLiveProof={onOpenLiveProof}
       />
 
       {/* CENTER VERTICAL BOUNDARY — THE PRISM REFRACTION SEAM (desktop split view) */}

@@ -1,6 +1,6 @@
 ﻿# PrismGuard（棱镜护盾）V4.0 生产架构与运维交接手册
 
-> **文档状态**：V4.0 研究级隐私代数与竞赛终版交接手册（覆盖 Prϵϵmpt FF1-Feistel FPE、RootGuard 跨会话隐私预算自动升档 PAPILLON、All-but-the-Top 白化 BGE L2 + Split Conformal 有限样本风险控制、两阶段可证总误差界 `0.005/k + 0.005`、OpenAI `/v1/responses`、Anthropic Extended Thinking & `redacted_thinking`、多 Worker SQLite WAL MCP 会话与零 `restore_token` 泄露、Office/PDF 深度隐藏层脱敏、真多轮控制台、红队攻防靶场、SHA-256 在线验签、206/206 后端 pytest、31/31 前端 Vitest 与 24/24 Playwright E2E）  
+> **文档状态**：V4.0 研究级隐私代数与竞赛终版交接手册（覆盖 Prϵϵmpt FF1-Feistel FPE、RootGuard 跨会话隐私预算自动升档 PAPILLON、All-but-the-Top 白化 BGE L2 + Split Conformal 有限样本风险控制、两阶段可证总误差界 `0.005/k + 0.005`、OpenAI `/v1/responses`、Anthropic Extended Thinking & `redacted_thinking`、多 Worker SQLite WAL MCP 会话与零 `restore_token` 泄露、Office/PDF 深度隐藏层脱敏、真多轮控制台、红队攻防靶场、SHA-256 在线验签、206/206 后端 pytest、32/32 前端 Vitest 与 24/24 Playwright E2E）  
 > **默认本地访问地址**：`http://127.0.0.1:8080`（生产部署替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）  
 > **开源许可**：[MIT License](LICENSE)
 
@@ -13,9 +13,9 @@
 | **V4.0 研究级隐私代数与加密密库** | **Prϵϵmpt FF1-Feistel FPE**（6 轮 HMAC-SHA256 双射，格式保真 `100%`、无损还原 `100%`、P95 `0.0435 ms`）+ **RootGuard 跨会话隐私预算账本**（SQLite WAL 零明文 HMAC，200 会话中 `198/200` 自动升档 PAPILLON、后续精确外泄 `0 B`）+ **已知明文公开锚点自动升档 PAPILLON**（`public_anchor_escalated=True`，公开年报混输 `3/3` 自动升档且 `0 B` 精确外泄）+ **可证两阶段误差界** `0.005/k + 0.005`（500 次试次 `100%` 包络、`0.0` 违例）+ **AES-256-GCM v2 AAD 密钥环密库**（`BEGIN IMMEDIATE` 原子创建 + 并发防竞态）+ **结构感知 `StreamRestorer`**（Markdown 表格 / LaTeX / JSON / 1 字符流安全 / N=200 `<1 ms`） | `backend/app/cloak/fpe.py`、`backend/app/cloak/privacy_budget.py`、`backend/app/cloak/vault/`、`backend/app/cloak/scaler.py`、`backend/app/cloak/sse_restorer/` |
 | **多会话 ONNX 池、Mondrian Split Conformal 与红队防绕过** | **多会话 ONNX Runtime 池 + 短脉冲 FIFO 合并 + 无锁 GIL 预筛**（4 线程 14K 长文并发 P95 **`73.20 ms` / P99 `75.79 ms`**、60K P99 **`44.02 ms`**、0 丢弃）+ **All-but-the-Top 去中心白化 BGE L2** + **Mondrian 类别条件全链路 Split Conformal 风险控制**（n=216 校准语料，LOO α=0.05 `98.15%`，OOD 80 全链路覆盖 `98.75%` / 仲裁后 FN `0.0%`，独立未触碰 Round 5 盲集 n=427 1,000 次 Bootstrap α=0.05 总覆盖 `91.80%` / CLOAK `96.33%` / P95 `40.80 ms`）+ **规范化前置防偷渡**（`\u200b` 拆键、ROT13 PEM、`\xNN` Hex、空距/数组 B64、PNG `tEXt`/JPEG EXIF 隐写、跨 3 轮分片 ASCII/B64 拼接）+ **国际结构化 PII & 零售理财防误杀**（预算感知 Presidio 全线 `<66 ms`） | `backend/app/engine/conformal_calibrator.py`、`backend/app/engine/l2_semantic.py`、`backend/app/engine/public_entities.py`、`backend/app/engine/smuggling_guard/`、`backend/app/engine/l1_scanner.py`、`backend/app/engine/oss_detectors.py`、`backend/app/engine/decision.py` |
 | **全协议网关（含 `/v1/responses`）与办公文档** | 新增 **OpenAI `POST /v1/responses`**（Codex CLI / Agents SDK，WAL `previous_response_id` 与流式透传还原）；**Anthropic `/v1/messages`** 原生 `thinking`/`redacted_thinking` 块与 `signature` 缓存；**MCP 2025-03-26** 多 Worker SQLite WAL 会话 + 默认不回传 `restore_token` + 租户隔离 `/api/v1/restore`；`/api/console/stream` 鉴权 + 通道隔离 + 多轮 `history` + `public_anchor_escalated` 透传；**Office/PDF 网关**支持行式 P&L Excel、公式白名单、Word `<w:delText>`/图表、Excel 批注、PDF `/Annots`/`/AcroForm`/混合图文拦截；8 项 V4.0 可观测 API（`/api/audit/verify`、`/export-labeled`、`/shadow-summary`、`/public-entities`、`/privacy-budget/status`、`/conformal/calibration`、`/policy/export|import`）+ `/readyz` 数据库探活 | `backend/app/routes/responses_proxy.py`、`backend/app/routes/anthropic_proxy.py`、`backend/app/routes/mcp_http.py`、`backend/app/routes/admin_api.py`、`backend/app/routes/console_api.py`、`backend/app/cloak/file_gateway/` |
-| **商用级 V4.0 控制台与三端自动化测试** | 零 ECharts 响应式 SVG 图表（动态汇总 `1,897` 条公网与 Round 4/5 切换、4 线程长文并发与 ONNX 池容量卡片、已知明文公开锚点 PAPILLON 徽章）；真多轮透视控制台；6 向量红队攻防靶场；SHA-256 哈希链一键验签 + Shadow 看板 + Conformal/RootGuard/FPE 控件；**后端 pytest 206/206 + 前端 Vitest 31/31 + Playwright E2E 24/24 全绿** | `frontend/src/`、`frontend/src/__tests__/`、`benchmarks/playwright_e2e_latest.json` |
+| **商用级 V4.0 控制台与三端自动化测试** | 零 ECharts 响应式 SVG 图表（动态汇总 `1,897` 条公网与 Round 4/5 切换、独立光伏盲测卡、双厂商真实云端 Live Proof 富文本对比面板、4 线程长文并发与 ONNX 池容量卡片、已知明文公开锚点 PAPILLON 徽章）；真多轮透视控制台（含一键直达真实云端实录入口）；6 向量红队攻防靶场；SHA-256 哈希链一键验签 + Shadow 看板 + Conformal/RootGuard/FPE 控件；**后端 pytest 206/206 + 前端 Vitest 32/32 + Playwright E2E 24/24 全绿** | `frontend/src/`、`frontend/src/__tests__/`、`benchmarks/playwright_e2e_latest.json` |
 | **零调参 OOD（80 条）+ 纯 LLM 同集 + 公网（1,897 条含 Round 5 盲测）** | **零调参 80 条 OOD 集**（40 条无害样本 0 魔法词）：Strict F1 **`100.00%`**（0 误报 / 0 漏检、P95 `15.68 ms`）、Smart **`100.00%`**（vs 正则 `53.33%` / **Higress 本地规则范式模拟 `56.67%`** / 真装 Presidio `20.00%` / **实测纯云端 LLM `100.00%` 但 P95 `5,937.6 ms`、`$0.0872/1K`**）；**50 组财务推理静态 `[REDACTED]` 打码对比**：静态打码算术/格式保留 **`0.0% / 0.0%`** vs PrismGuard V4.0 **`100.0% / 100.0%`**；**1,897 条真实公网（Round 4 永久降级为回归集 F1 `99.16%`，新增评测前冻结 SHA256 的全新未触碰 Round 5 盲测 n=427）**：Round 5 Smart/Strict 综合 F1 **`95.33%`**（敏感召回 **`95.33%`**：`wan9yu 100.0%`、`ai4privacy 89.0%`、`Nemotron 97.0%`；无害放行 **`88.98%`**：`webqa 100.0%`、`arXiv 100.0%`、`FinGPT 80.0%`、`zh.wikipedia 66.7%`，Presidio 全线 `<66 ms`）；分层公网 n=126 实测 PrismGuard Default F1 **`97.44%` (`36.88 ms`)** vs 纯云端 LLM **`95.65%` (`5,505.1 ms`)** vs 独立 Presidio **`78.20%`** | `benchmarks/dataset_ood_v40_zero_tuning.jsonl`、`benchmarks/suites/llm_ood_web_compare.py`、`benchmarks/round5_blind_split_manifest.json`、`benchmarks/report_latest.json`、`benchmarks/real_web_thirdparty_eval.json` |
-| **超长文 Oracle 对比、4 线程长文并发、同包清洁 ZIP 复跑与零漂移门禁** | 32K P99 **`35.22 ms`**、60K P99 **`44.02 ms`**、**4 线程 14K 长文 50 注点并发**（召回 `50/50 = 100%`、无害 `5/5`、P50 `57.90 ms`、**P95 `73.20 ms` / P99 `75.79 ms`**、吞吐 `65.48 QPS`、峰值 RSS `272.7 MB`、0 丢弃）、16 并发 1,000 req **`457.1 QPS / P95 73.84 ms / P99 83.53 ms`**；全窗穷举 Oracle 对比 **`100%`** 召回保持率；500 次数值精度全量日志（`numeric_precision_500_trials.jsonl`，4 项自洽断言 `500/500`）；**单一冻结候选 ZIP 同 SHA256 隔离解包复跑**（`verify_clean_zip_repro.py` 归档于包外）+ 唯一版本化清单（`release_manifest.json`）+ 自动化零漂移门禁（`assert_zero_drift.py`） | `benchmarks/numeric_precision_500_trials.jsonl`、`benchmarks/release_manifest.json`、`scripts/verify_clean_zip_repro.py`、`scripts/assert_zero_drift.py`、`Dockerfile`、`docker-compose.yml` |
+| **超长文 Oracle 对比、4 线程长文并发、多进程内存瘦身与零漂移门禁** | 32K P99 **`35.22 ms`**、60K P99 **`44.02 ms`**、**4 线程 14K 长文 50 注点并发**（召回 `50/50 = 100%`、无害 `5/5`、P50 `57.90 ms`、**P95 `73.20 ms` / P99 `75.79 ms`**、吞吐 `65.48 QPS`、峰值 RSS `272.7 MB`、0 丢弃）；单进程稳态推荐 1–8 并发（`16 线程` 为单进程极限突发压测 `457.1 QPS`），多进程 `PRISM_WORKERS=4` 自动切换 `1 Session/Worker` 且单进程 RSS 仅 **`274.2 MB`**（单 Worker 亦由 `675.8 MB` 瘦身至 **`345.8 MB`**）；全窗穷举 Oracle 对比 **`100%`** 召回保持率；500 次数值精度全量日志（`numeric_precision_500_trials.jsonl`，4 项自洽断言 `500/500`）；**单一冻结候选 ZIP 同 SHA256 隔离解包复跑**（`verify_clean_zip_repro.py` 归档于包外）+ 唯一版本化清单（`release_manifest.json`）+ 自动化零漂移门禁（`assert_zero_drift.py`） | `benchmarks/numeric_precision_500_trials.jsonl`、`benchmarks/release_manifest.json`、`scripts/verify_clean_zip_repro.py`、`scripts/assert_zero_drift.py`、`Dockerfile`、`docker-compose.yml` |
 
 ---
 
@@ -70,7 +70,7 @@
 ├── .github/workflows/ci.yml                    # GitHub Actions CI（Python pytest + 前端 Vitest & 构建）
 ├── .env.example                                # 完整生产环境变量模板
 ├── start.sh / start.ps1                        # Linux/macOS & Windows 一键启动
-├── verify_all.sh / verify_all.ps1              # 评委一键离线全量验收（pytest + Vitest + OOD/V4.0 算法核验）
+├── verify_all.sh / verify_all.ps1              # 评委一键 4 阶段离线全量验收（pytest + Vitest + OOD/V4.0 + 光伏盲测 SHA256 与云端 0 泄露核验）
 ├── README.md / HANDOFF.md / EVOLUTION_LOG.md / NOTICE.md
 ├── backend/
 │   ├── pyproject.toml / requirements.lock      # 依赖声明 (version = 4.0.0) 与离线精确依赖锁
@@ -111,7 +111,7 @@
 │   └── tests/                                  # 206 项自动化 pytest（含 test_v40_engine / test_v40_cloak / test_v40_gateway）
 ├── frontend/
 │   ├── src/                                    # 商用级 V4.0 工作台（真多轮 Console、红队靶场、哈希链验签、V4.0 算法实证卡）
-│   ├── src/__tests__/                          # 5 套件 31 项 Vitest 契约与组件测试
+│   ├── src/__tests__/                          # 5 套件 32 项 Vitest 契约与组件测试
 │   └── dist/                                   # Vite 生产构建产物（BenchmarkPage 88.5 kB，零 ECharts）
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
 ├── benchmarks/                                 # 80 条零调参 OOD + 4 套回归集 + run_eval.py + run_thirdparty_web_eval.py + suites/{baselines,long_doc_audits,boundary_audits,security_audit,v40_audits}.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json + playwright_e2e_latest.json
@@ -126,8 +126,8 @@
 
 ### 4.1 独立光伏企业场景零调参盲测（n=120）与真实云端联调实录（Live Proof）
 - **独立光伏企业场景零调参盲测**（`benchmarks/dataset_pv_independent_blind.jsonl`，SHA-256 `c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364`，在线接口 `GET /api/benchmark/pv-blind`）：与 R1–R5 严格零重叠，由 40 篇实时拉取的 arXiv 光伏论文 + 中文维基光伏词条与 80 条隔离外部大模型盲写的光伏工艺卡/MES 凭证/报价底价/双语 PII/公开问答构成，评测后零调参；实测 **PrismGuard Smart Cloak F1 = `95.93%`**（vs 关键字正则基线 `78.43%`，`+17.50 pp`）、**敏感召回 `98.33%`（59/60，工艺卡 15/15 = 100% BLOCK）**、**无害放行 `93.33%`（56/60，arXiv 20/20 + 维基 20/20 全放行）**、**P95 `33.31 ms`**，4 条误报与 1 条漏检全部披露于 `benchmarks/pv_independent_blind_eval.json`。
-- **真实云端大模型脱敏计算与流式还原实录**（`benchmarks/live_llm_conformal_proof.json`，在线接口 `GET /api/benchmark/live-proof`）：通过 `scripts/capture_live_llm_proof.py` 真实直连 `deepseek-v4.1-flash` 完成 4 组完整抓包（财务报价等比缩放算毛利、元/W+亿元多量纲敏感性、隆基绿能公开年报防反推自动切 PAPILLON 14/14 锚点回填、TOPCon 工艺卡 0.73ms / 0 B 硬拦），全场景真实机密出网 `0 B`，并直出至前端基准页首屏、README、8 页 PDF 及 85.5 秒官方演示片开场 20 秒。
-- **英文冷启动预热、并发稳压与全环境依赖统一**：`backend/pyproject.toml`、`.github/workflows/ci.yml`、`Dockerfile`、`start.sh`、`start.ps1` 统一锁定并启动自检 `presidio-analyzer` + `spacy` + `en_core_web_sm`（Python 3.11/3.12 全绿）；`GatewayRuntime` / `PolicyDecisionEngine` 启动即预热进程级英文 NER 单例（首条英文由 `3,772.4 ms` 降至 `17.1 ms`），配合 Leader-Follower `nlp.pipe()` 批合并、进程级共享 ONNX 会话池与 5 窗预算预筛，将 16 并发短英文压至 `<98 ms`、4 并发长英文压至 `~90 ms`、4 并发 14K 中文长文压至 **`61.52 ms`（P99 `68.95 ms`、`82.23 QPS`、`50/50 = 100%` 召回）**。
+- **真实云端大模型脱敏计算与流式还原实录**（`benchmarks/live_llm_conformal_proof.json`，在线接口 `GET /api/benchmark/live-proof`）：通过 `scripts/capture_live_llm_proof.py` 真实直连 **`deepseek-v4.1-flash` + `kimi-k3.1-pro`** 双厂商云端大模型完成 **5 组**完整抓包（财务报价等比缩放算毛利、元/W+亿元多量纲敏感性、隆基绿能公开年报防反推自动切 PAPILLON 14/14 锚点回填、TOPCon 工艺卡 0.73ms / 0 B 硬拦、以及 Kimi 跨厂商未入库新客户 `奥斯陆极光能源有限公司` 30.00/22.50/1.50亿 → 无损还原 `24.0000亿 / 6.0000亿 / 20.00%`），全场景真实机密出网 `0 B`，并直出至前端富文本对比面板（零裸 `**`）、控制台首页一键直达入口、README、8 页 PDF 及官方演示片。
+- **英文冷启动预热、并发诚实边界、内存瘦身与全环境依赖统一**：`backend/pyproject.toml`、`.github/workflows/ci.yml`（已全线升级至 Node 24 原生 `actions/checkout@v7` + `setup-python@v7` + `setup-node@v7` 且锁定 `tokenizers<1.0.0`）、`Dockerfile`、`start.sh`、`start.ps1` 统一锁定并启动自检 `presidio-analyzer` + `spacy` + `en_core_web_sm`（Python 3.11/3.12 全绿）；启动默认仅预热轻量英文 `spaCy tok2vec+ner`（首条英文由 `3,772.4 ms` 降至 `17.1 ms`，同时单 Worker RSS 由 `675.8 MB` 骤降至 **`345.8 MB`**）；`PRISM_WORKERS>=2` 自动按进程切换 `1 ONNX Session/Worker`，4 Worker 单进程 RSS 仅 **`274.2 MB`**（轻松适配 `docker-compose.yml` 的 `2 GB` 内存限额）；单进程稳态 1–8 并发与 4 并发 14K 长文全线 `<100 ms`，`16 线程` 明确标定为单进程超核极限突发压测，生产高并发推荐按核水平扩容 `PRISM_WORKERS=2~4`。
 
 ### 4.2 独立第三方真实公网数据五轮验证（1,897 条，Round 4 降级回归 + 全新未触碰 Round 5 盲测 n=427 + R5 Mondrian 共形）
 数据来源：`benchmarks/real_web_thirdparty_eval.json`（可通过 `GET /api/benchmark/thirdparty` 在线查看；逐样本预测与全量错例见 `benchmarks/thirdparty_predictions_r3_r4_r5.jsonl`，Round 5 评测前冻结清单见 `benchmarks/round5_blind_split_manifest.json`）。
@@ -180,9 +180,9 @@ PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
 .venv/bin/python scripts/generate_release_manifest.py --sync-docs
 .venv/bin/python scripts/sync_readme_metrics.py
-.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "206/206" --vitest-summary "31/31" --playwright-summary "24/24"
+.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "206/206" --vitest-summary "32/32" --playwright-summary "24/24"
 
-# 4. 前端类型检查、Vitest 31/31 契约测试与生产构建
+# 4. 前端类型检查、Vitest 32/32 契约测试与生产构建
 cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
 
 # 5. 构建单一冻结竞赛交付 ZIP、执行包外隔离目录同 SHA256 清洁复跑验证并运行自动化零漂移门禁

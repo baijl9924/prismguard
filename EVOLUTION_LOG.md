@@ -214,3 +214,13 @@
   5. `[P1 · 精简路演与演示片，全面突出企业实际业务价值]`：
      - 重写 `README.md` 首屏、60 秒路演逐字稿与 8 页竞赛 PDF 标题，从“省多少钱（降本 99.8%）、5 分钟改一行网址接管全公司 AI、研发工艺卡秒拦不误伤、财务用真大模型算账不漏底价”4 条直白业务线切入，将密码学与算法细节下沉至技术护城河章节；
      - 在 Remotion 重制 **`85.53 秒` 业务优先演示母版**（`demo/PrismGuard_V40_Demo.mp4`，`21.31 MB`，由 16 段高速术语播报精简为 11 幕舒缓自然语速 `+2%..+4%`，开场 20 秒全实拍真实 `deepseek-v4.1-flash` 脱敏算账与流式还原，彻底去除 Mock 观感）。
+
+---
+
+## Gen 13 → Gen 14（生产部署内存瘦身、16 并发极限口径去夸大、跨厂商 Kimi 真实联调对照、前端 Live Proof 富文本精修与 GitHub CI Node 24 全面升级）
+- **围绕真实生产落地与离线可审计性的 5 项高 ROI 工程加固（全程严格保持独立光伏盲测 `n=120` 零调参不触碰）**：
+  1. `[并发边界诚实标定与单进程极限突发回归]`：将 `16 线程` 在 `backend/tests/test_v40_engine.py`、前端基准表格（`SecurityAndLongDocCards.tsx`）、README、8 页 PDF 与演示片中统一标定为**单进程超核极限突发压测（Burst/Stress Ceiling）**，不再宣称单进程 16 并发“稳态达标”；单进程生产稳态聚焦 1–8 并发 `<100 ms`，高并发明确推荐 `PRISM_WORKERS=2~4` 多进程水平扩容；
+  2. `[单/多 Worker RSS 内存减半瘦身（适配 2 GB 容器限额）]`：`oss_detectors.py` 启动默认仅预热轻量英文 `spaCy tok2vec+ner`（不重复常驻重量级 `presidio_analyzer` + `phonenumbers` 元数据），`l2_semantic.py` 感知 `PRISM_WORKERS>=2` 时自动切换 `1 ONNX Session/Worker` 并按核切分线程；实测 `PRISM_WORKERS=1` RSS 由 `675.8 MB` 骤降至 **`345.8 MB`（-48.8%）**，`PRISM_WORKERS=4` 单进程仅 **`274.2 MB`**（4 副本合计 ~1.10 GB，轻松满足 `docker-compose.yml` `mem_limit: 2g`）；
+  3. `[跨厂商 Kimi 真实云端保形对照 + 前端体验精修]`：在保留全部 4 组 `deepseek-v4.1-flash` 实录基础上，补充第 5 组第二家云端厂商 **`kimi-k3.1-pro`** 真实联调抓包（未入词库新客户 `奥斯陆极光能源有限公司 30.00/22.50/1.50亿` → 云端 `衡康投资控股 52.884/39.663/2.6442亿` → 员工端实时无损还原 **`24.0000亿 / 6.0000亿 / 20.00%`**，`0 B` 真机密泄露）；`LiveCloudProofPanel.tsx` 接入 `RichTraceMarkdown` 彻底消除裸 `**` 星号并展示双厂商徽章，`ConsoleLeftStreamPane.tsx` 首页精简首屏术语并新增一键直达真实云端实录入口，前端测试增至 **`32/32` Vitest**（后端 **`206/206` pytest**，Playwright E2E **`24/24`**）；
+  4. `[4 阶段一键离线验收 + GitHub CI 零弃用警告升级]`：`verify_all.ps1` / `verify_all.sh` 升级为 4 阶段（新增 Stage 4 自动校核独立光伏盲测 `n=120` SHA-256 与 5 组真实云端抓包独立零泄露断言）；`.github/workflows/ci.yml` 全线升级至 Node 24 原生 `actions/checkout@v7`、`actions/setup-python@v7`、`actions/setup-node@v7` 并锁定 `tokenizers>=0.20.0,<1.0.0` 防上游破坏性发版；
+  5. `[演示片与交付包全量零漂移重封]`：同步重渲 Remotion 演示片、8 页 PDF、唯一版本清单 `release_manifest.json` 及单一冻结交付 ZIP，经隔离同包复跑与 `assert_zero_drift.py` 零漂移门禁 100% 通过。

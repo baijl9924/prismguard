@@ -787,7 +787,11 @@ export default function App() {
       {/* Main Workspace — ConsolePage stays mounted via CSS hidden so tab switches never kill active SSE streams or drafts */}
       <main className="flex-1 min-h-0">
         <div className={tab === 'console' ? 'h-full' : 'hidden'} aria-hidden={tab !== 'console'}>
-          <ConsolePage policy={policy} authEpoch={authEpoch} />
+          <ConsolePage
+            policy={policy}
+            authEpoch={authEpoch}
+            onOpenLiveProof={() => navigateTab('benchmark')}
+          />
         </div>
 
         {tab === 'policy' && (
