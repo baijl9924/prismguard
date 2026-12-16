@@ -446,8 +446,8 @@ class L2SemanticEngine:
         self._intra_op_threads = _parse_positive_int_env(
             "PRISM_ONNX_INTRA_THREADS", default_intra_threads, low=1, high=4
         )
-        # Adaptive prefilter window cap keeps 4T 14K long-doc P95 <85ms even on thermally throttled CPUs & 2-4 vCPU CI
-        default_prefilter = PREFILTER_ONNX_WINDOWS
+        # Adaptive prefilter window cap keeps 4T 14K & 4T long-EN P95 <85ms on both 8+ core servers and 2-4 vCPU cloud CI
+        default_prefilter = PREFILTER_ONNX_WINDOWS if cpu_cnt >= 6 else 4
         self._prefilter_windows = _parse_positive_int_env(
             "PRISM_ONNX_PREFILTER_WINDOWS", default_prefilter, low=4, high=MAX_ONNX_WINDOWS
         )
@@ -1409,7 +1409,7 @@ class L2SemanticEngine:
 
         # Bucket 2: Highest combined-suspicion / public-penalized BM25 windows
         # (Reserve dedicated slots for cue & Self-IDF rarity buckets when target_budget <= 6!)
-        bm25_slots = 3 if target_budget >= 7 else 2
+        bm25_slots = 3 if target_budget >= 7 else (2 if target_budget >= 5 else 1)
         bm25_budget = min(len(chosen_indices) + bm25_slots, target_budget)
         bm25_sents: set[int] = set()
         top_bm25 = heapq.nlargest(
