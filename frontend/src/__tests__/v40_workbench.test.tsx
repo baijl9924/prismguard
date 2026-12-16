@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { ConsolePage } from '../pages/ConsolePage'
+import { PolicyHubPage } from '../pages/PolicyHubPage'
 import { BenchmarkCharts } from '../components/benchmark/BenchmarkCharts'
 import { ErrorDisclosureAppendix } from '../components/benchmark/ErrorDisclosureAppendix'
 import { LiveCloudProofPanel } from '../components/benchmark/LiveCloudProofPanel'
@@ -1185,5 +1186,68 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
       expect.objectContaining({ id: 'attack_rootguard_escalation' }),
     )
     expect(screen.queryByTestId('more-presets-menu')).not.toBeInTheDocument()
+  })
+
+  it('supports PolicyHubPage draggable/keyboard sidebar resizing, double-click reset & collapse toggle', async () => {
+    const origFetch = globalThis.fetch
+    window.localStorage.removeItem('prism_policy_sidebar_width')
+    globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/kb')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ entries: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    })
+
+    try {
+      render(
+        <PolicyHubPage
+          policy={BASE_POLICY}
+          onPolicyChange={async () => {}}
+          onKBChanged={() => {}}
+        />,
+      )
+
+      const resizer = screen.getByTestId('policy-sidebar-resizer')
+      await waitFor(() => {
+        expect(screen.queryByText('正在读取敏感资产词库...')).not.toBeInTheDocument()
+      })
+      expect(resizer).toHaveAttribute('aria-valuenow', '380')
+
+      // Keyboard resize right & left + double-click reset
+      fireEvent.keyDown(resizer, { key: 'ArrowRight' })
+      expect(resizer).toHaveAttribute('aria-valuenow', '400')
+      fireEvent.keyDown(resizer, { key: 'Home' })
+      expect(resizer).toHaveAttribute('aria-valuenow', '290')
+      fireEvent.doubleClick(resizer)
+      expect(resizer).toHaveAttribute('aria-valuenow', '380')
+
+      // Mouse drag resize
+      fireEvent.mouseDown(resizer, { clientX: 380 })
+      fireEvent.mouseMove(window, { clientX: 460 })
+      fireEvent.mouseUp(window)
+      expect(resizer).toHaveAttribute('aria-valuenow', '460')
+
+      // Collapse & expand sidebar
+      fireEvent.click(screen.getByTestId('btn-toggle-policy-sidebar'))
+      expect(screen.queryByTestId('policy-left-sidebar')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('policy-sidebar-resizer')).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByTestId('btn-toggle-policy-sidebar'))
+      expect(screen.getByTestId('policy-left-sidebar')).toBeInTheDocument()
+      expect(screen.getByTestId('policy-sidebar-resizer')).toHaveAttribute('aria-valuenow', '460')
+    } finally {
+      globalThis.fetch = origFetch
+    }
   })
 })

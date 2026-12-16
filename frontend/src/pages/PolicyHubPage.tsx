@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
   Download,
   Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
   SlidersHorizontal,
   Upload,
   X,
@@ -89,9 +91,61 @@ export function PolicyHubPage({
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
   const [leftTab, setLeftTab] = useState<'policy' | 'kb'>('policy')
   const [rightView, setRightView] = useState<'kb' | 'rule_packs' | 'public_entities' | 'audit'>('kb')
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return 380
+    try {
+      const saved = Number(window.localStorage.getItem('prism_policy_sidebar_width'))
+      return Number.isFinite(saved) && saved >= 290 && saved <= 560 ? saved : 380
+    } catch {
+      return 380
+    }
+  })
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false)
+  const splitContainerRef = useRef<HTMLDivElement | null>(null)
   const [engineStatus, setEngineStatus] = useState<EnginesStatusResponse | null>(null)
   const [conformalCal, setConformalCal] = useState<ConformalCalibrationResponse | null>(null)
   const [budgetStatus, setBudgetStatus] = useState<PrivacyBudgetStatusResponse | null>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem('prism_policy_sidebar_width', String(Math.round(sidebarWidth)))
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [sidebarWidth])
+
+  useEffect(() => {
+    if (!isResizingSidebar) return
+    const prevCursor = document.body.style.cursor
+    const prevUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    const handleMouseMove = (ev: MouseEvent) => {
+      const container = splitContainerRef.current
+      if (!container) return
+      const rect = container.getBoundingClientRect()
+      const maxWidth =
+        rect.width > 0 ? Math.max(290, Math.min(560, Math.floor(rect.width * 0.55))) : 560
+      const next = Math.min(maxWidth, Math.max(290, Math.round(ev.clientX - rect.left)))
+      setSidebarWidth(next)
+    }
+
+    const handleMouseUp = () => {
+      setIsResizingSidebar(false)
+    }
+
+    window.addEventListener('mousemove', handleMouseMove)
+    window.addEventListener('mouseup', handleMouseUp)
+    return () => {
+      document.body.style.cursor = prevCursor
+      document.body.style.userSelect = prevUserSelect
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [isResizingSidebar])
 
   useEffect(() => {
     if (!policy) return
@@ -411,9 +465,28 @@ export function PolicyHubPage({
   const viewToggle = (
     <div
       data-testid="policy-right-tab-bar"
-      className="shrink-0 px-5 pt-2.5 pb-2 bg-white border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2"
+      className="shrink-0 px-4 pt-2.5 pb-2 bg-white border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2"
     >
-      <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px] shrink-0">
+      <div className="flex items-center gap-2 min-w-0 overflow-x-auto">
+        <button
+          type="button"
+          data-testid="btn-toggle-policy-sidebar"
+          onClick={() => setSidebarCollapsed((v) => !v)}
+          title={sidebarCollapsed ? '展开左侧策略配置栏' : '收起左侧策略栏（右侧全宽查看）'}
+          aria-label={sidebarCollapsed ? '展开左侧策略栏' : '收起左侧策略栏'}
+          className="hidden lg:inline-flex h-7 px-2 rounded-[4px] border border-[#E4E7EC] bg-white hover:bg-[#F6F8FA] text-[#475467] hover:text-[#111827] text-[12px] font-medium items-center gap-1.5 shrink-0 transition-colors"
+        >
+          {sidebarCollapsed ? (
+            <>
+              <PanelLeftOpen className="w-3.5 h-3.5 text-[#1B4FD8]" />
+              <span>展开策略栏</span>
+            </>
+          ) : (
+            <PanelLeftClose className="w-3.5 h-3.5" />
+          )}
+        </button>
+
+        <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px] shrink-0">
         <button
           type="button"
           data-testid="policy-right-tab-kb"
@@ -462,6 +535,7 @@ export function PolicyHubPage({
         >
           脱敏审计
         </button>
+      </div>
       </div>
       <span className="text-[12px] text-[#667085] truncate">{rightViewMeta[rightView]}</span>
     </div>
@@ -567,15 +641,23 @@ export function PolicyHubPage({
           </div>
         )}
 
-        {/* Main 2-Column Exact-Viewport Cleanroom Studio */}
-        <div className="mt-3 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(360px,34%)_minmax(0,1fr)] border border-[#E4E7EC] bg-white overflow-hidden">
-          {/* Left Column: Policy & KB Import Studio Controls */}
-          <aside className="lg:h-full min-h-0 flex flex-col bg-[#F6F8FA] border-b lg:border-b-0 lg:border-r border-[#E4E7EC]">
+        {/* Main 2-Column Resizable & Collapsible Cleanroom Studio */}
+        <div
+          ref={splitContainerRef}
+          style={{ '--policy-sidebar-w': `${sidebarWidth}px` } as CSSProperties}
+          className="mt-3 flex-1 min-h-0 flex flex-col lg:flex-row border border-[#E4E7EC] bg-white overflow-hidden"
+        >
+          {/* Left Column: Resizable Policy & KB Import Studio Controls */}
+          {!sidebarCollapsed && (
+            <aside
+              data-testid="policy-left-sidebar"
+              className="w-full lg:w-[var(--policy-sidebar-w)] lg:shrink-0 lg:h-full min-h-0 flex flex-col bg-[#F6F8FA] border-b lg:border-b-0 border-[#E4E7EC]"
+            >
             <div className="shrink-0 px-3 pt-2.5 pb-2 bg-white border-b border-[#E4E7EC] flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setLeftTab('policy')}
-                className={`flex-1 h-7 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors flex items-center justify-center gap-1.5 ${
+                className={`flex-1 h-7 px-2 rounded-[4px] text-[12px] font-medium whitespace-nowrap transition-colors flex items-center justify-center gap-1.5 ${
                   leftTab === 'policy'
                     ? 'bg-[#EEF2FF] text-[#1B4FD8] border border-[#C7D7FE]'
                     : 'bg-white text-[#475467] border border-transparent hover:bg-[#F6F8FA] hover:text-[#111827]'
@@ -593,7 +675,7 @@ export function PolicyHubPage({
               <button
                 type="button"
                 onClick={() => setLeftTab('kb')}
-                className={`flex-1 h-7 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors flex items-center justify-center gap-1.5 ${
+                className={`flex-1 h-7 px-2 rounded-[4px] text-[12px] font-medium whitespace-nowrap transition-colors flex items-center justify-center gap-1.5 ${
                   leftTab === 'kb'
                     ? 'bg-[#EEF2FF] text-[#1B4FD8] border border-[#C7D7FE]'
                     : 'bg-white text-[#475467] border border-transparent hover:bg-[#F6F8FA] hover:text-[#111827]'
@@ -687,9 +769,62 @@ export function PolicyHubPage({
               </div>
             )}
           </aside>
+          )}
+
+          {/* Draggable Vertical Splitter Handle (Desktop >= 1024px) */}
+          {!sidebarCollapsed && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="左右拖动调整策略栏宽度（双击恢复默认宽度）"
+              aria-valuenow={sidebarWidth}
+              aria-valuemin={290}
+              aria-valuemax={560}
+              tabIndex={0}
+              data-testid="policy-sidebar-resizer"
+              title="左右拖动调整策略栏宽度，双击恢复默认 380px"
+              onMouseDown={(ev) => {
+                ev.preventDefault()
+                setIsResizingSidebar(true)
+              }}
+              onDoubleClick={() => setSidebarWidth(380)}
+              onKeyDown={(ev) => {
+                if (ev.key === 'ArrowLeft') {
+                  ev.preventDefault()
+                  setSidebarWidth((w) => Math.max(290, w - 20))
+                } else if (ev.key === 'ArrowRight') {
+                  ev.preventDefault()
+                  setSidebarWidth((w) => Math.min(560, w + 20))
+                } else if (ev.key === 'Home') {
+                  ev.preventDefault()
+                  setSidebarWidth(290)
+                } else if (ev.key === 'End') {
+                  ev.preventDefault()
+                  setSidebarWidth(520)
+                }
+              }}
+              className="hidden lg:flex relative w-2 -mx-[3px] z-20 cursor-col-resize select-none items-center justify-center group focus:outline-none"
+            >
+              <span
+                className={`h-full transition-colors ${
+                  isResizingSidebar
+                    ? 'w-[2px] bg-[#1B4FD8]'
+                    : 'w-px bg-[#E4E7EC] group-hover:w-[2px] group-hover:bg-[#1B4FD8]'
+                }`}
+              />
+              <span
+                aria-hidden="true"
+                className={`absolute h-9 w-[3px] rounded-full transition-colors ${
+                  isResizingSidebar
+                    ? 'bg-[#1B4FD8]'
+                    : 'bg-[#CBD5E1] group-hover:bg-[#1B4FD8]'
+                }`}
+              />
+            </div>
+          )}
 
           {/* Right Column: Fixed View Switcher Bar + Active Sub-View */}
-          <section className="flex flex-col min-w-0 min-h-0 lg:h-full bg-white overflow-hidden">
+          <section className="flex-1 flex flex-col min-w-0 min-h-0 lg:h-full bg-white overflow-hidden">
             {viewToggle}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
               {rightView === 'kb' ? (
