@@ -401,56 +401,69 @@ export function PolicyHubPage({
     }
   }
 
+  const rightViewMeta: Record<typeof rightView, string> = {
+    kb: '企业私有清单 · 精确命中黑名单与 L2 语义原型',
+    rule_packs: '行业语法底座 · 工艺语境与量纲组合规则（与左侧词库并行生效）',
+    public_entities: '公开实体白名单 · 0.08ms Trie 防误杀',
+    audit: '本地脱敏留痕 · 零商密明文落盘',
+  }
+
   const viewToggle = (
-    <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px]">
-      <button
-        type="button"
-        data-testid="policy-right-tab-kb"
-        onClick={() => setRightView('kb')}
-        className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
-          rightView === 'kb'
-            ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-            : 'text-[#475467] hover:text-[#111827] border border-transparent'
-        }`}
-      >
-        词库目录
-      </button>
-      <button
-        type="button"
-        data-testid="policy-right-tab-rule-packs"
-        onClick={() => setRightView('rule_packs')}
-        className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
-          rightView === 'rule_packs'
-            ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-            : 'text-[#475467] hover:text-[#111827] border border-transparent'
-        }`}
-      >
-        YAML 规则包
-      </button>
-      <button
-        type="button"
-        data-testid="policy-right-tab-public"
-        onClick={() => setRightView('public_entities')}
-        className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
-          rightView === 'public_entities'
-            ? 'bg-white text-[#0F766E] border border-[#D0D5DD]'
-            : 'text-[#475467] hover:text-[#111827] border border-transparent'
-        }`}
-      >
-        公开白名单
-      </button>
-      <button
-        type="button"
-        data-testid="policy-right-tab-audit"
-        onClick={() => setRightView('audit')}
-        className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
-          rightView === 'audit'
-            ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-            : 'text-[#475467] hover:text-[#111827] border border-transparent'
-        }`}
-      >
-        脱敏审计
-      </button>
+    <div
+      data-testid="policy-right-tab-bar"
+      className="shrink-0 px-5 pt-2.5 pb-2 bg-white border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2"
+    >
+      <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px] shrink-0">
+        <button
+          type="button"
+          data-testid="policy-right-tab-kb"
+          onClick={() => setRightView('kb')}
+          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+            rightView === 'kb'
+              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
+              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+          }`}
+        >
+          词库目录
+        </button>
+        <button
+          type="button"
+          data-testid="policy-right-tab-rule-packs"
+          onClick={() => setRightView('rule_packs')}
+          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+            rightView === 'rule_packs'
+              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
+              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+          }`}
+        >
+          YAML 规则包
+        </button>
+        <button
+          type="button"
+          data-testid="policy-right-tab-public"
+          onClick={() => setRightView('public_entities')}
+          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+            rightView === 'public_entities'
+              ? 'bg-white text-[#0F766E] border border-[#D0D5DD]'
+              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+          }`}
+        >
+          公开白名单
+        </button>
+        <button
+          type="button"
+          data-testid="policy-right-tab-audit"
+          onClick={() => setRightView('audit')}
+          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+            rightView === 'audit'
+              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
+              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+          }`}
+        >
+          脱敏审计
+        </button>
+      </div>
+      <span className="text-[12px] text-[#667085] truncate">{rightViewMeta[rightView]}</span>
     </div>
   )
 
@@ -675,24 +688,26 @@ export function PolicyHubPage({
             )}
           </aside>
 
-          {/* Right Column: KB Asset Directory, Public Entity Allowlist, or Redacted Audit Log Table */}
+          {/* Right Column: Fixed View Switcher Bar + Active Sub-View */}
           <section className="flex flex-col min-w-0 min-h-0 lg:h-full bg-white overflow-hidden">
-            {rightView === 'kb' ? (
-              <KbAssetDirectory
-                entries={allEntries}
-                isLoading={isLoadingEntries}
-                isMutating={isMutatingKB}
-                deletingId={deletingId}
-                onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
-                headerExtra={viewToggle}
-              />
-            ) : rightView === 'rule_packs' ? (
-              <RulePackPanel headerExtra={viewToggle} authEpoch={authEpoch} />
-            ) : rightView === 'public_entities' ? (
-              <PublicEntityAllowlistPanel headerExtra={viewToggle} authEpoch={authEpoch} />
-            ) : (
-              <RedactedAuditLogTable headerExtra={viewToggle} authEpoch={authEpoch} />
-            )}
+            {viewToggle}
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {rightView === 'kb' ? (
+                <KbAssetDirectory
+                  entries={allEntries}
+                  isLoading={isLoadingEntries}
+                  isMutating={isMutatingKB}
+                  deletingId={deletingId}
+                  onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
+                />
+              ) : rightView === 'rule_packs' ? (
+                <RulePackPanel authEpoch={authEpoch} />
+              ) : rightView === 'public_entities' ? (
+                <PublicEntityAllowlistPanel authEpoch={authEpoch} />
+              ) : (
+                <RedactedAuditLogTable authEpoch={authEpoch} />
+              )}
+            </div>
           </section>
         </div>
       </div>

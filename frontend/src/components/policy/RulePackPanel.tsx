@@ -184,7 +184,7 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
   return (
     <div className="flex flex-col h-full min-h-0 bg-white">
       {/* Header matching KbAssetDirectory / PublicEntityAllowlistPanel */}
-      <div className="shrink-0 px-4 py-2.5 border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 px-5 py-2.5 border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <FileCode2 className="w-4 h-4 text-[#1B4FD8] shrink-0" />
           <h2 className="text-[13.5px] font-semibold text-[#111827] truncate">
@@ -200,7 +200,7 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
       </div>
 
       {/* Active Pack Pills + Counts + Actions */}
-      <div className="shrink-0 px-4 py-2.5 bg-[#F8FAFC] border-b border-[#E4E7EC] space-y-2">
+      <div className="shrink-0 px-5 py-2.5 bg-[#F8FAFC] border-b border-[#E4E7EC] space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
             <span className="text-[#475467]">生效链路：</span>
@@ -293,7 +293,7 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
       </div>
 
       {/* Sub-tabs: Inspect YAML source vs Online YAML Editor */}
-      <div className="shrink-0 px-4 pt-2 border-b border-[#E4E7EC] flex items-center justify-between gap-2 bg-white">
+      <div className="shrink-0 px-5 pt-2 border-b border-[#E4E7EC] flex items-center justify-between gap-2 bg-white">
         <div className="flex items-center gap-4 text-[12.5px]">
           <button
             type="button"
@@ -365,7 +365,7 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
       )}
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
         {loading ? (
           <div className="text-[12.5px] text-[#667085] py-8 text-center">正在加载 YAML 规则包...</div>
         ) : subTab === 'inspect' ? (
