@@ -54,7 +54,7 @@ chmod +x verify_all.sh start.sh && ./verify_all.sh && ./start.sh
 <!-- LIVE_PROOF_END -->
 
 ### 4. 个人原创贡献边界与第三方开源组件速查（完整清单见 [NOTICE.md](NOTICE.md)）
-- **个人原创核心边界**：独立主导系统架构、隐私代数建模与全部核心代码实现——包含五层规范化/防偷渡/段落级 L1/运行时公开实体 Trie/白化 BGE L2 + Mondrian 全链路 Split Conformal（`backend/app/engine/`）、类 FF1 Prϵϵmpt FPE + RootGuard 零明文量化 HMAC 暴露预算账本 + AES-256-GCM 密库 + 结构感知 `StreamRestorer` + Office/PDF 网关（`backend/app/cloak/`）、全协议网关（`backend/app/routes/`）、零 ECharts 光学工作台（`frontend/src/`）及独立光伏盲测/企业零魔法词回归集/竞品/1,897 公网（含全新未触碰 Round 5 盲测 n=427）评测体系（`benchmarks/`）。合理使用 AI 编程助手辅助编码、测试扩写与排版，所有指标均由脚本实测直读，绝无虚构。
+- **个人原创核心边界**：独立主导系统架构、隐私代数建模与全部核心代码实现——包含五层规范化/防偷渡/段落级 L1/运行时公开实体 Trie/白化 BGE L2 + Mondrian 全链路 Split Conformal（`backend/app/engine/`）、类 FF1 Prϵϵmpt FPE + RootGuard 零明文量化 HMAC 暴露预算账本 + AES-256-GCM 密库 + 结构感知 `StreamRestorer` + Office/PDF 网关（`backend/app/cloak/`）、共享 SQLite WAL/密钥基础设施与组合根（`backend/app/infra/`、`backend/app/runtime.py`）、`GovernanceGateway` + 无状态 `ProtocolCodec` 多协议网关（`backend/app/proxy/`、`backend/app/routes/`）、零 ECharts 光学工作台（`frontend/src/`）及独立光伏盲测/企业零魔法词回归集/竞品/1,897 公网（含全新未触碰 Round 5 盲测 n=427）评测体系（`benchmarks/`）。合理使用 AI 编程助手辅助编码、测试扩写与排版，所有指标均由脚本实测直读，绝无虚构。
 - **第三方开源组件许可速查**：**MIT**（FastAPI、Pydantic、ONNX Runtime、`BAAI/bge-small-zh-v1.5` INT8、Presidio、React、Vite、Tailwind、Vitest、pytest）；**BSD-3-Clause**（Uvicorn、HTTPX、pyahocorasick、NumPy、pypdf、psutil）；**Apache-2.0**（Tokenizers、cryptography、Playwright、python-multipart）；**PSF-2.0**（defusedxml）；**OFL-1.1**（IBM Plex 离线字体）；**ISC**（Lucide Icons）；**MIT-CMU**（Pillow）。项目以 **MIT License** 开源，零拷贝无许可代码。
 
 ---
@@ -66,7 +66,7 @@ chmod +x verify_all.sh start.sh && ./verify_all.sh && ./start.sh
 2. **财务用不了（传统 `***` 打码毁掉算术推理）**：把客户名和金额全部打星号后，云端大模型根本算不出毛利额、单瓦价差与敏感性分析；员工被迫把真报价明文贴给云端；
 3. **运维买不起（云端大模型审查慢且贵 650 倍）**：每条请求多花 2 秒以上且按 Token 计费（每千次约 `$0.0652`），还必须先把明文发给云端审核 API，形成二次泄密风险。
 
-**PrismGuard V4.0 给出的落地答案**：单机纯 CPU 内网部署（`<100 ms`、每千次 `$0.0001`、降本 **99.8%**），**仅改一行 `base_url` 5 分钟接管全公司 AI 工具**——高危工艺卡与密钥入口 `<3 ms` 硬阻断（0 字节外发），财务报价经等比保形缩放发往真实云端大模型算完再毫秒还原，让安全与业务效率兼得。
+**PrismGuard V4.0 给出的落地答案**：单机纯 CPU 内网部署（`<100 ms`、每千次 `$0.0002`、降本 **99.7%**），**仅改一行 `base_url` 5 分钟接管全公司 AI 工具**——高危工艺卡与密钥入口 `<3 ms` 硬阻断（0 字节外发），财务报价经等比保形缩放发往真实云端大模型算完再毫秒还原，让安全与业务效率兼得。
 
 ### 技术护城河：V4.0 五层纯 CPU 引擎与隐私代数架构
 - **五层纯 CPU 纵深检测与 Split Conformal 风险路由（`L0 & 规范化前置 → 5 层防偷渡与图像隐写 → 段落级 L1 & 运行时公开实体 Trie → 白化 BGE L2 + Split Conformal → Async Monotonic Arbiter`）**：
@@ -285,8 +285,8 @@ PrismGuard 明确区分**密码学级保密**与**可计算保形混淆**，V4.0
 
 - **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）：`POST /api/v1/inspect` P95 = **12.47 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **21.55 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **57.32 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **21.26 ms**（V3.5.0 留存基线·离线本地冲刺未做远程复部署，详见 `benchmarks/cross_os_linux_repro.json`）。
 - **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `2213.6 ms`）。
-- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`210/210`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
-- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`210/210`** · 前端 `Vitest` **`32/32`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
+- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`223/223`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
+- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`223/223`** · 前端 `Vitest` **`32/32`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
 - **本次复测硬件与依赖元数据**：`Windows 11 (AMD64)` · `8C/16T` · `15.9 GB RAM` · `Python 3.12.6` · `onnxruntime 1.32.0`（`intra_op=4`）· `presidio-analyzer 2.2.366`。
 
 - **透明成本核算公式**：
@@ -301,7 +301,8 @@ PrismGuard 明确区分**密码学级保密**与**可计算保形混淆**，V4.0
 ## 五、本地复现与开发测试命令
 
 ```bash
-# 1. 运行全量后端 pytest（210/210 全绿，含 V4.0 算法引擎、隐私代数、网关协议与全量安全回归）
+# 1. 运行后端 Ruff 静态门禁与全量 pytest（223/223 全绿，含 V4.0 算法引擎、隐私代数、GovernanceGateway 协议与工程加固回归）
+ruff check --config backend/pyproject.toml backend/app
 .venv/bin/python -m pytest -v backend/tests
 
 # 2. 运行 V4.0 全量多基线基准（含真装 Presidio、80 条企业零魔法词回归集、RootGuard、Conformal、FPE 与 Oracle 对比）
@@ -309,6 +310,6 @@ PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
 .venv/bin/python scripts/sync_readme_metrics.py
 
-# 3. 前端类型检查、Vitest 32/32 契约测试与生产构建（BenchmarkPage 88.5 kB，零 ECharts）
+# 3. 前端类型检查、Vitest 32/32 契约测试与生产构建（BenchmarkPage 118.0 kB，零 ECharts）
 cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
 ```

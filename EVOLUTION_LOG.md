@@ -243,3 +243,21 @@
   4. `[P1 · 自动化零漂移门禁自愈 + PDF 第 7 页排版修正 + 全套回归扩展至 210/210 pytest]`：
      - `assert_zero_drift.py`、`generate_release_manifest.py`、`sync_readme_metrics.py` 改用 `_resolve_latest_clean_zip_audit()` 自动追踪最高代次 `.judge_runs/gen*/clean_zip_repro_audit.json`（默认无参直接 0 errors 通过），消除 `README.md` / `HANDOFF.md` 中过时硬编码延迟数字与 PDF 第 7 页原始反引号；
      - 新增 4 项自动化回归用例，全量验证达到 **后端 pytest `210/210` + 前端 Vitest `32/32` + Playwright E2E `24/24`**，并重新完成单一冻结交付包与包外清洁同包复跑封版。
+
+---
+
+## Gen 15 → Gen 16（代码工程深化重构三阶段闭环：P0 止血与 Ruff CI 门禁、统一 SQLite WAL/DI 组合根、GovernanceGateway + ProtocolCodec 深度代理重构，回归扩展至 223/223 pytest）
+- **围绕可维护性、并发安全与模块深度（Module Depth / Seam / Composition Root）完成三阶段系统化重构（全程保持竞赛交付接口与离线基准 100% 兼容）**：
+  1. `[Phase 1 · P0 止血修复与 Ruff 静态门禁接入 CI]`：
+     - 修复 `openai_proxy.py` 与 `anthropic_proxy.py` 5 处未净化的 `X-PrismGuard-Session` 响应头泄漏，统一三条代理协议的 `X-PrismGuard-Conformal-Abstained` 输出，补齐 `/v1/responses` 的 `multimodal_image_unscanned` 审计落盘；
+     - 将 `OpenSourceNEREngine._last_sla_guarded` 升级为 `threading.local()` 线程隔离属性，修复 `file_gateway/inspector.py` 空分段边界条件，清除 3 处运行时 `inspect.signature` 反射调用，为 `security.py` CIDR/Origin 解析增加 `@lru_cache`；
+     - 在 `backend/pyproject.toml` 移除无用 `pydantic-settings` 并接入 `ruff`（`E9 / F / B904`）至 `.github/workflows/ci.yml`，清零全仓 23 处未使用导入与异常链隐患。
+  2. `[Phase 2 · 共享基础设施、跨 Worker SQLite WAL 限流、DI 组合根与 Pydantic 契约清理]`：
+     - 抽离 `backend/app/infra/sqlite_wal.py`（`SqliteWalStore`）与 `atomic_secret.py`（`load_or_create_secret_file`），统一收敛 `MCPSessionStore`、`_ResponseSessionLinkStore`、`config.py` 与 `vault/crypto.py` 的持久层与密钥加载逻辑；
+     - 升级 `TokenBucketRateLimiter` 支持多 Worker SQLite WAL 共享限流（`prismguard_ratelimit.db`）；
+     - 新增 `backend/app/runtime.py`（`GatewayConfig` / `GatewayRuntime` / `require_runtime`）与 `create_app(runtime_override=...)` 应用工厂，全仓 **32 处** `from app.main import ...` 反向循环导入清零，并将 `routes/__init__.py` 改为 PEP 562 延迟导出以彻底消除独立 `python -m app.mcp_server` 启动时的包级循环导入；
+     - 在 `schemas.py` 正式声明 `exclude=True` 内部字段并为 `SessionVault` 增加 `configure_runtime(...)`，全仓 `object.__setattr__` 字段偷渡清零。
+  3. `[Phase 3 · GovernanceGateway + EgressHandle + 无状态 ProtocolCodec 深度代理层]`：
+     - 新增 `backend/app/proxy/gateway.py`（`GovernanceGateway`、`EgressHandle`/`EgressSession` 内置 `asyncio.shield` 审计落盘与跨分片流式还原）与 `backend/app/proxy/codecs.py`（`OpenAIChatCodec`、`OpenAIResponsesCodec`、`AnthropicMessagesCodec`）；
+     - `openai_proxy.py`（`1,005 → 639`）、`anthropic_proxy.py`（`1,135 → 704`，同步修复非流式 `reasoning_content` 还原计数漏记）、`responses_proxy.py`（`1,563 → 1,145`）与 `mcp_http.py`（`392 → 276`）共瘦身 **1,331 行**，并跨协议统一输出 `X-PrismGuard-Privacy-Budget-Escalated`；
+     - 新增 `backend/tests/conftest.py`（真实 `tmp_path` SQLite WAL + `ScriptedUpstreamAdapter`）与 `backend/tests/test_engineering_hardening.py`（13 项接口加固测试），全量回归达成 **后端 Ruff 0 违规 + pytest `223/223` + 前端 Vitest `32/32` + Playwright E2E `24/24`**，并同步更新 `release_manifest.json`、演示脚本元数据、`README.md`、`HANDOFF.md`、`NOTICE.md` 及 8 页 V4.0 PDF 说明书。
