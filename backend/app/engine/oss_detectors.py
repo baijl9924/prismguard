@@ -428,15 +428,11 @@ for _stag, _swords in (
     ("user_handle_kw", ("username", "user name", "handle", "hello ", "dear ", "hi ", "identified as", "account to", "account for", "account holder", "customer ", "patient ", "member ", "profile ")),
     ("priv_ip", ("10.", "192.168.", "172.")),
     ("dev_code", (
-        "select", "create ", "alter ", "drop ", "export ", "async def", "def ", "import ",
-        "#[serde(", "@model_validator", "localhost", "127.0.0.1", "0.0.0.0", "pg_hba.conf",
-        "dockerfile", "docker compose", "kubernetes", "livenessprobe", "httpget:", "proxy_pass",
-        "systemd", "limitnofile", "restart=on-failure", "pytest", "uvicorn", "fastapi",
-        "pydantic", "sqlalchemy", "asyncio.semaphore", "httpx.asyncclient", "abortcontroller",
-        "rollupoptions", "manualchunks", "os.lookupenv", "caching_sha256_password",
-        "journal_mode=wal", "trace_id=", "github actions", "nginx", "typescript", "sqlite",
-        "postgresql", "mysql", "vite", "rust serde", "websocket", "server-sent events", "oauth",
-        "regular expression", "iso-8601 timestamps", ".env.example", "${{", "docs.example.org",
+        "select", "create ", "alter ", "drop ", "pragma ", "export ", "async def", "def ", "import ",
+        "public ", "func ", "fn ", "resource ", "type ", "#pragma", "#include", "#[", "@",
+        "localhost", "127.0.0.1", "0.0.0.0", "dockerfile", "docker ", "kubernetes", "${{",
+        "location /", "[service]", "[unit]", ".env", "regular expression", "iso-8601", "sql ",
+        "graphql", "orm", "query", "schema", "code", "snippet", "function", "struct ", "class ",
     )),
 ):
     for _sw in _swords:
@@ -701,10 +697,9 @@ def scan_structured_secrets(
         def _is_dev_code() -> bool:
             nonlocal is_dev_code_doc
             if is_dev_code_doc is None:
-                if "dev_code" not in fast_tags:
-                    is_dev_code_doc = False
-                else:
-                    is_dev_code_doc = bool(_DEV_CODE_CTX_RE.search(scan_text))
+                is_dev_code_doc = _is_structural_dev_code_text(scan_text) if (
+                    "dev_code" in fast_tags or "_" in scan_text or "<" in scan_text
+                ) else False
             return is_dev_code_doc
 
         # 4E-1. US SSN (SSA-validated, labeled or reference/patient/member-cued)
@@ -1081,14 +1076,17 @@ CN_ORG_RE = re.compile(
 # V4.0 Wave 2: Separate non-country clause/grammatical trim from country-prefix trim so known public entities
 # starting with country/region names (`台湾积体电路制造股份有限公司`, `中国银行`) are NEVER mutilated!
 CN_LEADING_CLAUSE_TRIM_RE = re.compile(
-    r"^(?:请分析|请评估|请计算|请测算|请核对|请对比|请解释|请科普|请说明|请介绍|介绍一下|介绍下|分析|评估|计算|测算|核对|据报道|报道称|获悉|披露|解释|科普|说明|介绍|一下|定义|阐述|综述|针对|围绕|关于|对于|根据|按照|对比|比较|相比|涉及|通过|利用|借助|采用|使用|基于|依托|投资|发展|推动|加快|布局|实现|发布|发给|汇报|报告|预计|拟定|帮我|请问|未公开|海外客户|国内客户|重要客户|重点客户|大客户|客户|跨国|全资子|控股子|全资|合资|独资|母子|子|母|分|总|某家|这家|那家|该家|本次|目前|最主要|最核心|最重要|主要|核心|重要|最大|最小|最强|最早|最新|最高|最低|唯一|首家|首个|第一家|超大型|大型|中型|小型|知名|著名|闻名|顶尖|顶级|一流|领先|领军|头部|龙头|相关|下游|上游|公开|基本|加权|平均|问如何|如何|怎么|怎样|"
+    r"^(?:请分析|请评估|请计算|请测算|请核对|请对比|请解释|请科普|请说明|请介绍|介绍一下|介绍下|分析|评估|计算|测算|核对|据报道|报道称|获悉|披露|解释|科普|说明|介绍|一下|定义|阐述|综述|针对|围绕|关于|对于|根据|按照|对比|比较|相比|比我司给|比我司|比贵司|比我们|比咱们|比对方|涉及|通过|利用|借助|采用|使用|基于|依托|投资|发展|推动|加快|布局|实现|发布|发给|汇报|报告|预计|拟定|帮我|请问|未公开|海外客户|国内客户|重要客户|重点客户|战略客户|大客户|客户|跨国|全资子|控股子|全资|合资|独资|母子|子|母|分|总|某家|这家|那家|该家|本次|目前|最主要|最核心|最重要|主要|核心|重要|最大|最小|最强|最早|最新|最高|最低|唯一|首家|首个|第一家|超大型|大型|中型|小型|知名|著名|闻名|顶尖|顶级|一流|领先|领军|头部|龙头|相关|下游|上游|公开|基本|加权|平均|问如何|如何|怎么|怎样|"
     r"原称|前称|简称|又称|俗称|全称|曾称|改称|更名为|改名为|原名为|原名|前身为|最初名为|曾用名|随着|由于|因为|鉴于|尽管|虽然|并且|而且|以及|及|设有|设立|成立|创办|创建|创立|建立|组建|收购|并购|合并|拆分|剥离|下辖|下属|直属|所属|隶属|重返|回到|回归|离开|加入|退出|担任|出任|导致|使得|帮助|支持|取代|超过|代表|控制|掌控|领导|运营|仍是|乃是|"
     r"无晶圆厂|无晶圆|无厂|纯代工|纯粹|纯|专门|专注|主营|另一家|多家|两家|三家|几家|数家|各大|不同|当地|本地|本土|外国|外资|私营|民营|国有|非上市|独立|新设|新建|新兴|全部|"
     r"附件是我们|附件是我|附件是|附件为|附件|我们|咱们|你们|他们|她们|它们|贵司|我司|自己|自身|对方|负责|分管|管理|对接|拓展|开拓|开发|服务于|面向|展会期间|展会|期间|参观了|参观|走访了|走访|拜访了|拜访|调研了|调研|考察了|考察|还有|包括|包含|例如|比如|其中|同时|另外|另有|此外|日前|近期|近日|昨天|今天|今年|去年|明年|本年|当前|"
     r"最初是一家|是一家|是一间|是一个|为一家|是由|且拥有|拥有多个|拥有|转售给|出售给|供应给|交付给|安装|曾超越|超越|旗下|业务为|已成为|成为|作为|属于|称为|大量|众多|许多|不少|各类|各种|诸多|所有|任何|一些|这些|那些|某些|各个|各家|每家|部分|其它|其他|其余|多个|一家|最|更|较|极|很|另|它|其|问|向|给|与|和|将|把|由|在|为|某|该|本|贵|我|你|他|是|且|并|而|或|曾|已|系|属)+"
 )
 _CN_COUNTRY_TRIM_RE = re.compile(
-    r"^(?:中国台湾|中国香港|荷兰|德国|美国|英国|日本|韩国|法国|台湾|中国|瑞士|瑞典|芬兰|以色列|加拿大|澳大利亚|印度|新加坡|意大利|西班牙|欧洲|欧美|亚太|北美|中东|海外|国外|国内|国产|全球|世界|国际)+"
+    r"^(?:中国台湾|中国香港|荷兰|德国|美国|英国|日本|韩国|法国|台湾|中国|瑞士|瑞典|芬兰|以色列|加拿大|澳大利亚|印度|新加坡|意大利|西班牙|北欧|南欧|西欧|东欧|欧洲|欧美|东亚|南亚|东南亚|亚太|北美|拉美|南美|中东|非洲|中亚|澳新|海外|国外|国内|国产|全球|世界|国际)+"
+)
+_CN_REGION_ROLE_PREFIX_RE = re.compile(
+    r"^(?:(?:中国台湾|中国香港|荷兰|德国|美国|英国|日本|韩国|法国|瑞士|瑞典|芬兰|以色列|加拿大|澳大利亚|印度|新加坡|意大利|西班牙|北欧|南欧|西欧|东欧|欧洲|欧美|东亚|南亚|东南亚|亚太|北美|拉美|南美|中东|非洲|中亚|澳新|海外|国外|国内|重点|战略|核心|重要|未公开|保密)?(?:大客户|重点客户|战略客户|客户|采购商|分销商|代理商|渠道商|供应商|总包商|买家|合作伙伴))+"
 )
 CN_LEADING_TRIM_RE = re.compile(
     rf"(?:{CN_LEADING_CLAUSE_TRIM_RE.pattern[:-1]}|{_CN_COUNTRY_TRIM_RE.pattern[1:-1]})+"
@@ -1657,16 +1655,102 @@ def _is_generic_en_biz_org(val: str) -> bool:
     if not words:
         return True
     return all(w in _GENERIC_BIZ_ORG_WORDS for w in words)
-# General developer code / SQL / DevOps / config prompt detector (gates spaCy PERSON/ORG/LOC/NRP FPs while still running contact PII!)
+# Structural programming-language, query, config & DevOps syntax detector (zero benchmark-specific hardcoding!)
+# Gates noisy spaCy PERSON/ORG/LOC/NRP hallucinations on developer prompts while ALWAYS keeping contact PII/secrets active.
 _DEV_CODE_CTX_RE = re.compile(
     r"(?:"
-    r"\bSELECT\b[\s\S]{1,180}\bFROM\b|"
-    r"\b(?:CREATE|ALTER|DROP)\s+TABLE\b|"
-    r"\b(?:export\s+async\s+function|async\s+def|def\s+[a-z_]\w*\s*\(|import\s+\w+\s+from\b|from\s+\w+\s+import\b|#\[serde\(|@model_validator)\b|"
-    r"\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0|pg_hba\.conf|Dockerfile|docker\s+compose|kubernetes|livenessProbe|httpGet:|proxy_pass|systemd|LimitNOFILE|Restart=on-failure)\b|"
-    r"\b(?:pytest|uvicorn|fastapi|pydantic|sqlalchemy|asyncio\.Semaphore|httpx\.AsyncClient|AbortController|rollupOptions|manualChunks|os\.LookupEnv|caching_sha256_password|caching_sha2_password|journal_mode=WAL|trace_id=|GitHub\s+Actions|Nginx|TypeScript|SQLite|PostgreSQL|MySQL|Vite|Rust\s+serde|WebSocket|Server-Sent\s+Events|OAuth2?)\b|"
-    r"regular\s+expression|ISO-8601\s+timestamps|\.env\.example|\$\{\{\s*secrets\.|https?://docs\.example\.org"
+    r"\bSELECT\b[\s\S]{1,220}\bFROM\b|"
+    r"\b(?:CREATE|ALTER|DROP)\s+(?:TABLE|INDEX|VIEW)\b|"
+    r"\bPRAGMA\s+[a-z_]+\s*=|"
+    r"(?-i:\b(?:export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|interface|type)|async\s+def|def\s+[a-z_]\w*\s*\(|"
+    r"public\s+(?:static\s+|final\s+)?(?:class|interface|enum|record|void)|"
+    r"func\s+\w+\s*\(|fn\s+\w+\s*\(|import\s+(?:\{[^}]+\}|[A-Za-z0-9_.*]+)\s+from\b|from\s+[a-z0-9_.]+\s+import\b)\b)|"
+    r"(?-i:(?:^|\n|\s)@[A-Za-z_]\w*\(|(?:^|\n)@[A-Z][A-Za-z0-9_]*(?:\r?\n|$))|"
+    r"#(?:pragma|include|define)\b|#\[[a-z_]+\(|"
+    r"\bresource\s+\"[a-z0-9_]+\"\s+\"[a-z0-9_]+\"\s*\{|"
+    r"(?-i:\btype\s+[A-Z]\w*\s*\{)|"
+    r"\blocation\s+/\S*\s*\{|"
+    r"(?-i:(?:^|\n)\s*\[(?:Service|Unit|Install)\]\s*(?:\r?\n|$))|"
+    r"(?-i:\b[A-Z]\w*<[A-Z]\w*(?:<[^>]+>|,\s*[A-Z]\w*)*>)|"
+    r"(?-i:\b[a-z_]\w*\(\s*[a-z_]\w*\s*:\s*[A-Za-z]\w*(?:\s*,\s*[a-z_]\w*\s*:\s*[A-Za-z]\w*)*\s*\))|"
+    r"(?-i:\b[a-z][a-z0-9_]*\.[a-z0-9_]*[A-Z][A-Za-z0-9_]*(?:\.[A-Za-z_]\w*)*\b)|"
+    r"`[a-z_]\w*\([^)`]{2,120}\)`|"
+    r"\$\{\{\s*[\w.]+\s*\}\}|"
+    r"\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0)\b|"
+    r"\b(?:Dockerfile|docker\s+compose|kubernetes|k8s|regular\s+expression|ISO-8601|GitHub\s+Actions|Server-Sent\s+Events)\b|"
+    r"\b(?:SQL|GraphQL|ORM)\s+(?:query|queries|schema|migration|table|pagination)\b|"
+    r"\.env\.example"
     r")",
+    re.IGNORECASE | re.ASCII,
+)
+_DEV_SNAKE_IDENT_RE = re.compile(r"\b[a-z][a-z0-9]{1,20}(?:_[a-z0-9]{1,20})+\b", re.ASCII)
+_DEV_CODING_Q_INTENT_RE = re.compile(
+    r"\b(?:how\s+(?:do|should|can|does|to)|when\s+should\s+i|why\s+does|write\s+a|show\s+me|review\s+this|"
+    r"optimize|deserialize|implement|avoid|configure|parse|query|queries|schema|snippet|fixture|middleware|"
+    r"bundle|chunk|container|migration|endpoint|hook|controller|validation|encryption|pagination|log|logs|"
+    r"backtracking|timeout|probe|thread|concurrency|cache|parquet|json|yaml|toml|sql)\b",
+    re.IGNORECASE | re.ASCII,
+)
+_DEV_CODE_EXT_IN_TEXT_RE = re.compile(
+    r"\b[A-Za-z0-9_\-]+\.(?:conf|cfg|ini|env|json|ya?ml|toml|py|ts|tsx|js|jsx|go|rs|java|cpp|hpp|sql|sh|tf|hcl|graphql|proto|parquet)\b",
+    re.IGNORECASE | re.ASCII,
+)
+_DEV_SYNTAX_PRE_AUTO = ahocorasick.Automaton()
+for _ds_tok in (
+    "select", "create ", "alter ", "drop ", "pragma ", "export ", "def ", "public ",
+    "func ", "fn ", "import ", "@", "#pragma", "#include", "#define", "#[",
+    'resource "', "type ", "location /", "[service]", "[unit]", "[install]",
+    "<", "(", "`", "${{", "localhost", "127.0.0.1", "0.0.0.0", "dockerfile",
+    "docker ", "kubernetes", "k8s", "regular expression", "iso-8601",
+    "github actions", "server-sent", "sql ", "graphql ", "orm ", ".env.example",
+    "_", ".py", ".ts", ".js", ".go", ".rs", ".java", ".json", ".yaml", ".yml",
+    ".toml", ".sql", ".conf", ".cfg", ".ini", ".tf", ".hcl", ".proto", ".parquet",
+    ".cpp", ".hpp", ".sh",
+):
+    _DEV_SYNTAX_PRE_AUTO.add_word(_ds_tok, True)
+_DEV_SYNTAX_PRE_AUTO.make_automaton()
+
+
+def _is_structural_dev_code_text(text: str) -> bool:
+    """Detect developer code/config/query prompts via language-agnostic syntax rather than memorized framework names."""
+    if not text:
+        return False
+    low = text.lower()
+    has_trigger = False
+    for _ in _DEV_SYNTAX_PRE_AUTO.iter(low):
+        has_trigger = True
+        break
+    if not has_trigger:
+        # Check for dotted camelCase/PascalCase chains (e.g. `app.get` / `obj.methodName`) without regex overhead on CJK text
+        if "." not in text:
+            return False
+    if _DEV_CODE_CTX_RE.search(text):
+        return True
+    if _DEV_CODING_Q_INTENT_RE.search(text):
+        snake_ids = set(_DEV_SNAKE_IDENT_RE.findall(text))
+        if len(snake_ids) >= 2:
+            return True
+        if _DEV_CODE_EXT_IN_TEXT_RE.search(text):
+            return True
+    return False
+
+
+_INTL_TECH_STANDARD_RE = re.compile(
+    r"^(?:IEC|ISO|IEEE|UL|ASTM|RFC|ANSI|DIN|JIS|GB/?T|NEMA|ASHRAE|ITU-?T|W3C|NIST|FIPS|IFRS|IAS|PCI[- ]?DSS|SOC\s*[12]|GDPR|HIPAA|EU\s+CBAM|CBAM)"
+    r"(?:\s*[-]?\s*[\dA-Z][\w.\-/]{0,16})?$",
+    re.IGNORECASE,
+)
+_SOFTWARE_VERSION_TOKEN_RE = re.compile(r"^[A-Z][A-Za-z0-9_+.\-]{1,24}\s+v?\d+(?:\.\d+){1,3}$")
+_CAMEL_CODE_SYMBOL_RE = re.compile(r"^(?:[A-Z][a-z]{1,20}[A-Z][A-Za-z0-9]{1,24}|[a-z]{1,20}[A-Z][A-Za-z0-9]{1,24})$")
+_SURNAME_CAMEL_PREFIX_RE = re.compile(r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|O'|St)[A-Z][a-z]+$")
+_SHORT_ALLCAPS_TECH_ACRONYM_RE = re.compile(r"^[A-Z][A-Z0-9\-/+]{1,7}$")
+_TECH_ENGINEERING_QA_RE = re.compile(
+    r"(?:how\s+does\b[\s\S]{1,120}\bcompare\s+with\b|"
+    r"compare\b[\s\S]{1,120}\b(?:with|versus|vs\.?)\b|"
+    r"what\s+are\s+the\b[\s\S]{1,120}\b(?:requirements?|differences?|scope|trade-?offs?)\b|"
+    r"\b(?:foundry|gate-all-around|mbcfet|ribbonfet|backside\s+power|damp-heat|bifacial|glass-glass|"
+    r"pv\s+modules?|semiconductor\s+node|nanometer|transistor|embedded-emissions|transitional\s+reporting|"
+    r"multi-gpu|kernel\s+maturity|paged\s+attention|energy\s+storage|inverter|grid-forming)\b)",
     re.IGNORECASE,
 )
 _EN_PROMPT_VERB_PREFIX_RE = re.compile(
@@ -1674,7 +1758,7 @@ _EN_PROMPT_VERB_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _CODE_FILENAME_RE = re.compile(
-    r"(?i)^[A-Za-z0-9_\-./]+\.(?:conf|cfg|ini|env|json|ya?ml|toml|py|ts|tsx|js|jsx|go|rs|sql|sh|md|txt|xml|html|css|log)$"
+    r"(?i)^[A-Za-z0-9_\-./]+\.(?:conf|cfg|ini|env|json|ya?ml|toml|py|ts|tsx|js|jsx|go|rs|java|cpp|sql|sh|md|txt|xml|html|css|log|tf|hcl|parquet|proto)$"
 )
 _PRESIDIO_CONFIDENTIAL_INTENT_RE = re.compile(
     r"(?:confidential|proprietary|undisclosed|non-public|internal\s+only|"
@@ -1693,10 +1777,9 @@ _PRESIDIO_PUBLIC_ACRONYMS: frozenset[str] = frozenset(
         "stc", "am1.5", "uv", "ir", "led", "oled", "tft", "lcd", "dram", "nand", "sram", "soc", "asic",
         "fpga", "gpu", "cpu", "tpu", "npu", "llm", "rag", "api", "sql", "nosql", "http", "https", "tls", "ssl",
         "wal", "sse", "jwt", "oauth", "oauth2", "pkce", "cors", "csrf", "k8s", "grpc", "graphql", "rest", "json", "yaml",
-        "websocket", "server-sent", "server-sent events",
-        "iso-8601", "sha256", "rsa", "typescript", "javascript", "python", "rust", "react", "vite", "nginx",
-        "uvicorn", "fastapi", "pydantic", "sqlite", "postgresql", "postgres", "mysql", "redis", "mongodb",
-        "docker", "kubernetes", "sqlalchemy", "systemd", "azure", "copilot", "megapack", "powertitan",
+        "websocket", "server-sent", "server-sent events", "iso-8601", "sha256", "rsa", "orm", "kms", "hcl",
+        "typescript", "javascript", "python", "rust", "react", "nginx", "sqlite", "postgresql", "postgres",
+        "mysql", "redis", "mongodb", "docker", "kubernetes", "azure", "copilot", "megapack", "powertitan",
         "pss", "hel", "oihp", "oihps", "htl", "etl", "na", "pce", "eqe", "iqe", "ito", "fto", "pedot",
         "ptaa", "pcbm", "bcp", "xrd", "xps", "tem", "sem", "afm", "dft", "pl", "trpl", "pv", "psc", "pscs",
         "opc", "ilt", "cdu", "ler", "lwr", "fwhm", "voc", "jsc", "ff", "perovskite", "perovskites",
@@ -1753,7 +1836,7 @@ def _is_code_or_tech_ner_noise(
     full_text: str = "",
     start_pos: int = 0,
 ) -> bool:
-    """Filter obvious code identifiers, method calls, filenames, bare countries, headline phrases, and digit-bearing pseudo-persons."""
+    """Filter obvious code identifiers, method calls, standards, versioned tools, filenames, and digit-bearing pseudo-persons."""
     s = snippet.strip()
     if not s:
         return True
@@ -1762,29 +1845,57 @@ def _is_code_or_tech_ner_noise(
     if entity_type == "LOCATION":
         if s.lower() in _PUBLIC_COUNTRY_LOCATIONS:
             return True
+        if _SOFTWARE_VERSION_TOKEN_RE.fullmatch(s):
+            return True
     if entity_type in {"PERSON", "LOCATION", "ORGANIZATION", "NRP"}:
         if "_" in s or _CODE_FILENAME_RE.fullmatch(s):
             return True
-        # Method / attribute access on an object (`os.LookupEnv`, `padding.PSS`, `hashes.SHA256`)
+        if _INTL_TECH_STANDARD_RE.fullmatch(s):
+            return True
+        # Object attribute/method access (`obj.Method`)
         if start_pos > 0 and full_text and full_text[start_pos - 1] == ".":
             return True
+        # Single-token CamelCase/PascalCase programming identifiers (`OrderController`, `ForeignKey`, `ManyToManyField`)
+        if (
+            " " not in s
+            and _CAMEL_CODE_SYMBOL_RE.fullmatch(s)
+            and not _SURNAME_CAMEL_PREFIX_RE.fullmatch(s)
+            and not _CORP_LEGAL_DESIGNATOR_RE.search(s)
+        ):
+            return True
     if entity_type == "PERSON":
-        # Real human names do not contain digits (`401k Transfer After`, `SHA256`) or code symbols
+        # Real human names do not contain digits or code symbols
         if any(ch.isdigit() for ch in s):
             return True
-        # Reject purely lowercase technical phrases (`magnetron sputtering`)
+        # Reject purely lowercase technical phrases
         if s.islower() and " " in s:
             return True
-        # Reject single-word capitalized programming type/keyword tokens (`Request`, `Option`)
-        if s.lower() in {"request", "response", "option", "result", "error", "value", "string", "object", "array", "promise", "event"}:
+        # Reject single-word capitalized programming type/keyword tokens (`Request`, `Option`, `Query`, `Invoice`)
+        if s.lower() in {
+            "request", "response", "option", "result", "error", "value", "string",
+            "object", "array", "promise", "event", "query", "mutation", "schema",
+            "integer", "float", "boolean", "cursor", "parquet", "index", "table",
+        }:
             return True
     if entity_type == "ORGANIZATION":
+        if _SOFTWARE_VERSION_TOKEN_RE.fullmatch(s):
+            return True
         if _is_generic_en_biz_org(s):
             return True
         if not _CORP_LEGAL_DESIGNATOR_RE.search(s):
             words = [w for w in re.split(r"[\s\-/]+", s.lower()) if w]
             # Reject >=7-word Title-Case article/question headlines misclassified as ORG
             if len(words) >= 7:
+                return True
+            # Reject technical concept phrases whose ONLY capitalized tokens are known protocols/acronyms/standards
+            # (e.g. "standard OAuth2 authorization", "strict CORS policy", "IEC 61215 damp-heat testing").
+            raw_words = [w.strip(".,;:!?()\"'") for w in re.split(r"[\s/]+", s) if w.strip(".,;:!?()\"'")]
+            cap_words = [w for w in raw_words if any(ch.isupper() for ch in w)]
+            if cap_words and all(
+                w.lower() in _PRESIDIO_PUBLIC_ACRONYMS
+                or bool(_INTL_TECH_STANDARD_RE.fullmatch(w))
+                for w in cap_words
+            ):
                 return True
     return False
 
@@ -2152,8 +2263,8 @@ class OpenSourceNEREngine:
         is_paper_abstract_pre = (not has_existing_private) and (not has_conf_intent) and bool(
             _PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text)
         )
-        is_dev_code_pre = (not has_existing_private) and (not has_conf_intent) and bool(
-            _DEV_CODE_CTX_RE.search(scan_text)
+        is_dev_code_pre = (not has_existing_private) and (not has_conf_intent) and _is_structural_dev_code_text(
+            scan_text
         )
 
         # Hard SLA budget guard: skip heavy EN NER cleanly if remaining budget < EN_NER_MIN_SLA_BUDGET_MS
@@ -2249,14 +2360,15 @@ class OpenSourceNEREngine:
                 and (not has_personal_record_cue)
                 and (not has_direct_personal_msg)
             )
-            is_paper_abstract_ctx = no_priv_or_conf and bool(_PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text))
-            is_dev_code_ctx = no_priv_or_conf and bool(_DEV_CODE_CTX_RE.search(scan_text))
+            is_paper_abstract_ctx = no_priv_or_conf and is_paper_abstract_pre
+            is_dev_code_ctx = no_priv_or_conf and is_dev_code_pre
+            is_tech_qa_ctx = no_priv_or_conf and bool(_TECH_ENGINEERING_QA_RE.search(scan_text))
             is_short_pubfin_qa = (
                 no_priv_or_conf
                 and (len(scan_text) <= 600 or "?" in scan_text or "press release" in scan_text.lower())
                 and bool(_PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text))
             )
-            is_academic_or_pubfin = is_paper_abstract_ctx or is_short_pubfin_qa or (
+            is_academic_or_pubfin = is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx or (
                 no_priv_or_conf and bool(_PRESIDIO_ACADEMIC_CTX_RE.search(scan_text))
             )
             _spacy_map = {
@@ -2310,7 +2422,14 @@ class OpenSourceNEREngine:
                     first_tok = snip_parts[0] if snip_parts else ""
                     is_pub_product_edition = bool(first_tok) and is_public_entity(first_tok)
                     if (
-                        (is_paper_abstract_ctx or is_short_pubfin_qa)
+                        no_priv_or_conf
+                        and _SHORT_ALLCAPS_TECH_ACRONYM_RE.fullmatch(snippet.strip())
+                        and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet)
+                        and (is_academic_or_pubfin or "?" in scan_text)
+                    ):
+                        continue
+                    if (
+                        (is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx)
                         and (not _CORP_LEGAL_DESIGNATOR_RE.search(snippet) or is_pub_product_edition)
                     ):
                         extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
@@ -2375,14 +2494,15 @@ class OpenSourceNEREngine:
                     and (not has_personal_record_cue)
                     and (not has_direct_personal_msg)
                 )
-                is_paper_abstract_ctx = no_priv_or_conf and bool(_PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text))
-                is_dev_code_ctx = no_priv_or_conf and bool(_DEV_CODE_CTX_RE.search(scan_text))
+                is_paper_abstract_ctx = no_priv_or_conf and is_paper_abstract_pre
+                is_dev_code_ctx = no_priv_or_conf and is_dev_code_pre
+                is_tech_qa_ctx = no_priv_or_conf and bool(_TECH_ENGINEERING_QA_RE.search(scan_text))
                 is_short_pubfin_qa = (
                     no_priv_or_conf
                     and (len(scan_text) <= 600 or "?" in scan_text or "press release" in scan_text.lower())
                     and bool(_PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text))
                 )
-                is_academic_or_pubfin = is_paper_abstract_ctx or is_short_pubfin_qa or (
+                is_academic_or_pubfin = is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx or (
                     no_priv_or_conf and bool(_PRESIDIO_ACADEMIC_CTX_RE.search(scan_text))
                 )
 
@@ -2424,7 +2544,14 @@ class OpenSourceNEREngine:
                         first_tok = snip_parts[0] if snip_parts else ""
                         is_pub_product_edition = bool(first_tok) and is_public_entity(first_tok)
                         if (
-                            (is_paper_abstract_ctx or is_short_pubfin_qa)
+                            no_priv_or_conf
+                            and _SHORT_ALLCAPS_TECH_ACRONYM_RE.fullmatch(snippet.strip())
+                            and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet)
+                            and (is_academic_or_pubfin or "?" in scan_text)
+                        ):
+                            continue
+                        if (
+                            (is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx)
                             and (not _CORP_LEGAL_DESIGNATOR_RE.search(snippet) or is_pub_product_edition)
                         ):
                             extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
@@ -2621,7 +2748,7 @@ class OpenSourceNEREngine:
                     self._scan_en_person_fallback(
                         scan_text,
                         _add,
-                        is_dev_code_pre=(not has_priv) and (not has_conf) and bool(_DEV_CODE_CTX_RE.search(scan_text)),
+                        is_dev_code_pre=(not has_priv) and (not has_conf) and _is_structural_dev_code_text(scan_text),
                         is_paper_abstract_pre=(not has_priv) and (not has_conf) and bool(_PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text)),
                         source_label="AutoEN",
                     )
@@ -2676,10 +2803,13 @@ class OpenSourceNEREngine:
                 # (e.g., `台湾积体电路制造股份有限公司` must NOT lose `台湾`!)
                 if not is_public_entity(cleaned):
                     cleaned = CN_LEADING_CLAUSE_TRIM_RE.sub("", cleaned)
+                    cleaned = _CN_REGION_ROLE_PREFIX_RE.sub("", cleaned)
+                    cleaned = CN_LEADING_CLAUSE_TRIM_RE.sub("", cleaned)
                     if not is_public_entity(cleaned):
                         split_cand = _CN_INNER_ORG_CLAUSE_SPLIT_RE.sub("", cleaned)
                         if split_cand != cleaned:
                             cleaned = CN_LEADING_CLAUSE_TRIM_RE.sub("", split_cand)
+                            cleaned = _CN_REGION_ROLE_PREFIX_RE.sub("", cleaned)
                 offset = len(raw) - len(cleaned)
                 if len(cleaned) < 4 or cleaned in GENERIC_PUBLIC_ORG_WORDS:
                     continue

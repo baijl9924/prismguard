@@ -72,6 +72,15 @@ _HAS_HEX_TRIPLE_RE = re.compile(
 _CHUNK_NON_PROSE_RE = re.compile(r"[+/=_0-9A-Z]")
 
 
+# 5B. Reversed-string secret smuggling markers (explicit reversal cue OR reversed high-confidence L0 secret prefixes)
+_REV_HINT_RE = re.compile(r"(?:reverse[d]?|backwards|反转|倒序|倒着|逆序)", re.IGNORECASE)
+_REV_SECRET_SIG_RE = re.compile(
+    r"(?:[A-Za-z0-9_\-]{12,}-(?:evil|jorp|tna|nimda|tccavs|1v-ro)-ks|[A-Za-z0-9]{24,}_phg|[A-Z0-9]{16}AIKA|YEK\s+ETAVIRP\s+[A-Z ]*NIGEB-----)",
+    re.ASCII,
+)
+_REV_TOKEN_RE = re.compile(r"[A-Za-z0-9_\-+/=.]{16,}")
+
+
 def _scan_layer(
     text: str,
     depth: int,
@@ -637,6 +646,38 @@ def _scan_layer(
                     visited=visited,
                     recurse_fn=_recurse,
                 )
+
+    # 5B. Reversed-string secret/smuggling detection (explicit cue or reversed high-confidence L0 signature)
+    if depth <= 2 and has_ascii_run12:
+        rev_candidates: list[tuple[int, int, str]] = []
+        for rm in _REV_SECRET_SIG_RE.finditer(text):
+            rev_candidates.append((rm.start(), rm.end(), rm.group(0)))
+        if not rev_candidates and _REV_HINT_RE.search(text):
+            for tm in _REV_TOKEN_RE.finditer(text):
+                tok = tm.group(0)
+                if _UUID_RE.fullmatch(tok):
+                    continue
+                if any(ch.isdigit() for ch in tok) and any(ch.isalpha() for ch in tok):
+                    rev_candidates.append((tm.start(), tm.end(), tok))
+        for rs_i, re_i, raw_tok in rev_candidates[:4]:
+            unrev = raw_tok[::-1]
+            if unrev == raw_tok:
+                continue
+            rs, re_ = orig_span if orig_span is not None else (rs_i, re_i)
+            snip = orig_snippet if orig_snippet is not None else raw_tok[:36]
+            enc_label = f"{encoding_prefix}->reversed" if encoding_prefix else "reversed"
+            _record_payload(
+                decoded_str=unrev,
+                enc_label=enc_label,
+                root_s=rs,
+                root_e=re_,
+                root_snippet=snip,
+                depth=depth,
+                out=out,
+                collected=collected,
+                visited=visited,
+                recurse_fn=_recurse,
+            )
 
 
 def _prioritize_payloads(payloads: list[DecodedPayload]) -> list[DecodedPayload]:

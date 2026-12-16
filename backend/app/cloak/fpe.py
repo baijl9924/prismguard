@@ -1,11 +1,12 @@
-"""Prϵϵmpt-style Format-Preserving Encryption (6-round Feistel FPE over HMAC-SHA256).
+"""Prϵϵmpt-style FF1-Inspired Format-Preserving Encryption (6-round Feistel FPE over HMAC-SHA256).
 
-Grounded in Prϵϵmpt (NDSS 2026 / arXiv:2504.05147) and NIST SP 800-38G FF1 cycle-walking
-Feistel networks. Provides deterministic, strictly bijective, locally invertible encryption
-for format-dependent enterprise identifiers (bank/payment cards with BIN & Luhn preservation,
-CN/intl phone numbers preserving formatting like 1XX-XXXX-XXXX, 18-char CN Resident IDs with
-valid calendar dates & ISO 7064 Mod 11-2 check digits, SSNs, passports, and structured
-employee/order/invoice/project alphanumeric IDs) with <0.05ms pure-CPU overhead.
+Inspired by Prϵϵmpt (NDSS 2026 / arXiv:2504.05147) and NIST SP 800-38G FF1 cycle-walking
+Feistel networks (using a lightweight 6-round HMAC-SHA256 Feistel construction for <0.05ms
+pure-CPU throughput rather than standard 10-round AES-FF1). Provides deterministic, strictly
+bijective, locally invertible encryption for format-dependent enterprise identifiers (bank/payment
+cards with BIN & Luhn preservation, CN/intl phone numbers preserving formatting like 1XX-XXXX-XXXX,
+18-char CN Resident IDs with valid calendar dates & ISO 7064 Mod 11-2 check digits, SSNs, passports,
+and structured employee/order/invoice/project alphanumeric IDs) with <0.05ms pure-CPU overhead.
 """
 
 from __future__ import annotations

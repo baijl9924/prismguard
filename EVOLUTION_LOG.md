@@ -224,3 +224,22 @@
   3. `[跨厂商 Kimi 真实云端保形对照 + 前端体验精修]`：在保留全部 4 组 `deepseek-v4.1-flash` 实录基础上，补充第 5 组第二家云端厂商 **`kimi-k3.1-pro`** 真实联调抓包（未入词库新客户 `奥斯陆极光能源有限公司 30.00/22.50/1.50亿` → 云端 `衡康投资控股 52.884/39.663/2.6442亿` → 员工端实时无损还原 **`24.0000亿 / 6.0000亿 / 20.00%`**，`0 B` 真机密泄露）；`LiveCloudProofPanel.tsx` 接入 `RichTraceMarkdown` 彻底消除裸 `**` 星号并展示双厂商徽章，`ConsoleLeftStreamPane.tsx` 首页精简首屏术语并新增一键直达真实云端实录入口，前端测试增至 **`32/32` Vitest**（后端 **`206/206` pytest**，Playwright E2E **`24/24`**）；
   4. `[4 阶段一键离线验收 + GitHub CI 零弃用警告升级]`：`verify_all.ps1` / `verify_all.sh` 升级为 4 阶段（新增 Stage 4 自动校核独立光伏盲测 `n=120` SHA-256 与 5 组真实云端抓包独立零泄露断言）；`.github/workflows/ci.yml` 全线升级至 Node 24 原生 `actions/checkout@v7`、`actions/setup-python@v7`、`actions/setup-node@v7` 并锁定 `tokenizers>=0.20.0,<1.0.0` 防上游破坏性发版；
   5. `[演示片与交付包全量零漂移重封]`：同步重渲 Remotion 演示片、8 页 PDF、唯一版本清单 `release_manifest.json` 及单一冻结交付 ZIP，经隔离同包复跑与 `assert_zero_drift.py` 零漂移门禁 100% 通过。
+
+---
+
+## Gen 14 → Gen 15（独立技术审计 5 项深度问题全面闭环：去除 OOD-80 框架词硬编码、根除高密非财务文本部分脱敏泄密、RootGuard 量化抗微扰、CNY/W 与反转密钥补齐、零漂移门禁自动追踪代次）
+- **针对外部独立红队与源码白盒审计发现的全部 5 类深层问题，实施机制级而非打补丁式修复（同时冻结独立光伏盲测 `n=120` 与公网 Round 5 `n=427` 不做针对性调参）**：
+  1. `[P0 · 彻底清除 OOD-80 框架词硬编码，改为语言无关代码语法与国际标准通用门控]`：
+     - 清除 `backend/app/engine/oss_detectors.py` 中 `_DEV_CODE_CTX_RE` / `_STRUCT_FAST_AUTO["dev_code"]` 内针对 `ood_001`–`ood_020` 的特定框架/产品字面量枚举（含重复词项），替换为语言无关结构化编程语法检测 `_is_structural_dev_code_text`（注解/属性、HCL/GraphQL/SQL/DDL、泛型、大小写敏感驼峰链式调用 `(?-i:...)`、反引号调用、INI 节、`>=2` 个 `snake_case` 标识符等）+ 国际技术标准编号（IEC/ISO/IEEE/UL/RFC/IFRS/CBAM）+ 软件版本号与非姓氏驼峰代码符号过滤；
+     - 同步在 `README.md`、`HANDOFF.md`、`NOTICE.md`、`build_competition_pdf.py` 及前端 `V40AlgorithmicProofCard.tsx` 将 OOD-80 诚实降级为**「企业与开发者零魔法词回归集（n=80）」**，突出光伏盲测（`n=120`）与公网 Round 5（`n=427`）作为真正零调参盲测标杆；
+     - 独立全新未见开发/标准/行业样本（Terraform、Spring Boot、GraphQL、DuckDB、IEC 61215、三星 2nm MBCFET、Django 等 12 条）无害放行率由 `5/12` 跃升至 **`12/12`（100%）**，同时公网 Round 5 缓存复核零回退（`wan9yu 100%`、`ai4privacy 89%`、`nemotron 97%`、`webqa 100%`、`arXiv 100%`、`FinGPT 82%`）。
+  2. `[P0 · 根除高密非财务文本"部分脱敏泄密"漏洞 + 补齐反转密钥与 CNY/W 单位 + 中文实体左边界防吞并]`：
+     - 在 `backend/app/engine/decision.py` 扩展中英商业间谍/人事异动/停产搬迁高密语义门控并新增 `_STRICT_PROSE_SECRECY_BANNER_RE`：当请求含显式顶格保密/禁外传声明且无财务计算数值时，即使命中少量工号/人名也直接升级 `BLOCK`，杜绝仅脱敏 2 个工号而放行整段机密正文；
+     - 在 `backend/app/engine/smuggling_guard/scanner.py` 新增 Layer 5B 反转密钥检测（`sk-live-`/`sk-proj-`/`ghp_`/`AKIA`/PEM 倒序或显式反转提示），全链路补齐 `CNY/W` / `RMB/W` / `EUR/W` 单位缩放与还原（`l1_scanner.py`、`scaler.py`、`sse_restorer/patterns.py`、`file_gateway/common.py`），修复中文客户实体左边界吞并 `"比我司给..."` 介词问题（保留 `比亚迪`）；
+     - 独立 12 条新型红队对抗探针拦检率由 `8/12` 提升至 **`12/12`（100%）**。
+  3. `[P1 · RootGuard 相对量化分桶抗 ±0.01% 微扰绕过 + 学术术语严格对齐]`：
+     - 升级 `backend/app/cloak/privacy_budget.py` 的 `canonicalize_financial_root` 为 3 位有效数字相对分桶量化（`f"{mag:.3g}"`，约 `0.5%` 桶宽），使 `100.00 / 100.01 / 99.99 / 100.02 亿元` 自动折叠至同一零明文 HMAC 桶并在第 3 次触发自动升档 PAPILLON；
+     - 全仓文档与 PDF 明确区分：**Prϵϵmpt FPE 为轻量 6 轮类 FF1（FF1-Inspired）HMAC-SHA256 Feistel 变体**（非 10 轮 NIST AES-FF1）、**RootGuard 为工程量化暴露预算账本**（非正式 $(\varepsilon,\delta)$-DP）、**Mondrian 校准集每类 `72` 条**（解释 `α=0.01` 全量弃权边界）及 **PDF 675.8 MB 含 Presidio 评测进程 vs 独立单 Worker `~346 MB` / 4-Worker `~274 MB`**。
+  4. `[P1 · 自动化零漂移门禁自愈 + PDF 第 7 页排版修正 + 全套回归扩展至 210/210 pytest]`：
+     - `assert_zero_drift.py`、`generate_release_manifest.py`、`sync_readme_metrics.py` 改用 `_resolve_latest_clean_zip_audit()` 自动追踪最高代次 `.judge_runs/gen*/clean_zip_repro_audit.json`（默认无参直接 0 errors 通过），消除 `README.md` / `HANDOFF.md` 中过时硬编码延迟数字与 PDF 第 7 页原始反引号；
+     - 新增 4 项自动化回归用例，全量验证达到 **后端 pytest `210/210` + 前端 Vitest `32/32` + Playwright E2E `24/24`**，并重新完成单一冻结交付包与包外清洁同包复跑封版。

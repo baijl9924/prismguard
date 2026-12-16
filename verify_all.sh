@@ -96,7 +96,7 @@ fi
 # [3/4] OOD 80 + V4.0 Algorithmic Audit Smoke Check
 # ----------------------------------------------------------------------------
 echo ""
-echo "[3/4] Running Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check ..."
+echo "[3/4] Running Enterprise Zero-Magic-Word Regression (80) + V4.0 Algorithmic Audit Smoke Check ..."
 T3_START="$(date +%s)"
 AUDIT_LOG="$(mktemp)"
 "$PYTHON_BIN" - <<'PYEOF' >"$AUDIT_LOG" 2>&1

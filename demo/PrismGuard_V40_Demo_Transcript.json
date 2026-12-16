@@ -38,7 +38,7 @@
     "main_125_paired": {
       "prismguard_strict_f1": 100.0,
       "prismguard_strict_fpr": 0.0,
-      "prismguard_strict_p95_ms": 12.69,
+      "prismguard_strict_p95_ms": 18.08,
       "real_presidio_v22366_f1": 38.02,
       "real_presidio_zh_tuned_f1": 71.14,
       "higress_local_rule_emulation_f1": 37.61,
@@ -64,7 +64,7 @@
     "preempt_fpe_n100": {
       "format_preservation_pct": 100.0,
       "lossless_roundtrip_pct": 100.0,
-      "p95_ms": 0.0529
+      "p95_ms": 0.0803
     },
     "split_conformal_risk_control": {
       "calibration_n": 216,
@@ -78,17 +78,17 @@
       "round5_untouched_alpha_0_05_post_arbiter_fn_pct": 4.67
     },
     "long_doc_and_concurrency": {
-      "long_doc_60k_p95_ms": 46.43,
-      "long_doc_60k_p99_ms": 46.63,
-      "long_doc_4t_50inj_p50_ms": 44.93,
-      "long_doc_4t_50inj_p95_ms": 61.52,
-      "long_doc_4t_50inj_p99_ms": 68.95,
+      "long_doc_60k_p95_ms": 68.24,
+      "long_doc_60k_p99_ms": 71.76,
+      "long_doc_4t_50inj_p50_ms": 72.63,
+      "long_doc_4t_50inj_p95_ms": 91.76,
+      "long_doc_4t_50inj_p99_ms": 97.86,
       "long_doc_4t_50inj_recall_pct": 100.0,
-      "long_doc_4t_50inj_qps": 82.23,
-      "concurrency_16w_soak1000_qps": 457.7,
-      "concurrency_16w_soak1000_p95_ms": 71.91,
-      "concurrency_16w_soak1000_p99_ms": 79.02,
-      "kb_hot_reload_ms": 32.59,
+      "long_doc_4t_50inj_qps": 53.54,
+      "concurrency_16w_soak1000_qps": 326.2,
+      "concurrency_16w_soak1000_p95_ms": 103.55,
+      "concurrency_16w_soak1000_p99_ms": 111.51,
+      "kb_hot_reload_ms": 37.19,
       "kb_hot_reload_lift_pp": 90.0
     },
     "real_public_web_n1897_rounds_1_to_5": {
@@ -136,10 +136,10 @@
       "all_restored_checks_verified": true
     },
     "automated_verification": {
-      "backend_pytest": "206/206 passed (0 failures)",
+      "backend_pytest": "210/210 passed (0 failures)",
       "frontend_vitest": "32/32 passed (5 suites, zero ECharts)",
       "playwright_e2e": "24/24 passed (0 console/page errors, canvas_count=0)",
-      "clean_zip_repro_audit_ref": ".judge_runs/gen12/clean_zip_repro_audit.json",
+      "clean_zip_repro_audit_ref": ".judge_runs/gen15/clean_zip_repro_audit.json",
       "clean_zip_repro_policy": "Verified externally post-pack against the exact sealed candidate ZIP (non-circular SHA-256 verification; see clean_zip_repro_audit_ref & benchmarks/release_manifest.json)",
       "zero_drift_verified": true
     }

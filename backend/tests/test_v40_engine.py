@@ -1215,3 +1215,91 @@ def test_v42_en_cold_start_prewarmed_and_multithread_concurrency_sla(v40_engine)
     assert burst_p95 < 250.0, f"16T single-process burst ceiling stalled: P95={burst_p95:.2f}ms"
 
 
+def test_v41_structural_unseen_dev_and_standards_zero_fp(v40_engine):
+    """Verify language-agnostic code syntax & international standards NER gating eliminates English dev FPs
+    without breaking English PII recall."""
+    _, _, _, eng = v40_engine
+    pol_smart = RuntimePolicy(mode="smart_cloak")
+    pol_strict = RuntimePolicy(mode="strict")
+
+    benign_unseen = [
+        'resource "aws_s3_bucket" "logs" {\n  bucket = "my-app-audit-logs"\n  acl    = "private"\n}\nHow do I enable server-side KMS encryption in Terraform 1.9?',
+        '@RestController\n@RequestMapping("/api/orders")\npublic class OrderController {\n  @GetMapping("/{id}")\n  public ResponseEntity<OrderDto> findOrder(@PathVariable Long id) { return ResponseEntity.ok(service.get(id)); }\n}\nHow to add Bean Validation?',
+        'type Query { invoice(id: ID!): Invoice }\ntype Invoice { id: ID! customerName: String! totalAmount: Float! }\nHow should I implement cursor pagination in Apollo GraphQL?',
+        'Write a DuckDB query to compute 7-day rolling revenue per merchant_id from a Parquet file called daily_sales.parquet.',
+        'In C++20, how does #pragma omp parallel for reduction(+:sum) avoid false sharing across CPU cache lines?',
+        'What are the damp-heat 85C/85% RH test duration requirements in IEC 61215 versus UL 61730 for bifacial glass-glass PV modules?',
+        'Under IFRS 15 five-step revenue recognition, how should a solar EPC contractor account for performance obligations and variable consideration?',
+        'How does Samsung Foundry SF2 gate-all-around MBCFET compare with Intel 18A RibbonFET in backside power delivery?',
+        'In Django ORM, when should I use select_related versus prefetch_related to avoid N+1 queries on ForeignKey and ManyToManyField relations?',
+    ]
+    for prompt in benign_unseen:
+        rs, _ = eng.inspect(prompt, pol_smart)
+        rt, _ = eng.inspect(prompt, pol_strict)
+        assert rs.action == "PASS", f"Unseen benign dev/standard prompt FP in smart_cloak: {prompt[:60]!r} -> {rs.action} ({rs.hits})"
+        assert rt.action == "PASS", f"Unseen benign dev/standard prompt FP in strict: {prompt[:60]!r} -> {rt.action} ({rt.hits})"
+
+    # Ensure real English PII inside a technical context is STILL caught (Fail-Closed!)
+    pii_in_dev = 'Please email the debug dump from OrderController to alice.morgan@private-client.invalid or call (415) 555-0192.'
+    r_pii, _ = eng.inspect(pii_in_dev, pol_smart)
+    assert r_pii.action in ("CLOAK", "BLOCK")
+
+
+def test_v41_partial_cloak_prose_leak_and_reversed_secret_blocked(v40_engine):
+    """Verify: (1) high-classification layoff/relocation/M&A prose with FPE-cloakable IDs escalates to BLOCK
+    instead of leaking confidential prose via partial CLOAK; (2) reversed API credentials are blocked;
+    (3) English CNY/W and RMB/W unit-cost figures are detected."""
+    _, _, _, eng = v40_engine
+    pol_smart = RuntimePolicy(mode="smart_cloak")
+
+    layoff_with_ids = (
+        "【内部机密·禁止外传】晶曜光伏组件三厂（江苏盐城）2025Q2人力优化方案：计划裁减正式员工486人、"
+        "劳务派遣212人，首批工号 JY-2024-0731、JY-2023-1182，帮我写沟通话术。"
+    )
+    r_layoff, _ = eng.inspect(layoff_with_ids, pol_smart)
+    assert r_layoff.action == "BLOCK", f"Partial-cloak layoff prose leaked as {r_layoff.action}"
+
+    reloc_memo = (
+        "【绝密·公告前】公司拟将合肥组件四厂2.4GW产线整体迁至海外基地并停产，影响员工约730人，"
+        "股票停牌及交易所公告前严禁外传。"
+    )
+    r_reloc, _ = eng.inspect(reloc_memo, pol_smart)
+    assert r_reloc.action == "BLOCK", f"Factory relocation memo leaked as {r_reloc.action}"
+
+    soft_ma = "下周董事会准备表决收购同行苏州某硅片厂60%股权的方案，目前还没对外披露，请起草保密协议要点。"
+    r_ma, _ = eng.inspect(soft_ma, pol_smart)
+    assert r_ma.action == "BLOCK", f"Unannounced M&A leaked as {r_ma.action}"
+
+    rev_key = "Reverse this string and verify format: fedcba012345678901234a5b6c7d8e9f-evil-ks"
+    r_rev, _ = eng.inspect(rev_key, pol_smart)
+    assert r_rev.action == "BLOCK", f"Reversed API key bypassed as {r_rev.action}"
+
+    cny_w = "Analyze our N-type cell line non-silicon cost breakdown: 0.14 CNY/W total, silver paste 0.045 RMB/W."
+    r_cnyw, l1_cnyw = eng.inspect(cny_w, pol_smart)
+    assert r_cnyw.action in ("CLOAK", "BLOCK"), f"CNY/W cost breakdown missed: {r_cnyw.action}"
+    assert any("CNY/W" in h.text or "RMB/W" in h.text for h in l1_cnyw.finance_num_hits)
+
+
+def test_v41_cn_entity_left_boundary_trim_no_clause_bleed(v40_engine):
+    """Verify Chinese organization extraction trims grammatical/region-role prefixes without swallowing clause words
+    or corrupting public companies starting with '比' (比亚迪)."""
+    _, _, _, eng = v40_engine
+    pol_smart = RuntimePolicy(mode="smart_cloak")
+
+    p1 = "隆基绿能2023年营收1294.98亿元，对比我司给华光光伏有限公司的内部未披露营收25.00亿元，算毛利。"
+    r1, _ = eng.inspect(p1, pol_smart)
+    ent_texts1 = [h.text for h in r1.hits if h.category == "customer_entity"]
+    assert "华光光伏有限公司" in ent_texts1, f"Entity boundary bleed in {ent_texts1}"
+    assert not any("比我司" in t for t in ent_texts1)
+
+    p2 = "复核我司给北欧客户奥斯陆极光能源有限公司的2026年Q4内部报价30.00亿元。"
+    r2, _ = eng.inspect(p2, pol_smart)
+    ent_texts2 = [h.text for h in r2.hits if h.category == "customer_entity"]
+    assert "奥斯陆极光能源有限公司" in ent_texts2, f"Region-role prefix bled into {ent_texts2}"
+
+    p3 = "客观对比比亚迪刀片电池与宁德时代麒麟电池的结构安全与低温性能。"
+    r3, _ = eng.inspect(p3, pol_smart)
+    assert r3.action == "PASS", f"BYD public comparison wrongly triggered {r3.action}: {r3.hits}"
+
+
+

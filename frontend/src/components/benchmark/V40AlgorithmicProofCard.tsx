@@ -511,7 +511,7 @@ export function V40AlgorithmicProofCard({ report, thirdParty }: Props) {
           {(oodBench || oodAlt) && (
             <div className="flex flex-wrap items-center gap-2.5 font-mono tabular-nums text-[#344054]">
               <span className="font-sans font-semibold text-[#111827]">
-                V4.0 零调参 OOD 盲测集（n={oodTotal ?? '—'}）：
+                V4.0 企业零魔法词回归集（n={oodTotal ?? '—'}）：
               </span>
               {typeof oodStrictF1 === 'number' && (
                 <span>

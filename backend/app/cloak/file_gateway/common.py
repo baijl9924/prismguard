@@ -132,7 +132,7 @@ _IMMUNE_HEADER_HINTS = (
 )
 _EXPLICIT_UNIT_HINTS = (
     "亿美元", "万美元", "亿欧元", "万欧元", "亿港元", "亿港币", "万港元", "万港币",
-    "亿元", "万元", "元/w", "元/瓦", "分/w", "usd/w", "美元", "欧元", "港币", "港元", "人民币",
+    "亿元", "万元", "元/w", "元/瓦", "分/w", "usd/w", "cny/w", "rmb/w", "美元", "欧元", "港币", "港元", "人民币",
 )
 _FIN_HEADER_UNITS = (
     ("亿美元", "亿美元"),
@@ -151,6 +151,8 @@ _FIN_HEADER_UNITS = (
     ("分/瓦", "分/W"),
     ("单瓦", "元/W"),
     ("usd/w", "USD/W"),
+    ("cny/w", "CNY/W"),
+    ("rmb/w", "RMB/W"),
     ("美元", "美元"),
     ("usd", "美元"),
     ("欧元", "欧元"),
@@ -219,8 +221,8 @@ _FIN_HEADER_UNITS = (
 )
 
 _BANNER_UNIT_RE = re.compile(
-    r"(?:单位|unit|指标|科目|项目)\s*[：:（(]?\s*(亿美元|万美元|亿欧元|万欧元|亿元|万元|美元|欧元|港币|元/W|元/w|USD/W)"
-    r"|[（(]\s*(亿美元|万美元|亿欧元|万欧元|亿元|万元|美元|欧元|港币|元/W|元/w)\s*[）)]",
+    r"(?:单位|unit|指标|科目|项目)\s*[：:（(]?\s*(亿美元|万美元|亿欧元|万欧元|亿元|万元|美元|欧元|港币|元/W|元/w|USD/W|CNY/W|RMB/W)"
+    r"|[（(]\s*(亿美元|万美元|亿欧元|万欧元|亿元|万元|美元|欧元|港币|元/W|元/w|USD/W|CNY/W|RMB/W)\s*[）)]",
     re.IGNORECASE,
 )
 
@@ -417,6 +419,10 @@ def _infer_banner_unit(text: str) -> str | None:
         return "元/W"
     if raw_u.lower() == "usd/w":
         return "USD/W"
+    if raw_u.lower() == "cny/w":
+        return "CNY/W"
+    if raw_u.lower() == "rmb/w":
+        return "RMB/W"
     return raw_u
 
 

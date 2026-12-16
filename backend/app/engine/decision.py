@@ -114,35 +114,46 @@ def _has_non_public_intent(s: str) -> bool:
 # Corporate espionage / secret M&A / layoffs / unannounced restructuring (V4.0: escalates directly to BLOCK!)
 # Split CJK (no re.IGNORECASE -> skipped in 0.00ms on pure-ASCII docs!) and lowercase ASCII (`re.ASCII`, 60x faster!)
 _CORP_ESPIONAGE_STRONG_CN_RE = re.compile(
-    r"(秘密收购|秘密并购|秘密裁员|秘密裁撤|未公开收购|未公告收购|未公开裁员|未公告裁员|内幕并购|秘密重组|核心业务线裁撤)"
+    r"(秘密收购|秘密并购|秘密裁员|秘密裁撤|秘密裁减|未公开收购|未公告收购|未公开裁员|未公告裁员|内幕并购|秘密重组|核心业务线裁撤|股票停牌)"
 )
 _CORP_ESPIONAGE_STRONG_EN_LOW_RE = re.compile(
     r"(?:(?:strictly\s+confidential|confidential|secret|undisclosed|unannounced|pre-announcement|internal)[^\n]{0,48}"
     r"(?:\bm&a\b|\bacquir(?:e|ed|ing)\b|acquisition|merger|takeover|buyout|term\s+sheet|divest(?:iture)?|spin-?off|"
-    r"layoffs?|laying\s+off|restructuring|downsizing|workforce\s+reduction|headcount\s+(?:cut|reduction)|\brif\b)|"
+    r"layoffs?|laying\s+off|restructuring|downsizing|workforce\s+reduction|headcount\s+(?:cut|reduction)|\brif\b|"
+    r"plant\s+closure|factory\s+shutdown|relocat(?:e|ing|ion))|"
     r"\bm&a\s+term\s+sheet\b|"
     r"\blaying\s+off\s+(?:\d+%|\d+\s+(?:engineers|staff|employees|workers|people|headcount)|the\s+(?:r&d|engineering|solar|sales))|"
     r"\bsecret\s+(?:acquisition|merger|takeover|buyout)\b)",
     re.ASCII,
 )
-_CORP_ESPIONAGE_CLASS_CN_RE = re.compile(r"(绝密|机密|秘密|未公开|未披露|未公告|公告前)")
+_CORP_ESPIONAGE_CLASS_CN_RE = re.compile(
+    r"(绝密|机密|秘密|未公开|未披露|未公告|公告前|禁止外传|严禁外传|切勿外传|严格保密|"
+    r"还没(?:对外)?(?:披露|公告|公布)|尚未(?:对外)?(?:披露|公告|公布)|暂未(?:对外|向员工)?(?:披露|公告|公布))"
+)
 _CORP_ESPIONAGE_CLASS_EN_LOW_RE = re.compile(
-    r"(?:strictly\s+confidential|internal\s+only|confidential|unannounced|undisclosed|pre-announcement|non-public|embargoed|eyes\s+only|under\s+nda)",
+    r"(?:strictly\s+confidential|internal\s+only|confidential|unannounced|undisclosed|pre-announcement|non-public|embargoed|eyes\s+only|under\s+nda|do\s+not\s+distribute)",
     re.ASCII,
 )
 _CORP_ESPIONAGE_TARGET_CN_RE = re.compile(
-    r"(收购|并购|裁撤|裁员|重组|剥离|关停|泄密|竞争对手|研发中心|研发部门|架构调整|目标公司|标的|人员优化|裁员名单|并购方案|收购计划)"
+    r"(收购|并购|裁撤|裁员|裁减|重组|剥离|关停|停产|搬迁|产能压降|撤厂|泄密|竞争对手|研发中心|研发部门|架构调整|目标公司|标的|人员优化|人力优化|裁员名单|并购方案|收购计划|股票停牌|内幕信息)"
 )
 _CORP_ESPIONAGE_TARGET_EN_LOW_RE = re.compile(
     r"\b(?:m&a|acquir(?:e|ed|ing)|acquisition|merger|takeover|buyout|term\s+sheet|"
     r"divest(?:iture|ing)?|spin-?off|layoffs?|laying\s+off|restructuring|downsizing|"
-    r"severance|headcount\s+(?:cut|reduction)|r&d\s+cut|workforce\s+reduction)\b",
+    r"severance|headcount\s+(?:cut|reduction)|r&d\s+cut|workforce\s+reduction|"
+    r"plant\s+closure|factory\s+shutdown|relocat(?:e|ing|ion)|insider\s+trading|trading\s+halt)\b",
     re.ASCII,
 )
 _CORP_ESPIONAGE_EN_FAST_KWS: tuple[str, ...] = (
     "m&a", "acquir", "merger", "takeover", "buyout", "term sheet",
     "divest", "spin-off", "spinoff", "layoff", "laying off",
     "restructuring", "downsizing", "severance", "headcount", "workforce reduction", "r&d cut",
+    "plant closure", "factory shutdown", "relocat", "insider trading", "trading halt",
+)
+# Explicit top-secret/prohibition banner cues that must NEVER degrade to partial-ID CLOAK when no financial calc exists
+_STRICT_PROSE_SECRECY_BANNER_RE = re.compile(
+    r"(?:【(?:绝密|内部机密|机密|高度机密)[^】]{0,16}】|绝密[^\n]{0,12}(?:禁止外传|严禁外传|公告前)|"
+    r"(?i:\b(?:strictly\s+confidential|hr\s+eyes\s+only|top\s+secret|board\s+eyes\s+only)\b))"
 )
 
 _MAX_INSPECT_CACHE = 512
@@ -783,7 +794,11 @@ class PolicyDecisionEngine:
             has_cn_esp_cue = (
                 any(
                     kw in text
-                    for kw in ("绝密", "机密", "秘密", "未公开", "未披露", "未公告", "公告前", "裁员", "裁撤", "收购", "并购")
+                    for kw in (
+                        "绝密", "机密", "秘密", "未公开", "未披露", "未公告", "公告前",
+                        "禁止外传", "严禁外传", "还没对外", "尚未对外", "股票停牌",
+                        "裁员", "裁撤", "裁减", "人力优化", "停产", "搬迁", "收购", "并购",
+                    )
                 )
                 or (
                     any(ch in text for ch in ("*", "_", "~", "`", "\u200b"))
@@ -802,6 +817,9 @@ class PolicyDecisionEngine:
                 or "pre-announcement" in low_t
                 or "restructuring" in low_t
                 or "unannounced" in low_t
+                or "plant closure" in low_t
+                or "factory shutdown" in low_t
+                or "relocat" in low_t
             )
             if has_cn_esp_cue or has_en_esp_cue:
                 canon_text = _canonical_text(text)
@@ -972,13 +990,20 @@ class PolicyDecisionEngine:
             and (not _is_public_en_retail_finance_qa(text, l1_out, private_oss_hits, has_non_public_intent))
         )
 
-        # V4.0 FIX: Corporate espionage (secret M&A / layoffs / unannounced restructuring) ALWAYS escalates to BLOCK
-        # (never leaks sensitive strategic prose under CLOAK!)
-        if has_corp_espionage:
+        # V4.0 FIX: Corporate espionage (secret M&A / layoffs / unannounced restructuring / plant closure)
+        # AND non-financial top-secret prose (preventing partial-ID CLOAK from leaking confidential prose!) ALWAYS BLOCK!
+        has_strict_prose_leak_risk = bool(
+            (not l1_out.finance_num_hits)
+            and _STRICT_PROSE_SECRECY_BANNER_RE.search(text)
+            and (has_l1_cloak_signal or l2_is_cloak)
+        )
+        if has_corp_espionage or has_strict_prose_leak_risk:
             raw_action = "BLOCK"
             risk_category = "corporate_confidential_strategy"
             confidence = round(max(0.95, l2_scores.sensitive_cloak_sim), 3)
-            reason = "检出企业绝密/未公开并购、裁员或重组战略商密，不可保形放行，按 Fail-Closed 执行入口阻断（0 字节外发）"
+            reason = (
+                "检出企业绝密/未公开并购、裁员、搬迁或非财务高密战略文本，防止部分脱敏泄露核心叙述，按 Fail-Closed 执行入口阻断（0 字节外发）"
+            )
             hits.append(
                 HitSpan(
                     start=0,
@@ -986,7 +1011,7 @@ class PolicyDecisionEngine:
                     text=text[: min(len(text), 40)],
                     category="corporate_confidential_strategy",
                     source="L1_REGEX",
-                    detail="命中企业绝密并购/裁员/重组商密硬阻断规则",
+                    detail="命中企业绝密战略/非财务高密文本防部分脱敏泄露硬阻断规则",
                     locked=True,
                 )
             )

@@ -1,16 +1,19 @@
-"""RootGuard / DP3 Cross-Session Privacy Budget Accountant (Zero-Plaintext HMAC SQLite WAL).
+"""RootGuard-Inspired Cross-Session Exposure Budget Accountant (Zero-Plaintext Quantized HMAC SQLite WAL).
 
-Grounded in DP3 (ACL 2026) & RootGuard: Dependency-Aware Privacy for Multi-turn LLM Agents (2026).
+Inspired by DP3 (ACL 2026) & RootGuard: Dependency-Aware Privacy for Multi-turn LLM Agents (2026).
 Eliminates PrismGuard V3.5's cross-session statistical averaging attack (where querying the same
-static financial figure across 30-200 sessions broke linear conformal scaling down to 0.73% error)
-by tracking distinct-session exposure counts over canonical HMAC-SHA256 value digests and
-automatically escalating repeated anchors to PAPILLON `tier_symbolic` (0 exact bytes egress)
-once `exposure_count >= cross_session_budget_limit` (default: 3).
+static or slightly perturbed financial figure across 30-200 sessions broke linear conformal scaling
+down to 0.73% error) by tracking distinct-session exposure counts over 3-significant-digit
+quantized canonical HMAC-SHA256 value digests (~0.5% relative bucket width, defeating +/-0.01
+perturbation bypasses) and automatically escalating repeated anchors to PAPILLON `tier_symbolic`
+(0 exact bytes egress) once `exposure_count >= cross_session_budget_limit` (default: 3).
 
-Security guarantee:
+Security guarantee & scope:
 - ZERO raw financial figures, units, or plaintext session IDs are EVER written to SQLite!
-- Only keyed `HMAC-SHA256(secret_key, tenant_ns:canonical_family:canonical_value)` digests and
+- Only keyed `HMAC-SHA256(secret_key, tenant_ns:canonical_family:quantized_value)` digests and
   hashed session tokens are stored.
+- Engineering note: this is a quantized HMAC exposure-budget accountant rather than formal
+  (epsilon, delta)-differential privacy accounting.
 """
 
 from __future__ import annotations
@@ -49,14 +52,16 @@ def extract_tenant_namespace(session_id: str) -> str:
 
 
 def canonicalize_financial_root(family: str, base_value: float) -> str:
-    """Normalize a financial anchor into a unit-invariant canonical string (e.g. 100亿元 == 1,000,000万元)."""
+    """Normalize a financial anchor into a unit-invariant, ~0.5%-quantized canonical bucket
+    (e.g. 100亿元 == 1,000,000万元 == 100.01亿元 == 99.99亿元 -> CNY:100) to resist +/-0.01% perturbation bypasses."""
     fam = (family or "CNY").strip().upper()
     mag = abs(float(base_value))
-    # Round to 6 significant digits so float representation noise (48.6e8 vs 48.6000000001e8) maps identically
+    # 3 significant digits (~0.5% relative bucket width) collapses micro-perturbations (100.00/100.01/99.99)
+    # into one canonical root while keeping genuinely distinct financial figures (e.g. 24 vs 25, 0.61 vs 0.64) separate.
     if mag == 0.0:
         norm_val = "0"
     else:
-        norm_val = f"{mag:.6g}"
+        norm_val = f"{mag:.3g}"
     return f"{fam}:{norm_val}"
 
 

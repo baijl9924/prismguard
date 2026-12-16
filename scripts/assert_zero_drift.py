@@ -35,7 +35,28 @@ HANDOFF_PATH = ROOT / "HANDOFF.md"
 NOTICE_PATH = ROOT / "NOTICE.md"
 EVOLUTION_PATH = ROOT / "EVOLUTION_LOG.md"
 DEFAULT_ZIP = ROOT.parent / "PrismGuard_LingzhuCup2026_Final.zip"
-DEFAULT_CLEAN_AUDIT = ROOT / ".judge_runs" / "gen12" / "clean_zip_repro_audit.json"
+
+
+def _resolve_latest_clean_zip_audit() -> Path:
+    """Resolve the highest-generation `.judge_runs/gen*/clean_zip_repro_audit.json` dynamically."""
+    runs_dir = ROOT / ".judge_runs"
+    if runs_dir.is_dir():
+        candidates: list[tuple[int, float, Path]] = []
+        for p in runs_dir.glob("gen*/clean_zip_repro_audit.json"):
+            m = re.fullmatch(r"gen(\d+)", p.parent.name)
+            gen_num = int(m.group(1)) if m else -1
+            try:
+                mtime = p.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            candidates.append((gen_num, mtime, p))
+        if candidates:
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            return candidates[-1][2]
+    return ROOT / ".judge_runs" / "gen12" / "clean_zip_repro_audit.json"
+
+
+DEFAULT_CLEAN_AUDIT = _resolve_latest_clean_zip_audit()
 
 
 def _extract_pdf_text(pdf_path: Path) -> tuple[int, str]:

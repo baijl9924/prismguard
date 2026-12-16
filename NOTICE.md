@@ -30,7 +30,7 @@
 
 | 组件 / 语料 | 用途 | 许可证 | 来源 |
 | :--- | :--- | :--- | :--- |
-| `pytest` / `pytest-asyncio` | **206 项**后端单元测试、全协议集成（含 `/v1/responses`、Anthropic Extended Thinking、MCP WAL）、V4.0 隐私代数与红队安全回归测试 | MIT / Apache-2.0 | pytest-dev |
+| `pytest` / `pytest-asyncio` | **210 项**后端单元测试、全协议集成（含 `/v1/responses`、Anthropic Extended Thinking、MCP WAL）、V4.0 隐私代数与红队安全回归测试 | MIT / Apache-2.0 | pytest-dev |
 | **`Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom`** | **前端 5 套件 32 项自动化单元与防漂移真实 JSON 契约测试** | **MIT** | **Vitest & Testing Library Contributors** |
 | **`Playwright`** | **V4.0 24/24 真实浏览器全链路自动化 E2E 回归验证与 1440×900 视觉审计** | **Apache-2.0** | **Microsoft (`microsoft/playwright-python`)** |
 | **`psutil`** | **评测脚本 CPU/内存 RSS 采集与硬件环境元数据记录** | **BSD-3-Clause** | **Giampaolo Rodola (`giampaolo/psutil`)** |
@@ -44,23 +44,23 @@
 
 PrismGuard V4.0 将多项近期顶会/前沿隐私与安全路由思想转化为纯 CPU `<100ms` 工程实现（全部代码原创实现，未拷贝任何论文源码）：
 
-1. **Prϵϵmpt (NDSS 2026 / arXiv:2504.05147)** — 启发 `backend/app/cloak/fpe.py` 的格式保持加密设计：以纯 Python/HMAC-SHA256 6 轮 FF1 风格 Feistel 网络实现结构化标识符（手机号、银行卡、身份证、企业工单号）的会话级双射加密与无损流式还原（P95 `<0.05 ms`）。
-2. **DP3 (ACL 2026) & RootGuard: Dependency-Aware Privacy for Multi-turn LLM Agents (2026)** — 启发 `backend/app/cloak/privacy_budget.py` 的跨会话隐私预算账本：通过 SQLite WAL 零明文 HMAC 暴露计数器阻止跨会话重复探测攻破线性缩放，满阈值自动升档至 PAPILLON 符号模式（0 精确数值字节出境）。
+1. **Prϵϵmpt (NDSS 2026 / arXiv:2504.05147)** — 启发 `backend/app/cloak/fpe.py` 的格式保持加密设计：以纯 Python/HMAC-SHA256 6 轮类 FF1（FF1-Inspired）Feistel 网络（轻量纯 CPU 变体，非 NIST 标准 10 轮 AES-FF1）实现结构化标识符（手机号、银行卡、身份证、企业工单号）的会话级双射加密与无损流式还原（P95 `<0.06 ms`）。
+2. **DP3 (ACL 2026) & RootGuard: Dependency-Aware Privacy for Multi-turn LLM Agents (2026)** — 启发 `backend/app/cloak/privacy_budget.py` 的跨会话暴露预算账本：通过 SQLite WAL 零明文 3 位有效数字量化分桶 HMAC 暴露计数器（抗 ±0.01% 微扰绕过；注：属工程量化暴露账本，非正式 $(\varepsilon,\delta)$-DP 会计）阻止跨会话重复探测攻破线性缩放，满阈值自动升档至 PAPILLON 符号模式（0 精确数值字节出境）。
 3. **PAPILLON (NAACL 2025)** — 启发 `backend/app/cloak/scaler.py` 的粗量级符号委派机制（`tier_symbolic`）：本地预计算派生差额/比率、仅外发体量档位与符号槽位 `[[FIN_*]]`，实现 0 精确金额字节出境与零误差本地回填。
 4. **Conformal LLM Routing (ACL 2025) & SCoRE (2026)** — 启发 `backend/app/engine/conformal_calibrator.py` 的分布无关 Split Conformal Prediction 风险控制：以精确有限样本分位点 $\hat{q}_\alpha = \text{Quantile}_{(1-\alpha)(1+1/n)}$ 构造多分类预测集 $C_\alpha(x)$，弃权时选择性路由至单调骨架仲裁。
 5. **All-but-the-Top / Embedding Isotropy Centering (Mu & Viswanath)** — 启发 `backend/app/engine/l2_semantic.py` 的去中心白化原型边距（`whitened_margin_block` / `whitened_margin_cloak`），有效消除小尺寸句向量模型的余弦各向异性误报。
 
 > **合规与数据安全核查声明**：
 > 1. 本项目以 **MIT License** 开源（见根目录 `LICENSE`），**未拷贝**任何无明确许可证仓库的源代码；
-> 2. 仓库内全部仿真企业测试数据（`benchmarks/dataset_*.jsonl`）及 V4.0 零调参 OOD 集（`benchmarks/dataset_ood_v40_zero_tuning.jsonl`）均为脱敏合成样本，不含任何真实企业商业机密或真实个人隐私；
+> 2. 仓库内全部仿真企业测试数据（`benchmarks/dataset_*.jsonl`）及 V4.0 企业零魔法词回归集（`benchmarks/dataset_ood_v40_zero_tuning.jsonl`）均为脱敏合成样本，不含任何真实企业商业机密或真实个人隐私；
 > 3. 所有本地密钥（`.env`、`*.key`）、运行时数据库（`backend/data/*.db*`）、公网拉取缓存与内部自动化脚手架均严格排除在交付 ZIP 之外，并经 `scripts/package_submission_zip.py` 强制校验 0 密钥、0 个人路径、0 非私网 IP 与 0 死链。
 
 ---
 
 ## 三、AI 工具辅助范围披露与真实性承诺（对齐大赛说明第 06 节）
 
-1. **AI 工具辅助范围**：本项目在个人主导系统架构设计、隐私代数建模（Prϵϵmpt FPE / RootGuard / Split Conformal / 两阶段误差界）、安全不变量定义与零调参 OOD 评测方法设计的前提下，合理使用 AI 编程助手辅助模块化重构、红队测试扩写、前端交互实现与文档排版。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的每一项延迟、准确率、真实 Presidio 指标、80 条零调参 OOD、71 项红队回归与 1,897 条公网指标，均由本地自动化测试（后端 `pytest` 206/206 + 前端 Vitest 32/32 + Playwright E2E 24/24）与评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）真实运行生成并可一键复现，**绝不将未经核实的 AI 生成内容当作实测结果**。
+1. **AI 工具辅助范围**：本项目在个人主导系统架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE / RootGuard 量化暴露账本 / Split Conformal / 两阶段误差界）、安全不变量定义与零调参盲测方法设计的前提下，合理使用 AI 编程助手辅助模块化重构、红队测试扩写、前端交互实现与文档排版。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的每一项延迟、准确率、真实 Presidio 指标、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均由本地自动化测试（后端 `pytest` 210/210 + 前端 Vitest 32/32 + Playwright E2E 24/24）与评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）真实运行生成并可一键复现，**绝不将未经核实的 AI 生成内容当作实测结果**。
 3. **过程留痕可核查**：完整测试套件（`backend/tests/`、`frontend/src/__tests__/`）、逐样本配对预测（`benchmarks/paired_predictions_125.jsonl`、`benchmarks/paired_predictions_ood80.jsonl`、`benchmarks/paired_predictions_real_web_126.jsonl`、`benchmarks/thirdparty_predictions_r3_r4_r5.jsonl`）、500 次精度日志（`benchmarks/numeric_precision_500_trials.jsonl`）、Round 4/5 冻结盲测清单（`benchmarks/round4_blind_split_manifest.json`、`benchmarks/round5_blind_split_manifest.json`）、唯一版本化清单（`benchmarks/release_manifest.json`）、自动化零漂移门禁（`scripts/assert_zero_drift.py`）与清洁同包复跑验证脚本（`scripts/verify_clean_zip_repro.py`）及完整跨代迭代记录（`EVOLUTION_LOG.md`）均随包保留以备复核。
 4. **评测基线透明度**：`Higress OSS Local-Rule Paradigm` 明确标注为本地 Regex/AC 规则范式模拟而非真实 Envoy Wasm 部署；`verify_clean_zip_repro.py` 为本机完全隔离临时目录解包复跑（产物写于包外以保证单一冻结候选 ZIP 同 SHA256 核验），尚未包含外部第三方独立机器复测。
 
@@ -69,6 +69,6 @@ PrismGuard V4.0 将多项近期顶会/前沿隐私与安全路由思想转化为
 ## 四、参赛者核心原创工程贡献
 
 1. **白化语义、Split Conformal 风险控制与全链路防偷渡检测引擎（`backend/app/engine/`）**：构建 `normalizer.py`（7 类 NFKC/同形字/Markdown 反引号规整）、`smuggling_guard/`（规范化前置 + 5 层递归解包 + ROT13/Hex `\xNN`/空距数组 B64 + Pillow 验伪 + PNG `tEXt`/JPEG EXIF 隐写）、`public_entities.py`（SQLite WAL 线程安全运行时可增删公开实体 Trie）、`l1_scanner.py` & `oss_detectors.py`（段落级豁免防投毒、多行 YAML/JSON 配方聚合、单维教科书 vs 多维配方区分、开发者 SQL/UUID/localhost 零误杀、语境感知 Presidio 门控）、`l2_semantic.py` & `conformal_calibrator.py`（All-but-the-Top 白化原型边距 + 有限样本 Split Conformal 风险控制）及 `decision.py`（跨轮分片 ASCII/Base64 拼接 + 单调骨架仲裁）。
-2. **V4.0 研究级隐私代数、多 Worker 加密密库与结构感知流式逆还原（`backend/app/cloak/`）**：实现 `fpe.py`（Prϵϵmpt 6 轮 HMAC-SHA256 FF1 Feistel）、`privacy_budget.py`（RootGuard 零明文 HMAC 跨会话预算自动升档 PAPILLON）、`vault/`（AES-256-GCM v2 AAD 密钥环 + `BEGIN IMMEDIATE` 并发原子创建 + 严格 `total_restoration_error_bound(k) = 0.005/k + 0.005`）、`scaler.py`（双端区间/多币种/简写单位/负值 PAPILLON）、`sse_restorer/`（Markdown 表格/LaTeX 公式/JSON 数值/1 字符流安全/O(log K) `<2ms`）及 `file_gateway/`（行式 P&L Excel/公式白名单/Word `<w:delText>`/PDF `/Annots` 与混合图文拦截）。
+2. **V4.0 研究级隐私代数、多 Worker 加密密库与结构感知流式逆还原（`backend/app/cloak/`）**：实现 `fpe.py`（类 FF1 Prϵϵmpt 6 轮 HMAC-SHA256 Feistel）、`privacy_budget.py`（RootGuard 零明文 3 位有效数字量化分桶 HMAC SQLite WAL 跨会话预算自动升档 PAPILLON）、`vault/`（AES-256-GCM v2 AAD 密钥环 + `BEGIN IMMEDIATE` 并发原子创建 + 严格 `total_restoration_error_bound(k) = 0.005/k + 0.005`）、`scaler.py`（双端区间/多币种含 `CNY/W` & `RMB/W`/简写单位/负值 PAPILLON）、`sse_restorer/`（Markdown 表格/LaTeX 公式/JSON 数值/1 字符流安全/O(log K) `<2ms`）及 `file_gateway/`（行式 P&L Excel/公式白名单/Word `<w:delText>`/PDF `/Annots` 与混合图文拦截）。
 3. **全协议单调网关与多 Worker 生产运维基建（`backend/app/routes/`, `proxy/`, `mcp_server.py`）**：新增 OpenAI `/v1/responses`（Codex CLI / Agents SDK）、Anthropic `thinking`/`redacted_thinking` 精准流式块管理、MCP SQLite WAL 多 Worker 会话与零 `restore_token` 泄露、租户隔离 `/api/v1/restore`、`/api/console/stream` 鉴权与多轮 `history`、HTTP 413 限体、`/readyz` 数据库探活及 7 项 V4.0 可观测治理 API。
-4. **科学零调参评测体系与商用级零 ECharts 工作台（`benchmarks/`, `frontend/src/`）**：首创 80 条零魔法词零调参 OOD 套件、RootGuard 200 会话攻防实验、Mondrian 全链路 Split Conformal α 曲线、Prϵϵmpt FPE 审计、全窗穷举 Oracle vs 预筛对比、严格两阶段量化总误差界证明（500 试次 JSONL 日志）、4 线程长文并发压测及 1,897 条真实公网（含评测前冻结 SHA256 的全新未触碰 Round 5 盲测 n=427）+ 分层公网/OOD 纯 LLM 同集实测；前端实现真多轮透视台、红队攻防靶场、SHA-256 哈希链一键验签、Shadow 看板与零布局抖动 SVG 图表（Vitest 32/32 + Playwright 24/24）。
+4. **科学盲测评测体系与商用级零 ECharts 工作台（`benchmarks/`, `frontend/src/`）**：构建 120 条独立光伏零调参盲测、80 条企业零魔法词多场景回归集、RootGuard 200 会话攻防实验、Mondrian 全链路 Split Conformal α 曲线、类 FF1 Prϵϵmpt FPE 审计、全窗穷举 Oracle vs 预筛对比、严格两阶段量化总误差界证明（500 试次 JSONL 日志）、4 线程长文并发压测及 1,897 条真实公网（含评测前冻结 SHA256 的全新未触碰 Round 5 盲测 n=427）+ 分层公网/OOD 纯 LLM 同集实测；前端实现真多轮透视台、红队攻防靶场、SHA-256 哈希链一键验签、Shadow 看板与零布局抖动 SVG 图表（Vitest 32/32 + Playwright 24/24）。

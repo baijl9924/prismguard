@@ -1757,3 +1757,52 @@ def test_v41_adversarial_fpe_unlinkability_vault_aad_tamper_and_keyring_rotation
     # Unmigrated k1-only row is strictly rejected once k1 is retired!
     with pytest.raises(ValueError, match="Unknown vault encryption key id: 'k1'"):
         vm_p3.get("rot_sess_unmigrated")
+
+
+def test_v41_rootguard_quantized_perturbation_resistance_and_cny_per_w_roundtrip(tmp_path, cloak_deps):
+    """Verify RootGuard 3-sig-dig relative quantization resists +/-0.01% micro-perturbation bypasses across
+    independent sessions (even when ALL numbers are perturbed simultaneously), while keeping genuinely distinct
+    financial figures separate, AND verify CNY/W + RMB/W conformal scaling & streaming restoration."""
+    _, l1, _, scaler = cloak_deps
+    db_file = tmp_path / "rootguard_quant_vaults.db"
+    vm = VaultManager(shared_db_path=db_file, budget_limit=3)
+    pol = RuntimePolicy(mode="smart_cloak", cross_session_budget_limit=3)
+
+    # Perturb BOTH revenue (~100亿) and cost (~75亿) by +/-0.01% across 4 distinct sessions:
+    perturbed_pairs = [
+        ("100.00亿元", "75.00亿元"),
+        ("100.01亿元", "75.01亿元"),
+        ("99.99亿元", "74.99亿元"),
+        ("100.02亿元", "75.02亿元"),
+    ]
+    for idx, (rev, cost) in enumerate(perturbed_pairs):
+        p = f"未公开财务预测：慕尼黑星耀能源本季预计营收{rev}，营业成本{cost}，请算毛利。"
+        v = vm.get_or_create(f"tenantQ:pert_sess_{idx}")
+        cr = scaler.cloak_text(p, l1.scan(p), v, numeric_profile="wide_anonymous", policy=pol)
+        if idx < 2:
+            assert cr.privacy_budget_escalated is False
+            assert cr.effective_profile == "wide_anonymous"
+        else:
+            assert cr.privacy_budget_escalated is True, f"Perturbed session {idx} ({rev}/{cost}) bypassed RootGuard!"
+            assert cr.effective_profile == "tier_symbolic"
+            assert cr.scale_factor is None
+
+    # Genuinely distinct figures (24亿 vs 25亿) stay in separate buckets (no false escalation)
+    v_d1 = vm.get_or_create("tenantQ:dist_1")
+    v_d2 = vm.get_or_create("tenantQ:dist_2")
+    p_d1 = "未公开财务预测：营收24.00亿元。"
+    p_d2 = "未公开财务预测：营收25.00亿元。"
+    c_d1 = scaler.cloak_text(p_d1, l1.scan(p_d1), v_d1, numeric_profile="wide_anonymous", policy=pol)
+    c_d2 = scaler.cloak_text(p_d2, l1.scan(p_d2), v_d2, numeric_profile="wide_anonymous", policy=pol)
+    assert c_d1.privacy_budget_escalated is False and c_d2.privacy_budget_escalated is False
+
+    # CNY/W + RMB/W conformal cloak + streaming roundtrip restoration
+    v_unit = vm.get_or_create("tenantQ:cny_per_w")
+    txt_u = "Internal cell line cost breakdown: 0.14 CNY/W total, silver paste 0.045 RMB/W."
+    cr_u = scaler.cloak_text(txt_u, l1.scan(txt_u), v_unit, numeric_profile="wide_anonymous", policy=pol)
+    assert cr_u.scale_factor is not None
+    assert "0.14" not in cr_u.cloaked_text and "0.045" not in cr_u.cloaked_text
+    restorer = StreamRestorer(v_unit)
+    restored_u, _ = _run_chunks(restorer, cr_u.cloaked_text, step=3)
+    assert "0.14 CNY/W" in restored_u and "0.045 RMB/W" in restored_u
+

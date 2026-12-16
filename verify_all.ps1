@@ -2,7 +2,7 @@
 # Runs:
 #   [1/4] Backend Pytest Suite (backend/tests)
 #   [2/4] Frontend Vitest Suite (frontend/ npm test)
-#   [3/4] Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check (RootGuard / FPE / Conformal)
+#   [3/4] Enterprise Zero-Magic-Word Regression (80) + V4.0 Algorithmic Audit Smoke Check (RootGuard / FPE / Conformal)
 #   [4/4] Independent PV Blind (n=120) SHA-256 + Real Cloud LLM Proof Zero-Leak Audit
 
 $ErrorActionPreference = "Continue"
@@ -105,7 +105,7 @@ if (-not $NpmCmd) {
 # [3/4] OOD 80 + V4.0 Algorithmic Audit Smoke Check
 # ----------------------------------------------------------------------------
 Write-Host ""
-Write-Host "[3/4] Running Zero-Tuning OOD 80 + V4.0 Algorithmic Audit Smoke Check ..." -ForegroundColor Yellow
+Write-Host "[3/4] Running Enterprise Zero-Magic-Word Regression (80) + V4.0 Algorithmic Audit Smoke Check ..." -ForegroundColor Yellow
 $Sw3 = [System.Diagnostics.Stopwatch]::StartNew()
 
 $AuditScript = @'

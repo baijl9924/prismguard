@@ -200,6 +200,8 @@ _MD_FIN_HDR_UNITS: tuple[tuple[str, str], ...] = (
     ("万元", "万元"),
     ("元/w", "元/W"),
     ("元/瓦", "元/W"),
+    ("cny/w", "CNY/W"),
+    ("rmb/w", "RMB/W"),
     ("分/w", "分/W"),
     ("单瓦", "元/W"),
     ("usd/w", "USD/W"),
@@ -337,6 +339,8 @@ def infer_json_family_unit(key_hint: str) -> tuple[str | None, str | None, float
         return "USD", "万美元", 1e4
     if "usd/w" in kl or "usd_per_w" in kl:
         return "USD_PER_W", "USD/W", 1.0
+    if "cny/w" in kl or "rmb/w" in kl:
+        return "CNY_PER_W", "CNY/W" if "cny/w" in kl else "RMB/W", 1.0
     if "元/w" in kl or "元/瓦" in kl or "单瓦" in kl or "per_w" in kl or "price" in kl or "报价" in kl or "底价" in kl:
         return "CNY_PER_W", "元/W", 1.0
     if "亿元" in kl or re.search(r"(?:^|_)yi(?:$|_)", kl) or kl.endswith("yi"):

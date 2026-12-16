@@ -29,7 +29,27 @@ LIVE_PROOF_PATH = ROOT / "benchmarks" / "live_llm_conformal_proof.json"
 PLAYWRIGHT_PATH = ROOT / "benchmarks" / "playwright_e2e_latest.json"
 ROUND4_MANIFEST_PATH = ROOT / "benchmarks" / "round4_blind_split_manifest.json"
 ROUND5_MANIFEST_PATH = ROOT / "benchmarks" / "round5_blind_split_manifest.json"
-DEFAULT_CLEAN_ZIP_AUDIT_PATH = ROOT / ".judge_runs" / "gen12" / "clean_zip_repro_audit.json"
+
+
+def _resolve_latest_clean_zip_audit() -> Path:
+    runs_dir = ROOT / ".judge_runs"
+    if runs_dir.is_dir():
+        candidates: list[tuple[int, float, Path]] = []
+        for p in runs_dir.glob("gen*/clean_zip_repro_audit.json"):
+            m = re.fullmatch(r"gen(\d+)", p.parent.name)
+            gen_num = int(m.group(1)) if m else -1
+            try:
+                mtime = p.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            candidates.append((gen_num, mtime, p))
+        if candidates:
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            return candidates[-1][2]
+    return ROOT / ".judge_runs" / "gen12" / "clean_zip_repro_audit.json"
+
+
+DEFAULT_CLEAN_ZIP_AUDIT_PATH = _resolve_latest_clean_zip_audit()
 DEMO_MP4_PATH = ROOT / "demo" / "PrismGuard_V40_Demo.mp4"
 DEMO_TRANSCRIPT_PATH = ROOT / "demo" / "PrismGuard_V40_Demo_Transcript.json"
 README_PATH = ROOT / "README.md"
@@ -245,7 +265,11 @@ def generate_manifest(
     return manifest
 
 
-def sync_docs_from_manifest(manifest: dict[str, Any]) -> None:
+def sync_docs_from_manifest(
+    manifest: dict[str, Any],
+    *,
+    clean_zip_audit_path: Path | None = None,
+) -> None:
     """Sync exact test counts & verified metrics from `benchmarks/release_manifest.json`
     into README.md, HANDOFF.md, NOTICE.md, and demo/PrismGuard_V40_Demo_Transcript.json."""
     pt_s = manifest["pytest_summary"]
@@ -263,8 +287,8 @@ def sync_docs_from_manifest(manifest: dict[str, Any]) -> None:
         md = re.sub(r"全量后端\s+pytest（\d+/\d+\s*全绿", f"全量后端 pytest（{pt_s} 全绿", md)
         md = re.sub(r"Vitest\s+\d+/\d+\s*契约测试", f"Vitest {vt_s} 契约测试", md)
         md = re.sub(
-            r"零调参\s+OOD/竞品/[\d,]+\s*公网（含全新未触碰\s+Round\s+\d+\s+盲测\s+n=\d+）评测体系",
-            f"零调参 OOD/竞品/{tp_tot:,} 公网（含全新未触碰 Round 5 盲测 n={r5_tot}）评测体系",
+            r"(?:零调参\s+OOD|企业零魔法词回归集)/竞品/[\d,]+\s*公网（含全新未触碰\s+Round\s+\d+\s+盲测\s+n=\d+）评测体系",
+            f"企业零魔法词回归集/竞品/{tp_tot:,} 公网（含全新未触碰 Round 5 盲测 n={r5_tot}）评测体系",
             md,
         )
         README_PATH.write_text(md, encoding="utf-8")
@@ -363,11 +387,16 @@ def sync_docs_from_manifest(manifest: dict[str, Any]) -> None:
             "benchmarks/round5_blind_split_manifest.json",
         ]
         vm["release_manifest_source"] = "benchmarks/release_manifest.json"
+        latest_cz = clean_zip_audit_path.resolve() if clean_zip_audit_path is not None else _resolve_latest_clean_zip_audit()
+        try:
+            cz_rel = latest_cz.relative_to(ROOT).as_posix()
+        except ValueError:
+            cz_rel = ".judge_runs/gen15/clean_zip_repro_audit.json"
         vm["automated_verification"] = {
             "backend_pytest": f"{pt_s} passed (0 failures)",
             "frontend_vitest": f"{vt_s} passed (5 suites, zero ECharts)",
             "playwright_e2e": f"{pw_s} passed (0 console/page errors, canvas_count=0)",
-            "clean_zip_repro_audit_ref": ".judge_runs/gen12/clean_zip_repro_audit.json",
+            "clean_zip_repro_audit_ref": cz_rel,
             "clean_zip_repro_policy": (
                 "Verified externally post-pack against the exact sealed candidate ZIP "
                 "(non-circular SHA-256 verification; see clean_zip_repro_audit_ref & benchmarks/release_manifest.json)"
@@ -473,8 +502,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pytest-log", type=Path, default=None)
     parser.add_argument("--pytest-passed", type=int, default=None)
-    parser.add_argument("--vitest-passed", type=int, default=31)
-    parser.add_argument("--vitest-total", type=int, default=31)
+    parser.add_argument("--vitest-passed", type=int, default=32)
+    parser.add_argument("--vitest-total", type=int, default=32)
     parser.add_argument("--zip", type=Path, default=None)
     parser.add_argument("--clean-zip-audit", type=Path, default=DEFAULT_CLEAN_ZIP_AUDIT_PATH)
     parser.add_argument("--sync-docs", action="store_true")
@@ -489,7 +518,7 @@ def main() -> None:
         clean_zip_audit_path=args.clean_zip_audit,
     )
     if args.sync_docs:
-        sync_docs_from_manifest(manifest)
+        sync_docs_from_manifest(manifest, clean_zip_audit_path=args.clean_zip_audit)
 
 
 if __name__ == "__main__":

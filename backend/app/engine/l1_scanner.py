@@ -28,7 +28,7 @@ _PROC_UNIT_PRE_RE = re.compile(
     r"\d\s*(?:℃|°|Ω|Å|mg/片|cm[⁻-]|[mM][jJ]/|[nmuμNMU][mM]|[sS][cC][cC][mM]|[kKmM]?[pP][aA]|[mM]?[tT]orr|[mM]bar|[rR][pP][mM]|[pP][hH]|[gG]/[lL]|[oO]hm|[dD]eg|[aA]ngstrom|[pP][sS](?![A-Za-z])|C(?![A-Za-z]))"
 )
 _FAST_PHONE_PRE_RE = re.compile(r"\d{3}(?:\d{4}|[ \-]\d{4})")
-_FINANCE_NUM_PRE_RE = re.compile(r"\d\s*(?:[亿万千元块美欧人]|/[wW瓦]|[uU][sS][dD]/)")
+_FINANCE_NUM_PRE_RE = re.compile(r"\d\s*(?:[亿万千元块美欧人]|/[wW瓦]|[uU][sS][dD]/|[cC][nN][yY]/|[rR][mM][bB]/|[eE][uU][rR]/)")
 
 # Split CJK (no re.IGNORECASE -> 70x faster C-level prefix table!) and lowercase-ASCII EN (no re.IGNORECASE, run on para_low!)
 _PROCESS_CONTEXT_CN_RE = re.compile(
@@ -144,7 +144,7 @@ FINANCE_NUM_RE = re.compile(
     r"(?:(?<![0-9万亿千百元块美欧瓦])(?P<sign>-))?"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?P<sep>\s*)"
-    r"(?P<unit>亿元人民币|亿元|个亿|万元人民币|万元|万块|千元|亿美元|百万美元|万美元|美分/[Ww]|美分/瓦|[Uu][Ss][Dd]/[Ww]|元/[Ww]|元/瓦|块/[Ww]|块/瓦|美元|欧元|人民币|元)"
+    r"(?P<unit>亿元人民币|亿元|个亿|万元人民币|万元|万块|千元|亿美元|百万美元|万美元|美分/[Ww]|美分/瓦|[Uu][Ss][Dd]/[Ww]|[Cc][Nn][Yy]/[Ww]|[Rr][Mm][Bb]/[Ww]|[Ee][Uu][Rr]/[Ww]|元/[Ww]|元/瓦|块/[Ww]|块/瓦|美元|欧元|人民币|元)"
     r"(?![A-Za-z%‰])"
 )
 _FINANCE_NUM_FAST_CHARS = ("元", "亿", "万", "块", "美", "欧", "币")
@@ -213,6 +213,7 @@ for _fkw in (
     "unreleased", "unannounced", "confidential", "internal", "proprietary",
     "gross margin", "net profit", "operating profit", "ebitda", "revenue",
     "distributor rebate", "rebate", "floor price", "unit cost", "cogs",
+    "conversion cost", "cost breakdown", "non-silicon", "silver paste",
     "asp", "board deck", "forecast", "guidance", "volume discount", "kickback",
 ):
     _INTERNAL_FIN_EN_AUTO.add_word(_fkw, len(_fkw))
@@ -939,7 +940,10 @@ class L1Scanner:
             # English currency & unit-cost amounts (`$486M`, `$185M`, `$0.115/W`, `€50M`, `USD 120M`)
             if (
                 any(ch in scan_text for ch in ("$", "€", "£", "¥"))
-                or (doc_has_ascii and ("usd" in scan_low_all or "eur" in scan_low_all or "gbp" in scan_low_all))
+                or (
+                    doc_has_ascii
+                    and ("usd" in scan_low_all or "eur" in scan_low_all or "gbp" in scan_low_all or "cny" in scan_low_all or "rmb" in scan_low_all)
+                )
             ):
                 for m in EN_FINANCE_NUM_RE.finditer(scan_text):
                     os_, oe_ = _map_span(m.start(), m.end(), idx_map, orig_len)
