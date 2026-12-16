@@ -427,6 +427,10 @@ class PolicyDecisionEngine:
         self._inspect_cache: OrderedDict[tuple[Any, ...], tuple[InspectResult, L1ScanOutput]] = OrderedDict()
         self._cache_lock = threading.Lock()
 
+    def clear_cache(self) -> None:
+        with self._cache_lock:
+            self._inspect_cache.clear()
+
     def reload_all(self) -> dict[str, float]:
         l1_ms = self.l1.reload()
         l2_ms = self.l2.reload()

@@ -48,7 +48,7 @@ from app.engine.conformal_calibrator import (
 )
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.normalizer import normalize_canonical, normalize_canonical_if_changed
-from app.engine.rule_packs import get_active_rule_pack
+from app.engine.rule_packs import DomainRulePack, get_active_rule_pack
 from app.schemas import DecisionAction, L2Scores
 
 
@@ -101,6 +101,18 @@ _LEXICAL_CUE_AUTO = ahocorasick.Automaton()
 for _cue_idx, _cue_word in enumerate(LEXICAL_RISK_CUES):
     _LEXICAL_CUE_AUTO.add_word(_cue_word.lower(), _cue_idx)
 _LEXICAL_CUE_AUTO.make_automaton()
+
+
+def apply_rule_pack(pack: DomainRulePack) -> None:
+    """Atomically rebuild L2 long-document lexical risk cue automaton on YAML rule pack hot-reload."""
+    global LEXICAL_RISK_CUES, _LEXICAL_CUE_AUTO
+    LEXICAL_RISK_CUES = pack.lexical_risk_cues
+    new_auto = ahocorasick.Automaton()
+    for idx, word in enumerate(LEXICAL_RISK_CUES):
+        new_auto.add_word(word.lower(), idx)
+    if LEXICAL_RISK_CUES:
+        new_auto.make_automaton()
+    _LEXICAL_CUE_AUTO = new_auto
 
 
 _BG_STRIP_RE = re.compile(r"[\s，。、；：！？（）()\[\]「」『』\"'.,!?;:\-—_/\\*`~]+")

@@ -21,10 +21,14 @@ import {
   PolicyConfig,
   PolicyMode,
   RestoreTrace,
+  RulePackOverlayItem,
 } from '../types'
 
 interface CompiledRulePack {
   pack_ids: string[]
+  default_pack_file?: string
+  default_yaml_source?: string
+  sample_overlay_yaml?: string
   process_context_cn_regex_terms: string[]
   process_context_en_terms: [string, boolean][]
   public_optical_wavelength_vals: string[]
@@ -75,7 +79,9 @@ const INTERNAL_CUE_RE =
 const ZW_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 
 let cachedBootPromise: Promise<void> | null = null
+let baseRulePack: CompiledRulePack | null = null
 let rulePack: CompiledRulePack | null = null
+let runtimeRuleOverlays: Array<RulePackOverlayItem & { parsed: Record<string, unknown> }> = []
 let kbEntries: KBEntry[] = []
 let defaultKbEntries: KBEntry[] = []
 let publicEntities: string[] = []
@@ -142,7 +148,8 @@ async function ensureBooted(): Promise<void> {
       fetchJsonSafe<Record<string, unknown>>('static-data/benchmark_pv_blind.json'),
       fetchJsonSafe<Record<string, unknown>>('static-data/benchmark_live_proof.json'),
     ])
-    rulePack = rp
+    baseRulePack = rp
+    rulePack = rp ? JSON.parse(JSON.stringify(rp)) : null
     defaultKbEntries = kb?.entries ?? []
     kbEntries = defaultKbEntries.map((x) => ({ ...x }))
     publicEntities = pub?.entities ?? ['晶科能源', '隆基绿能', '宁德时代', '比亚迪']
@@ -1147,6 +1154,70 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
     return jsonResponse({ added_count: 1, parsed_count: 1, reload: { l1_reload_ms: 0.5, l2_reload_ms: 1.5, total_reload_ms: 2.0 } })
   }
 
+  // 3B. Declarative YAML Rule Packs (Inspect, Upload/Apply Overlay, Delete, Reset)
+  if (path === '/api/rule-packs' && method === 'GET') {
+    return jsonResponse(buildPagesRulePackSnapshot())
+  }
+  if ((path === '/api/rule-packs/overlay' || path === '/api/rule-packs/upload') && method === 'POST') {
+    let rawYaml = ''
+    let fname = 'custom_overlay.yaml'
+    if (path.endsWith('/upload') && init.body instanceof FormData) {
+      const f = init.body.get('file')
+      if (f instanceof File) {
+        fname = f.name
+        rawYaml = await f.text()
+      }
+    } else {
+      rawYaml = String(bodyJson.yaml_text || '')
+      fname = String(bodyJson.filename || 'custom_overlay.yaml')
+    }
+    try {
+      const t0 = performance.now()
+      const parsed = parseBrowserRulePackText(rawYaml, fname)
+      const pid = String(parsed.pack_id)
+      const mode = parsed.mode === 'replace' ? 'replace' : 'extend'
+      const item: RulePackOverlayItem & { parsed: Record<string, unknown> } = {
+        pack_id: pid,
+        filename: fname,
+        mode,
+        description: String(parsed.description || ''),
+        yaml_text: rawYaml.trim(),
+        added_at: new Date().toISOString(),
+        parsed,
+      }
+      runtimeRuleOverlays = runtimeRuleOverlays.filter((o) => o.pack_id !== pid)
+      runtimeRuleOverlays.push(item)
+      rebuildPagesMergedRulePack()
+      const reloadMs = Math.max(0.2, Number((performance.now() - t0).toFixed(2)))
+      return jsonResponse({
+        status: 'ok',
+        reload_ms: reloadMs,
+        overlay: {
+          pack_id: item.pack_id,
+          filename: item.filename,
+          mode: item.mode,
+          description: item.description,
+          yaml_text: item.yaml_text,
+          added_at: item.added_at,
+        },
+        snapshot: buildPagesRulePackSnapshot(),
+      })
+    } catch (err) {
+      return jsonResponse({ detail: err instanceof Error ? err.message : 'YAML 解析失败' }, 400)
+    }
+  }
+  if (path.startsWith('/api/rule-packs/overlays/') && method === 'DELETE') {
+    const pid = decodeURIComponent(path.replace('/api/rule-packs/overlays/', ''))
+    runtimeRuleOverlays = runtimeRuleOverlays.filter((o) => o.pack_id !== pid)
+    rebuildPagesMergedRulePack()
+    return jsonResponse({ status: 'ok', removed: pid, reload_ms: 0.3, snapshot: buildPagesRulePackSnapshot() })
+  }
+  if (path === '/api/rule-packs/overlays' && method === 'DELETE') {
+    runtimeRuleOverlays = []
+    rebuildPagesMergedRulePack()
+    return jsonResponse({ status: 'ok', reload_ms: 0.3, snapshot: buildPagesRulePackSnapshot() })
+  }
+
   // 4. Public Entities, Privacy Budget, Conformal Calibration
   if (path === '/api/public-entities' && method === 'GET') {
     const all = [...publicEntities, ...customPublicEntities]
@@ -1551,4 +1622,159 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
   }
 
   return jsonResponse({ detail: `Pages demo endpoint not found: ${path}` }, 404)
+}
+
+function unquoteYamlScalar(s: string): string {
+  const trimmed = s.trim()
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1)
+  }
+  return trimmed
+}
+
+function parseBrowserRulePackText(rawText: string, filename: string): Record<string, unknown> {
+  const text = (rawText || '').trim()
+  if (!text) throw new Error('YAML 规则包内容不能为空')
+  if (filename.toLowerCase().endsWith('.json') || text.startsWith('{')) {
+    const obj = JSON.parse(text) as Record<string, unknown>
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      throw new Error('JSON 规则包必须为对象结构')
+    }
+    const pid = String(obj.pack_id || filename.replace(/\.(yaml|yml|json)$/i, '') || 'custom_overlay').trim()
+    if (!pid || pid === 'pv_semiconductor') throw new Error('pack_id 不可为空或与内置 pv_semiconductor 冲突')
+    return { ...obj, pack_id: pid, mode: String(obj.mode || 'extend').toLowerCase() === 'replace' ? 'replace' : 'extend' }
+  }
+
+  const out: Record<string, unknown> = {}
+  let topKey: string | null = null
+  let subKey: string | null = null
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const lineNoComment = rawLine.replace(/(^|\s)#.*$/, '')
+    if (!lineNoComment.trim()) continue
+    const indent = lineNoComment.length - lineNoComment.trimStart().length
+    const trimmed = lineNoComment.trim()
+
+    if (indent === 0) {
+      subKey = null
+      const kv = trimmed.match(/^([A-Za-z0-9_]+)\s*:\s*(.*)$/)
+      if (!kv) continue
+      const k = kv[1]
+      const v = kv[2].trim()
+      topKey = k
+      if (!v) {
+        out[k] = k === 'doc_cn_tags' ? {} : []
+      } else {
+        out[k] = unquoteYamlScalar(v)
+      }
+      continue
+    }
+
+    if (topKey === 'doc_cn_tags') {
+      const subKv = trimmed.match(/^([A-Za-z0-9_]+)\s*:\s*$/)
+      if (subKv && !trimmed.startsWith('-')) {
+        subKey = subKv[1]
+        const tagsObj = (out.doc_cn_tags as Record<string, string[]>) || {}
+        tagsObj[subKey] = tagsObj[subKey] || []
+        out.doc_cn_tags = tagsObj
+        continue
+      }
+      if (trimmed.startsWith('-') && subKey) {
+        const val = unquoteYamlScalar(trimmed.slice(1))
+        if (val) {
+          const tagsObj = (out.doc_cn_tags as Record<string, string[]>) || {}
+          tagsObj[subKey] = tagsObj[subKey] || []
+          tagsObj[subKey].push(val)
+        }
+      }
+      continue
+    }
+
+    if (topKey && trimmed.startsWith('-')) {
+      const itemRaw = trimmed.slice(1).trim()
+      const arr = Array.isArray(out[topKey]) ? (out[topKey] as unknown[]) : []
+      if (itemRaw.startsWith('[') && itemRaw.endsWith(']')) {
+        const inner = itemRaw.slice(1, -1).split(',').map((p) => unquoteYamlScalar(p))
+        if (inner.length === 2 && inner[0]) {
+          arr.push(topKey === 'process_context_en_terms' ? [inner[0].toLowerCase(), inner[1] !== 'false'] : [inner[0].toLowerCase(), inner[1]])
+        }
+      } else {
+        const val = unquoteYamlScalar(itemRaw)
+        if (val) arr.push(val)
+      }
+      out[topKey] = arr
+    }
+  }
+
+  const pid = String(out.pack_id || filename.replace(/\.(yaml|yml|json)$/i, '') || 'custom_overlay').trim()
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(pid) || pid === 'pv_semiconductor') {
+    throw new Error(`pack_id 无效（${pid}），请使用字母/数字/下划线且不与内置 pv_semiconductor 同名`)
+  }
+  const mode = String(out.mode || 'extend').toLowerCase()
+  if (mode !== 'extend' && mode !== 'replace') {
+    throw new Error(`mode 必须为 extend 或 replace，当前为 ${mode}`)
+  }
+  out.pack_id = pid
+  out.mode = mode
+  return out
+}
+
+function rebuildPagesMergedRulePack(): void {
+  if (!baseRulePack) return
+  const merged: CompiledRulePack = JSON.parse(JSON.stringify(baseRulePack)) as CompiledRulePack
+  const ids = [...merged.pack_ids]
+  for (const ov of runtimeRuleOverlays) {
+    const d = ov.parsed
+    const replace = ov.mode === 'replace'
+    const dedup = (a: string[]) => Array.from(new Set(a.filter(Boolean)))
+    for (const lk of ['process_context_cn_regex_terms', 'internal_finance_en_terms', 'lexical_risk_cues'] as const) {
+      if (Array.isArray(d[lk])) {
+        const vals = (d[lk] as unknown[]).map(String)
+        merged[lk] = replace ? dedup(vals) : dedup([...merged[lk], ...vals])
+      }
+    }
+    if (Array.isArray(d.process_context_en_terms)) {
+      const pairs = (d.process_context_en_terms as [string, boolean][])
+      if (replace) {
+        merged.process_context_en_terms = pairs
+      } else {
+        const map = new Map(merged.process_context_en_terms.map(([t, b]) => [t.toLowerCase(), Boolean(b)]))
+        for (const [t, b] of pairs) map.set(String(t).toLowerCase(), Boolean(b))
+        merged.process_context_en_terms = Array.from(map.entries())
+      }
+    }
+    if (d.doc_cn_tags && typeof d.doc_cn_tags === 'object') {
+      for (const [tag, words] of Object.entries(d.doc_cn_tags as Record<string, string[]>)) {
+        if (!Array.isArray(words)) continue
+        const cur = merged.doc_cn_tags[tag] || []
+        merged.doc_cn_tags[tag] = replace ? dedup(words) : dedup([...cur, ...words])
+      }
+    }
+    if (!ids.includes(ov.pack_id)) ids.push(ov.pack_id)
+  }
+  merged.pack_ids = ids
+  rulePack = merged
+}
+
+function buildPagesRulePackSnapshot() {
+  const rp = rulePack
+  return {
+    pack_ids: rp?.pack_ids ?? ['pv_semiconductor'],
+    default_pack_file: rp?.default_pack_file ?? 'pv_semiconductor.yaml',
+    default_yaml_source: rp?.default_yaml_source ?? '# pv_semiconductor.yaml',
+    active_overlays: runtimeRuleOverlays.map(({ parsed: _unused, ...rest }) => rest),
+    counts: {
+      process_cn: rp?.process_context_cn_regex_terms?.length ?? 0,
+      process_en: rp?.process_context_en_terms?.length ?? 0,
+      finance_cn: rp?.doc_cn_tags?.fin_cn?.length ?? 0,
+      finance_en: rp?.internal_finance_en_terms?.length ?? 0,
+      lexical_cues: rp?.lexical_risk_cues?.length ?? 0,
+      pub_rep: rp?.doc_cn_tags?.pub_rep?.length ?? 0,
+      pub_fin: rp?.doc_cn_tags?.pub_fin?.length ?? 0,
+      en_ctx_tags: rp?.en_ctx_tags?.length ?? 0,
+    },
+    sample_overlay_yaml:
+      rp?.sample_overlay_yaml ??
+      'pack_id: jinko_crystal_custom\nmode: extend\nprocess_context_cn_regex_terms:\n  - "超导磁场拉晶"\n',
+  }
 }

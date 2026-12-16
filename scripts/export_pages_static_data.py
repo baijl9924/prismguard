@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.engine.kb_store import DEFAULT_KB_ENTRIES  # noqa: E402
 from app.engine.public_entities import _PUBLIC_ENTITIES_RAW  # noqa: E402
-from app.engine.rule_packs import get_active_rule_pack  # noqa: E402
+from app.engine.rule_packs import get_active_rule_pack, get_rule_pack_snapshot  # noqa: E402
 
 
 def main() -> None:
@@ -30,10 +30,14 @@ def main() -> None:
     out_dir = ROOT / "frontend" / "public" / "static-data"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Export compiled YAML rule pack (`backend/app/engine/packs/pv_semiconductor.yaml`)
+    # 1. Export compiled YAML rule pack (`backend/app/engine/packs/pv_semiconductor.yaml`) + full YAML source
     pack = get_active_rule_pack()
+    snap = get_rule_pack_snapshot()
     pack_payload = {
         "pack_ids": list(pack.pack_ids),
+        "default_pack_file": snap["default_pack_file"],
+        "default_yaml_source": snap["default_yaml_source"],
+        "sample_overlay_yaml": snap["sample_overlay_yaml"],
         "process_context_cn_regex_terms": list(pack.process_context_cn_regex_terms),
         "process_context_en_terms": [[t, b] for t, b in pack.process_context_en_terms],
         "public_optical_wavelength_vals": sorted(pack.public_optical_wavelength_vals),

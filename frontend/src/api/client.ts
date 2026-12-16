@@ -21,6 +21,8 @@ import {
   PolicyMode,
   PrivacyBudgetStatusResponse,
   PublicEntitiesResponse,
+  RulePackMutationResponse,
+  RulePackSnapshotResponse,
   ShadowSummaryResponse,
   SnippetsResponse,
   UpstreamMode,
@@ -296,6 +298,47 @@ export function uploadKbFile(file: File): Promise<{
 
 export function resetKb(): Promise<{ total: number; reload: KBReloadStats }> {
   return requestJson('/api/kb/reset', { method: 'POST' })
+}
+
+// ---------------------------------------------------------------------------
+// Declarative YAML Rule Packs (Inspect, Upload/Apply Overlay, Reset)
+// ---------------------------------------------------------------------------
+
+export function fetchRulePacks(signal?: AbortSignal): Promise<RulePackSnapshotResponse> {
+  return requestJson<RulePackSnapshotResponse>('/api/rule-packs', { signal })
+}
+
+export function applyRulePackOverlay(payload: {
+  yaml_text: string
+  filename?: string
+}): Promise<RulePackMutationResponse> {
+  return requestJson<RulePackMutationResponse>('/api/rule-packs/overlay', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function uploadRulePackFile(file: File): Promise<RulePackMutationResponse> {
+  const fd = new FormData()
+  fd.append('file', file)
+  return requestJson<RulePackMutationResponse>('/api/rule-packs/upload', {
+    method: 'POST',
+    body: fd,
+  })
+}
+
+export function deleteRulePackOverlay(packId: string): Promise<RulePackMutationResponse> {
+  return requestJson<RulePackMutationResponse>(
+    `/api/rule-packs/overlays/${encodeURIComponent(packId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function clearRulePackOverlays(): Promise<RulePackMutationResponse> {
+  return requestJson<RulePackMutationResponse>('/api/rule-packs/overlays', {
+    method: 'DELETE',
+  })
 }
 
 // ---------------------------------------------------------------------------

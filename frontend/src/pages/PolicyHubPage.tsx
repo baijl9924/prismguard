@@ -40,6 +40,7 @@ import {
 } from '../components/policy/PolicyControlsPanel'
 import { PublicEntityAllowlistPanel } from '../components/policy/PublicEntityAllowlistPanel'
 import { RedactedAuditLogTable } from '../components/policy/RedactedAuditLogTable'
+import { RulePackPanel } from '../components/policy/RulePackPanel'
 import { DEMO_CSV_LINES, formatMs, StatusBanner } from '../components/policy/constants'
 
 export interface PolicyHubPageProps {
@@ -87,7 +88,7 @@ export function PolicyHubPage({
   const [draft, setDraft] = useState<PolicyDraftState>(() => buildDraftFromPolicy(policy))
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
   const [leftTab, setLeftTab] = useState<'policy' | 'kb'>('policy')
-  const [rightView, setRightView] = useState<'kb' | 'public_entities' | 'audit'>('kb')
+  const [rightView, setRightView] = useState<'kb' | 'rule_packs' | 'public_entities' | 'audit'>('kb')
   const [engineStatus, setEngineStatus] = useState<EnginesStatusResponse | null>(null)
   const [conformalCal, setConformalCal] = useState<ConformalCalibrationResponse | null>(null)
   const [budgetStatus, setBudgetStatus] = useState<PrivacyBudgetStatusResponse | null>(null)
@@ -416,6 +417,18 @@ export function PolicyHubPage({
       </button>
       <button
         type="button"
+        data-testid="policy-right-tab-rule-packs"
+        onClick={() => setRightView('rule_packs')}
+        className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
+          rightView === 'rule_packs'
+            ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
+            : 'text-[#475467] hover:text-[#111827] border border-transparent'
+        }`}
+      >
+        YAML 规则包
+      </button>
+      <button
+        type="button"
         data-testid="policy-right-tab-public"
         onClick={() => setRightView('public_entities')}
         className={`h-6 px-2 rounded-[3px] font-medium transition-colors ${
@@ -481,6 +494,15 @@ export function PolicyHubPage({
               </span>
             </div>
             <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
+            <button
+              type="button"
+              data-testid="btn-open-yaml-pack"
+              onClick={() => setRightView('rule_packs')}
+              title="查看当前 pv_semiconductor.yaml 晶体/晶科规则包或上传自定义 .yaml 规则"
+              className="h-7 px-2.5 rounded-[4px] bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>YAML 规则包</span>
+            </button>
             <button
               type="button"
               data-testid="btn-demo-import"
@@ -675,6 +697,8 @@ export function PolicyHubPage({
                 onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
                 headerExtra={viewToggle}
               />
+            ) : rightView === 'rule_packs' ? (
+              <RulePackPanel headerExtra={viewToggle} authEpoch={authEpoch} />
             ) : rightView === 'public_entities' ? (
               <PublicEntityAllowlistPanel headerExtra={viewToggle} authEpoch={authEpoch} />
             ) : (

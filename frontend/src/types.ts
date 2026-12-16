@@ -327,6 +327,49 @@ export interface KBReloadStats {
   total_reload_ms: number
 }
 
+export interface RulePackOverlayItem {
+  pack_id: string
+  filename: string
+  mode: 'extend' | 'replace'
+  description?: string
+  yaml_text: string
+  added_at?: string
+}
+
+export interface RulePackSnapshotResponse {
+  pack_ids: string[]
+  default_pack_file: string
+  default_yaml_source: string
+  active_overlays: RulePackOverlayItem[]
+  counts: {
+    process_cn: number
+    process_en: number
+    finance_cn: number
+    finance_en: number
+    lexical_cues: number
+    pub_rep: number
+    pub_fin: number
+    en_ctx_tags: number
+  }
+  sections?: {
+    process_context_cn_regex_terms: string[]
+    process_context_en_terms: [string, boolean][]
+    internal_finance_en_terms: string[]
+    fin_cn: string[]
+    pub_rep: string[]
+    lexical_risk_cues: string[]
+  }
+  sample_overlay_yaml: string
+}
+
+export interface RulePackMutationResponse {
+  status: string
+  reload_ms: number
+  overlay?: RulePackOverlayItem
+  removed?: string
+  snapshot: RulePackSnapshotResponse
+}
+
 export interface OssNerBackendInfo {
   available: boolean
   version?: string | null

@@ -40,6 +40,11 @@ class PublicEntityCreateRequest(BaseModel):
     entity: str = Field(..., min_length=1, max_length=160)
 
 
+class RulePackOverlayRequest(BaseModel):
+    yaml_text: str = Field(..., min_length=1, max_length=524_288)
+    filename: str = Field(default="custom_overlay.yaml", max_length=120)
+
+
 def _probe_sqlite_writable(db_path: Path | None, table_query: str) -> bool:
     if db_path is None:
         return True
@@ -1110,6 +1115,128 @@ def get_benchmark_pv_blind() -> dict[str, Any]:
     if not report_path.exists():
         raise HTTPException(status_code=404, detail="Independent PV blind benchmark report not found")
     return json.loads(report_path.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# Declarative YAML Rule Packs (Inspect, Upload/Apply Overlay, Reset)
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/api/rule-packs",
+    dependencies=[Depends(verify_non_loopback_read_auth), Depends(enforce_rate_limit)],
+)
+async def api_get_rule_packs() -> dict[str, Any]:
+    """Return active declarative YAML rule pack source, counts, sections, and overlays."""
+    from app.engine.rule_packs import get_rule_pack_snapshot
+
+    return await asyncio.to_thread(get_rule_pack_snapshot)
+
+
+@router.post(
+    "/api/rule-packs/overlay",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def api_apply_rule_pack_overlay(
+    req: RulePackOverlayRequest,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
+    """Validate, persist, and hot-reload a YAML/JSON rule pack overlay into L1/L2 engines."""
+    from app.engine.rule_packs import apply_runtime_overlay, get_rule_pack_snapshot
+
+    try:
+        _, overlay_meta, reload_ms = await asyncio.to_thread(
+            apply_runtime_overlay,
+            req.yaml_text,
+            filename=req.filename,
+            decision_engine=rt.decision,
+        )
+    except (ValueError, RuntimeError, Exception) as exc:
+        raise HTTPException(status_code=400, detail=f"YAML 规则包校验失败：{exc}") from exc
+    return {
+        "status": "ok",
+        "reload_ms": reload_ms,
+        "overlay": overlay_meta,
+        "snapshot": await asyncio.to_thread(get_rule_pack_snapshot),
+    }
+
+
+@router.post(
+    "/api/rule-packs/upload",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def api_upload_rule_pack_overlay(
+    file: UploadFile = File(...),
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
+    """Upload a `.yaml` / `.yml` / `.json` rule pack overlay file and hot-reload L1/L2 engines."""
+    from app.engine.rule_packs import apply_runtime_overlay, get_rule_pack_snapshot
+
+    fname = Path(file.filename or "overlay.yaml").name
+    if Path(fname).suffix.lower() not in {".yaml", ".yml", ".json"}:
+        raise HTTPException(status_code=400, detail="仅支持上传 .yaml、.yml 或 .json 规则包文件")
+    raw_bytes = await _read_upload_bounded(file, 512 * 1024)
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="规则包文件必须为 UTF-8 编码") from exc
+    try:
+        _, overlay_meta, reload_ms = await asyncio.to_thread(
+            apply_runtime_overlay,
+            raw_text,
+            filename=fname,
+            decision_engine=rt.decision,
+        )
+    except (ValueError, RuntimeError, Exception) as exc:
+        raise HTTPException(status_code=400, detail=f"YAML 规则包校验失败：{exc}") from exc
+    return {
+        "status": "ok",
+        "reload_ms": reload_ms,
+        "overlay": overlay_meta,
+        "snapshot": await asyncio.to_thread(get_rule_pack_snapshot),
+    }
+
+
+@router.delete(
+    "/api/rule-packs/overlays/{pack_id}",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def api_delete_rule_pack_overlay(
+    pack_id: str,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
+    """Remove a single runtime YAML overlay by pack_id and hot-reload."""
+    from app.engine.rule_packs import get_rule_pack_snapshot, remove_runtime_overlay
+
+    _, removed, reload_ms = await asyncio.to_thread(
+        remove_runtime_overlay, pack_id, decision_engine=rt.decision
+    )
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"Rule pack overlay '{pack_id}' not found")
+    return {
+        "status": "ok",
+        "removed": pack_id,
+        "reload_ms": reload_ms,
+        "snapshot": await asyncio.to_thread(get_rule_pack_snapshot),
+    }
+
+
+@router.delete(
+    "/api/rule-packs/overlays",
+    dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
+)
+async def api_clear_rule_pack_overlays(
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
+    """Clear all runtime YAML overlays and restore default `pv_semiconductor.yaml`."""
+    from app.engine.rule_packs import clear_runtime_overlays, get_rule_pack_snapshot
+
+    _, reload_ms = await asyncio.to_thread(clear_runtime_overlays, decision_engine=rt.decision)
+    return {
+        "status": "ok",
+        "reload_ms": reload_ms,
+        "snapshot": await asyncio.to_thread(get_rule_pack_snapshot),
+    }
 
 
 @router.get("/metrics", dependencies=[Depends(verify_non_loopback_read_auth)])

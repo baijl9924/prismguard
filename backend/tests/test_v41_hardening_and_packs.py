@@ -509,3 +509,80 @@ def test_yaml_crystal_wafer_and_jinko_vertical_integration_pack(tmp_path: Path):
     for prompt in pass_cases:
         res, _ = eng.inspect(prompt, pol)
         assert res.action == "PASS", f"False positive {res.action} on benign prompt {prompt!r}: {res.reason}"
+
+
+def test_rule_packs_admin_api_inspect_upload_hot_reload_and_reset(tmp_path: Path, monkeypatch):
+    """Verify GET /api/rule-packs, POST /api/rule-packs/overlay, POST /api/rule-packs/upload,
+    live L1 hot-reload effect on /api/v1/inspect, and DELETE /api/rule-packs/overlays cleanup."""
+    from app.engine.rule_packs import clear_runtime_overlays
+
+    monkeypatch.setenv("PRISM_RULE_PACK_OVERLAY_STORE", str(tmp_path / "overlays.json"))
+    clear_runtime_overlays()
+    try:
+        with TestClient(app) as client:
+            r_get = client.get("/api/rule-packs")
+            assert r_get.status_code == 200
+            snap0 = r_get.json()
+            assert snap0["default_pack_file"] == "pv_semiconductor.yaml"
+            assert "拉晶" in snap0["default_yaml_source"]
+            assert snap0["counts"]["process_cn"] >= 140
+            base_cn_cnt = snap0["counts"]["process_cn"]
+
+            # Apply custom YAML overlay adding a brand-new crystal term
+            overlay_yaml = (
+                "pack_id: custom_supercond_mcz\n"
+                "mode: extend\n"
+                "description: Test superconducting crystal pulling overlay\n"
+                "process_context_cn_regex_terms:\n"
+                "  - 超导磁场拉晶\n"
+                "doc_cn_tags:\n"
+                "  proc:\n"
+                "    - 超导磁场拉晶\n"
+                "lexical_risk_cues:\n"
+                "  - 超导磁场拉晶\n"
+            )
+            r_ov = client.post(
+                "/api/rule-packs/overlay",
+                json={"yaml_text": overlay_yaml, "filename": "custom_supercond_mcz.yaml"},
+            )
+            assert r_ov.status_code == 200, r_ov.text
+            ov_body = r_ov.json()
+            assert ov_body["overlay"]["pack_id"] == "custom_supercond_mcz"
+            assert "custom_supercond_mcz" in ov_body["snapshot"]["pack_ids"]
+            assert ov_body["snapshot"]["counts"]["process_cn"] == base_cn_cnt + 1
+
+            # Verify live hot-reload immediately triggers L1 short-circuit BLOCK on the new term!
+            r_ins = client.post(
+                "/api/v1/inspect",
+                json={"text": "产线超导磁场拉晶试验参数：磁场380 mT、腔压16 Torr、流量58 slm。"},
+            )
+            assert r_ins.status_code == 200
+            ins_body = r_ins.json()
+            assert ins_body["action"] == "BLOCK"
+            assert ins_body["l1_short_circuit"] is True
+
+            # Verify multipart .yaml file upload endpoint
+            r_up = client.post(
+                "/api/rule-packs/upload",
+                files={
+                    "file": (
+                        "extra_wafer.yaml",
+                        b"pack_id: extra_wafer\nmode: extend\nprocess_context_cn_regex_terms:\n  - \xe5\x8f\x8c\xe5\xb1\x82\xe6\xb6\x82\xe5\xb1\x82\xe5\x9d\xa9\xe5\x9f\x9a\n",
+                        "application/x-yaml",
+                    )
+                },
+            )
+            assert r_up.status_code == 200, r_up.text
+            assert "extra_wafer" in r_up.json()["snapshot"]["pack_ids"]
+
+            # Delete single overlay & reset all overlays
+            r_del = client.delete("/api/rule-packs/overlays/extra_wafer")
+            assert r_del.status_code == 200
+            assert "extra_wafer" not in r_del.json()["snapshot"]["pack_ids"]
+
+            r_clr = client.delete("/api/rule-packs/overlays")
+            assert r_clr.status_code == 200
+            assert r_clr.json()["snapshot"]["pack_ids"] == ["pv_semiconductor"]
+            assert r_clr.json()["snapshot"]["counts"]["process_cn"] == base_cn_cnt
+    finally:
+        clear_runtime_overlays()

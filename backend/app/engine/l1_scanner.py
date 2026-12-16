@@ -12,7 +12,7 @@ import ahocorasick
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.normalizer import normalize_canonical, normalize_canonical_if_changed
 from app.engine.oss_detectors import scan_structured_secrets
-from app.engine.rule_packs import get_active_rule_pack
+from app.engine.rule_packs import DomainRulePack, get_active_rule_pack
 from app.schemas import HitSpan
 
 _ACTIVE_RULE_PACK = get_active_rule_pack()
@@ -295,6 +295,66 @@ for _kw, _tag in _ACTIVE_RULE_PACK.en_ctx_tags:
 _EN_CTX_AUTO.make_automaton()
 
 _BIO_LAB_CN_RE = re.compile(r"(?:引物|分子生物学|细胞培养|质粒|凝胶电泳|扩增|测序|基因工程)")
+
+
+def apply_rule_pack(pack: DomainRulePack) -> None:
+    """Atomically recompile L1 regexes and Aho-Corasick automatons when YAML rule packs hot-reload."""
+    global _ACTIVE_RULE_PACK
+    global _PROCESS_CONTEXT_CN_RE, PROCESS_CONTEXT_RE, _PROCESS_CONTEXT_EN_TERMS, _PROCESS_CONTEXT_EN_AUTO
+    global PUBLIC_OPTICAL_WAVELENGTH_VALS, PUBLIC_FOUNDRY_NODE_VALS
+    global _FIN_CN_TERMS, _INTERNAL_FIN_CN_RE, INTERNAL_FINANCE_CONTEXT_RE, _INTERNAL_FIN_EN_AUTO
+    global _DOC_CN_TAG_AUTO, _EN_CTX_AUTO
+
+    _ACTIVE_RULE_PACK = pack
+    _PROCESS_CONTEXT_CN_RE = re.compile("(" + "|".join(pack.process_context_cn_regex_terms) + ")")
+    PROCESS_CONTEXT_RE = _PROCESS_CONTEXT_CN_RE
+    _PROCESS_CONTEXT_EN_TERMS = pack.process_context_en_terms
+
+    en_proc_auto = ahocorasick.Automaton()
+    for term, req_b in _PROCESS_CONTEXT_EN_TERMS:
+        en_proc_auto.add_word(term, (term, len(term), req_b))
+    if _PROCESS_CONTEXT_EN_TERMS:
+        en_proc_auto.make_automaton()
+    _PROCESS_CONTEXT_EN_AUTO = en_proc_auto
+
+    PUBLIC_OPTICAL_WAVELENGTH_VALS = set(pack.public_optical_wavelength_vals)
+    PUBLIC_FOUNDRY_NODE_VALS = set(pack.public_foundry_node_vals)
+
+    _FIN_CN_TERMS = sorted(set(pack.doc_cn_tags.get("fin_cn", ())), key=len, reverse=True)
+    _INTERNAL_FIN_CN_RE = re.compile(
+        "(" + "|".join([r"Q[1-4]", *(re.escape(t) for t in _FIN_CN_TERMS if t not in {"Q1", "Q2", "Q3", "Q4"})]) + ")"
+    )
+    INTERNAL_FINANCE_CONTEXT_RE = re.compile(
+        "(?:" + _INTERNAL_FIN_CN_RE.pattern + "|"
+        r"(?i:\b(?:" + "|".join(re.escape(t) for t in sorted(pack.internal_finance_en_terms, key=len, reverse=True)) + r")\b))"
+    )
+    fin_en_auto = ahocorasick.Automaton()
+    for fkw in pack.internal_finance_en_terms:
+        fin_en_auto.add_word(fkw, len(fkw))
+    if pack.internal_finance_en_terms:
+        fin_en_auto.make_automaton()
+    _INTERNAL_FIN_EN_AUTO = fin_en_auto
+
+    doc_cn_auto = ahocorasick.Automaton()
+    added_cn = False
+    for tag_name, words in pack.doc_cn_tags.items():
+        for w in words:
+            prev = doc_cn_auto.get(w, None)
+            if prev is None:
+                doc_cn_auto.add_word(w, (tag_name,))
+                added_cn = True
+            elif tag_name not in prev:
+                doc_cn_auto.add_word(w, prev + (tag_name,))
+    if added_cn:
+        doc_cn_auto.make_automaton()
+    _DOC_CN_TAG_AUTO = doc_cn_auto
+
+    en_ctx_auto = ahocorasick.Automaton()
+    for kw, tag in pack.en_ctx_tags:
+        en_ctx_auto.add_word(kw, (kw, len(kw), tag))
+    if pack.en_ctx_tags:
+        en_ctx_auto.make_automaton()
+    _EN_CTX_AUTO = en_ctx_auto
 _HR_JD_CN_RE = re.compile(
     r"(?:岗位职责|任职要求|职位描述|招聘启事|诚聘|热招|社招|校招|年薪\s*\d|薪资范围|简历投递|应聘|福利待遇|"
     r"招聘[^\n]{0,16}(?:工程师|总监|经理|专家|主管|研究员))"
