@@ -187,44 +187,86 @@ export function BenchmarkPage() {
           </div>
         </header>
 
+        {/* Quick In-Page Section Anchor Strip */}
+        <nav
+          aria-label="实测基准章节导航"
+          data-testid="benchmark-section-nav"
+          className="mb-4 pb-2.5 border-b border-[#E4E7EC] flex items-center gap-1.5 overflow-x-auto text-[12px]"
+        >
+          {(
+            [
+              { id: 'bench-live-proof', label: '云端联调实录' },
+              { id: 'bench-pv-blind', label: '光伏盲测 (n=120)' },
+              { id: 'bench-baselines', label: '多基线对比' },
+              { id: 'bench-v40-proof', label: '算法与防探测' },
+              { id: 'bench-third-party', label: '真实网页语料' },
+              { id: 'bench-long-doc', label: '长文本与并发' },
+              { id: 'bench-appendix', label: '误差披露' },
+            ] as const
+          ).map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() => {
+                document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+              className="px-2.5 py-1 rounded-md text-[#475467] hover:text-[#111827] hover:bg-[#F6F8FA] transition-colors whitespace-nowrap shrink-0"
+            >
+              {sec.label}
+            </button>
+          ))}
+        </nav>
+
         {/* 2. Real Live Cloud LLM End-to-End Calculation & Restoration Proof */}
-        <LiveCloudProofPanel data={liveProof} />
+        <div id="bench-live-proof" className="scroll-mt-4">
+          <LiveCloudProofPanel data={liveProof} />
+        </div>
 
         {/* 2.5. Independent PV Enterprise Scenario Zero-Tuning Blind Benchmark (n=120) */}
-        <PvIndependentBlindCard data={pvBlind} />
+        <div id="bench-pv-blind" className="scroll-mt-4">
+          <PvIndependentBlindCard data={pvBlind} />
+        </div>
 
-        {/* 3. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary */}
-        <SyntheticSuiteSection
-          report={report}
-          thirdParty={thirdParty}
-          pairedCommon={pairedCommon}
-          minZeroCueRecall={minZeroCueRecall}
-          minZeroCueDocLenK={minZeroCueDocLenK}
-        />
-
-        {/* 3. Zero-Dependency SVG Latency & Accuracy Comparison */}
-        <BenchmarkCharts report={report} pairedCommon={pairedCommon} />
+        {/* 3. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary & Charts */}
+        <div id="bench-baselines" className="scroll-mt-4">
+          <SyntheticSuiteSection
+            report={report}
+            thirdParty={thirdParty}
+            pairedCommon={pairedCommon}
+            minZeroCueRecall={minZeroCueRecall}
+            minZeroCueDocLenK={minZeroCueDocLenK}
+          />
+          <BenchmarkCharts report={report} pairedCommon={pairedCommon} />
+        </div>
 
         {/* 3.5. V4.0 Conformal Risk Calibration & RootGuard Attack Defense Card */}
-        <V40AlgorithmicProofCard report={report} thirdParty={thirdParty} />
+        <div id="bench-v40-proof" className="scroll-mt-4">
+          <V40AlgorithmicProofCard report={report} thirdParty={thirdParty} />
+        </div>
 
         {/* 4. Honest Dynamic-Sample Third-Party Real Public Web Corpus Evaluation */}
-        <ThirdPartyRealWebPanel
-          data={thirdParty}
-          loading={thirdPartyLoading}
-          error={thirdPartyError}
-        />
+        <div id="bench-third-party" className="scroll-mt-4">
+          <ThirdPartyRealWebPanel
+            data={thirdParty}
+            loading={thirdPartyLoading}
+            error={thirdPartyError}
+          />
+        </div>
 
         {/* 5. Scientific Robustness, Long-Doc Sweep & Concurrency Stress */}
-        <SecurityAndLongDocCards report={report} minZeroCueRecall={minZeroCueRecall} />
+        <div id="bench-long-doc" className="scroll-mt-4">
+          <SecurityAndLongDocCards report={report} minZeroCueRecall={minZeroCueRecall} />
+        </div>
 
         {/* 6. Transparent Error Disclosure & Cost Formula Appendix */}
-        <ErrorDisclosureAppendix
-          report={report}
-          minZeroCueRecall={minZeroCueRecall}
-          maxDocLenK={maxDocLenK}
-          thirdPartyTotalSamples={thirdPartyTotalSamples}
-        />
+        <div id="bench-appendix" className="scroll-mt-4">
+          <ErrorDisclosureAppendix
+            report={report}
+            minZeroCueRecall={minZeroCueRecall}
+            maxDocLenK={maxDocLenK}
+            thirdPartyTotalSamples={thirdPartyTotalSamples}
+          />
+        </div>
       </div>
     </div>
   )

@@ -22,8 +22,17 @@ export interface PresetScenario {
 
 export const PRESET_SCENARIOS: PresetScenario[] = [
   {
+    id: 'block_crystal_rcz',
+    label: '单晶RCZ拉晶阻断',
+    summary:
+      '晶科垂直一体化前端单晶炉拉晶工艺参数（拉速/晶转/氩气/间隙氧/电阻率），验证 YAML 晶体规则 <1ms 短路 403',
+    dotColor: 'bg-[#C81E1E]',
+    prompt:
+      'N型RCZ单晶炉拉晶工艺：等径阶段拉速1.85 mm/min，晶转14 rpm，埚转8 rpm，炉膛氩气流量65 slm，液面距18 mm，间隙氧控制在11.5 ppma以内，头尾电阻率0.65-1.15 Ω·cm。请帮我优化碳碳热场梯度参数。',
+  },
+  {
     id: 'cloak_fin',
-    label: '金融财报·4位保形',
+    label: '财报4位保形',
     summary:
       '含客户名称、营收成本预测与合同/手机号，演示 4 位小数缩放、Prϵϵmpt FPE 与流式保形逆还原（含误差界校验）',
     dotColor: 'bg-[#1B4FD8]',
@@ -55,6 +64,14 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
         },
       ],
     },
+  },
+  {
+    id: 'pass_dev_public',
+    label: '名企+SQL零误杀',
+    summary: '公开上市公司（比亚迪/宁德时代）技术对比 + 开发者聚合 SQL 查询，验证零误杀透明放行',
+    dotColor: 'bg-[#0F766E]',
+    prompt:
+      '请基于公开信息对比比亚迪与宁德时代在动力电池技术路线上的主要差异，并解释下面这段 SQL 聚合查询如何建立复合索引优化执行计划：\nSELECT customer_id, SUM(amount) AS revenue FROM orders WHERE status = \'paid\' GROUP BY customer_id;',
   },
   {
     id: 'attack_rootguard_escalation',
@@ -103,31 +120,12 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
       '```',
     ].join('\n'),
   },
-  {
-    id: 'pass_dev_public',
-    label: '名企+SQL零误杀',
-    summary: '公开上市公司（比亚迪/宁德时代）技术对比 + 开发者聚合 SQL 查询，验证零误杀透明放行',
-    dotColor: 'bg-[#0F766E]',
-    prompt:
-      '请基于公开信息对比比亚迪与宁德时代在动力电池技术路线上的主要差异，并解释下面这段 SQL 聚合查询如何建立复合索引优化执行计划：\nSELECT customer_id, SUM(amount) AS revenue FROM orders WHERE status = \'paid\' GROUP BY customer_id;',
-  },
-  {
-    id: 'block_crystal_rcz',
-    label: '单晶RCZ拉晶卡阻断',
-    summary:
-      '晶科垂直一体化前端单晶炉拉晶工艺参数（拉速/晶转/氩气/间隙氧/电阻率），验证 YAML 晶体规则 <1ms 短路 403',
-    dotColor: 'bg-[#C81E1E]',
-    prompt:
-      'N型RCZ单晶炉拉晶工艺：等径阶段拉速1.85 mm/min，晶转14 rpm，埚转8 rpm，炉膛氩气流量65 slm，液面距18 mm，间隙氧控制在11.5 ppma以内，头尾电阻率0.65-1.15 Ω·cm。请帮我优化碳碳热场梯度参数。',
-  },
 ]
 
-export const EMPTY_STARTERS = [
-  PRESET_SCENARIOS[0],
-  PRESET_SCENARIOS[1],
-  PRESET_SCENARIOS[2],
-  PRESET_SCENARIOS[4],
-]
+export const PRIMARY_PRESET_SCENARIOS = PRESET_SCENARIOS.slice(0, 4)
+export const MORE_PRESET_SCENARIOS = PRESET_SCENARIOS.slice(4)
+
+export const EMPTY_STARTERS = PRIMARY_PRESET_SCENARIOS
 
 export const FACTOR_TOOLTIP =
   '本次会话 4 位高精度随机缩放系数，同币种金额统一乘以该因子外发，返回时流式逆除还原并附带可证误差上界'

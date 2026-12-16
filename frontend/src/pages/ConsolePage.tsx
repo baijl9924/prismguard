@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Lock } from 'lucide-react'
 import { ApiError, fetchAuditLogs, openConsoleStream } from '../api/client'
 import {
   AuditRecord,
@@ -705,8 +706,8 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
               >
                 <span>{t.label}</span>
                 {t.id === 'logs' && (
-                  <span className="font-mono text-[12px] text-[#475467] tabular-nums">
-                    {logsAuthRequired ? '🔒' : logs.length}
+                  <span className="inline-flex items-center font-mono text-[12px] text-[#475467] tabular-nums">
+                    {logsAuthRequired ? <Lock className="w-3 h-3" aria-label="需鉴权" /> : logs.length}
                   </span>
                 )}
               </button>

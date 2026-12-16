@@ -121,7 +121,7 @@ export function IntegrationsPage() {
                   }`}
                 >
                   <Terminal className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                  <span>MCP JSON-RPC 实测</span>
+                  <span>MCP 实测</span>
                   {playTab === 'mcp' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}
@@ -135,7 +135,7 @@ export function IntegrationsPage() {
                   }`}
                 >
                   <Flame className="w-3.5 h-3.5 text-[#C81E1E]" />
-                  <span>红队攻防靶场</span>
+                  <span>红队靶场</span>
                   {playTab === 'redteam' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}
@@ -149,7 +149,7 @@ export function IntegrationsPage() {
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" />
-                  <span>单调骨架仲裁 · 防幻觉演练</span>
+                  <span>骨架仲裁</span>
                   {playTab === 'arbiter' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}
@@ -163,7 +163,7 @@ export function IntegrationsPage() {
                   }`}
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                  <span>文档脱敏 & 图像门控</span>
+                  <span>文档与图像</span>
                   {playTab === 'files' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}

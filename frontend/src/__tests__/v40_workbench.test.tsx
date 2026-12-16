@@ -1148,4 +1148,42 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
     expect(restoredEl.textContent).not.toContain('**')
     expect(restoredEl).toHaveTextContent('23.5200亿元')
   })
+
+  it('streamlines ConsoleLeftStreamPane to 4 primary presets + More dropdown and hides empty-state session reset', () => {
+    const onRunPreset = vi.fn()
+    render(
+      <ConsoleLeftStreamPane
+        turns={[]}
+        selectedTurnId={null}
+        activePresetId={null}
+        composerText=""
+        running={false}
+        sequenceProgress={null}
+        activeOriginal={null}
+        activeMappingIndex={null}
+        onComposerChange={() => {}}
+        onSelectTurn={() => {}}
+        onRunInspection={() => {}}
+        onRunPreset={onRunPreset}
+        onStopStream={() => {}}
+        onResetSession={() => {}}
+        onHoverOriginal={() => {}}
+        onToggleOriginal={() => {}}
+      />,
+    )
+
+    // Empty state hides "开启新会话" & debug sessionId while prioritizing RCZ crystal preset
+    expect(screen.queryByTestId('btn-new-session')).not.toBeInTheDocument()
+    expect(screen.getByTestId('preset-block_crystal_rcz')).toBeInTheDocument()
+    expect(screen.queryByTestId('more-presets-menu')).not.toBeInTheDocument()
+
+    // Open "更多场景" dropdown and trigger RootGuard scenario
+    fireEvent.click(screen.getByTestId('btn-more-presets'))
+    expect(screen.getByTestId('more-presets-menu')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('preset-attack_rootguard_escalation'))
+    expect(onRunPreset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'attack_rootguard_escalation' }),
+    )
+    expect(screen.queryByTestId('more-presets-menu')).not.toBeInTheDocument()
+  })
 })

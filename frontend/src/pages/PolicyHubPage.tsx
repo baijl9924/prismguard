@@ -496,15 +496,6 @@ export function PolicyHubPage({
             <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
             <button
               type="button"
-              data-testid="btn-open-yaml-pack"
-              onClick={() => setRightView('rule_packs')}
-              title="查看当前 pv_semiconductor.yaml 晶体/晶科规则包或上传自定义 .yaml 规则"
-              className="h-7 px-2.5 rounded-[4px] bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
-            >
-              <span>YAML 规则包</span>
-            </button>
-            <button
-              type="button"
               data-testid="btn-demo-import"
               disabled={isMutatingKB}
               onClick={() => void handleDemoBatchImport()}
@@ -625,18 +616,16 @@ export function PolicyHubPage({
             {leftTab === 'policy' && policy && onPolicyChange && (
               <div className="shrink-0 border-t border-[#E4E7EC] bg-white px-4 py-2.5 space-y-2">
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!isPolicyDirty || isSavingPolicy}
-                    onClick={handleRevertPolicy}
-                    className={`h-8 px-3 rounded-[4px] text-[12.5px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/25 ${
-                      isPolicyDirty && !isSavingPolicy
-                        ? 'bg-white hover:bg-[#F9FAFB] text-[#344054] border border-[#D0D5DD] cursor-pointer'
-                        : 'bg-[#F3F4F6] text-[#667085] border border-[#E4E7EC] cursor-not-allowed'
-                    }`}
-                  >
-                    还原修改
-                  </button>
+                  {isPolicyDirty && (
+                    <button
+                      type="button"
+                      disabled={isSavingPolicy}
+                      onClick={handleRevertPolicy}
+                      className="h-8 px-3 rounded-[4px] bg-white hover:bg-[#F9FAFB] text-[#344054] border border-[#D0D5DD] text-[12.5px] font-medium transition-colors disabled:opacity-50"
+                    >
+                      还原修改
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-testid="btn-apply-policy"
@@ -645,29 +634,29 @@ export function PolicyHubPage({
                     className={`flex-1 h-8 px-3 rounded-[4px] text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/30 disabled:opacity-50 ${
                       isPolicyDirty
                         ? 'bg-[#1B4FD8] hover:bg-[#1641B3] text-white'
-                        : 'bg-white hover:bg-[#F9FAFB] text-[#111827] border border-[#D0D5DD]'
+                        : 'bg-white hover:bg-[#F9FAFB] text-[#344054] border border-[#D0D5DD]'
                     }`}
                   >
-                    {isSavingPolicy ? '正在写入策略...' : '应用策略参数'}
+                    {isSavingPolicy ? '正在写入策略...' : isPolicyDirty ? '保存并热生效' : '策略已生效'}
                   </button>
                 </div>
 
-                {/* Policy-as-Code JSON Export / Import Bar */}
+                {/* Quiet Policy-as-Code JSON Export / Import Links */}
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#F0F2F5] text-[12px]">
-                  <span className="text-[#667085]">Policy-as-Code</span>
-                  <div className="flex items-center gap-1.5">
+                  <span className="text-[#667085]">策略快照 (JSON)</span>
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
                       data-testid="btn-export-policy-json"
                       onClick={() => void handleExportPolicyAsCode()}
-                      className="h-6 px-2 rounded-[3px] bg-[#F6F8FA] hover:bg-[#EFF4FF] border border-[#D0D5DD] text-[#344054] hover:text-[#1B4FD8] font-medium inline-flex items-center gap-1"
+                      className="text-[#475467] hover:text-[#1B4FD8] font-medium inline-flex items-center gap-1 transition-colors"
                     >
                       <Download className="w-3 h-3" />
-                      <span>导出 JSON</span>
+                      <span>导出</span>
                     </button>
-                    <label className="h-6 px-2 rounded-[3px] bg-[#F6F8FA] hover:bg-[#EFF4FF] border border-[#D0D5DD] text-[#344054] hover:text-[#1B4FD8] font-medium inline-flex items-center gap-1 cursor-pointer">
+                    <label className="text-[#475467] hover:text-[#1B4FD8] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors">
                       <Upload className="w-3 h-3" />
-                      <span>导入 JSON</span>
+                      <span>导入</span>
                       <input
                         type="file"
                         data-testid="input-import-policy-json"
