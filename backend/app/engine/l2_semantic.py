@@ -508,8 +508,10 @@ class L2SemanticEngine:
                         providers=["CPUExecutionProvider"],
                     )
                     tok = Tokenizer.from_file(str(tok_path))
-                    tok.enable_truncation(max_length=self._max_length)
-                    tok.no_padding()
+                    if hasattr(tok, "enable_truncation"):
+                        tok.enable_truncation(max_length=self._max_length)
+                    if hasattr(tok, "no_padding"):
+                        tok.no_padding()
                     in_names = tuple(i.name for i in sess.get_inputs())
                     slot = _OnnxSessionSlot(
                         slot_id=slot_id,
