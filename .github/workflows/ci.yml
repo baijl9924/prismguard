@@ -39,6 +39,10 @@ jobs:
           pip install -e "./backend[dev]"
           python -c "import presidio_analyzer, spacy, en_core_web_sm, tokenizers; from tokenizers import Tokenizer; tok = Tokenizer.from_file('models/bge-small-zh-v1.5-int8/tokenizer.json'); assert hasattr(tok, 'enable_truncation'); print('EN NER & tokenizers ready:', spacy.__version__, tokenizers.__version__)"
 
+      - name: Lint backend with ruff
+        run: |
+          ruff check --config backend/pyproject.toml backend/app
+
       - name: Run full pytest suite
         env:
           PYTHONUTF8: "1"

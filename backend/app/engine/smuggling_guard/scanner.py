@@ -23,7 +23,6 @@ from app.engine.smuggling_guard.inspector import (
 )
 from app.engine.smuggling_guard.models import (
     MAX_DECODED_PAYLOADS,
-    MAX_UNWRAP_DEPTH,
     _ADOBE_A85_RE,
     _ARMORED_CIPHER_RE,
     _ARRAY_B64_RUN_RE,
@@ -38,7 +37,6 @@ from app.engine.smuggling_guard.models import (
     _FULL_JWT_RE,
     _HEX_ESC_RE,
     _HTML_NUM_ENT_RE,
-    _MAX_COLLECT_PAYLOADS,
     _PCT_HEX_RE,
     _ROT13_HIGH_CONF_LOW_RE,
     _ROT13_HINT_LOW_RE,

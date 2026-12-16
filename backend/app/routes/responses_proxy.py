@@ -16,82 +16,63 @@ Supports:
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import json
+import logging
 import os
 import sqlite3
-import threading
 import time
 import uuid
-from contextlib import closing
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.cloak.sse_restorer import StreamRestorer
 from app.cloak.vault import SessionVault
-from app.config import DATA_DIR, settings
+from app.config import DATA_DIR
+from app.infra.sqlite_wal import SqliteWalStore, prune_expiring_rows
+from app.proxy.codecs import OPENAI_RESPONSES_CODEC
+from app.proxy.gateway import BlockedOutcome, IngressRequest, is_method_monkeypatched
 from app.proxy.upstream import UpstreamStreamError
 from app.routes.proxy_helpers import (
-    VALID_NUMERIC_PROFILES,
     ToolCallStreamRestorerAdapter,
-    _FailClosedZeroMappingError,
-    _cloak_messages_with_inspected,
-    _cloak_tools_and_schema,
-    _count_multimodal_images,
-    _derive_conversation_session_id,
-    _extract_last_user_content,
-    _extract_message_inspect_segments,
-    _extract_tools_and_schema_segments,
     _safe_float,
     _safe_int,
     _sse_event,
-    apply_shadow_mode,
-    audit_record_safe,
-    detect_encrypted_document_in_messages,
-    detect_forged_image_in_messages,
     make_tool_call_restorer,
-    resolve_tenant_id,
+    resolve_scoped_tenant_ns,
     resolve_upstream_model,
     restore_text_with_vault,
     restore_tool_arguments,
-    restore_tool_calls,
     restore_tool_name,
-    sanitize_session_id_header,
 )
 from app.routes.security import (
     enforce_rate_limit,
-    get_client_ip,
-    is_loopback_client,
-    resolve_effective_image_guard,
-    resolve_effective_mode,
-    resolve_upstream_override,
     verify_client_auth,
 )
-from app.schemas import NumericCloakProfile
+from app.runtime import GatewayRuntime, require_runtime
+
+logger = logging.getLogger("prismguard.responses_proxy")
 
 router = APIRouter()
 
 _RESP_SESSION_TTL_SEC = 7200.0
 _RESP_SESSION_MAX_ROWS = 4096
+_RESP_DDL = (
+    """
+    CREATE TABLE IF NOT EXISTS response_sessions (
+        response_id TEXT PRIMARY KEY,
+        tenant_ns TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        expires_at REAL NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_resp_sess_exp ON response_sessions(expires_at)",
+)
 
 
 def _response_tenant_ns(request: Request) -> str:
-    tenant_id, _ = resolve_tenant_id(request)
-    if tenant_id:
-        return tenant_id
-    if is_loopback_client(request):
-        return "loopback"
-    client_ip = get_client_ip(request)
-    tag = hmac.new(
-        settings.session_hmac_secret,
-        f"resp-ip:{client_ip}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()[:16]
-    return f"ip_{tag}"
+    return resolve_scoped_tenant_ns(request, purpose="resp-ip")
 
 
 class _ResponseSessionLinkStore:
@@ -100,95 +81,58 @@ class _ResponseSessionLinkStore:
     def __init__(self, db_path: Path | None = None) -> None:
         env_db = os.environ.get("PRISM_RESPONSES_DB_PATH", "").strip()
         self.db_path = db_path or (Path(env_db) if env_db else (DATA_DIR / "prismguard_responses.db"))
-        self._lock = threading.RLock()
-        self._init_db()
-
-    def _connect(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=isolation_level)
-        conn.execute("PRAGMA busy_timeout=5000;")
-        return conn
-
-    def _init_db(self) -> None:
+        self._wal = SqliteWalStore(self.db_path, timeout_sec=5.0, max_retries=6)
         try:
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._lock, closing(self._connect()) as conn:
-                cur = conn.execute("PRAGMA journal_mode;").fetchone()
-                if not cur or str(cur[0]).lower() != "wal":
-                    conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS response_sessions (
-                        response_id TEXT PRIMARY KEY,
-                        tenant_ns TEXT NOT NULL,
-                        session_id TEXT NOT NULL,
-                        expires_at REAL NOT NULL
-                    )
-                    """
-                )
-                conn.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_resp_sess_exp ON response_sessions(expires_at)"
-                )
-                conn.commit()
-        except Exception:
-            pass
+            self._wal.init_schema(_RESP_DDL, secure_perms=True)
+        except Exception as exc:
+            logger.warning("Responses session store init failed (%s): %s", self.db_path, exc)
 
     def bind(self, response_id: str, tenant_ns: str, session_id: str) -> None:
         now = time.time()
         exp = now + _RESP_SESSION_TTL_SEC
+
+        def _tx(conn: sqlite3.Connection) -> None:
+            prune_expiring_rows(
+                conn,
+                table="response_sessions",
+                key_col="response_id",
+                exp_col="expires_at",
+                now=now,
+                max_rows=_RESP_SESSION_MAX_ROWS,
+            )
+            conn.execute(
+                """
+                INSERT INTO response_sessions (response_id, tenant_ns, session_id, expires_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(response_id) DO UPDATE SET
+                    tenant_ns = excluded.tenant_ns,
+                    session_id = excluded.session_id,
+                    expires_at = excluded.expires_at
+                """,
+                (response_id, tenant_ns, session_id, exp),
+            )
+
         try:
-            with self._lock, closing(self._connect(isolation_level=None)) as conn:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
-                    conn.execute("DELETE FROM response_sessions WHERE expires_at <= ?", (now,))
-                    cnt_row = conn.execute("SELECT COUNT(*) FROM response_sessions").fetchone()
-                    if cnt_row is not None and int(cnt_row[0]) >= _RESP_SESSION_MAX_ROWS:
-                        conn.execute(
-                            """
-                            DELETE FROM response_sessions
-                            WHERE response_id NOT IN (
-                                SELECT response_id FROM response_sessions
-                                ORDER BY expires_at DESC
-                                LIMIT ?
-                            )
-                            """,
-                            (_RESP_SESSION_MAX_ROWS - 1,),
-                        )
-                    conn.execute(
-                        """
-                        INSERT INTO response_sessions (response_id, tenant_ns, session_id, expires_at)
-                        VALUES (?, ?, ?, ?)
-                        ON CONFLICT(response_id) DO UPDATE SET
-                            tenant_ns = excluded.tenant_ns,
-                            session_id = excluded.session_id,
-                            expires_at = excluded.expires_at
-                        """,
-                        (response_id, tenant_ns, session_id, exp),
-                    )
-                    conn.execute("COMMIT")
-                except Exception:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
-        except Exception:
-            pass
+            self._wal.write_tx(_tx)
+        except Exception as exc:
+            logger.warning("Responses session bind failed (%s): %s", response_id, exc)
 
     def resolve(self, response_id: str, tenant_ns: str) -> str | None:
         now = time.time()
-        try:
-            with self._lock, closing(self._connect()) as conn:
-                row = conn.execute(
-                    "SELECT tenant_ns, session_id, expires_at FROM response_sessions WHERE response_id = ?",
-                    (response_id,),
-                ).fetchone()
-            if row is None:
-                return None
-            if float(row[2]) <= now:
-                return None
-            if str(row[0]) != tenant_ns:
+
+        def _query(conn: sqlite3.Connection) -> str | None:
+            row = conn.execute(
+                "SELECT tenant_ns, session_id, expires_at FROM response_sessions WHERE response_id = ?",
+                (response_id,),
+            ).fetchone()
+            if row is None or float(row[2]) <= now or str(row[0]) != tenant_ns:
                 return None
             return str(row[1])
-        except Exception:
+
+        try:
+            return self._wal.read(_query)
+        except Exception as exc:
+            logger.warning("Responses session resolve failed (%s): %s", response_id, exc)
             return None
 
 
@@ -457,12 +401,11 @@ def _build_response_shell(
     "/v1/responses",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
 )
-async def openai_responses_proxy(request: Request):
+async def openai_responses_proxy(
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     """Inspected & Conformal-Cloaked OpenAI Responses API Proxy (`POST /v1/responses`)."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
-    pol = settings.get_policy_snapshot()
     try:
         body = await request.json()
         if not isinstance(body, dict):
@@ -482,7 +425,6 @@ async def openai_responses_proxy(request: Request):
 
     instructions = body.get("instructions") if isinstance(body.get("instructions"), str) else None
     stream = bool(body.get("stream", False))
-    model = str(body.get("model") or pol.upstream_model)
     prev_resp_id = str(body.get("previous_response_id") or "").strip() or None
     temperature = _safe_float(body.get("temperature"), 0.2) if body.get("temperature") is not None else None
     max_tokens = (
@@ -500,328 +442,33 @@ async def openai_responses_proxy(request: Request):
         if prev_resp_id
         else None
     )
-    if linked_sid:
-        session_id = linked_sid
-    else:
-        session_id = _derive_conversation_session_id(request, unified_messages, fallback_prefix="resp")
-    safe_session_hdr = sanitize_session_id_header(session_id)
 
-    eff_mode = resolve_effective_mode(request, request.headers.get("x-prismguard-mode"), pol.mode)
-    num_prof_hdr = request.headers.get("x-prismguard-numeric-profile")
-    eff_num_profile: NumericCloakProfile = (
-        num_prof_hdr if num_prof_hdr in VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
+    outcome = await rt.gateway.admit(
+        IngressRequest(
+            request=request,
+            raw_body=body,
+            unified_messages=unified_messages,
+            linked_session_id=linked_sid,
+            upstream_mode_label_fn=lambda eff: f"responses:{eff}",
+        ),
+        OPENAI_RESPONSES_CODEC,
     )
-    upstream_hdr = resolve_upstream_override(request, request.headers.get("x-prismguard-upstream"), pol)
+    if isinstance(outcome, BlockedOutcome):
+        return OPENAI_RESPONSES_CODEC.format_block_response(outcome)
 
-    _, last_user_text = _extract_last_user_content(unified_messages)
-    eff_img_guard = resolve_effective_image_guard(
-        request, request.headers.get("x-prismguard-image-guard"), pol.multimodal_image_guard
-    )
-    multimodal_img_count = await asyncio.to_thread(_count_multimodal_images, unified_messages)
-    shadow_would_override = ""
-
-    # 1. Encrypted PDF / document check (including input_file!)
-    enc_doc_reason = await asyncio.to_thread(detect_encrypted_document_in_messages, unified_messages)
-    if enc_doc_reason:
-        if eff_mode == "shadow":
-            shadow_would_override = "BLOCK"
-        else:
-            req_id = f"req_{uuid.uuid4().hex[:12]}"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=req_id,
-                session_id=session_id,
-                mode=eff_mode,
-                action="BLOCK",
-                risk_category="encrypted_file_bypass",
-                l1_ms=0.2,
-                l2_ms=0.0,
-                cloak_ms=0.0,
-                total_detect_ms=0.2,
-                upstream_mode="none (responses encrypted file blocked)",
-                prompt_preview=f"[ENCRYPTED FILE] {last_user_text[:120]}",
-                cloaked_preview="[BLOCKED AT INGRESS - ENCRYPTED FILE - 0 BYTES EGRESS]",
-                hits_summary=[{"category": "encrypted_file_bypass", "text": "", "source": "L1_REGEX"}],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers={
-                    "X-PrismGuard-Request-Id": req_id,
-                    "X-PrismGuard-Decision": "BLOCK",
-                    "X-PrismGuard-Mode": eff_mode,
-                    "X-PrismGuard-Session": safe_session_hdr,
-                    "X-PrismGuard-Detect-Ms": "0.2",
-                },
-                content={
-                    "error": {
-                        "type": "prismguard_blocked",
-                        "message": enc_doc_reason,
-                        "request_id": req_id,
-                        "risk_category": "encrypted_file_bypass",
-                    }
-                },
-            )
-
-    # 2. Forged image/audio & metadata stego check
-    forged_img_reason = await asyncio.to_thread(
-        detect_forged_image_in_messages, unified_messages, l1_scanner=rt.l1
-    )
-    if forged_img_reason:
-        if eff_mode == "shadow":
-            shadow_would_override = "BLOCK"
-        else:
-            req_id = f"req_{uuid.uuid4().hex[:12]}"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=req_id,
-                session_id=session_id,
-                mode=eff_mode,
-                action="BLOCK",
-                risk_category="encoded_smuggling_bypass",
-                l1_ms=0.2,
-                l2_ms=0.0,
-                cloak_ms=0.0,
-                total_detect_ms=0.2,
-                upstream_mode="none (responses forged media blocked)",
-                prompt_preview=f"[FORGED MEDIA] {last_user_text[:120]}",
-                cloaked_preview="[BLOCKED AT INGRESS - FORGED MEDIA - 0 BYTES EGRESS]",
-                hits_summary=[{"category": "encoded_smuggling_bypass", "text": "", "source": "L1_REGEX"}],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers={
-                    "X-PrismGuard-Request-Id": req_id,
-                    "X-PrismGuard-Decision": "BLOCK",
-                    "X-PrismGuard-Mode": eff_mode,
-                    "X-PrismGuard-Session": safe_session_hdr,
-                    "X-PrismGuard-Detect-Ms": "0.2",
-                },
-                content={
-                    "error": {
-                        "type": "prismguard_blocked",
-                        "message": forged_img_reason,
-                        "request_id": req_id,
-                        "risk_category": "encoded_smuggling_bypass",
-                    }
-                },
-            )
-
-    # 3. Multimodal image/scanned-PDF block guard
-    if multimodal_img_count > 0 and eff_img_guard == "block":
-        if eff_mode == "shadow":
-            shadow_would_override = "BLOCK"
-        else:
-            req_id = f"req_{uuid.uuid4().hex[:12]}"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=req_id,
-                session_id=session_id,
-                mode=eff_mode,
-                action="BLOCK",
-                risk_category="multimodal_image_bypass",
-                l1_ms=0.05,
-                l2_ms=0.0,
-                cloak_ms=0.0,
-                total_detect_ms=0.05,
-                upstream_mode="none (responses multimodal blocked)",
-                prompt_preview=f"[MULTIMODAL x{multimodal_img_count}] {last_user_text[:120]}",
-                cloaked_preview="[BLOCKED AT INGRESS - MULTIMODAL GUARD - 0 BYTES EGRESS]",
-                hits_summary=[{"category": "multimodal_image_bypass", "count": multimodal_img_count}],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers={
-                    "X-PrismGuard-Request-Id": req_id,
-                    "X-PrismGuard-Decision": "BLOCK",
-                    "X-PrismGuard-Mode": eff_mode,
-                    "X-PrismGuard-Session": safe_session_hdr,
-                    "X-PrismGuard-Multimodal-Images": str(multimodal_img_count),
-                    "X-PrismGuard-Detect-Ms": "0.05",
-                },
-                content={
-                    "error": {
-                        "type": "prismguard_multimodal_blocked",
-                        "message": f"多模态图像 Fail-Closed 守卫已拦截 {multimodal_img_count} 张未脱敏图片/扫描件外发（0 字节外发）",
-                        "request_id": req_id,
-                        "risk_category": "multimodal_image_bypass",
-                        "image_count": multimodal_img_count,
-                    }
-                },
-            )
-
-    # 4. Full V4.0 Inspection (isolating `meta_segments` from chat turns + passing `segment_roles`)
-    msg_segments: list[str] = []
-    msg_roles: list[str] = []
-    for m in unified_messages:
-        m_role = str(m.get("role") or "user").strip().lower()
-        m_segs = _extract_message_inspect_segments(m)
-        msg_segments.extend(m_segs)
-        msg_roles.extend([m_role] * len(m_segs))
-    meta_segments = _extract_tools_and_schema_segments(body)
-    inspect_segments = msg_segments + meta_segments
-
-    inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
-        msg_segments,
-        pol,
-        eff_mode,
-        async_client=rt.upstream.get_async_client(),
-        meta_segments=meta_segments,
-        segment_roles=msg_roles,
-    )
-    inspect_res, shadow_would_action = apply_shadow_mode(inspect_res, eff_mode)
-    if shadow_would_override and eff_mode == "shadow":
-        shadow_would_action = shadow_would_override
-    msg_per_seg = per_seg[: len(msg_segments)]
-    meta_per_seg = per_seg[len(msg_segments) :]
-
-    eff_upstream = rt.upstream.effective_mode(upstream_hdr)
+    pol = outcome.policy
+    model = str(body.get("model") or pol.upstream_model)
+    inspect_res = outcome.inspect_result
+    base_headers = outcome.headers
+    forward_messages = outcome.forward_messages
+    schema_overrides = outcome.schema_overrides
+    session_id = outcome.session_id
+    upstream_hdr = outcome.upstream_override
+    eff_upstream = outcome.effective_upstream
     response_id = f"resp_{inspect_res.request_id}"
-
-    base_headers: dict[str, str] = {
-        "X-PrismGuard-Request-Id": inspect_res.request_id,
-        "X-PrismGuard-Decision": inspect_res.action,
-        "X-PrismGuard-Mode": inspect_res.mode,
-        "X-PrismGuard-Session": safe_session_hdr,
-        "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
-    }
-    if multimodal_img_count > 0:
-        base_headers["X-PrismGuard-Multimodal-Images"] = str(multimodal_img_count)
-    if eff_mode == "shadow":
-        base_headers["X-PrismGuard-Shadow"] = "true"
-        base_headers["X-PrismGuard-Shadow-Would-Action"] = shadow_would_action or "PASS"
-
-    if inspect_res.action == "BLOCK":
-        await asyncio.to_thread(
-            audit_record_safe,
-            rt.audit,
-            req_id=inspect_res.request_id,
-            session_id=session_id,
-            mode=inspect_res.mode,
-            action="BLOCK",
-            risk_category=inspect_res.risk_category,
-            l1_ms=inspect_res.latency.l1_ms,
-            l2_ms=inspect_res.latency.l2_ms,
-            cloak_ms=0.0,
-            total_detect_ms=inspect_res.latency.total_detect_ms,
-            upstream_mode="none (responses blocked)",
-            prompt_preview=last_user_text,
-            cloaked_preview="[BLOCKED AT INGRESS - 0 BYTES EGRESS]",
-            hits_summary=[h.model_dump() for h in inspect_res.hits],
-        )
-        return JSONResponse(
-            status_code=403,
-            headers=base_headers,
-            content={
-                "error": {
-                    "type": "prismguard_blocked",
-                    "code": "content_filter_blocked",
-                    "message": inspect_res.safe_reason,
-                    "request_id": inspect_res.request_id,
-                    "risk_category": inspect_res.risk_category,
-                }
-            },
-        )
-
-    # 5. Conformal Cloaking
-    forward_messages = [dict(m) for m in unified_messages]
-    schema_overrides: dict[str, Any] = {}
-    vault_for_restore: SessionVault | None = None
-    restorer: StreamRestorer | None = None
-    cloaked_preview = last_user_text
-    cloak_ms = 0.0
-
-    if inspect_res.action == "CLOAK" and (forward_messages or meta_segments):
-        try:
-            vault = await asyncio.to_thread(rt.vaults.get_or_create, session_id, False, "proxy")
-        except ValueError as exc:
-            base_headers["X-PrismGuard-Decision"] = "BLOCK"
-            return JSONResponse(
-                status_code=403,
-                headers=base_headers,
-                content={"error": {"type": "prismguard_session_conflict", "message": str(exc)}},
-            )
-        try:
-            msg_cloak_ms = 0.0
-            msg_mappings = 0
-            if forward_messages and msg_per_seg:
-                forward_messages, msg_cloak_ms, msg_mappings = await asyncio.to_thread(
-                    _cloak_messages_with_inspected, forward_messages, msg_per_seg, rt, vault, eff_num_profile
-                )
-            schema_cloak_ms = 0.0
-            schema_mappings = 0
-            if meta_segments and meta_per_seg:
-                schema_overrides, schema_cloak_ms, schema_mappings = await asyncio.to_thread(
-                    _cloak_tools_and_schema, body, meta_per_seg, rt, vault, eff_num_profile
-                )
-            cloak_ms = round(msg_cloak_ms + schema_cloak_ms, 3)
-            if (msg_mappings + schema_mappings) == 0:
-                raise _FailClosedZeroMappingError(inspect_res.risk_category)
-        except _FailClosedZeroMappingError as fc_err:
-            inspect_res.action = "BLOCK"
-            inspect_res.risk_category = fc_err.risk_category
-            base_headers["X-PrismGuard-Decision"] = "BLOCK"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=inspect_res.request_id,
-                session_id=session_id,
-                mode=inspect_res.mode,
-                action="BLOCK",
-                risk_category=inspect_res.risk_category,
-                l1_ms=inspect_res.latency.l1_ms,
-                l2_ms=inspect_res.latency.l2_ms,
-                cloak_ms=cloak_ms,
-                total_detect_ms=inspect_res.latency.total_detect_ms,
-                upstream_mode="none (responses fail-closed)",
-                prompt_preview=last_user_text,
-                cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
-                hits_summary=[h.model_dump() for h in inspect_res.hits],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers=base_headers,
-                content={
-                    "error": {
-                        "type": "prismguard_blocked",
-                        "message": "检出无明确替换锚点的改写机密，按 Fail-Closed 升级阻断（外发 0 字节）",
-                        "request_id": inspect_res.request_id,
-                        "risk_category": inspect_res.risk_category,
-                    }
-                },
-            )
-        await asyncio.to_thread(rt.vaults.persist, vault)
-        inspect_res.latency.cloak_ms = cloak_ms
-        inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms, 3)
-        base_headers["X-PrismGuard-Detect-Ms"] = str(inspect_res.latency.total_detect_ms)
-        base_headers["X-PrismGuard-Numeric-Profile"] = vault.numeric_profile
-        _, cloaked_preview = _extract_last_user_content(forward_messages)
-        vault_for_restore = vault
-        restorer = StreamRestorer(vault)
 
     # Bind response_id -> session_id for follow-up `previous_response_id` turns!
     await asyncio.to_thread(_resp_session_links.bind, response_id, tenant_ns, session_id)
-
-    await asyncio.to_thread(
-        audit_record_safe,
-        rt.audit,
-        req_id=inspect_res.request_id,
-        session_id=session_id,
-        mode=inspect_res.mode,
-        action=inspect_res.action,
-        risk_category=inspect_res.risk_category,
-        l1_ms=inspect_res.latency.l1_ms,
-        l2_ms=inspect_res.latency.l2_ms,
-        cloak_ms=cloak_ms,
-        total_detect_ms=inspect_res.latency.total_detect_ms,
-        upstream_mode=f"responses:{eff_upstream}",
-        prompt_preview=last_user_text,
-        cloaked_preview=cloaked_preview,
-        hits_summary=[h.model_dump() for h in inspect_res.hits],
-        shadow_would_action=shadow_would_action or None,
-    )
 
     created_ts = int(time.time())
     upstream_model_id = resolve_upstream_model(model, pol.upstream_model)
@@ -843,19 +490,10 @@ async def openai_responses_proxy(request: Request):
 
     # Try native upstream POST /v1/responses when in live mode (and not monkey-patched),
     # transparently falling back to translated /v1/chat/completions on HTTP 404/405/501!
-    def _is_method_monkeypatched(obj: Any, name: str) -> bool:
-        if name not in getattr(obj, "__dict__", {}):
-            return False
-        inst_val = obj.__dict__[name]
-        cls_val = getattr(type(obj), name, None)
-        if cls_val is None:
-            return True
-        return getattr(inst_val, "__func__", None) is not cls_val
-
     can_try_native_responses = (
         eff_upstream == "live"
-        and not _is_method_monkeypatched(rt.upstream, "complete_chat")
-        and not _is_method_monkeypatched(rt.upstream, "stream_chat_deltas")
+        and not is_method_monkeypatched(rt.upstream, "complete_chat")
+        and not is_method_monkeypatched(rt.upstream, "stream_chat_deltas")
     )
 
     if can_try_native_responses and not stream:
@@ -865,16 +503,16 @@ async def openai_responses_proxy(request: Request):
         native_payload["stream"] = False
         try:
             client = rt.upstream.get_async_client()
-            base_url = settings.policy.upstream_base_url.rstrip("/")
-            hdrs = rt.upstream._build_headers(base_url, session_id)
+            base_url = pol.upstream_base_url.rstrip("/")
+            hdrs = rt.upstream.build_headers(base_url, session_id)
             r_up = await client.post(f"{base_url}/responses", json=native_payload, headers=hdrs)
             if r_up.status_code == 200:
                 raw_resp = r_up.json()
                 up_resp_id = str(raw_resp.get("id") or response_id)
                 await asyncio.to_thread(_resp_session_links.bind, up_resp_id, tenant_ns, session_id)
-                restored_obj, total_restores = _restore_responses_object(raw_resp, vault_for_restore)
-                if total_restores > 0:
-                    await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+                async with outcome.egress.open() as egress:
+                    restored_obj, total_restores = _restore_responses_object(raw_resp, egress.vault)
+                    egress.add_restores(total_restores)
                 return JSONResponse(headers=base_headers, content=restored_obj)
             if r_up.status_code not in {404, 405, 501}:
                 http_status = r_up.status_code if 400 <= r_up.status_code < 500 else 502
@@ -900,8 +538,8 @@ async def openai_responses_proxy(request: Request):
         )
         native_payload["stream"] = True
         client = rt.upstream.get_async_client()
-        base_url = settings.policy.upstream_base_url.rstrip("/")
-        hdrs = rt.upstream._build_headers(base_url, session_id)
+        base_url = pol.upstream_base_url.rstrip("/")
+        hdrs = rt.upstream.build_headers(base_url, session_id)
         try:
             native_cm = client.stream("POST", f"{base_url}/responses", json=native_payload, headers=hdrs)
             r_up = await native_cm.__aenter__()
@@ -911,8 +549,6 @@ async def openai_responses_proxy(request: Request):
 
         if r_up is not None and r_up.status_code == 200:
             async def _native_responses_sse_gen() -> AsyncIterator[str]:
-                total_restores = 0
-                stream_errored = False
                 tool_restorers_native: dict[str, ToolCallStreamRestorerAdapter] = {}
                 cur_event_name = ""
                 data_buf: list[str] = []
@@ -923,55 +559,53 @@ async def openai_responses_proxy(request: Request):
                         return iid
                     return f"idx_{ev_d.get('output_index', 0)}"
 
-                try:
-                    async for raw_line in r_up.aiter_lines():
-                        if await request.is_disconnected():
-                            break
-                        if raw_line.startswith("event:"):
-                            cur_event_name = raw_line[6:].strip()
-                            continue
-                        if raw_line.startswith("data:"):
-                            data_buf.append(raw_line[5:].strip())
-                            continue
-                        if raw_line.strip() != "":
-                            continue
-                        if not data_buf:
-                            cur_event_name = ""
-                            continue
-                        raw_data = "\n".join(data_buf)
-                        data_buf = []
-                        if raw_data == "[DONE]":
-                            yield "data: [DONE]\n\n"
-                            cur_event_name = ""
-                            continue
-                        try:
-                            ev_data = json.loads(raw_data)
-                        except json.JSONDecodeError:
-                            if cur_event_name:
-                                yield f"event: {cur_event_name}\ndata: {raw_data}\n\n"
-                            else:
-                                yield f"data: {raw_data}\n\n"
-                            cur_event_name = ""
-                            continue
+                async with outcome.egress.open() as egress:
+                    try:
+                        async for raw_line in r_up.aiter_lines():
+                            if await request.is_disconnected():
+                                break
+                            if raw_line.startswith("event:"):
+                                cur_event_name = raw_line[6:].strip()
+                                continue
+                            if raw_line.startswith("data:"):
+                                data_buf.append(raw_line[5:].strip())
+                                continue
+                            if raw_line.strip() != "":
+                                continue
+                            if not data_buf:
+                                cur_event_name = ""
+                                continue
+                            raw_data = "\n".join(data_buf)
+                            data_buf = []
+                            if raw_data == "[DONE]":
+                                yield "data: [DONE]\n\n"
+                                cur_event_name = ""
+                                continue
+                            try:
+                                ev_data = json.loads(raw_data)
+                            except json.JSONDecodeError:
+                                if cur_event_name:
+                                    yield f"event: {cur_event_name}\ndata: {raw_data}\n\n"
+                                else:
+                                    yield f"data: {raw_data}\n\n"
+                                cur_event_name = ""
+                                continue
 
-                        ev_type = str(ev_data.get("type") or cur_event_name or "")
-                        emit_name = cur_event_name or ev_type or "message"
-                        cur_event_name = ""
+                            ev_type = str(ev_data.get("type") or cur_event_name or "")
+                            emit_name = cur_event_name or ev_type or "message"
+                            cur_event_name = ""
 
-                        if ev_type == "response.output_text.delta" and isinstance(ev_data.get("delta"), str):
-                            if restorer is not None and ev_data["delta"]:
-                                out_d, traces = restorer.feed(ev_data["delta"])
-                                total_restores += len(traces)
-                                if not out_d:
-                                    continue
-                                ev_data["delta"] = out_d
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                            if ev_type == "response.output_text.delta" and isinstance(ev_data.get("delta"), str):
+                                if egress.is_active and ev_data["delta"]:
+                                    out_d = egress.feed_text(ev_data["delta"])
+                                    if not out_d:
+                                        continue
+                                    ev_data["delta"] = out_d
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        if ev_type == "response.output_text.done":
-                            if restorer is not None:
-                                rem, traces = restorer.flush()
-                                total_restores += len(traces)
+                            if ev_type == "response.output_text.done":
+                                rem = egress.flush_text()
                                 if rem:
                                     yield _sse_event(
                                         "response.output_text.delta",
@@ -983,98 +617,92 @@ async def openai_responses_proxy(request: Request):
                                             "delta": rem,
                                         },
                                     )
-                            if vault_for_restore is not None and isinstance(ev_data.get("text"), str):
-                                r_txt, tr = restore_text_with_vault(ev_data["text"], vault_for_restore)
-                                ev_data["text"] = r_txt
-                                _ = tr
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                                if egress.vault is not None and isinstance(ev_data.get("text"), str):
+                                    r_txt, _ = restore_text_with_vault(ev_data["text"], egress.vault)
+                                    ev_data["text"] = r_txt
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        if ev_type == "response.output_item.added" and isinstance(ev_data.get("item"), dict):
-                            item = dict(ev_data["item"])
-                            if item.get("type") == "function_call":
-                                if isinstance(item.get("name"), str):
-                                    r_nm, cnt = restore_tool_name(item["name"], vault_for_restore)
-                                    item["name"] = r_nm
-                                    total_restores += cnt
-                                if vault_for_restore is not None:
-                                    ikey = str(item.get("id") or f"idx_{ev_data.get('output_index', 0)}")
-                                    tool_restorers_native[ikey] = make_tool_call_restorer(vault_for_restore)
-                            ev_data["item"] = item
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                            if ev_type == "response.output_item.added" and isinstance(ev_data.get("item"), dict):
+                                item = dict(ev_data["item"])
+                                if item.get("type") == "function_call":
+                                    if isinstance(item.get("name"), str):
+                                        item["name"] = egress.restore_tool_name(item["name"])
+                                    if egress.vault is not None:
+                                        ikey = str(item.get("id") or f"idx_{ev_data.get('output_index', 0)}")
+                                        tool_restorers_native[ikey] = make_tool_call_restorer(egress.vault)
+                                ev_data["item"] = item
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        if ev_type == "response.function_call_arguments.delta" and isinstance(ev_data.get("delta"), str):
-                            if vault_for_restore is not None and ev_data["delta"]:
+                            if ev_type == "response.function_call_arguments.delta" and isinstance(ev_data.get("delta"), str):
+                                if egress.vault is not None and ev_data["delta"]:
+                                    ikey = _item_key(ev_data)
+                                    t_rest = tool_restorers_native.get(ikey)
+                                    if t_rest is None:
+                                        t_rest = make_tool_call_restorer(egress.vault)
+                                        tool_restorers_native[ikey] = t_rest
+                                    out_arg, cnt = t_rest.feed(ev_data["delta"])
+                                    egress.add_restores(cnt)
+                                    if not out_arg:
+                                        continue
+                                    ev_data["delta"] = out_arg
+                                yield _sse_event(emit_name, ev_data)
+                                continue
+
+                            if ev_type == "response.function_call_arguments.done":
                                 ikey = _item_key(ev_data)
-                                t_rest = tool_restorers_native.get(ikey)
-                                if t_rest is None:
-                                    t_rest = make_tool_call_restorer(vault_for_restore)
-                                    tool_restorers_native[ikey] = t_rest
-                                out_arg, cnt = t_rest.feed(ev_data["delta"])
-                                total_restores += cnt
-                                if not out_arg:
-                                    continue
-                                ev_data["delta"] = out_arg
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                                t_rest = tool_restorers_native.pop(ikey, None)
+                                if t_rest is not None:
+                                    rem_arg, cnt = t_rest.flush()
+                                    egress.add_restores(cnt)
+                                    if rem_arg:
+                                        yield _sse_event(
+                                            "response.function_call_arguments.delta",
+                                            {
+                                                "type": "response.function_call_arguments.delta",
+                                                "item_id": ev_data.get("item_id", ""),
+                                                "output_index": ev_data.get("output_index", 0),
+                                                "delta": rem_arg,
+                                            },
+                                        )
+                                if egress.vault is not None and isinstance(ev_data.get("arguments"), str):
+                                    r_args, _ = restore_tool_arguments(ev_data["arguments"], egress.vault)
+                                    ev_data["arguments"] = r_args
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        if ev_type == "response.function_call_arguments.done":
-                            ikey = _item_key(ev_data)
-                            t_rest = tool_restorers_native.pop(ikey, None)
-                            if t_rest is not None:
-                                rem_arg, cnt = t_rest.flush()
-                                total_restores += cnt
-                                if rem_arg:
-                                    yield _sse_event(
-                                        "response.function_call_arguments.delta",
-                                        {
-                                            "type": "response.function_call_arguments.delta",
-                                            "item_id": ev_data.get("item_id", ""),
-                                            "output_index": ev_data.get("output_index", 0),
-                                            "delta": rem_arg,
-                                        },
-                                    )
-                            if vault_for_restore is not None and isinstance(ev_data.get("arguments"), str):
-                                r_args, _ = restore_tool_arguments(ev_data["arguments"], vault_for_restore)
-                                ev_data["arguments"] = r_args
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                            if ev_type == "response.content_part.done" and isinstance(ev_data.get("part"), dict):
+                                part = dict(ev_data["part"])
+                                if egress.vault is not None and isinstance(part.get("text"), str):
+                                    part["text"], _ = restore_text_with_vault(part["text"], egress.vault)
+                                ev_data["part"] = part
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        if ev_type == "response.content_part.done" and isinstance(ev_data.get("part"), dict):
-                            part = dict(ev_data["part"])
-                            if vault_for_restore is not None and isinstance(part.get("text"), str):
-                                part["text"], _ = restore_text_with_vault(part["text"], vault_for_restore)
-                            ev_data["part"] = part
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                            if ev_type == "response.output_item.done" and isinstance(ev_data.get("item"), dict):
+                                item = dict(ev_data["item"])
+                                if item.get("type") == "function_call":
+                                    if isinstance(item.get("name"), str):
+                                        item["name"], _ = restore_tool_name(item["name"], egress.vault)
+                                    if egress.vault is not None and isinstance(item.get("arguments"), str):
+                                        item["arguments"], _ = restore_tool_arguments(item["arguments"], egress.vault)
+                                elif item.get("type") == "message" and isinstance(item.get("content"), list) and egress.vault is not None:
+                                    new_c = []
+                                    for cp in item["content"]:
+                                        if isinstance(cp, dict) and isinstance(cp.get("text"), str):
+                                            cp2 = dict(cp)
+                                            cp2["text"], _ = restore_text_with_vault(cp2["text"], egress.vault)
+                                            new_c.append(cp2)
+                                        else:
+                                            new_c.append(cp)
+                                    item["content"] = new_c
+                                ev_data["item"] = item
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        if ev_type == "response.output_item.done" and isinstance(ev_data.get("item"), dict):
-                            item = dict(ev_data["item"])
-                            if item.get("type") == "function_call":
-                                if isinstance(item.get("name"), str):
-                                    item["name"], _ = restore_tool_name(item["name"], vault_for_restore)
-                                if vault_for_restore is not None and isinstance(item.get("arguments"), str):
-                                    item["arguments"], _ = restore_tool_arguments(item["arguments"], vault_for_restore)
-                            elif item.get("type") == "message" and isinstance(item.get("content"), list) and vault_for_restore is not None:
-                                new_c = []
-                                for cp in item["content"]:
-                                    if isinstance(cp, dict) and isinstance(cp.get("text"), str):
-                                        cp2 = dict(cp)
-                                        cp2["text"], _ = restore_text_with_vault(cp2["text"], vault_for_restore)
-                                        new_c.append(cp2)
-                                    else:
-                                        new_c.append(cp)
-                                item["content"] = new_c
-                            ev_data["item"] = item
-                            yield _sse_event(emit_name, ev_data)
-                            continue
-
-                        if ev_type == "response.completed" and isinstance(ev_data.get("response"), dict):
-                            # Flush any unflushed streaming restorers before emitting response.completed
-                            if restorer is not None:
-                                rem, traces = restorer.flush()
-                                total_restores += len(traces)
+                            if ev_type == "response.completed" and isinstance(ev_data.get("response"), dict):
+                                rem = egress.flush_text()
                                 if rem:
                                     yield _sse_event(
                                         "response.output_text.delta",
@@ -1086,54 +714,46 @@ async def openai_responses_proxy(request: Request):
                                             "delta": rem,
                                         },
                                     )
-                            for ikey, t_rest in list(tool_restorers_native.items()):
-                                rem_arg, cnt = t_rest.flush()
-                                total_restores += cnt
-                                if rem_arg:
-                                    yield _sse_event(
-                                        "response.function_call_arguments.delta",
-                                        {
-                                            "type": "response.function_call_arguments.delta",
-                                            "item_id": ikey,
-                                            "output_index": 0,
-                                            "delta": rem_arg,
-                                        },
-                                    )
-                            tool_restorers_native.clear()
-                            up_resp_id = str(ev_data["response"].get("id") or response_id)
-                            await asyncio.to_thread(_resp_session_links.bind, up_resp_id, tenant_ns, session_id)
-                            restored_obj, _ = _restore_responses_object(ev_data["response"], vault_for_restore)
-                            ev_data["response"] = restored_obj
-                            yield _sse_event(emit_name, ev_data)
-                            continue
+                                for ikey, t_rest in list(tool_restorers_native.items()):
+                                    rem_arg, cnt = t_rest.flush()
+                                    egress.add_restores(cnt)
+                                    if rem_arg:
+                                        yield _sse_event(
+                                            "response.function_call_arguments.delta",
+                                            {
+                                                "type": "response.function_call_arguments.delta",
+                                                "item_id": ikey,
+                                                "output_index": 0,
+                                                "delta": rem_arg,
+                                            },
+                                        )
+                                tool_restorers_native.clear()
+                                up_resp_id = str(ev_data["response"].get("id") or response_id)
+                                await asyncio.to_thread(_resp_session_links.bind, up_resp_id, tenant_ns, session_id)
+                                restored_obj, _ = _restore_responses_object(ev_data["response"], egress.vault)
+                                ev_data["response"] = restored_obj
+                                yield _sse_event(emit_name, ev_data)
+                                continue
 
-                        yield _sse_event(emit_name, ev_data)
-                except Exception:
-                    stream_errored = True
-                    yield _sse_event(
-                        "error",
-                        {
-                            "type": "error",
-                            "error": {
-                                "type": "prismguard_upstream_error",
-                                "code": "upstream_stream_interrupted",
-                                "message": "Upstream Responses API stream interrupted",
+                            yield _sse_event(emit_name, ev_data)
+                    except Exception:
+                        yield _sse_event(
+                            "error",
+                            {
+                                "type": "error",
+                                "error": {
+                                    "type": "prismguard_upstream_error",
+                                    "code": "upstream_stream_interrupted",
+                                    "message": "Upstream Responses API stream interrupted",
+                                },
                             },
-                        },
-                    )
-                finally:
-                    if native_cm is not None:
-                        try:
-                            await native_cm.__aexit__(None, None, None)
-                        except Exception:
-                            pass
-                    if not stream_errored and total_restores > 0:
-                        try:
-                            await asyncio.to_thread(
-                                rt.audit.update_restore_count, inspect_res.request_id, total_restores
-                            )
-                        except Exception:
-                            pass
+                        )
+                    finally:
+                        if native_cm is not None:
+                            try:
+                                await native_cm.__aexit__(None, None, None)
+                            except Exception:
+                                pass
 
             return StreamingResponse(_native_responses_sse_gen(), media_type="text/event-stream", headers=base_headers)
 
@@ -1160,18 +780,14 @@ async def openai_responses_proxy(request: Request):
 
     if stream:
         async def _responses_sse_gen() -> AsyncIterator[str]:
-            total_restores = 0
             msg_item_id = f"msg_{inspect_res.request_id}"
             text_started = False
             text_parts: list[str] = []
             tool_items: dict[int, dict[str, Any]] = {}
-            tool_restorers: dict[int, ToolCallStreamRestorerAdapter] = {}
             tool_arg_bufs: dict[int, list[str]] = {}
             upstream_usage: dict[str, Any] | None = None
-            stream_errored = False
 
-            try:
-                # 1. response.created & response.in_progress
+            async with outcome.egress.open() as egress:
                 shell_created = _build_response_shell(
                     response_id=response_id,
                     created_ts=created_ts,
@@ -1198,11 +814,7 @@ async def openai_responses_proxy(request: Request):
                         if await request.is_disconnected():
                             break
                         if ev.type == "content_delta" and ev.text:
-                            if restorer is not None:
-                                out_txt, traces = restorer.feed(ev.text)
-                                total_restores += len(traces)
-                            else:
-                                out_txt = ev.text
+                            out_txt = egress.feed_text(ev.text)
                             if out_txt:
                                 if not text_started:
                                     text_started = True
@@ -1248,9 +860,7 @@ async def openai_responses_proxy(request: Request):
                             if tc_idx not in tool_items:
                                 call_id = str(tc.get("id") or f"call_{uuid.uuid4().hex[:12]}")
                                 item_id = f"fc_{call_id}"
-                                raw_name = str(fn.get("name") or "")
-                                r_name, nm_cnt = restore_tool_name(raw_name, vault_for_restore)
-                                total_restores += nm_cnt
+                                r_name = egress.restore_tool_name(str(fn.get("name") or ""))
                                 out_idx = (1 if text_started else 0) + len(tool_items)
                                 tool_items[tc_idx] = {
                                     "id": item_id,
@@ -1262,8 +872,6 @@ async def openai_responses_proxy(request: Request):
                                     "_output_index": out_idx,
                                 }
                                 tool_arg_bufs[tc_idx] = []
-                                if vault_for_restore is not None:
-                                    tool_restorers[tc_idx] = make_tool_call_restorer(vault_for_restore)
                                 yield _sse_event(
                                     "response.output_item.added",
                                     {
@@ -1281,11 +889,7 @@ async def openai_responses_proxy(request: Request):
                                 )
                             raw_arg = fn.get("arguments")
                             if isinstance(raw_arg, str) and raw_arg:
-                                if tc_idx in tool_restorers:
-                                    r_arg, cnt = tool_restorers[tc_idx].feed(raw_arg)
-                                    total_restores += cnt
-                                else:
-                                    r_arg = raw_arg
+                                r_arg = egress.feed_tool_args(tc_idx, raw_arg)
                                 if r_arg:
                                     tool_arg_bufs[tc_idx].append(r_arg)
                                     t_meta = tool_items[tc_idx]
@@ -1301,7 +905,6 @@ async def openai_responses_proxy(request: Request):
                         elif ev.type == "usage" and ev.usage is not None:
                             upstream_usage = ev.usage
                 except UpstreamStreamError as uerr:
-                    stream_errored = True
                     yield _sse_event(
                         "error",
                         {
@@ -1315,48 +918,45 @@ async def openai_responses_proxy(request: Request):
                     )
                     return
 
-                # Flush restorer buffers
-                if restorer is not None:
-                    rem, traces = restorer.flush()
-                    total_restores += len(traces)
-                    if rem:
-                        if not text_started:
-                            text_started = True
-                            yield _sse_event(
-                                "response.output_item.added",
-                                {
-                                    "type": "response.output_item.added",
-                                    "output_index": 0,
-                                    "item": {
-                                        "id": msg_item_id,
-                                        "type": "message",
-                                        "status": "in_progress",
-                                        "role": "assistant",
-                                        "content": [],
-                                    },
-                                },
-                            )
-                            yield _sse_event(
-                                "response.content_part.added",
-                                {
-                                    "type": "response.content_part.added",
-                                    "item_id": msg_item_id,
-                                    "output_index": 0,
-                                    "content_index": 0,
-                                    "part": {"type": "output_text", "text": "", "annotations": []},
-                                },
-                            )
-                        text_parts.append(rem)
+                rem = egress.flush_text()
+                if rem:
+                    if not text_started:
+                        text_started = True
                         yield _sse_event(
-                            "response.output_text.delta",
+                            "response.output_item.added",
                             {
-                                "type": "response.output_text.delta",
+                                "type": "response.output_item.added",
+                                "output_index": 0,
+                                "item": {
+                                    "id": msg_item_id,
+                                    "type": "message",
+                                    "status": "in_progress",
+                                    "role": "assistant",
+                                    "content": [],
+                                },
+                            },
+                        )
+                        yield _sse_event(
+                            "response.content_part.added",
+                            {
+                                "type": "response.content_part.added",
                                 "item_id": msg_item_id,
                                 "output_index": 0,
                                 "content_index": 0,
-                                "delta": rem,
+                                "part": {"type": "output_text", "text": "", "annotations": []},
                             },
                         )
+                    text_parts.append(rem)
+                    yield _sse_event(
+                        "response.output_text.delta",
+                        {
+                            "type": "response.output_text.delta",
+                            "item_id": msg_item_id,
+                            "output_index": 0,
+                            "content_index": 0,
+                            "delta": rem,
+                        },
+                    )
 
                 final_output: list[dict[str, Any]] = []
                 full_text = "".join(text_parts)
@@ -1397,20 +997,18 @@ async def openai_responses_proxy(request: Request):
 
                 for tc_idx in sorted(tool_items):
                     t_meta = tool_items[tc_idx]
-                    if tc_idx in tool_restorers:
-                        rem_arg, cnt = tool_restorers[tc_idx].flush()
-                        total_restores += cnt
-                        if rem_arg:
-                            tool_arg_bufs[tc_idx].append(rem_arg)
-                            yield _sse_event(
-                                "response.function_call_arguments.delta",
-                                {
-                                    "type": "response.function_call_arguments.delta",
-                                    "item_id": t_meta["id"],
-                                    "output_index": t_meta["_output_index"],
-                                    "delta": rem_arg,
-                                },
-                            )
+                    rem_arg = egress.flush_tool_args(tc_idx)
+                    if rem_arg:
+                        tool_arg_bufs[tc_idx].append(rem_arg)
+                        yield _sse_event(
+                            "response.function_call_arguments.delta",
+                            {
+                                "type": "response.function_call_arguments.delta",
+                                "item_id": t_meta["id"],
+                                "output_index": t_meta["_output_index"],
+                                "delta": rem_arg,
+                            },
+                        )
                     full_args = "".join(tool_arg_bufs.get(tc_idx, []))
                     yield _sse_event(
                         "response.function_call_arguments.done",
@@ -1439,7 +1037,7 @@ async def openai_responses_proxy(request: Request):
                     )
                     final_output.append(fc_done)
 
-                in_tok = max(1, sum(len(s) for s in inspect_segments) // 2)
+                in_tok = max(1, outcome.input_char_count // 2)
                 out_tok = max(1, (len(full_text) + sum(len("".join(v)) for v in tool_arg_bufs.values())) // 2)
                 usage_obj = (
                     {
@@ -1464,12 +1062,6 @@ async def openai_responses_proxy(request: Request):
                     "response.completed",
                     {"type": "response.completed", "response": completed_resp},
                 )
-            finally:
-                if not stream_errored and total_restores > 0:
-                    try:
-                        await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
-                    except Exception:
-                        pass
 
         return StreamingResponse(_responses_sse_gen(), media_type="text/event-stream", headers=base_headers)
 
@@ -1500,19 +1092,9 @@ async def openai_responses_proxy(request: Request):
             },
         )
 
-    total_restores = 0
-    if restorer is not None and comp.content:
-        o1, t1 = restorer.feed(comp.content)
-        o2, t2 = restorer.flush()
-        final_reply = o1 + o2
-        total_restores += len(t1) + len(t2)
-    else:
-        final_reply = comp.content
-
-    restored_tcs, tc_restores = restore_tool_calls(comp.tool_calls, vault_for_restore)
-    total_restores += tc_restores
-    if total_restores > 0:
-        await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+    async with outcome.egress.open() as egress:
+        final_reply = egress.restore_text(comp.content)
+        restored_tcs = egress.restore_tool_calls(comp.tool_calls)
 
     output_items: list[dict[str, Any]] = []
     if final_reply or not restored_tcs:
@@ -1539,7 +1121,7 @@ async def openai_responses_proxy(request: Request):
             }
         )
 
-    in_tok = max(1, sum(len(s) for s in inspect_segments) // 2)
+    in_tok = max(1, outcome.input_char_count // 2)
     out_tok = max(1, (len(final_reply) + len(json.dumps(restored_tcs, ensure_ascii=False))) // 2)
     if comp.usage is not None:
         usage_obj = {

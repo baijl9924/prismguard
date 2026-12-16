@@ -3,15 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import os
-import secrets
 import sqlite3
-import threading
 import time
 import uuid
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -19,16 +14,16 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.config import APP_VERSION, DATA_DIR, settings
+from app.infra.sqlite_wal import SqliteWalStore, prune_expiring_rows
 from app.mcp_server import MCP_PROTOCOL_VERSION, MCP_RESOURCES, MCP_TOOLS, _jsonrpc_error
-from app.routes.proxy_helpers import resolve_tenant_id
+from app.routes.proxy_helpers import resolve_scoped_tenant_ns
 from app.routes.security import (
     enforce_rate_limit,
     enforce_rate_limit_cost,
-    get_client_ip,
-    is_loopback_client,
     is_valid_admin_token,
     verify_mcp_request,
 )
+from app.runtime import GatewayRuntime, require_runtime
 
 router = APIRouter()
 
@@ -36,28 +31,22 @@ MCP_SESSION_TTL_SECONDS = 3600.0
 MCP_MAX_SESSIONS = 4096
 MCP_MAX_BATCH_SIZE = 20
 
-
-def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
-    msg = str(exc).lower()
-    return "locked" in msg or "busy" in msg
+_MCP_DDL = (
+    """
+    CREATE TABLE IF NOT EXISTS mcp_sessions (
+        session_id TEXT PRIMARY KEY,
+        tenant_ns TEXT NOT NULL,
+        expires_at REAL NOT NULL,
+        created_at REAL NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_mcp_sessions_expires ON mcp_sessions(expires_at)",
+)
 
 
 def _resolve_mcp_tenant_ns(request: Request | None) -> str:
     """Bind each MCP HTTP session to its tenant namespace (preventing cross-tenant hijack & DELETE)."""
-    if request is None:
-        return "local"
-    tenant_id, _ = resolve_tenant_id(request)
-    if tenant_id:
-        return tenant_id
-    if is_loopback_client(request):
-        return "loopback"
-    client_ip = get_client_ip(request)
-    tag = hmac.new(
-        settings.session_hmac_secret,
-        f"mcp-ip:{client_ip}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()[:16]
-    return f"ip_{tag}"
+    return resolve_scoped_tenant_ns(request, purpose="mcp-ip")
 
 
 class MCPSessionStore:
@@ -74,173 +63,68 @@ class MCPSessionStore:
         self.db_path = db_path or (Path(env_db) if env_db else (DATA_DIR / "prismguard_mcp_sessions.db"))
         self._ttl = float(ttl_seconds)
         self._max_sessions = max(16, int(max_sessions))
-        self._lock = threading.RLock()
-        self._init_db()
-
-    def _connect(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=isolation_level)
-        conn.execute("PRAGMA busy_timeout=5000;")
-        return conn
-
-    def _init_db(self) -> None:
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        for attempt in range(6):
-            backoff: float | None = None
-            with self._lock:
-                try:
-                    with closing(self._connect()) as conn:
-                        cur_jm = conn.execute("PRAGMA journal_mode;").fetchone()
-                        if not cur_jm or str(cur_jm[0]).lower() != "wal":
-                            conn.execute("PRAGMA journal_mode=WAL;")
-                        conn.execute("PRAGMA synchronous=NORMAL;")
-                        conn.execute(
-                            """
-                            CREATE TABLE IF NOT EXISTS mcp_sessions (
-                                session_id TEXT PRIMARY KEY,
-                                tenant_ns TEXT NOT NULL,
-                                expires_at REAL NOT NULL,
-                                created_at REAL NOT NULL
-                            )
-                            """
-                        )
-                        conn.execute(
-                            "CREATE INDEX IF NOT EXISTS idx_mcp_sessions_expires ON mcp_sessions(expires_at)"
-                        )
-                        conn.commit()
-                    break
-                except sqlite3.OperationalError as exc:
-                    if _is_sqlite_lock_error(exc) and attempt < 5:
-                        backoff = min(0.3, 0.02 * (1.6 ** attempt)) + (secrets.randbelow(15) / 1000.0)
-                    else:
-                        raise
-            if backoff is not None:
-                time.sleep(backoff)
-        for suffix in ("", "-wal", "-shm"):
-            p = Path(str(self.db_path) + suffix)
-            if p.exists():
-                try:
-                    os.chmod(p, 0o600)
-                except OSError:
-                    pass
+        self._wal = SqliteWalStore(self.db_path, timeout_sec=5.0, max_retries=6)
+        self._wal.init_schema(_MCP_DDL, secure_perms=True)
 
     def mint(self, tenant_ns: str) -> str:
         sid = f"mcps_{uuid.uuid4().hex[:16]}"
         now = time.time()
         exp = now + self._ttl
-        for attempt in range(6):
-            backoff: float | None = None
-            with self._lock:
-                try:
-                    with closing(self._connect(isolation_level=None)) as conn:
-                        conn.execute("BEGIN IMMEDIATE")
-                        try:
-                            conn.execute("DELETE FROM mcp_sessions WHERE expires_at <= ?", (now,))
-                            cnt_row = conn.execute("SELECT COUNT(*) FROM mcp_sessions").fetchone()
-                            if cnt_row is not None and int(cnt_row[0]) >= self._max_sessions:
-                                keep = max(1, self._max_sessions - 1)
-                                conn.execute(
-                                    """
-                                    DELETE FROM mcp_sessions
-                                    WHERE session_id NOT IN (
-                                        SELECT session_id FROM mcp_sessions
-                                        ORDER BY expires_at DESC
-                                        LIMIT ?
-                                    )
-                                    """,
-                                    (keep,),
-                                )
-                            conn.execute(
-                                "INSERT INTO mcp_sessions (session_id, tenant_ns, expires_at, created_at) VALUES (?, ?, ?, ?)",
-                                (sid, tenant_ns, exp, now),
-                            )
-                            conn.execute("COMMIT")
-                            return sid
-                        except Exception:
-                            if conn.in_transaction:
-                                conn.execute("ROLLBACK")
-                            raise
-                except sqlite3.OperationalError as exc:
-                    if _is_sqlite_lock_error(exc) and attempt < 5:
-                        backoff = min(0.3, 0.02 * (1.6 ** attempt)) + (secrets.randbelow(15) / 1000.0)
-                    else:
-                        raise
-            if backoff is not None:
-                time.sleep(backoff)
-        return sid
+
+        def _tx(conn: sqlite3.Connection) -> str:
+            prune_expiring_rows(
+                conn,
+                table="mcp_sessions",
+                key_col="session_id",
+                exp_col="expires_at",
+                now=now,
+                max_rows=self._max_sessions,
+            )
+            conn.execute(
+                "INSERT INTO mcp_sessions (session_id, tenant_ns, expires_at, created_at) VALUES (?, ?, ?, ?)",
+                (sid, tenant_ns, exp, now),
+            )
+            return sid
+
+        return self._wal.write_tx(_tx)
 
     def validate_and_touch(self, sid: str, tenant_ns: str, *, allow_any_tenant: bool = False) -> bool:
         now = time.time()
         new_exp = now + self._ttl
-        for attempt in range(6):
-            backoff: float | None = None
-            with self._lock:
-                try:
-                    with closing(self._connect(isolation_level=None)) as conn:
-                        conn.execute("BEGIN IMMEDIATE")
-                        try:
-                            row = conn.execute(
-                                "SELECT tenant_ns, expires_at FROM mcp_sessions WHERE session_id = ?",
-                                (sid,),
-                            ).fetchone()
-                            if row is None:
-                                conn.execute("COMMIT")
-                                return False
-                            row_tenant, row_exp = str(row[0]), float(row[1])
-                            if row_exp <= now:
-                                conn.execute("DELETE FROM mcp_sessions WHERE session_id = ?", (sid,))
-                                conn.execute("COMMIT")
-                                return False
-                            if not allow_any_tenant and row_tenant != tenant_ns:
-                                conn.execute("COMMIT")
-                                return False
-                            conn.execute(
-                                "UPDATE mcp_sessions SET expires_at = ? WHERE session_id = ?",
-                                (new_exp, sid),
-                            )
-                            conn.execute("COMMIT")
-                            return True
-                        except Exception:
-                            if conn.in_transaction:
-                                conn.execute("ROLLBACK")
-                            raise
-                except sqlite3.OperationalError as exc:
-                    if _is_sqlite_lock_error(exc) and attempt < 5:
-                        backoff = min(0.3, 0.02 * (1.6 ** attempt)) + (secrets.randbelow(15) / 1000.0)
-                    else:
-                        raise
-            if backoff is not None:
-                time.sleep(backoff)
-        return False
+
+        def _tx(conn: sqlite3.Connection) -> bool:
+            row = conn.execute(
+                "SELECT tenant_ns, expires_at FROM mcp_sessions WHERE session_id = ?",
+                (sid,),
+            ).fetchone()
+            if row is None:
+                return False
+            row_tenant, row_exp = str(row[0]), float(row[1])
+            if row_exp <= now:
+                conn.execute("DELETE FROM mcp_sessions WHERE session_id = ?", (sid,))
+                return False
+            if not allow_any_tenant and row_tenant != tenant_ns:
+                return False
+            conn.execute(
+                "UPDATE mcp_sessions SET expires_at = ? WHERE session_id = ?",
+                (new_exp, sid),
+            )
+            return True
+
+        return self._wal.write_tx(_tx)
 
     def delete(self, sid: str, tenant_ns: str, *, allow_any_tenant: bool = False) -> bool:
-        for attempt in range(6):
-            backoff: float | None = None
-            with self._lock:
-                try:
-                    with closing(self._connect(isolation_level=None)) as conn:
-                        conn.execute("BEGIN IMMEDIATE")
-                        try:
-                            if allow_any_tenant:
-                                cur = conn.execute("DELETE FROM mcp_sessions WHERE session_id = ?", (sid,))
-                            else:
-                                cur = conn.execute(
-                                    "DELETE FROM mcp_sessions WHERE session_id = ? AND tenant_ns = ?",
-                                    (sid, tenant_ns),
-                                )
-                            conn.execute("COMMIT")
-                            return cur.rowcount > 0
-                        except Exception:
-                            if conn.in_transaction:
-                                conn.execute("ROLLBACK")
-                            raise
-                except sqlite3.OperationalError as exc:
-                    if _is_sqlite_lock_error(exc) and attempt < 5:
-                        backoff = min(0.3, 0.02 * (1.6 ** attempt)) + (secrets.randbelow(15) / 1000.0)
-                    else:
-                        raise
-            if backoff is not None:
-                time.sleep(backoff)
-        return False
+        def _tx(conn: sqlite3.Connection) -> bool:
+            if allow_any_tenant:
+                cur = conn.execute("DELETE FROM mcp_sessions WHERE session_id = ?", (sid,))
+            else:
+                cur = conn.execute(
+                    "DELETE FROM mcp_sessions WHERE session_id = ? AND tenant_ns = ?",
+                    (sid, tenant_ns),
+                )
+            return cur.rowcount > 0
+
+        return self._wal.write_tx(_tx)
 
 
 _mcp_session_store = MCPSessionStore()
@@ -304,10 +188,10 @@ async def mcp_close_session(request: Request):
 
 
 @router.post("/mcp", dependencies=[Depends(verify_mcp_request), Depends(enforce_rate_limit)])
-async def mcp_http_endpoint(request: Request):
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def mcp_http_endpoint(
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     try:
         payload = await request.json()
     except Exception as exc:

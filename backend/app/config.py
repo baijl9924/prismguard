@@ -15,6 +15,15 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.infra.atomic_secret import load_or_create_secret_file
+from app.schemas import (
+    ArbiterMode,
+    MultimodalImageGuard,
+    NumericCloakProfile,
+    OssNerBackend,
+    PolicyMode,
+)
+
 
 APP_VERSION = "4.0.0"
 
@@ -85,13 +94,6 @@ def _load_dotenv(env_path: Path) -> None:
 _load_dotenv(REPO_ROOT / ".env")
 
 
-PolicyMode = Literal["shadow", "strict", "smart_cloak"]
-OssNerBackend = Literal["off", "builtin_zero_shot", "presidio", "gliner_onnx"]
-ArbiterMode = Literal["off", "deterministic_local", "llm_skeleton"]
-NumericCloakProfile = Literal["auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"]
-MultimodalImageGuard = Literal["audit", "block", "allow"]
-
-
 def validate_upstream_base_url(url: str) -> str:
     cleaned = (url or "").strip().rstrip("/")
     parsed = urlparse(cleaned)
@@ -126,66 +128,19 @@ def _default_upstream_mode() -> Literal["live", "mock"]:
 
 
 def _load_or_create_session_hmac_secret(data_dir: Path) -> bytes:
-    """Load or atomically create a persistent 32-byte HMAC secret shared across workers.
-
-    Writes full bytes to a private temporary file, fsyncs, and atomically installs via
-    hardlink (first-writer-wins) with `os.replace` fallback so concurrent cold-start workers
-    never read a 0-byte partially written key file.
-    """
+    """Load or atomically create a persistent 32-byte HMAC secret shared across workers."""
     env_secret = os.environ.get("PRISM_SESSION_SECRET", "").strip()
     if env_secret:
         return env_secret.encode("utf-8")
-    key_file = data_dir / "prismguard_session.key"
     try:
-        data_dir.mkdir(parents=True, exist_ok=True)
-        if key_file.is_file():
-            raw = key_file.read_bytes().strip()
-            if len(raw) >= 16:
-                return raw
-
-        generated_hex = secrets.token_bytes(32).hex().encode("ascii")
-        tmp_path = data_dir / f".prismguard_session.key.{os.getpid()}.{secrets.token_hex(6)}.tmp"
-        try:
-            fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            try:
-                os.write(fd, generated_hex)
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-            try:
-                os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
-
-            if not key_file.exists():
-                try:
-                    os.link(str(tmp_path), str(key_file))
-                    return generated_hex
-                except FileExistsError:
-                    raw = key_file.read_bytes().strip()
-                    if len(raw) >= 16:
-                        return raw
-                except OSError:
-                    # Filesystem without hardlink support -> atomic os.replace
-                    os.replace(str(tmp_path), str(key_file))
-                    return generated_hex
-
-            # Re-read if another worker won; replace only if file is corrupted (<16B)
-            if key_file.is_file():
-                raw = key_file.read_bytes().strip()
-                if len(raw) >= 16:
-                    return raw
-            os.replace(str(tmp_path), str(key_file))
-            return generated_hex
-        finally:
-            try:
-                if tmp_path.exists():
-                    tmp_path.unlink()
-            except OSError:
-                pass
+        return load_or_create_secret_file(
+            data_dir / "prismguard_session.key",
+            size_bytes=32,
+            hex_encode=True,
+            min_valid_bytes=16,
+        )
     except OSError:
-        pass
-    return secrets.token_bytes(32)
+        return secrets.token_bytes(32)
 
 
 def _safe_env_float(name: str, default: float, lo: float, hi: float) -> float:

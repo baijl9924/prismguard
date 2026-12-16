@@ -14,7 +14,6 @@ import httpx
 from app.config import APP_VERSION, Settings
 from app.proxy.upstream.mock_simulator import _MockUpstreamMixin
 from app.proxy.upstream.protocol import (
-    FORWARDABLE_OPENAI_PARAMS,
     _RETRYABLE_STATUS_CODES,
     UpstreamCompletion,
     UpstreamStreamError,
@@ -176,6 +175,10 @@ class UpstreamProxy(_MockUpstreamMixin):
         if safe_beta:
             headers["anthropic-beta"] = safe_beta
         return endpoint, headers
+
+    def build_headers(self, base_url: str, session_id: str) -> dict[str, str]:
+        """Build sanitized upstream HTTP headers (public Interface for protocol routes)."""
+        return self._build_headers(base_url, session_id)
 
     def _build_headers(self, base_url: str, session_id: str) -> dict[str, str]:
         is_opencode = _is_opencode_url(base_url)

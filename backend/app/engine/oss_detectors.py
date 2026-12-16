@@ -1944,9 +1944,18 @@ class OpenSourceNEREngine:
         self._gliner_model: Any = None
         self._gliner_last_error: str = ""
         self._gliner_retry_after: float = 0.0
-        self._last_sla_guarded: bool = False
+        self._tls = threading.local()
         if eager_warmup and os.environ.get("PRISM_EAGER_EN_NER", "1").strip() != "0":
             self.warmup_en_ner()
+
+    @property
+    def _last_sla_guarded(self) -> bool:
+        """Thread-local SLA guard indicator (prevents cross-thread data races on shared singleton)."""
+        return bool(getattr(self._tls, "sla_guarded", False))
+
+    @_last_sla_guarded.setter
+    def _last_sla_guarded(self, value: bool) -> None:
+        self._tls.sla_guarded = bool(value)
 
     def warmup_en_ner(self, *, load_full_presidio: bool = False) -> dict[str, bool]:
         """Eagerly pre-load lightweight spaCy (`tok2vec+ner`) at startup (0ms cold-start on 1st EN request).
@@ -2283,13 +2292,11 @@ class OpenSourceNEREngine:
 
         # Enforce hard max_chars cap + proper-noun sentence focusing so long EN docs run in ~10-20ms!
         if len(scan_text) <= EN_NER_MAX_CHARS:
-            bounded_text = scan_text
             base_segments: list[tuple[int, str]] = [(0, scan_text)]
         elif allow_window_truncate:
             head_len = 1500
             tail_len = EN_NER_MAX_CHARS - head_len
             tail_start = len(scan_text) - tail_len
-            bounded_text = scan_text[:head_len] + "\n" + scan_text[tail_start:]
             base_segments = [(0, scan_text[:head_len]), (tail_start, scan_text[tail_start:])]
         else:
             return
@@ -2692,20 +2699,16 @@ class OpenSourceNEREngine:
             meta_dict: dict[str, Any] = {"is_public_entity": pub_ent}
             if extra_meta:
                 meta_dict.update(extra_meta)
-            span_kwargs: dict[str, Any] = {
-                "start": ms,
-                "end": me,
-                "text": mval,
-                "category": cat,
-                "source": "OSS_NER",
-                "detail": f"{detail} [public_entity]" if pub_ent else detail,
-                "locked": False,
-            }
-            if "meta" in HitSpan.model_fields:
-                span_kwargs["meta"] = meta_dict
-            span = HitSpan(**span_kwargs)
-            if "meta" not in HitSpan.model_fields:
-                object.__setattr__(span, "meta", meta_dict)
+            span = HitSpan(
+                start=ms,
+                end=me,
+                text=mval,
+                category=cat,
+                source="OSS_NER",
+                detail=f"{detail} [public_entity]" if pub_ent else detail,
+                locked=False,
+                meta=meta_dict,
+            )
             hits.append(span)
 
         if backend in {"builtin_zero_shot", "presidio", "gliner_onnx"}:

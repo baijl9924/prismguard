@@ -15,17 +15,23 @@ Provides:
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Callable
+from functools import lru_cache
 import hmac
 import ipaddress
 import math
+import os
+from pathlib import Path
 import re
+import sqlite3
 import threading
 import time
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request, UploadFile
 
-from app.config import MultimodalImageGuard, PolicyMode, RuntimePolicy, settings
+from app.config import DATA_DIR, MultimodalImageGuard, PolicyMode, RuntimePolicy, settings
+from app.infra.sqlite_wal import SqliteWalStore
 
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "testserver"}
 _LOOPBACK_CLIENTS = {"127.0.0.1", "::1", "testclient", "localhost"}
@@ -109,28 +115,41 @@ def _is_loopback_host(request_host: str) -> bool:
     return hostname in _LOCAL_HOSTNAMES or _is_loopback_addr(hostname)
 
 
-def _parse_trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
-    raw_list = getattr(settings, "trusted_proxies", []) or []
-    if isinstance(raw_list, str):
-        raw_list = [x.strip() for x in raw_list.split(",") if x.strip()]
+@lru_cache(maxsize=64)
+def _compile_trusted_proxy_networks(
+    specs: tuple[str, ...],
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
     nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    for spec in raw_list:
-        if isinstance(spec, (ipaddress.IPv4Network, ipaddress.IPv6Network)):
-            nets.append(spec)
-            continue
-        s = str(spec).strip()
-        if not s:
-            continue
+    for s in specs:
         try:
             nets.append(ipaddress.ip_network(s, strict=False))
         except ValueError:
             continue
-    return nets
+    return tuple(nets)
+
+
+def _parse_trusted_proxy_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    raw_list = getattr(settings, "trusted_proxies", []) or []
+    if isinstance(raw_list, str):
+        specs = tuple(x.strip() for x in raw_list.split(",") if x.strip())
+        return _compile_trusted_proxy_networks(specs)
+    # Handle already-parsed network objects or string lists while keeping string paths cached
+    str_specs: list[str] = []
+    pre_parsed: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for spec in raw_list:
+        if isinstance(spec, (ipaddress.IPv4Network, ipaddress.IPv6Network)):
+            pre_parsed.append(spec)
+        else:
+            s = str(spec).strip()
+            if s:
+                str_specs.append(s)
+    compiled = _compile_trusted_proxy_networks(tuple(str_specs)) if str_specs else ()
+    return tuple(pre_parsed) + compiled if pre_parsed else compiled
 
 
 def _ip_in_networks(
     addr: str | None,
-    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network],
+    nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] | list[ipaddress.IPv4Network | ipaddress.IPv6Network],
 ) -> bool:
     if not nets:
         return False
@@ -417,15 +436,26 @@ def resolve_effective_image_guard(
     return global_guard
 
 
-def _allowed_origin_hostnames() -> set[str]:
+@lru_cache(maxsize=64)
+def _compile_allowed_origin_hostnames(
+    host: str,
+    origins: tuple[str, ...],
+) -> frozenset[str]:
     hosts: set[str] = set(_LOCAL_HOSTNAMES)
-    if settings.host and settings.host not in {"0.0.0.0", "::"}:
-        hosts.add(settings.host.lower())
-    for orig in settings.allowed_origins:
+    if host and host not in {"0.0.0.0", "::"}:
+        hosts.add(host.lower())
+    for orig in origins:
         p = urlparse(orig)
         if p.hostname:
             hosts.add(p.hostname.lower())
-    return hosts
+    return frozenset(hosts)
+
+
+def _allowed_origin_hostnames() -> frozenset[str]:
+    return _compile_allowed_origin_hostnames(
+        str(settings.host or ""),
+        tuple(settings.allowed_origins or ()),
+    )
 
 
 def _is_trusted_host(request_host: str) -> bool:
@@ -575,34 +605,148 @@ def _rate_limit_bucket_key(raw_ip: str) -> str:
     return str(ip)
 
 
-class TokenBucketRateLimiter:
-    """Thread-safe LRU token-bucket rate limiter keyed by spoof-resistant client IP (IPv6 /64 bucketed)."""
+_RATE_LIMIT_DDL = (
+    """
+    CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+        bucket_key TEXT PRIMARY KEY,
+        tokens REAL NOT NULL,
+        last_ts REAL NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_rl_last_ts ON rate_limit_buckets(last_ts)",
+)
 
-    def __init__(self, max_keys: int = 4096) -> None:
+
+class _HookedOrderedDict(OrderedDict[str, tuple[float, float]]):
+    """OrderedDict subclass invoking an optional callback on `.clear()` so legacy test resets sync to SQLite WAL."""
+
+    def __init__(self, on_clear: Callable[[], None] | None = None) -> None:
+        super().__init__()
+        self._on_clear = on_clear
+
+    def clear(self) -> None:
+        super().clear()
+        if self._on_clear is not None:
+            self._on_clear()
+
+
+class TokenBucketRateLimiter:
+    """Thread-safe & multi-worker SQLite WAL-capable LRU token-bucket rate limiter (IPv6 /64 bucketed)."""
+
+    def __init__(self, max_keys: int = 4096, *, db_path: Path | None = None) -> None:
         self._lock = threading.Lock()
-        self._buckets: OrderedDict[str, tuple[float, float]] = OrderedDict()  # key -> (tokens, last_ts)
         self._max_keys = max(16, int(max_keys))
+        self._db_path: Path | None = Path(db_path) if db_path is not None else None
+        self._wal: SqliteWalStore | None = None
+        self._wal_initialized: bool = False
+        self._buckets: OrderedDict[str, tuple[float, float]] = _HookedOrderedDict(self._clear_wal_store)
+
+    def _ensure_wal(self) -> SqliteWalStore | None:
+        if self._db_path is None:
+            return None
+        if self._wal is not None and self._wal_initialized:
+            return self._wal
+        with self._lock:
+            if self._wal is not None and self._wal_initialized:
+                return self._wal
+            wal = SqliteWalStore(self._db_path, timeout_sec=5.0, max_retries=6)
+            try:
+                wal.init_schema(_RATE_LIMIT_DDL, secure_perms=True)
+                self._wal = wal
+                self._wal_initialized = True
+                return wal
+            except Exception:
+                # Fall back to in-memory buckets if filesystem is read-only
+                self._db_path = None
+                return None
+
+    def _clear_wal_store(self) -> None:
+        wal = self._wal
+        if wal is None or not self._wal_initialized:
+            return
+        try:
+            wal.write_tx(lambda conn: conn.execute("DELETE FROM rate_limit_buckets"))
+        except Exception:
+            pass
 
     def reset(self) -> None:
         with self._lock:
-            self._buckets.clear()
+            OrderedDict.clear(self._buckets)
+        self._clear_wal_store()
+
+    def _allow_wal(self, wal: SqliteWalStore, bucket_key: str, capacity: float, refill_per_sec: float, req_cost: int) -> tuple[bool, int]:
+        now = time.time()
+
+        def _tx(conn: sqlite3.Connection) -> tuple[bool, int]:
+            row = conn.execute(
+                "SELECT tokens, last_ts FROM rate_limit_buckets WHERE bucket_key = ?",
+                (bucket_key,),
+            ).fetchone()
+            if row is not None:
+                tokens, last_ts = float(row[0]), float(row[1])
+            else:
+                cnt_row = conn.execute("SELECT COUNT(*) FROM rate_limit_buckets").fetchone()
+                if cnt_row is not None and int(cnt_row[0]) >= self._max_keys:
+                    cutoff = now - 120.0
+                    conn.execute("DELETE FROM rate_limit_buckets WHERE last_ts < ?", (cutoff,))
+                    cnt2 = conn.execute("SELECT COUNT(*) FROM rate_limit_buckets").fetchone()
+                    if cnt2 is not None and int(cnt2[0]) >= self._max_keys:
+                        keep = max(1, self._max_keys - 1)
+                        conn.execute(
+                            """
+                            DELETE FROM rate_limit_buckets
+                            WHERE bucket_key NOT IN (
+                                SELECT bucket_key FROM rate_limit_buckets
+                                ORDER BY last_ts DESC
+                                LIMIT ?
+                            )
+                            """,
+                            (keep,),
+                        )
+                tokens, last_ts = capacity, now
+
+            elapsed = max(0.0, now - last_ts)
+            tokens = min(capacity, tokens + elapsed * refill_per_sec)
+            if tokens >= float(req_cost):
+                new_tokens = tokens - float(req_cost)
+                allowed, retry_after = True, 0
+            else:
+                new_tokens = tokens
+                allowed, retry_after = False, max(1, math.ceil((float(req_cost) - tokens) / refill_per_sec))
+
+            conn.execute(
+                """
+                INSERT INTO rate_limit_buckets (bucket_key, tokens, last_ts)
+                VALUES (?, ?, ?)
+                ON CONFLICT(bucket_key) DO UPDATE SET
+                    tokens = excluded.tokens,
+                    last_ts = excluded.last_ts
+                """,
+                (bucket_key, new_tokens, now),
+            )
+            return allowed, retry_after
+
+        return wal.write_tx(_tx)
 
     def allow(self, key: str, rpm: int, cost: int = 1) -> tuple[bool, int]:
         if rpm <= 0:
             return True, 0
         req_cost = max(1, int(cost))
         bucket_key = _rate_limit_bucket_key(key)
-        now = time.monotonic()
         capacity = max(1.0, float(rpm))
         refill_per_sec = capacity / 60.0
+
+        wal = self._ensure_wal()
+        if wal is not None:
+            return self._allow_wal(wal, bucket_key, capacity, refill_per_sec, req_cost)
+
+        now = time.monotonic()
         with self._lock:
             if len(self._buckets) >= self._max_keys and bucket_key not in self._buckets:
                 cutoff = now - 120.0
-                # First evict stale entries from oldest end
                 stale = [k for k, (_, ts) in self._buckets.items() if ts < cutoff]
                 for k in stale:
                     self._buckets.pop(k, None)
-                # Strict LRU eviction from oldest end until under capacity
                 while len(self._buckets) >= self._max_keys:
                     self._buckets.popitem(last=False)
 
@@ -622,7 +766,12 @@ class TokenBucketRateLimiter:
             return False, retry_after
 
 
-rate_limiter = TokenBucketRateLimiter()
+def _default_rate_limit_db_path() -> Path:
+    env_db = os.environ.get("PRISM_RATE_LIMIT_DB_PATH", "").strip()
+    return Path(env_db) if env_db else (DATA_DIR / "prismguard_ratelimit.db")
+
+
+rate_limiter = TokenBucketRateLimiter(db_path=_default_rate_limit_db_path())
 
 
 def enforce_rate_limit_cost(request: Request, cost: int = 1) -> None:

@@ -25,6 +25,7 @@ from app.routes.security import (
     resolve_effective_mode,
     verify_client_auth,
 )
+from app.runtime import GatewayRuntime, require_runtime
 from app.schemas import DocumentCloakInlineRequest, NumericCloakProfile
 
 router = APIRouter()
@@ -97,10 +98,8 @@ async def api_v1_files_cloak(
     numeric_profile: str | None = Form(default=None),
     session_id: str | None = Form(default=None),
     restore_token: str | None = Form(default=None),
+    rt: GatewayRuntime = Depends(require_runtime),
 ):
-    from app.main import get_runtime
-
-    rt = get_runtime()
     pol = settings.get_policy_snapshot()
     raw = await _read_upload_bounded(file, MAX_FILE_CLOAK_BYTES)
     eff_mode = resolve_effective_mode(request, mode, pol.mode)
@@ -186,10 +185,11 @@ async def api_v1_files_cloak(
     "/api/v1/files/cloak-inline",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
 )
-async def api_v1_files_cloak_inline(req: DocumentCloakInlineRequest, request: Request):
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def api_v1_files_cloak_inline(
+    req: DocumentCloakInlineRequest,
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     pol = settings.get_policy_snapshot()
     raw = req.content_text.encode("utf-8")
     if len(raw) > MAX_FILE_CLOAK_BYTES:

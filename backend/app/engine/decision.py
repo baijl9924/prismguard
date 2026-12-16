@@ -382,21 +382,13 @@ def _make_inspect_result(
         "latency": latency,
         "reason": reason,
         "safe_reason": safe_reason,
+        "shadow_mode": shadow_mode,
+        "shadow_would_action": shadow_would_action,
     }
-    has_shadow_fields = "shadow_mode" in InspectResult.model_fields
-    if has_shadow_fields:
-        kwargs["shadow_mode"] = shadow_mode
-        kwargs["shadow_would_action"] = shadow_would_action
     try:
-        res = InspectResult(**kwargs)
+        return InspectResult(**kwargs)
     except Exception:
-        kwargs["shadow_mode"] = shadow_mode
-        kwargs["shadow_would_action"] = shadow_would_action
-        res = InspectResult.model_construct(**kwargs)
-    if not has_shadow_fields:
-        object.__setattr__(res, "shadow_mode", shadow_mode)
-        object.__setattr__(res, "shadow_would_action", shadow_would_action)
-    return res
+        return InspectResult.model_construct(**kwargs)
 
 
 def _build_safe_reason(action: DecisionAction, risk_category: str, hits: list[HitSpan], mode: str) -> str:
@@ -516,8 +508,12 @@ class PolicyDecisionEngine:
             dec_stripped_len >= 14 or (dec_stripped_len >= 6 and dec_has_short_cue and not dec_l1.has_public_exempt_cue)
         ):
             dec_l2, _ = self.l2.score(decoded_text, policy)
-            dec_blk_pub = float(getattr(dec_l2, "block_public_sim", dec_l2.public_whitelist_sim))
-            dec_clk_pub = float(getattr(dec_l2, "cloak_public_sim", dec_l2.public_whitelist_sim))
+            dec_blk_pub = float(
+                dec_l2.block_public_sim if dec_l2.block_public_sim is not None else dec_l2.public_whitelist_sim
+            )
+            dec_clk_pub = float(
+                dec_l2.cloak_public_sim if dec_l2.cloak_public_sim is not None else dec_l2.public_whitelist_sim
+            )
             if (
                 dec_l2.process_block_sim >= policy.l2_block_sim_threshold
                 and dec_l2.margin_block >= policy.l2_block_margin_threshold
@@ -914,8 +910,16 @@ class PolicyDecisionEngine:
         )
 
         # V3.5: Independent branch public whitelist similarities (fixes L487 cross-overwrite!)
-        best_blk_pub = float(getattr(l2_scores, "block_public_sim", l2_scores.public_whitelist_sim))
-        best_clk_pub = float(getattr(l2_scores, "cloak_public_sim", l2_scores.public_whitelist_sim))
+        best_blk_pub = float(
+            l2_scores.block_public_sim
+            if l2_scores.block_public_sim is not None
+            else l2_scores.public_whitelist_sim
+        )
+        best_clk_pub = float(
+            l2_scores.cloak_public_sim
+            if l2_scores.cloak_public_sim is not None
+            else l2_scores.public_whitelist_sim
+        )
 
         # Bounded margin bump for genuine short/single-topic public-exempt textbook documents; on long docs (>1200 chars)
         # or whenever confidential intent / >=2 distinct physical dimensions / KB process terms exist, keep bump tiny/zero!
@@ -1109,10 +1113,10 @@ class PolicyDecisionEngine:
                     "conformal_prediction_set": fp_conf.prediction_set,
                     "conformal_alpha": round(fp_conf.alpha, 4),
                     "conformal_abstained": fp_conf.abstained,
+                    "block_public_sim": round(best_blk_pub, 4),
+                    "cloak_public_sim": round(best_clk_pub, 4),
                 }
             )
-            object.__setattr__(l2_scores, "block_public_sim", round(best_blk_pub, 4))
-            object.__setattr__(l2_scores, "cloak_public_sim", round(best_clk_pub, 4))
 
         return {
             "early": False,
@@ -1717,9 +1721,6 @@ class PolicyDecisionEngine:
                         ),
                     }
                 )
-                if "shadow_mode" not in InspectResult.model_fields:
-                    object.__setattr__(r, "shadow_mode", getattr(c_res, "shadow_mode", False))
-                    object.__setattr__(r, "shadow_would_action", getattr(c_res, "shadow_would_action", None))
                 l1_out = _clone_l1_output(c_l1)
             else:
                 r, l1_out = await self.inspect_async(seg, policy, mode_override, async_client=async_client)
@@ -1805,9 +1806,6 @@ class PolicyDecisionEngine:
                 "safe_reason": f"[Shadow影子审计 · 原拟判决={worst_eff}] {base_safe}" if is_shadow else base_safe,
             }
         )
-        if "shadow_mode" not in InspectResult.model_fields:
-            object.__setattr__(agg, "shadow_mode", getattr(worst, "shadow_mode", False))
-            object.__setattr__(agg, "shadow_would_action", getattr(worst, "shadow_would_action", None))
         return agg, per_seg
 
     async def inspect_many_async(

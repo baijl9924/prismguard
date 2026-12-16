@@ -902,8 +902,16 @@ class L2SemanticEngine:
                         return
                     occupied.append((s, e))
                     pub = (cat == "customer_entity" and _is_pub(val)) or bool((extra_meta or {}).get("is_public_entity"))
-                    sp = _HitSpan(start=s, end=e, text=val, category=cat, source="OSS_NER", detail=detail, locked=False)
-                    object.__setattr__(sp, "meta", {"is_public_entity": pub})
+                    sp = _HitSpan(
+                        start=s,
+                        end=e,
+                        text=val,
+                        category=cat,
+                        source="OSS_NER",
+                        detail=detail,
+                        locked=False,
+                        meta={"is_public_entity": pub},
+                    )
                     oss_hits.append(sp)
 
                 oss_tmp._scan_builtin_zero_shot(normalize_canonical(t), _cal_add)
@@ -1625,8 +1633,7 @@ class L2SemanticEngine:
             conformal_abstained=conf_pred.abstained,
             top_matched_prototype=top_proto[:60],
             top_public_match=pub_txt[:60],
+            block_public_sim=round(best_blk_pub, 4),
+            cloak_public_sim=round(best_clk_pub, 4),
         )
-        # Attach independent branch public similarities for decision.py (zero schema breakage)
-        object.__setattr__(scores, "block_public_sim", round(best_blk_pub, 4))
-        object.__setattr__(scores, "cloak_public_sim", round(best_clk_pub, 4))
         return scores, elapsed

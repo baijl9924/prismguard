@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 
 from app.engine.smuggling_guard.decoders import (
     _is_inside_data_image_uri,
@@ -18,10 +17,8 @@ from app.engine.smuggling_guard.decoders import (
 from app.engine.smuggling_guard.models import (
     MAX_DECOMPRESS_BYTES,
     MAX_UNWRAP_DEPTH,
-    _B64_CHARS_RE,
     _BASE32_RE,
     _CIPHER_CTX_RE,
-    _FULL_JWT_RE,
     _HEX_ONLY_RE,
     _MAX_COLLECT_PAYLOADS,
     _SHORT_SECRET_HINT_RE,

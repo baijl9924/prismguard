@@ -34,7 +34,7 @@ from app.schemas import ArbiterMode, NumericCloakProfile
 _VALID_NUMERIC_PROFILES = {"auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"}
 
 if TYPE_CHECKING:
-    from app.main import GatewayRuntime
+    from app.runtime import GatewayRuntime
 
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -1097,7 +1097,7 @@ async def run_stdio_server() -> None:
     proto_out = os.fdopen(proto_fd, "w", encoding="utf-8", errors="replace", newline="\n", buffering=1)
     sys.stdout = sys.stderr
 
-    from app.main import get_runtime
+    from app.runtime import get_runtime
 
     rt = get_runtime()
     await rt.upstream.startup()

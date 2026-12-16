@@ -30,6 +30,7 @@ from app.routes.security import (
     verify_admin_request,
     verify_non_loopback_read_auth,
 )
+from app.runtime import GatewayRuntime, require_runtime
 from app.schemas import KBCreateRequest, PolicyUpdateRequest
 
 router = APIRouter()
@@ -138,13 +139,11 @@ def healthz() -> dict[str, Any]:
 
 
 @router.get("/readyz")
-async def readyz():
+async def readyz(request: Request):
     """Kubernetes/Docker readiness probe verifying runtime, SQLite readability/writability, KB, Vault, Audit, and L2."""
-    from app.main import get_runtime
-
     checks: dict[str, Any] = {}
     try:
-        rt = get_runtime()
+        rt = require_runtime(request)
         pol = settings.get_policy_snapshot()
         kb_count = len(await asyncio.to_thread(rt.kb.list_entries))
         checks["kb_loaded"] = kb_count > 0
@@ -201,10 +200,7 @@ async def readyz():
 @router.get("/health")
 @router.get("/api/health")
 @router.get("/api/v1/health")
-def health() -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+def health(rt: GatewayRuntime = Depends(require_runtime)) -> dict[str, Any]:
     pol = settings.get_policy_snapshot()
     demo_file = _resolve_demo_video()
     return {
@@ -327,10 +323,10 @@ def import_policy(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 
 @router.get("/api/engines/status")
-def engines_status(request: Request) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+def engines_status(
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     pol = settings.get_policy_snapshot()
 
     # Never leak host/container absolute paths (/app/backend, /home/..., sys.executable) to remote unauthenticated clients
@@ -605,10 +601,10 @@ def integration_snippets(
     "/api/kb/entries",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def list_kb_entries(category: str | None = None) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def list_kb_entries(
+    category: str | None = None,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     entries = await asyncio.to_thread(rt.kb.list_entries, category)  # type: ignore[arg-type]
     return {"total": len(entries), "entries": [e.model_dump() for e in entries]}
 
@@ -617,10 +613,10 @@ async def list_kb_entries(category: str | None = None) -> dict[str, Any]:
     "/api/kb/entries",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def create_kb_entry(req: KBCreateRequest) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def create_kb_entry(
+    req: KBCreateRequest,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     try:
         entry = await asyncio.to_thread(rt.kb.add_entry, req.category, req.text, req.note)
     except ValueError as exc:
@@ -633,10 +629,10 @@ async def create_kb_entry(req: KBCreateRequest) -> dict[str, Any]:
     "/api/kb/entries/{entry_id}",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def delete_kb_entry(entry_id: str) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def delete_kb_entry(
+    entry_id: str,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     ok = await asyncio.to_thread(rt.kb.delete_entry, entry_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Entry not found")
@@ -648,10 +644,10 @@ async def delete_kb_entry(entry_id: str) -> dict[str, Any]:
     "/api/kb/upload",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def upload_kb_file(file: UploadFile = File(...)) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def upload_kb_file(
+    file: UploadFile = File(...),
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     raw = await _read_upload_bounded(file, MAX_KB_UPLOAD_BYTES)
     try:
         items = await asyncio.to_thread(rt.kb.parse_uploaded_bytes, file.filename or "upload.csv", raw)
@@ -672,10 +668,9 @@ async def upload_kb_file(file: UploadFile = File(...)) -> dict[str, Any]:
     "/api/kb/reset",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def reset_kb() -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def reset_kb(
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     await asyncio.to_thread(rt.kb.reset_defaults)
     reload_stats = await asyncio.to_thread(rt.decision.reload_all)
     entries = await asyncio.to_thread(rt.kb.list_entries)
@@ -777,10 +772,8 @@ async def get_audit_logs(
     q: str | None = None,
     risk_category: str | None = None,
     offset: int = 0,
+    rt: GatewayRuntime = Depends(require_runtime),
 ) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
     safe_limit = min(max(1, limit), 200)
     safe_offset = max(0, offset)
     logs = await asyncio.to_thread(
@@ -805,13 +798,11 @@ async def export_audit_logs(
     action: str | None = None,
     q: str | None = None,
     risk_category: str | None = None,
+    rt: GatewayRuntime = Depends(require_runtime),
 ) -> Response:
-    from app.main import get_runtime
-
     fmt = (format or "csv").strip().lower()
     if fmt not in {"csv", "json"}:
         raise HTTPException(status_code=400, detail="Unsupported export format (expected 'csv' or 'json')")
-    rt = get_runtime()
     safe_limit = min(max(1, limit), 10_000)
     content = await asyncio.to_thread(
         _export_audit_compat,
@@ -910,11 +901,9 @@ async def export_labeled_audit_corpus(
     action: str | None = None,
     q: str | None = None,
     risk_category: str | None = None,
+    rt: GatewayRuntime = Depends(require_runtime),
 ) -> Response:
     """Export anonymized Security Conversation Labeling Corpus (NDJSON) with zero raw plaintext."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     safe_limit = min(max(1, limit), 10_000)
     content = await asyncio.to_thread(
         _export_labeled_compat,
@@ -932,10 +921,7 @@ async def export_labeled_audit_corpus(
 
 
 @router.get("/api/audit/metrics", dependencies=[Depends(verify_non_loopback_read_auth)])
-def get_audit_metrics() -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+def get_audit_metrics(rt: GatewayRuntime = Depends(require_runtime)) -> dict[str, Any]:
     return rt.audit.get_metrics()
 
 
@@ -943,11 +929,11 @@ def get_audit_metrics() -> dict[str, Any]:
     "/api/audit/verify",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def verify_audit_chain(limit: int | None = None) -> dict[str, Any]:
+async def verify_audit_chain(
+    limit: int | None = None,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     """Verify the SHA-256 tamper-evident hash chain across persisted audit rows."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     detailed_fn = getattr(rt.audit, "verify_hash_chain_detailed", None)
     if callable(detailed_fn):
         res = await asyncio.to_thread(detailed_fn, limit)
@@ -973,11 +959,10 @@ async def verify_audit_chain(limit: int | None = None) -> dict[str, Any]:
     "/api/audit/shadow-summary",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-async def get_audit_shadow_summary() -> dict[str, Any]:
+async def get_audit_shadow_summary(
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     """Return Shadow Mode dry-run impact breakdown (would_block / would_cloak / would_pass / recent_shadow_rate)."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     summary_fn = getattr(rt.audit, "get_shadow_summary", None)
     if callable(summary_fn):
         return await asyncio.to_thread(summary_fn)
@@ -1054,11 +1039,10 @@ async def api_delete_public_entity(entity: str) -> dict[str, Any]:
     "/api/privacy-budget/status",
     dependencies=[Depends(verify_non_loopback_read_auth), Depends(enforce_rate_limit)],
 )
-async def api_privacy_budget_status() -> dict[str, Any]:
+async def api_privacy_budget_status(
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     """Return RootGuard / DP3 zero-plaintext HMAC cross-session privacy budget status."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     pol = settings.get_policy_snapshot()
     status_fn = getattr(rt.vaults, "get_privacy_budget_status", None)
     if callable(status_fn):
@@ -1076,11 +1060,11 @@ async def api_privacy_budget_status() -> dict[str, Any]:
     "/api/conformal/calibration",
     dependencies=[Depends(verify_non_loopback_read_auth), Depends(enforce_rate_limit)],
 )
-async def api_conformal_calibration(alpha: float | None = None) -> dict[str, Any]:
+async def api_conformal_calibration(
+    alpha: float | None = None,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     """Return Split Conformal Risk Control calibration quantiles across alpha levels."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     pol = settings.get_policy_snapshot()
     eff_alpha = pol.conformal_risk_alpha if alpha is None else min(max(float(alpha), 0.005), 0.25)
     cal_fn = getattr(rt.decision.l2, "get_calibration_summary", None)
@@ -1129,11 +1113,8 @@ def get_benchmark_pv_blind() -> dict[str, Any]:
 
 
 @router.get("/metrics", dependencies=[Depends(verify_non_loopback_read_auth)])
-def prometheus_metrics() -> PlainTextResponse:
+def prometheus_metrics(rt: GatewayRuntime = Depends(require_runtime)) -> PlainTextResponse:
     """Expose PrismGuard operational metrics in standard Prometheus text exposition format."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     pol = settings.get_policy_snapshot()
     m = rt.audit.get_metrics()
     active_sessions = rt.vaults.active_count()

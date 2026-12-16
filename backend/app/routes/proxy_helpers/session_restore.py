@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import inspect
 import json
 import re
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fastapi import Request
 
@@ -21,9 +20,6 @@ from app.routes.proxy_helpers.media_guard import _content_to_plain_text
 from app.routes.security import extract_client_api_key, get_client_ip, is_loopback_client
 from app.schemas import InspectResult, PolicyMode, RestoreTrace
 
-if TYPE_CHECKING:
-    from app.main import GatewayRuntime
-
 
 VIRTUAL_MODEL_ALIASES = {"prismguard-auto", "gpt-4o", "deepseek-chat", "claude-sonnet-4-5"}
 VALID_NUMERIC_PROFILES = {"auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"}
@@ -34,8 +30,6 @@ _SHARED_PLACEHOLDER_KEYS: frozenset[str] = frozenset(
 
 _HEADER_SAFE_SESSION_RE = re.compile(r"[^A-Za-z0-9_.:-]")
 _TOOL_NAME_ASCII_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-
-_AUDIT_SUPPORTS_SHADOW_CACHE: dict[int, bool] = {}
 
 
 class _FailClosedZeroMappingError(Exception):
@@ -82,21 +76,9 @@ def restore_tool_name(tool_name: str, vault: SessionVault | None) -> tuple[str, 
 
 
 def audit_record_safe(audit_store: Any, **kwargs: Any) -> Any:
-    """Call `audit_store.record(...)` passing `shadow_would_action` only when supported by the store."""
+    """Invoke `audit_store.record(...)` with normalized `shadow_would_action`."""
     shadow_val = kwargs.pop("shadow_would_action", None)
-    key = id(type(audit_store))
-    supports_shadow = _AUDIT_SUPPORTS_SHADOW_CACHE.get(key)
-    if supports_shadow is None:
-        try:
-            sig = inspect.signature(audit_store.record)
-            supports_shadow = (
-                "shadow_would_action" in sig.parameters
-                or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-            )
-        except Exception:
-            supports_shadow = False
-        _AUDIT_SUPPORTS_SHADOW_CACHE[key] = supports_shadow
-    if supports_shadow and shadow_val is not None:
+    if shadow_val is not None:
         kwargs["shadow_would_action"] = shadow_val
     return audit_store.record(**kwargs)
 
@@ -257,6 +239,24 @@ def acquire_vault_checked(
 
     vault = vault_manager.get_or_create(session_id, force_new_factor, channel)
     return vault, True
+
+
+def resolve_scoped_tenant_ns(request: Request | None, *, purpose: str) -> str:
+    """Derive a stable tenant namespace for cross-worker session stores (tenant key, loopback, or HMAC(client_ip))."""
+    if request is None:
+        return "local"
+    tenant_id, _ = resolve_tenant_id(request)
+    if tenant_id:
+        return tenant_id
+    if is_loopback_client(request):
+        return "loopback"
+    client_ip = get_client_ip(request)
+    tag = hmac.new(
+        settings.session_hmac_secret,
+        f"{purpose}:{client_ip}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:16]
+    return f"ip_{tag}"
 
 
 def _derive_conversation_session_id(

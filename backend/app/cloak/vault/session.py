@@ -81,6 +81,18 @@ class SessionVault:
     def touch(self) -> None:
         self.last_used_at = time.time()
 
+    def configure_runtime(
+        self,
+        *,
+        fpe_master_key: bytes,
+        budget_accountant: Any,
+        privacy_budget_active: bool,
+    ) -> None:
+        """Bind runtime FPE key and RootGuard privacy budget accountant cleanly via public method."""
+        self._fpe_master_key = fpe_master_key
+        self._budget_accountant = budget_accountant
+        self._privacy_budget_active = privacy_budget_active
+
     def _resolve_fpe_session_key(self) -> bytes:
         master = self._fpe_master_key
         if not master:

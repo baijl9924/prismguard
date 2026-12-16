@@ -31,6 +31,7 @@ class HitSpan(BaseModel):
     source: Literal["L1_AC", "L1_REGEX", "L1_ENTROPY", "OSS_NER", "L2_SEMANTIC", "SKELETON_ARBITER"]
     detail: str = ""
     locked: bool = False  # True = L0 hard-locked; NO LLM arbiter may ever unlock or downgrade
+    meta: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
 
 class L2Scores(BaseModel):
@@ -51,6 +52,9 @@ class L2Scores(BaseModel):
     conformal_abstained: bool = False
     top_matched_prototype: str = ""
     top_public_match: str = ""
+    # Independent branch public similarities used by PolicyDecisionEngine/ConformalCalibrator (excluded from external JSON)
+    block_public_sim: float | None = Field(default=None, exclude=True)
+    cloak_public_sim: float | None = Field(default=None, exclude=True)
 
 
 class ArbiterVerdict(BaseModel):

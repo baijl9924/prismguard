@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hmac
-import inspect
 import time
 import uuid
 from typing import Any, AsyncIterator
@@ -35,6 +34,7 @@ from app.routes.security import (
     verify_console_auth,
     verify_restore_auth,
 )
+from app.runtime import GatewayRuntime, require_runtime
 from app.schemas import (
     CloakResult,
     ConsoleStreamRequest,
@@ -48,9 +48,6 @@ from app.schemas import (
 router = APIRouter()
 
 
-_SCALER_PARAMS_CACHE: dict[int, set[str]] = {}
-
-
 def _cloak_text_compat(
     rt: Any,
     text: str,
@@ -61,34 +58,26 @@ def _cloak_text_compat(
     append_delegation_brief: bool = True,
     policy: Any = None,
 ) -> CloakResult:
-    """Invoke `rt.scaler.cloak_text` passing V4.0 optional kwargs (`policy`, `vault_manager`) when supported."""
-    cls_key = id(type(rt.scaler))
-    params = _SCALER_PARAMS_CACHE.get(cls_key)
-    if params is None:
-        try:
-            params = set(inspect.signature(rt.scaler.cloak_text).parameters.keys())
-        except Exception:
-            params = set()
-        _SCALER_PARAMS_CACHE[cls_key] = params
-    kwargs: dict[str, Any] = {
-        "numeric_profile": numeric_profile,
-        "append_delegation_brief": append_delegation_brief,
-    }
-    if "policy" in params and policy is not None:
-        kwargs["policy"] = policy
-    if "vault_manager" in params:
-        kwargs["vault_manager"] = rt.vaults
-    return rt.scaler.cloak_text(text, l1_out, vault, **kwargs)
+    """Invoke `rt.scaler.cloak_text` with explicit typed arguments (no runtime signature reflection)."""
+    return rt.scaler.cloak_text(
+        text,
+        l1_out,
+        vault,
+        numeric_profile=numeric_profile,
+        append_delegation_brief=append_delegation_brief,
+        policy=policy,
+    )
 
 
 @router.post(
     "/api/v1/inspect",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
 )
-async def api_v1_inspect(req: DirectInspectRequest, request: Request) -> dict[str, Any]:
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def api_v1_inspect(
+    req: DirectInspectRequest,
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     pol = settings.get_policy_snapshot()
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     res, _ = await rt.decision.inspect_async(
@@ -113,10 +102,11 @@ async def api_v1_inspect(req: DirectInspectRequest, request: Request) -> dict[st
     "/api/v1/cloak",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
 )
-async def api_v1_cloak(req: DirectCloakRequest, request: Request):
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def api_v1_cloak(
+    req: DirectCloakRequest,
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     pol = settings.get_policy_snapshot()
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     raw_sid = req.session_id or f"api_{uuid.uuid4().hex[:10]}"
@@ -216,7 +206,11 @@ async def api_v1_cloak(req: DirectCloakRequest, request: Request):
     "/api/v1/restore",
     dependencies=[Depends(verify_restore_auth), Depends(enforce_rate_limit)],
 )
-async def api_v1_restore(req: DirectRestoreRequest, request: Request) -> dict[str, Any]:
+async def api_v1_restore(
+    req: DirectRestoreRequest,
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     """Locally restore cloaked text for an authorized tenant or admin session.
 
     V4.0 Tenant Isolation & MCP Zero-Token-Leak Support:
@@ -228,9 +222,6 @@ async def api_v1_restore(req: DirectRestoreRequest, request: Request) -> dict[st
       context), allows same-tenant authenticated client key or authorized local/admin callers to restore
       their own namespaced session without requiring `restore_token`.
     """
-    from app.main import get_runtime
-
-    rt = get_runtime()
     ns_sid = namespace_session_id(request, req.session_id)
     vault = await asyncio.to_thread(rt.vaults.get, ns_sid)
     # Only an explicitly authenticated Admin Token holder may look up an already-namespaced foreign session_id
@@ -268,10 +259,11 @@ async def api_v1_restore(req: DirectRestoreRequest, request: Request) -> dict[st
     "/api/console/stream",
     dependencies=[Depends(verify_console_auth), Depends(enforce_rate_limit)],
 )
-async def console_stream(req: ConsoleStreamRequest, request: Request):
-    from app.main import get_runtime
-
-    rt = get_runtime()
+async def console_stream(
+    req: ConsoleStreamRequest,
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     pol = settings.get_policy_snapshot()
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     raw_sid = req.session_id or f"console_{uuid.uuid4().hex[:8]}"

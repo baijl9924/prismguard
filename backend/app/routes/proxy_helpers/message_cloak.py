@@ -27,7 +27,7 @@ from app.routes.proxy_helpers.session_restore import (
 from app.schemas import NumericCloakProfile
 
 if TYPE_CHECKING:
-    from app.main import GatewayRuntime
+    from app.runtime import GatewayRuntime
 
 
 _SCHEMA_STRUCTURAL_TYPE_VALS: frozenset[str] = frozenset(
@@ -630,20 +630,24 @@ def _extract_last_user_content(messages: list[dict[str, Any]]) -> tuple[int, str
     return -1, ""
 
 
-def _cloak_messages_with_inspected(
+def _cloak_messages_with_inspected_detailed(
     messages: list[dict[str, Any]],
     per_seg: list[tuple[Any, L1ScanOutput]],
     rt: GatewayRuntime,
     vault: SessionVault,
     numeric_profile: NumericCloakProfile = "auto_intent",
-) -> tuple[list[dict[str, Any]], float, int]:
+) -> tuple[list[dict[str, Any]], float, int, bool]:
     """Single-pass per-segment cloaker reusing exact inspected `(InspectResult, L1ScanOutput)` pairs,
     preserving signed Anthropic thinking blocks, enforcing Fail-Closed zero-mapping PER SEGMENT
     (redacting unanchored assistant history turns, hard-blocking assistant prefill attacks!), and
-    attaching PAPILLON delegation briefs ONLY to the final user turn."""
+    attaching PAPILLON delegation briefs ONLY to the final user turn.
+
+    Returns `(cloaked_messages, total_ms, total_mappings, privacy_budget_escalated)`.
+    """
     cursor = 0
     total_ms = 0.0
     total_mappings = 0
+    budget_escalated = False
     current_role = ""
     current_is_last_msg = False
     allow_brief_here = False
@@ -661,7 +665,7 @@ def _cloak_messages_with_inspected(
         is_tool_payload: bool = False,
     ) -> tuple[str, bool]:
         """Returns `(result_text, was_cloaked)`."""
-        nonlocal cursor, total_ms, total_mappings
+        nonlocal cursor, total_ms, total_mappings, budget_escalated
         if not text or not text.strip() or _is_binary_image_data(text):
             return text, False
         if cursor >= len(per_seg):
@@ -702,6 +706,8 @@ def _cloak_messages_with_inspected(
             raise _FailClosedZeroMappingError(seg_res.risk_category)
         total_ms += c_res.cloak_ms
         total_mappings += len(c_res.mappings)
+        if getattr(c_res, "privacy_budget_escalated", False):
+            budget_escalated = True
         return c_res.cloaked_text, True
 
     def _cloak_tool_name_seg(name: str) -> str:
@@ -992,4 +998,18 @@ def _cloak_messages_with_inspected(
     if per_seg and cursor != len(per_seg):
         raise _FailClosedZeroMappingError("segment_alignment_fail_closed")
 
-    return out_messages, round(total_ms, 3), total_mappings
+    return out_messages, round(total_ms, 3), total_mappings, budget_escalated
+
+
+def _cloak_messages_with_inspected(
+    messages: list[dict[str, Any]],
+    per_seg: list[tuple[Any, L1ScanOutput]],
+    rt: GatewayRuntime,
+    vault: SessionVault,
+    numeric_profile: NumericCloakProfile = "auto_intent",
+) -> tuple[list[dict[str, Any]], float, int]:
+    """Backward-compatible 3-tuple wrapper around `_cloak_messages_with_inspected_detailed`."""
+    out_messages, total_ms, total_mappings, _escalated = _cloak_messages_with_inspected_detailed(
+        messages, per_seg, rt, vault, numeric_profile
+    )
+    return out_messages, total_ms, total_mappings

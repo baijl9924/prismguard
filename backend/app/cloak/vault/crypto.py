@@ -8,12 +8,14 @@ import hmac
 import json
 import os
 import re
-import sqlite3
 import threading
 import time
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from app.infra.atomic_secret import load_or_create_secret_file
+from app.infra.sqlite_wal import is_sqlite_lock_error as _is_sqlite_lock_error  # noqa: F401
 
 
 VAULT_ENC_PREFIX = "enc:v1:"
@@ -56,35 +58,11 @@ def _load_or_create_kdf_salt(db_path: Path | None) -> bytes:
         return _VAULT_KDF_SALT
     salt_path = db_path.with_suffix(".kdf.salt")
     try:
-        salt_path.parent.mkdir(parents=True, exist_ok=True)
-        new_salt = os.urandom(16)
-        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-        try:
-            fd = os.open(str(salt_path), flags, 0o600)
-            try:
-                written = 0
-                while written < len(new_salt):
-                    written += os.write(fd, new_salt[written:])
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-            try:
-                os.chmod(salt_path, 0o600)
-            except OSError:
-                pass
-            return new_salt
-        except FileExistsError:
-            for _ in range(30):
-                try:
-                    raw = salt_path.read_bytes()
-                except OSError:
-                    time.sleep(0.01)
-                    continue
-                if len(raw) == 16:
-                    return raw
-                if len(raw) > 0:
-                    return hashlib.sha256(raw).digest()[:16]
-                time.sleep(0.01)
+        raw = load_or_create_secret_file(salt_path, size_bytes=16, hex_encode=False, min_valid_bytes=1)
+        if len(raw) == 16:
+            return raw
+        if len(raw) > 0:
+            return hashlib.sha256(raw).digest()[:16]
     except OSError:
         pass
     return _VAULT_KDF_SALT
@@ -191,9 +169,9 @@ def _load_or_create_vault_key(db_path: Path) -> bytes:
                     return direct
                 raise RuntimeError(
                     f"Corrupted vault key file {key_path}: {len(raw)} bytes is neither 32 raw bytes nor a valid 32B hex/base64 key"
-                )
+                ) from None
             time.sleep(0.01)
-        raise RuntimeError(f"Vault key file {key_path} exists but could not be read cleanly")
+        raise RuntimeError(f"Vault key file {key_path} exists but could not be read cleanly") from None
 
 
 def _load_vault_keyring_extended(
@@ -285,8 +263,3 @@ def derive_vault_subkey(master_key: bytes, purpose: str) -> bytes:
 
 def _allow_legacy_plaintext_vault() -> bool:
     return os.getenv("PRISM_ALLOW_LEGACY_PLAINTEXT_VAULT", "").strip().lower() in {"1", "true", "yes"}
-
-
-def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
-    msg = str(exc).lower()
-    return "locked" in msg or "busy" in msg

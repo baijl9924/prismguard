@@ -432,8 +432,10 @@ def compute_full_pipeline_probs(
         margin_cloak = float(getattr(l2_scores, "margin_cloak", clk_sim - pub_sim))
         w_mb = float(getattr(l2_scores, "whitened_margin_block", 0.0))
         w_mc = float(getattr(l2_scores, "whitened_margin_cloak", 0.0))
-        b_pub = float(getattr(l2_scores, "block_public_sim", pub_sim))
-        c_pub = float(getattr(l2_scores, "cloak_public_sim", pub_sim))
+        raw_b_pub = getattr(l2_scores, "block_public_sim", None)
+        raw_c_pub = getattr(l2_scores, "cloak_public_sim", None)
+        b_pub = float(raw_b_pub if raw_b_pub is not None else pub_sim)
+        c_pub = float(raw_c_pub if raw_c_pub is not None else pub_sim)
 
         eff_mb = 0.50 * (margin_block - blk_margin_th) + 0.50 * (w_mb - 0.05)
         eff_mc = 0.50 * (margin_cloak - clk_margin_th) + 0.50 * (w_mc - 0.03)

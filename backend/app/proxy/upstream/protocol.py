@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextvars
-import json
 import math
 import os
 from dataclasses import dataclass, field

@@ -29,8 +29,6 @@ from app.cloak.vault.crypto import (
     derive_vault_subkey,
 )
 from app.cloak.vault.scales import (
-    CUSTOMER_PSEUDONYM_POOL,
-    PROJECT_PSEUDONYM_POOL,
     generate_secure_scale_factor,
 )
 from app.cloak.vault.session import NumericAnchor, SessionVault
@@ -104,9 +102,11 @@ class VaultManager:
         )
 
     def _attach_runtime_refs(self, vault: SessionVault) -> SessionVault:
-        vault._fpe_master_key = self._fpe_master_key
-        vault._budget_accountant = self._budget_accountant
-        vault._privacy_budget_active = self._privacy_budget_active
+        vault.configure_runtime(
+            fpe_master_key=self._fpe_master_key,
+            budget_accountant=self._budget_accountant,
+            privacy_budget_active=self._privacy_budget_active,
+        )
         return vault
 
     def get_privacy_budget_status(self) -> dict[str, Any]:

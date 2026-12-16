@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import time
 import zipfile
 from pathlib import Path
 
@@ -13,19 +12,17 @@ from app.cloak.file_gateway.common import (
     SUPPORTED_EXTENSIONS,
     DocumentCloakOutput,
     _DEDUP_NUM_RE,
-    _OoxmlPackageMeta,
     _cloaked_name,
     _fast_l1_oss_scan,
     _make_fail_closed_block,
 )
 from app.cloak.file_gateway.ooxml_common import _safe_zip_read, _validate_zip_archive
 from app.cloak.scaler import ConformalScaler
-from app.cloak.vault import SessionVault
 from app.config import NumericCloakProfile, RuntimePolicy
 from app.engine.decision import PolicyDecisionEngine
 from app.engine.l1_scanner import L1ScanOutput
 from app.engine.smuggling_guard import detect_encrypted_file, scan_smuggling_and_encryption
-from app.schemas import CloakMappingItem, HitSpan, InspectResult, LatencyBreakdown, PolicyMode
+from app.schemas import CloakMappingItem, InspectResult, PolicyMode
 
 
 def _inspect_document_segments(
@@ -35,6 +32,9 @@ def _inspect_document_segments(
     mode_override: PolicyMode | None,
 ) -> tuple[InspectResult, list[L1ScanOutput]]:
     """Inspect all document segments with zero missed threats and fast chunked L2 for large tables."""
+    if not segments:
+        res, _ = decision_engine.inspect("", policy, mode_override)
+        return res, []
     rank = {"PASS": 0, "CLOAK": 1, "BLOCK": 2}
     if len(segments) <= 12:
         per_seg: list[tuple[InspectResult, L1ScanOutput]] = []

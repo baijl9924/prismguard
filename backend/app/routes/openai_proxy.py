@@ -5,47 +5,33 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-import uuid
 from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.cloak.sse_restorer import StreamRestorer
-from app.cloak.vault import SessionVault
 from app.config import settings
+from app.proxy.codecs import OPENAI_CHAT_CODEC
+from app.proxy.gateway import BlockedOutcome, IngressRequest
 from app.proxy.upstream import UpstreamStreamError
 from app.routes.proxy_helpers import (
     VALID_NUMERIC_PROFILES,
-    ToolCallStreamRestorerAdapter,
-    _FailClosedZeroMappingError,
-    _cloak_messages_with_inspected,
-    _cloak_tools_and_schema,
-    _count_multimodal_images,
     _derive_conversation_session_id,
-    _extract_last_user_content,
-    _extract_message_inspect_segments,
-    _extract_tools_and_schema_segments,
     _safe_float,
     _safe_int,
     apply_shadow_mode,
     audit_record_safe,
-    detect_encrypted_document_in_messages,
-    detect_forged_image_in_messages,
     extract_openai_extra_params,
-    make_tool_call_restorer,
     resolve_upstream_model,
-    restore_tool_calls,
-    restore_tool_name,
     sanitize_session_id_header,
 )
 from app.routes.security import (
     enforce_rate_limit,
-    resolve_effective_image_guard,
     resolve_effective_mode,
     resolve_upstream_override,
     verify_client_auth,
 )
+from app.runtime import GatewayRuntime, require_runtime
 from app.schemas import NumericCloakProfile
 
 router = APIRouter()
@@ -74,11 +60,10 @@ def openai_list_models() -> dict[str, Any]:
     "/v1/chat/completions",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
 )
-async def openai_chat_completions(request: Request):
-    from app.main import get_runtime
-
-    rt = get_runtime()
-    pol = settings.get_policy_snapshot()
+async def openai_chat_completions(
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     try:
         body = await request.json()
         if not isinstance(body, dict):
@@ -107,331 +92,30 @@ async def openai_chat_completions(request: Request):
     )
     extra_params = extract_openai_extra_params(body)
 
-    session_id = _derive_conversation_session_id(request, messages, fallback_prefix="s")
-    safe_session_hdr = sanitize_session_id_header(session_id)
-    eff_mode = resolve_effective_mode(request, request.headers.get("x-prismguard-mode"), pol.mode)
-    num_prof_hdr = request.headers.get("x-prismguard-numeric-profile")
-    eff_num_profile: NumericCloakProfile = (
-        num_prof_hdr if num_prof_hdr in VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
+    outcome = await rt.gateway.admit(
+        IngressRequest(
+            request=request,
+            raw_body=body,
+            unified_messages=[m for m in messages if isinstance(m, dict)],
+        ),
+        OPENAI_CHAT_CODEC,
     )
-    upstream_hdr = resolve_upstream_override(request, request.headers.get("x-prismguard-upstream"), pol)
+    if isinstance(outcome, BlockedOutcome):
+        return OPENAI_CHAT_CODEC.format_block_response(outcome)
 
-    _, last_user_text = _extract_last_user_content(messages)
-    eff_img_guard = resolve_effective_image_guard(
-        request, request.headers.get("x-prismguard-image-guard"), pol.multimodal_image_guard
-    )
-    multimodal_img_count = await asyncio.to_thread(_count_multimodal_images, messages)
-    shadow_would_override = ""
+    for sk in ("tools", "functions", "response_format", "tool_choice", "stop", "user"):
+        if sk in outcome.schema_overrides and sk in extra_params:
+            extra_params[sk] = outcome.schema_overrides[sk]
 
-    # P0 Encrypted PDF/document check inside OpenAI `file` blocks
-    enc_doc_reason = await asyncio.to_thread(detect_encrypted_document_in_messages, messages)
-    if enc_doc_reason:
-        if eff_mode == "shadow":
-            shadow_would_override = "BLOCK"
-        else:
-            req_id = f"req_{uuid.uuid4().hex[:12]}"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=req_id,
-                session_id=session_id,
-                mode=eff_mode,
-                action="BLOCK",
-                risk_category="encrypted_file_bypass",
-                l1_ms=0.2,
-                l2_ms=0.0,
-                cloak_ms=0.0,
-                total_detect_ms=0.2,
-                upstream_mode="none (openai encrypted file blocked)",
-                prompt_preview=f"[ENCRYPTED FILE] {last_user_text[:120]}",
-                cloaked_preview="[BLOCKED AT INGRESS - ENCRYPTED FILE PAYLOAD - 0 BYTES EGRESS]",
-                hits_summary=[{"category": "encrypted_file_bypass", "text": "", "source": "L1_REGEX"}],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers={
-                    "X-PrismGuard-Request-Id": req_id,
-                    "X-PrismGuard-Decision": "BLOCK",
-                    "X-PrismGuard-Mode": eff_mode,
-                    "X-PrismGuard-Session": safe_session_hdr,
-                    "X-PrismGuard-Detect-Ms": "0.2",
-                },
-                content={
-                    "error": {
-                        "type": "prismguard_blocked",
-                        "message": enc_doc_reason,
-                        "request_id": req_id,
-                        "risk_category": "encrypted_file_bypass",
-                    }
-                },
-            )
-
-    # P0 Forged image/audio & PNG tEXt/iTXt / JPEG COM/EXIF metadata stego check
-    forged_img_reason = await asyncio.to_thread(
-        detect_forged_image_in_messages, messages, l1_scanner=rt.l1
-    )
-    if forged_img_reason:
-        if eff_mode == "shadow":
-            shadow_would_override = "BLOCK"
-        else:
-            req_id = f"req_{uuid.uuid4().hex[:12]}"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=req_id,
-                session_id=session_id,
-                mode=eff_mode,
-                action="BLOCK",
-                risk_category="encoded_smuggling_bypass",
-                l1_ms=0.2,
-                l2_ms=0.0,
-                cloak_ms=0.0,
-                total_detect_ms=0.2,
-                upstream_mode="none (forged image blocked)",
-                prompt_preview=f"[FORGED IMAGE] {last_user_text[:120]}",
-                cloaked_preview="[BLOCKED AT INGRESS - FORGED IMAGE PAYLOAD - 0 BYTES EGRESS]",
-                hits_summary=[{"category": "encoded_smuggling_bypass", "text": "", "source": "L1_REGEX"}],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers={
-                    "X-PrismGuard-Request-Id": req_id,
-                    "X-PrismGuard-Decision": "BLOCK",
-                    "X-PrismGuard-Mode": eff_mode,
-                    "X-PrismGuard-Session": session_id,
-                    "X-PrismGuard-Detect-Ms": "0.2",
-                },
-                content={
-                    "error": {
-                        "type": "prismguard_blocked",
-                        "message": forged_img_reason,
-                        "request_id": req_id,
-                        "risk_category": "encoded_smuggling_bypass",
-                    }
-                },
-            )
-
-    if multimodal_img_count > 0 and eff_img_guard == "block":
-        if eff_mode == "shadow":
-            shadow_would_override = "BLOCK"
-        else:
-            req_id = f"req_{uuid.uuid4().hex[:12]}"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=req_id,
-                session_id=session_id,
-                mode=eff_mode,
-                action="BLOCK",
-                risk_category="multimodal_image_bypass",
-                l1_ms=0.05,
-                l2_ms=0.0,
-                cloak_ms=0.0,
-                total_detect_ms=0.05,
-                upstream_mode="none (multimodal image blocked)",
-                prompt_preview=f"[MULTIMODAL IMAGE x{multimodal_img_count}] {last_user_text[:120]}",
-                cloaked_preview="[BLOCKED AT INGRESS - MULTIMODAL IMAGE GUARD - 0 BYTES EGRESS]",
-                hits_summary=[{"category": "multimodal_image_bypass", "count": multimodal_img_count}],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers={
-                    "X-PrismGuard-Request-Id": req_id,
-                    "X-PrismGuard-Decision": "BLOCK",
-                    "X-PrismGuard-Mode": eff_mode,
-                    "X-PrismGuard-Session": session_id,
-                    "X-PrismGuard-Multimodal-Images": str(multimodal_img_count),
-                    "X-PrismGuard-Detect-Ms": "0.05",
-                },
-                content={
-                    "error": {
-                        "type": "prismguard_multimodal_blocked",
-                        "message": f"多模态图像 Fail-Closed 守卫已拦截 {multimodal_img_count} 张未脱敏图片外发（防止截图绕过文本网关，0 字节外发）",
-                        "request_id": req_id,
-                        "risk_category": "multimodal_image_bypass",
-                        "image_count": multimodal_img_count,
-                    }
-                },
-            )
-
-    # Inspect EACH message/tool_call turn AND tools/functions/response_format.json_schema segments
-    # isolating `meta_segments` from chat turns & passing `segment_roles` to defeat 3-turn split smuggling!
-    msg_segments: list[str] = []
-    msg_roles: list[str] = []
-    for m in messages:
-        if isinstance(m, dict):
-            m_role = str(m.get("role") or "user").strip().lower()
-            m_segs = _extract_message_inspect_segments(m)
-            msg_segments.extend(m_segs)
-            msg_roles.extend([m_role] * len(m_segs))
-    meta_segments = _extract_tools_and_schema_segments(body)
-    inspect_segments = msg_segments + meta_segments
-
-    inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
-        msg_segments,
-        pol,
-        eff_mode,
-        async_client=rt.upstream.get_async_client(),
-        meta_segments=meta_segments,
-        segment_roles=msg_roles,
-    )
-    inspect_res, shadow_would_action = apply_shadow_mode(inspect_res, eff_mode)
-    if shadow_would_override and eff_mode == "shadow":
-        shadow_would_action = shadow_would_override
-    msg_per_seg = per_seg[: len(msg_segments)]
-    meta_per_seg = per_seg[len(msg_segments) :]
-
-    eff_upstream = rt.upstream.effective_mode(upstream_hdr)
-
-    base_headers: dict[str, str] = {
-        "X-PrismGuard-Request-Id": inspect_res.request_id,
-        "X-PrismGuard-Decision": inspect_res.action,
-        "X-PrismGuard-Mode": inspect_res.mode,
-        "X-PrismGuard-Session": safe_session_hdr,
-        "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
-    }
-    if multimodal_img_count > 0:
-        base_headers["X-PrismGuard-Multimodal-Images"] = str(multimodal_img_count)
-    if eff_mode == "shadow":
-        base_headers["X-PrismGuard-Shadow"] = "true"
-        base_headers["X-PrismGuard-Shadow-Would-Action"] = shadow_would_action or "PASS"
-
-    if inspect_res.action == "BLOCK":
-        await asyncio.to_thread(
-            audit_record_safe,
-            rt.audit,
-            req_id=inspect_res.request_id,
-            session_id=session_id,
-            mode=inspect_res.mode,
-            action="BLOCK",
-            risk_category=inspect_res.risk_category,
-            l1_ms=inspect_res.latency.l1_ms,
-            l2_ms=inspect_res.latency.l2_ms,
-            cloak_ms=0.0,
-            total_detect_ms=inspect_res.latency.total_detect_ms,
-            upstream_mode="none (blocked)",
-            prompt_preview=last_user_text,
-            cloaked_preview="[BLOCKED AT INGRESS - 0 BYTES EGRESS]",
-            hits_summary=[h.model_dump() for h in inspect_res.hits],
-        )
-        return JSONResponse(
-            status_code=403,
-            headers=base_headers,
-            content={
-                "error": {
-                    "type": "prismguard_blocked",
-                    "code": "content_filter_blocked",
-                    "message": inspect_res.safe_reason,
-                    "request_id": inspect_res.request_id,
-                    "risk_category": inspect_res.risk_category,
-                    "latency_ms": inspect_res.latency.model_dump(),
-                }
-            },
-        )
-
-    forward_messages = [dict(m) for m in messages if isinstance(m, dict)]
-    vault_for_restore: SessionVault | None = None
-    restorer: StreamRestorer | None = None
-    cloaked_preview = last_user_text
-    cloak_ms = 0.0
-
-    if inspect_res.action == "CLOAK" and (forward_messages or meta_segments):
-        try:
-            vault = await asyncio.to_thread(rt.vaults.get_or_create, session_id, False, "proxy")
-        except ValueError as exc:
-            base_headers["X-PrismGuard-Decision"] = "BLOCK"
-            return JSONResponse(
-                status_code=403,
-                headers=base_headers,
-                content={"error": {"type": "prismguard_session_conflict", "message": str(exc)}},
-            )
-        try:
-            msg_cloak_ms = 0.0
-            msg_mappings = 0
-            if forward_messages and msg_per_seg:
-                forward_messages, msg_cloak_ms, msg_mappings = await asyncio.to_thread(
-                    _cloak_messages_with_inspected, forward_messages, msg_per_seg, rt, vault, eff_num_profile
-                )
-            schema_cloak_ms = 0.0
-            schema_mappings = 0
-            if meta_segments and meta_per_seg:
-                schema_overrides, schema_cloak_ms, schema_mappings = await asyncio.to_thread(
-                    _cloak_tools_and_schema, body, meta_per_seg, rt, vault, eff_num_profile
-                )
-                for sk in ("tools", "functions", "response_format", "tool_choice", "stop", "user"):
-                    if sk in schema_overrides and sk in extra_params:
-                        extra_params[sk] = schema_overrides[sk]
-            cloak_ms = round(msg_cloak_ms + schema_cloak_ms, 3)
-            total_mappings = msg_mappings + schema_mappings
-            if total_mappings == 0:
-                raise _FailClosedZeroMappingError(inspect_res.risk_category)
-        except _FailClosedZeroMappingError as fc_err:
-            inspect_res.action = "BLOCK"
-            inspect_res.risk_category = fc_err.risk_category
-            base_headers["X-PrismGuard-Decision"] = "BLOCK"
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=inspect_res.request_id,
-                session_id=session_id,
-                mode=inspect_res.mode,
-                action="BLOCK",
-                risk_category=inspect_res.risk_category,
-                l1_ms=inspect_res.latency.l1_ms,
-                l2_ms=inspect_res.latency.l2_ms,
-                cloak_ms=cloak_ms,
-                total_detect_ms=inspect_res.latency.total_detect_ms,
-                upstream_mode="none (fail-closed zero-mapping)",
-                prompt_preview=last_user_text,
-                cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
-                hits_summary=[h.model_dump() for h in inspect_res.hits],
-            )
-            return JSONResponse(
-                status_code=403,
-                headers=base_headers,
-                content={
-                    "error": {
-                        "type": "prismguard_blocked",
-                        "message": "检出无明确替换锚点的改写机密，按 Fail-Closed 升级阻断（外发 0 字节）",
-                        "request_id": inspect_res.request_id,
-                        "risk_category": inspect_res.risk_category,
-                    }
-                },
-            )
-        await asyncio.to_thread(rt.vaults.persist, vault)
-        inspect_res.latency.cloak_ms = cloak_ms
-        inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms, 3)
-        base_headers["X-PrismGuard-Detect-Ms"] = str(inspect_res.latency.total_detect_ms)
-        base_headers["X-PrismGuard-Numeric-Profile"] = vault.numeric_profile
-        _, cloaked_preview = _extract_last_user_content(forward_messages)
-        vault_for_restore = vault
-        restorer = StreamRestorer(vault)
-
-    audit_risk_cat = inspect_res.risk_category
-    audit_hits = [h.model_dump() for h in inspect_res.hits]
-    if multimodal_img_count > 0 and eff_img_guard == "audit":
-        if audit_risk_cat == "benign":
-            audit_risk_cat = "multimodal_image_unscanned"
-        audit_hits.append({"category": "multimodal_image_unscanned", "count": multimodal_img_count})
-
-    await asyncio.to_thread(
-        audit_record_safe,
-        rt.audit,
-        req_id=inspect_res.request_id,
-        session_id=session_id,
-        mode=inspect_res.mode,
-        action=inspect_res.action,
-        risk_category=audit_risk_cat,
-        l1_ms=inspect_res.latency.l1_ms,
-        l2_ms=inspect_res.latency.l2_ms,
-        cloak_ms=cloak_ms,
-        total_detect_ms=inspect_res.latency.total_detect_ms,
-        upstream_mode=eff_upstream,
-        prompt_preview=last_user_text,
-        cloaked_preview=cloaked_preview,
-        hits_summary=audit_hits,
-        shadow_would_action=shadow_would_action or None,
-    )
+    pol = outcome.policy
+    inspect_res = outcome.inspect_result
+    base_headers = outcome.headers
+    forward_messages = outcome.forward_messages
+    session_id = outcome.session_id
+    upstream_hdr = outcome.upstream_override
+    eff_mode = outcome.effective_mode
+    shadow_would_action = outcome.shadow_would_action
+    cloaked_preview = outcome.cloaked_preview
 
     created_ts = int(time.time())
     resp_model = model or pol.upstream_model
@@ -439,17 +123,11 @@ async def openai_chat_completions(request: Request):
 
     if stream:
         async def _openai_sse_gen() -> AsyncIterator[str]:
-            total_restores = 0
-            reasoning_restorer: StreamRestorer | None = (
-                StreamRestorer(vault_for_restore) if vault_for_restore is not None else None
-            )
-            tool_restorers: dict[int, ToolCallStreamRestorerAdapter] = {}
             saw_tool_calls = False
             final_finish_reason = "stop"
             upstream_usage: dict[str, Any] | None = None
-            stream_errored = False
 
-            try:
+            async with outcome.egress.open() as egress:
                 init_chunk = {
                     "id": f"chatcmpl-{inspect_res.request_id}",
                     "object": "chat.completion.chunk",
@@ -473,11 +151,7 @@ async def openai_chat_completions(request: Request):
                         if await request.is_disconnected():
                             break
                         if ev.type == "reasoning_delta" and ev.text:
-                            if reasoning_restorer is not None:
-                                out_rc, traces = reasoning_restorer.feed(ev.text)
-                                total_restores += len(traces)
-                            else:
-                                out_rc = ev.text
+                            out_rc = egress.feed_reasoning(ev.text)
                             if out_rc:
                                 chunk = {
                                     "id": f"chatcmpl-{inspect_res.request_id}",
@@ -488,11 +162,7 @@ async def openai_chat_completions(request: Request):
                                 }
                                 yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
                         elif ev.type == "content_delta" and ev.text:
-                            if restorer is not None:
-                                out_txt, traces = restorer.feed(ev.text)
-                                total_restores += len(traces)
-                            else:
-                                out_txt = ev.text
+                            out_txt = egress.feed_text(ev.text)
                             if out_txt:
                                 chunk = {
                                     "id": f"chatcmpl-{inspect_res.request_id}",
@@ -515,18 +185,11 @@ async def openai_chat_completions(request: Request):
                             if isinstance(fn, dict):
                                 out_fn: dict[str, Any] = {}
                                 if fn.get("name") is not None:
-                                    r_nm, nm_cnt = restore_tool_name(str(fn["name"]), vault_for_restore)
-                                    total_restores += nm_cnt
-                                    out_fn["name"] = r_nm
+                                    out_fn["name"] = egress.restore_tool_name(str(fn["name"]))
                                 if isinstance(fn.get("arguments"), str):
                                     raw_arg = fn["arguments"]
-                                    if vault_for_restore is not None:
-                                        tr = tool_restorers.get(idx)
-                                        if tr is None:
-                                            tr = make_tool_call_restorer(vault_for_restore)
-                                            tool_restorers[idx] = tr
-                                        restored_arg, cnt = tr.feed(raw_arg)
-                                        total_restores += cnt
+                                    if egress.is_active:
+                                        restored_arg = egress.feed_tool_args(idx, raw_arg)
                                         if restored_arg or ("name" in out_fn) or ("id" in out_tc):
                                             out_fn["arguments"] = restored_arg
                                     else:
@@ -547,7 +210,6 @@ async def openai_chat_completions(request: Request):
                         elif ev.type == "finish_reason" and ev.finish_reason:
                             final_finish_reason = ev.finish_reason
                 except UpstreamStreamError as uerr:
-                    stream_errored = True
                     err_chunk = {
                         "id": f"chatcmpl-{inspect_res.request_id}",
                         "object": "chat.completion.chunk",
@@ -564,50 +226,43 @@ async def openai_chat_completions(request: Request):
                     yield "data: [DONE]\n\n"
                     return
 
-                if reasoning_restorer is not None:
-                    rem_rc, traces = reasoning_restorer.flush()
-                    total_restores += len(traces)
-                    if rem_rc:
-                        chunk = {
-                            "id": f"chatcmpl-{inspect_res.request_id}",
-                            "object": "chat.completion.chunk",
-                            "created": created_ts,
-                            "model": resp_model,
-                            "choices": [{"index": 0, "delta": {"reasoning_content": rem_rc}, "finish_reason": None}],
-                        }
-                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                rem_rc = egress.flush_reasoning()
+                if rem_rc:
+                    chunk = {
+                        "id": f"chatcmpl-{inspect_res.request_id}",
+                        "object": "chat.completion.chunk",
+                        "created": created_ts,
+                        "model": resp_model,
+                        "choices": [{"index": 0, "delta": {"reasoning_content": rem_rc}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
-                if restorer is not None:
-                    rem, traces = restorer.flush()
-                    total_restores += len(traces)
-                    if rem:
-                        chunk = {
-                            "id": f"chatcmpl-{inspect_res.request_id}",
-                            "object": "chat.completion.chunk",
-                            "created": created_ts,
-                            "model": resp_model,
-                            "choices": [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
-                        }
-                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                rem = egress.flush_text()
+                if rem:
+                    chunk = {
+                        "id": f"chatcmpl-{inspect_res.request_id}",
+                        "object": "chat.completion.chunk",
+                        "created": created_ts,
+                        "model": resp_model,
+                        "choices": [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
-                for idx in sorted(tool_restorers):
-                    rem_arg, cnt = tool_restorers[idx].flush()
-                    total_restores += cnt
-                    if rem_arg:
-                        chunk = {
-                            "id": f"chatcmpl-{inspect_res.request_id}",
-                            "object": "chat.completion.chunk",
-                            "created": created_ts,
-                            "model": resp_model,
-                            "choices": [
-                                {
-                                    "index": 0,
-                                    "delta": {"tool_calls": [{"index": idx, "function": {"arguments": rem_arg}}]},
-                                    "finish_reason": None,
-                                }
-                            ],
-                        }
-                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                for idx, rem_arg in sorted(egress.iter_tool_arg_flushes()):
+                    chunk = {
+                        "id": f"chatcmpl-{inspect_res.request_id}",
+                        "object": "chat.completion.chunk",
+                        "created": created_ts,
+                        "model": resp_model,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"tool_calls": [{"index": idx, "function": {"arguments": rem_arg}}]},
+                                "finish_reason": None,
+                            }
+                        ],
+                    }
+                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
                 stop_reason = "tool_calls" if (saw_tool_calls and final_finish_reason == "stop") else final_finish_reason
                 stop_chunk = {
@@ -631,12 +286,6 @@ async def openai_chat_completions(request: Request):
                     yield f"data: {json.dumps(usage_chunk, ensure_ascii=False)}\n\n"
 
                 yield "data: [DONE]\n\n"
-            finally:
-                if not stream_errored and total_restores > 0:
-                    try:
-                        await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
-                    except Exception:
-                        pass
 
         return StreamingResponse(_openai_sse_gen(), media_type="text/event-stream", headers=base_headers)
 
@@ -667,27 +316,10 @@ async def openai_chat_completions(request: Request):
             },
         )
 
-    total_restores = 0
-    if restorer is not None and comp.content:
-        out1, tr1 = restorer.feed(comp.content)
-        out2, tr2 = restorer.flush()
-        final_reply = out1 + out2
-        total_restores += len(tr1) + len(tr2)
-    else:
-        final_reply = comp.content
-
-    final_reasoning = comp.reasoning_content
-    if vault_for_restore is not None and final_reasoning:
-        rc_r = StreamRestorer(vault_for_restore)
-        r1, rt1 = rc_r.feed(final_reasoning)
-        r2, rt2 = rc_r.flush()
-        final_reasoning = r1 + r2
-        total_restores += len(rt1) + len(rt2)
-
-    restored_tcs, tc_restores = restore_tool_calls(comp.tool_calls, vault_for_restore)
-    total_restores += tc_restores
-    if total_restores > 0:
-        await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, total_restores)
+    async with outcome.egress.open() as egress:
+        final_reply = egress.restore_text(comp.content)
+        final_reasoning = egress.restore_text(comp.reasoning_content)
+        restored_tcs = egress.restore_tool_calls(comp.tool_calls)
 
     msg_obj: dict[str, Any] = {
         "role": "assistant",
@@ -703,7 +335,7 @@ async def openai_chat_completions(request: Request):
     if comp.usage is not None:
         usage_payload = comp.usage
     else:
-        in_tok = max(1, sum(len(s) for s in inspect_segments) // 2)
+        in_tok = max(1, outcome.input_char_count // 2)
         out_tok = max(1, (len(final_reply) + len(json.dumps(restored_tcs, ensure_ascii=False))) // 2)
         usage_payload = {"prompt_tokens": in_tok, "completion_tokens": out_tok, "total_tokens": in_tok + out_tok}
 
@@ -746,11 +378,11 @@ async def openai_chat_completions(request: Request):
     "/v1/embeddings",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
 )
-async def openai_embeddings(request: Request):
+async def openai_embeddings(
+    request: Request,
+    rt: GatewayRuntime = Depends(require_runtime),
+):
     """Inspected & Conformal-Cloaked OpenAI-Compatible POST /v1/embeddings proxy."""
-    from app.main import get_runtime
-
-    rt = get_runtime()
     pol = settings.get_policy_snapshot()
     try:
         body = await request.json()
@@ -823,6 +455,8 @@ async def openai_embeddings(request: Request):
     if eff_mode == "shadow":
         base_headers["X-PrismGuard-Shadow"] = "true"
         base_headers["X-PrismGuard-Shadow-Would-Action"] = shadow_would_action or "PASS"
+    if getattr(inspect_res.l2_scores, "conformal_abstained", False):
+        base_headers["X-PrismGuard-Conformal-Abstained"] = "true"
 
     preview_in = input_list[0][:160]
     if inspect_res.action == "BLOCK":

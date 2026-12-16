@@ -338,7 +338,7 @@ class MonotonicSkeletonArbiter:
             proposed_action = "CLOAK"
             escalated_tokens = list(non_immune_gray_tokens)
             reason = (
-                f"骨架仲裁升级保形：脱敏骨架出现未登记代号/规格与内部保密语境共现，"
+                "骨架仲裁升级保形：脱敏骨架出现未登记代号/规格与内部保密语境共现，"
                 "自动升级为保形通道并加密替换"
             )
         else:

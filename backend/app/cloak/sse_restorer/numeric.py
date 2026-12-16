@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 
-from app.cloak.scaler import SHORTHAND_UNIT_SPECS, UNIT_SPECS, lookup_unit_spec
+from app.cloak.scaler import SHORTHAND_UNIT_SPECS, lookup_unit_spec
 from app.cloak.sse_restorer.patterns import (
     BARE_NUM_RE,
     CLAUSE_BOUNDARY_RE,

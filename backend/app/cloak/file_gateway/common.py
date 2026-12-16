@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.cloak.scaler import UNIT_SPECS, ConformalScaler, lookup_unit_spec
+from app.cloak.scaler import UNIT_SPECS, lookup_unit_spec
 from app.cloak.vault import (
     UNIT_PRICE_FAMILIES,
     SessionVault,
