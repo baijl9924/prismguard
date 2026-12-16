@@ -1,0 +1,5 @@
+# Enforce canonical LF line endings on frozen datasets, manifests, and shell scripts
+# so SHA-256 checksums are byte-identical across Windows, Linux, and macOS checkouts.
+benchmarks/*.jsonl text eol=lf
+benchmarks/*.json text eol=lf
+*.sh text eol=lf

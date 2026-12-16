@@ -87,7 +87,7 @@ PrismGuard 部署在企业内网 LLM 请求入口，单机纯 CPU 运行，客�
 | **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n=80) | 均长 **139.1 字**<br>(39–353 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`100.00%`**（0 误报），P95 `25.21ms` |
 
 - **算法与对比要点**：静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（P95 `0.0803 ms`）；RootGuard 200 次跨会话探测中 **`198/200`** 自动切 PAPILLON（精确外发 `0 B`）；双进程 SQLite WAL 并发压测 **`80/80` 一致**（0 锁冲突）；千次检测成本 **`$0.0002`**，较纯云端 LLM（`$0.0652`）降本 **`99.7%`**。
-- **验收与环境**：后端 `pytest` **`226/226`** · 前端 `Vitest` **`32/32`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
+- **验收与环境**：后端 `pytest` **`230/230`** · 前端 `Vitest` **`32/32`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
 - **完整评测报表**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、Mondrian 共形曲线、全窗 Oracle 对比、60K 位置扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。
 <!-- METRICS_END -->
 
@@ -131,7 +131,7 @@ chmod +x verify_all.sh start.sh && ./verify_all.sh && ./start.sh
 
 ### 3. 开发测试与基准复现命令
 ```bash
-# 1. 运行后端 Ruff（含 C901 复杂度）、Mypy 静态类型门禁与全量 pytest（226/226 全绿，含规则包外置、PAPILLON 区间模式、隐私代数与协议加固回归）
+# 1. 运行后端 Ruff（含 C901 复杂度）、Mypy 静态类型门禁与全量 pytest（230/230 全绿，含规则包外置、PAPILLON 区间模式、独立 TCP 出站取证与隐私代数回归）
 ruff check --config backend/pyproject.toml backend/app
 mypy --config-file backend/pyproject.toml backend/app
 .venv/bin/python -m pytest -v backend/tests

@@ -224,7 +224,7 @@ if missing_files:
     print("MISSING_FILES:" + ", ".join(missing_files), file=sys.stderr)
     raise SystemExit(1)
 
-actual_sha = hashlib.sha256(pv_ds.read_bytes()).hexdigest()
+actual_sha = hashlib.sha256(pv_ds.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
 manifest = json.loads(pv_manifest.read_text(encoding="utf-8"))
 eval_data = json.loads(pv_eval.read_text(encoding="utf-8"))
 live_data = json.loads(live_proof.read_text(encoding="utf-8"))

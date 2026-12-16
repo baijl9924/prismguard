@@ -1,6 +1,6 @@
 ﻿# PrismGuard（棱镜护盾）V4.0 架构与运维交接手册
 
-- **版本与验证基线**：V4.0.0（226/226 后端 pytest、32/32 前端 Vitest 与 24/24 Playwright E2E，Ruff CI 门禁 0 违规）
+- **版本与验证基线**：V4.0.0（230/230 后端 pytest、32/32 前端 Vitest 与 24/24 Playwright E2E，Ruff CI 门禁 0 违规）
 - **默认本地地址**：`http://127.0.0.1:8080`（生产环境替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）
 - **开源许可**：[MIT License](LICENSE)
 
@@ -26,7 +26,7 @@
 
 ### 1.4 Web 控制台与自动化测试
 - **控制台**（`frontend/src/`）：自研响应式 SVG 图表（不依赖 ECharts），包含 `1,897` 条公网 Round 4/5 切换、光伏独立盲测卡、双厂商云端 Live Proof 对比面板、4 线程长文并发卡、多轮透视控制台、6 向量红队靶场、SHA-256 哈希链验签、Shadow 看板与 Conformal/RootGuard/FPE 配置。
-- **自动化验证**：后端 Ruff 静态检查 0 违规 + 后端 pytest 226/226 + 前端 Vitest 32/32 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，工程加固测试见 `backend/tests/test_engineering_hardening.py`）。
+- **自动化验证**：后端 Ruff 静态检查 0 违规 + 后端 pytest 230/230 + 前端 Vitest 32/32 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，工程加固测试见 `backend/tests/test_engineering_hardening.py`）。
 
 ### 1.5 评测与交付门禁
 - **盲测与回归摘要**：
@@ -138,7 +138,7 @@
 │   │       ├── codecs.py                       # 无状态协议适配器（OpenAIChatCodec / OpenAIResponsesCodec / AnthropicMessagesCodec）
 │   │       ├── upstream/                       # protocol, mock_simulator, client (含公开 build_headers，零 ReadTimeout 重复计费重试)
 │   │       └── audit.py                        # SQLite WAL 单调 Counter + SHA-256 哈希链 (含 upstream_mode)
-│   └── tests/                                  # 226 项自动化 pytest（含 conftest.py 隔离 WAL/Adapter 夹具、test_engineering_hardening 与 test_v40_*）
+│   └── tests/                                  # 230 项自动化 pytest（含 conftest.py 隔离 WAL/Adapter 夹具、test_engineering_hardening 与 test_v40_*）
 ├── frontend/
 │   ├── src/                                    # V4.0 Web 控制台（多轮 Console、红队靶场、哈希链验签、V4.0 基准页）
 │   ├── src/__tests__/                          # 5 套件 32 项 Vitest 契约与组件测试
@@ -212,7 +212,7 @@ PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
 .venv/bin/python scripts/generate_release_manifest.py --pytest-passed 223 --sync-docs
 .venv/bin/python scripts/sync_readme_metrics.py
-.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "226/226" --vitest-summary "32/32" --playwright-summary "24/24"
+.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "230/230" --vitest-summary "32/32" --playwright-summary "24/24"
 
 # 4. 前端类型检查、Vitest 32/32 契约测试与生产构建
 cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build

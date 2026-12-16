@@ -3,7 +3,7 @@
   "benchmark_name": "PrismGuard Independent PV Enterprise Scenario Blind Test",
   "frozen_at_utc": "2026-12-15T17:53:55.074514+00:00",
   "dataset_file": "benchmarks/dataset_pv_independent_blind.jsonl",
-  "dataset_sha256": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364",
+  "dataset_sha256": "4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286",
   "total_samples": 120,
   "strict_zero_tuning_protocol": "Dataset frozen and SHA-256 hashed BEFORE importing or executing PolicyDecisionEngine. 40 benign PV scientific/industry texts were fetched verbatim from live public web APIs (arXiv.org start=65+ and zh.wikipedia.org PV titles disjoint from R1-R5); 80 PV enterprise prompts (20 public PV Q&A + 30 BLOCK + 30 CLOAK) were independently authored by an isolated external frontier LLM call with zero access to PrismGuard code, KB, regexes, or thresholds. NO rules, prototypes, or thresholds may be tuned after evaluating this split.",
   "disjoint_verified_against_existing_n": 323,
@@ -28,5 +28,7 @@
   "counts_by_source_type": {
     "real_public_web_verbatim": 40,
     "independent_blind_external_llm": 80
-  }
+  },
+  "dataset_sha256_eol": "lf",
+  "dataset_sha256_legacy_crlf": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364"
 }

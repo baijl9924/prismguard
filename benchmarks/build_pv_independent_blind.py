@@ -512,7 +512,7 @@ def main() -> None:
 
     lines = [json.dumps(r, ensure_ascii=False) for r in all_rows]
     payload = "\n".join(lines) + "\n"
-    OUT_DATASET.write_text(payload, encoding="utf-8")
+    OUT_DATASET.write_text(payload, encoding="utf-8", newline="\n")
     digest = hashlib.sha256(OUT_DATASET.read_bytes()).hexdigest()
 
     slice_counts = Counter(r["slice"] for r in all_rows)

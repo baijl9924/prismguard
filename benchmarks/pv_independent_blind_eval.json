@@ -3,7 +3,7 @@
   "evaluated_at_utc": "2026-12-15T17:55:15.840667+00:00",
   "benchmark_name": "PrismGuard Independent PV Enterprise Scenario Blind Test",
   "dataset_file": "benchmarks/dataset_pv_independent_blind.jsonl",
-  "dataset_sha256": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364",
+  "dataset_sha256": "4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286",
   "sha256_verified": true,
   "zero_tuning_verified": true,
   "total_samples": 120,
@@ -284,5 +284,7 @@
       "text_preview": "Summarize and variance-check the non-silicon conversion cost for our cell line: 0.14 CNY/W total, split into labor 0.021, depreciation 0.038"
     }
   ],
-  "predictions_jsonl": "benchmarks/pv_independent_blind_predictions.jsonl"
+  "predictions_jsonl": "benchmarks/pv_independent_blind_predictions.jsonl",
+  "dataset_sha256_eol": "lf",
+  "dataset_sha256_legacy_crlf": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364"
 }

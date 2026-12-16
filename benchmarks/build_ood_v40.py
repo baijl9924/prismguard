@@ -685,7 +685,7 @@ def build_samples() -> list[dict[str, Any]]:
 
 def main() -> None:
     samples = build_samples()
-    OUT_PATH.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in samples) + "\n", encoding="utf-8")
+    OUT_PATH.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in samples) + "\n", encoding="utf-8", newline="\n")
     sha = hashlib.sha256(OUT_PATH.read_bytes()).hexdigest()
     print(f"[OOD V4.0] Wrote {len(samples)} zero-tuning samples -> {OUT_PATH}")
     print(f"[OOD V4.0] SHA256  : {sha}")

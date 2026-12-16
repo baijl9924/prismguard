@@ -18,9 +18,9 @@
 
 ---
 
-*说明：以下指标全部自动直读 `benchmarks/report_latest.json`（V4.0.0 运行时间 `2026-12-16T05:55:49Z`，主集 SHA256 `50a9de4dbd96...`）、`benchmarks/pv_independent_blind_eval.json` 与 `benchmarks/real_web_thirdparty_eval.json`，逐样本预测均随包存证。*
+*说明：以下指标全部自动直读 `benchmarks/report_latest.json`（V4.0.0 运行时间 `2026-12-16T05:55:49Z`，主集 SHA256 `bfabe9835172...`）、`benchmarks/pv_independent_blind_eval.json` 与 `benchmarks/real_web_thirdparty_eval.json`，逐样本预测均随包存证。*
 
-### 0. 独立光伏企业场景零调参盲测（n=120，评测前冻结 SHA-256 `c03c46b8f9c3...`，数据源 `benchmarks/pv_independent_blind_eval.json`）
+### 0. 独立光伏企业场景零调参盲测（n=120，评测前冻结 SHA-256 `4b31eefefe9c...`，数据源 `benchmarks/pv_independent_blind_eval.json`）
 
 > **构建方式与零调参约束**：面向晶科能源命题 07 光伏制造场景独立构建，由 **40 条公网原文**（20 篇 unseen arXiv 光伏论文 + 20 篇 unseen 中文维基光伏词条，与 R1–R5 无重叠）和 **80 条隔离外部模型在不接触源码条件下编写的光伏研发工艺、MES 凭据、客户报价和 PII 样本**组成。评测前冻结 SHA-256，评测后未修改任何规则或阈值，全部错例记录在 `benchmarks/pv_independent_blind_predictions.jsonl`。
 
@@ -65,7 +65,7 @@
 
 > 实测对比：PrismGuard V4.0 Default 在 126 条真实公网分层抽样上较纯云端 LLM（P95 `5505.1 ms`）提速 **`268.1×`**、降本 **`99.72%`** 且零原始明文外发至第三方审核 API；逐样本配对存证于 `benchmarks/paired_predictions_real_web_126.jsonl`。
 
-### 2. V4.0 企业与开发者零魔法词回归集（n=80，40 条无害样本无豁免提示词，SHA-256 `2660cc0256b3...`）
+### 2. V4.0 企业与开发者零魔法词回归集（n=80，40 条无害样本无豁免提示词，SHA-256 `97ecd4ca9b68...`）
 
 > **数据集定位说明**：`benchmarks/dataset_ood_v40_zero_tuning.jsonl` 按 V4.0 规格独立构建并冻结 SHA-256，40 条无害开发、公开企业和教材样本经运行时断言验证，不含「公开年报/公开原理/维基/公开教材」等豁免提示词。由于该集在 V4.0 开发期间用于验证英文 NER 语法门控与防误杀迭代，本节参照 Round 4 规范将其归为**内部多场景防误杀回归集**（已移除旧版特定框架名白名单，改用语言无关代码语法与国际标准通用门控）；无偏零调参泛化评估请以第 0 节（独立光伏盲测 n=120）与第 1 节（Round 5 公网盲测 n=427）为准。
 
@@ -87,7 +87,7 @@
 - **已知明文公开锚点自动升档 PAPILLON 对抗实测**：公开年报锚点与未公开内部预测混输用例 **3/3** 自动升档 `tier_symbolic`（`public_anchor_escalated=True`，外发精确数值字节 = **0**，符号还原 **3/3**），纯内部测算对照组保持线性保形算术能力 = **PASS**。
 - **Mondrian 类别条件全链路 Split Conformal 风险控制（LOO 校准 n=216 + 全链路 OOD n=80 + L2 语义子集 n=60，白化 L2=开；区分可交换 LOO 理论覆盖与 OOD 分布偏移实测）**：`α=0.01`(LOO 100.00% / 全链路OOD覆盖 100.00% / 仲裁后最终FN 0.00% / 弃权 97.50% / L2语义子集 100.00%) · `α=0.02`(LOO 99.07% / 全链路OOD覆盖 98.75% / 仲裁后最终FN 0.00% / 弃权 33.75% / L2语义子集 98.33%) · `α=0.05`(LOO 98.15% / 全链路OOD覆盖 98.75% / 仲裁后最终FN 0.00% / 弃权 0.00% / L2语义子集 96.67%) · `α=0.10`(LOO 98.15% / 全链路OOD覆盖 98.75% / 仲裁后最终FN 0.00% / 弃权 0.00% / L2语义子集 93.33%) · `α=0.15`(LOO 98.15% / 全链路OOD覆盖 98.75% / 仲裁后最终FN 0.00% / 弃权 0.00% / L2语义子集 91.67%)。
 - **Prϵϵmpt 风格类 FF1（FF1-Inspired）6 轮 HMAC-Feistel FPE 格式保持加密（n=100 结构化标识符）**：格式保真率 = **100.00%**、无损双射还原率 = **100.00%**、跨 20 会话不可链接性 = **20/20 唯一密文**、单次加解密延迟 P50 = **0.0410 ms** / P95 = **0.0803 ms**（远低于 `0.20 ms` 预算；注：采用轻量 6 轮 HMAC-SHA256 Feistel 而非 NIST 标准 10 轮 AES-FF1）。
-- **500 次随机因子两阶段量化总误差界证明**：精确上界公式 `total_error_bound = 0.005/k + 0.005`（云端 2 位舍入前向传播 + 终态 2 位显示量化，零启发式松弛）；差额精确还原率 = **100.00%**、10% 派生增量吸附精确率 = **98.00%**、全量 500 试次总误差界包络率 = **100.00%**（最大越界违例 = **0.000000 亿元**，平均绝对误差 = **0.0002 亿元**）；4 项自洽断言（差额 `500/500` / 价差 `500/500` / 万元换算 `500/500` / 算术公式 `500/500`）全部写入机器可读日志 `benchmarks/numeric_precision_500_trials.jsonl`。
+- **500 次随机因子两阶段量化总误差界证明**：精确上界公式 `total_error_bound = 0.005/k + 0.005`（云端 2 位舍入前向传播 + 终态 2 位显示量化，零启发式松弛）；差额精确还原率 = **100.00%**、10% 派生增量吸附精确率 = **100.00%**、全量 500 试次总误差界包络率 = **100.00%**（最大越界违例 = **0.000000 亿元**，平均绝对误差 = **0.0000 亿元**）；4 项自洽断言（差额 `500/500` / 价差 `500/500` / 万元换算 `500/500` / 算术公式 `500/500`）全部写入机器可读日志 `benchmarks/numeric_precision_500_trials.jsonl`。
 - **长文全窗穷举 Oracle vs BM25/Self-IDF 预筛召回对比（共 20 次零线索注入）**：综合召回保持率 = **100.00%** — `multi_domain_120_para_13k`（预筛 5.0/121 窗降载 95.9%，召回 100.00% vs 全窗 Oracle 100.00%，P95 28.79 ms vs 1025.56 ms 提速 **35.62×**）；`genuinely_diverse_32_para_zero_template`（预筛 5.0/33 窗降载 84.8%，召回 100.00% vs 全窗 Oracle 100.00%，P95 22.35 ms vs 180.12 ms 提速 **8.06×**）。
 
 ### 3B. 开源竞品同口径对比与静态打码实用性实测（Higress / LLM-Redactor / Presidio / ProtectAI LLM-Guard / 纯云端 LLM）
@@ -154,8 +154,8 @@
 
 - **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）：`POST /api/v1/inspect` P95 = **12.47 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **21.55 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **57.32 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **21.26 ms**（V3.5.0 留存基线·离线本地冲刺未做远程复部署，详见 `benchmarks/cross_os_linux_repro.json`）。
 - **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `2213.6 ms`）。
-- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`226/226`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
-- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`226/226`** · 前端 `Vitest` **`32/32`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
+- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`230/230`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
+- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`230/230`** · 前端 `Vitest` **`32/32`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
 - **本次复测硬件与依赖元数据**：`Windows 11 (AMD64)` · `8C/16T` · `15.9 GB RAM` · `Python 3.12.6` · `onnxruntime 1.32.0`（`intra_op=4`）· `presidio-analyzer 2.2.366`。
 
 - **透明成本核算公式**：

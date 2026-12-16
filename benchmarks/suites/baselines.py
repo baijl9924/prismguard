@@ -92,7 +92,8 @@ HIGRESS_OSS_PII_PATTERNS = [
 
 
 def file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Compute cross-platform canonical LF SHA-256 (identical on Windows CRLF and Linux/macOS LF)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def wilson_ci(successes: int, total: int, z: float = 1.96) -> list[float]:

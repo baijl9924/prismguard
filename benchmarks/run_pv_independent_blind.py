@@ -82,7 +82,7 @@ def run_evaluation(eng: PolicyDecisionEngine | None = None) -> dict[str, Any]:
         )
 
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    actual_sha256 = hashlib.sha256(DATASET_PATH.read_bytes()).hexdigest()
+    actual_sha256 = hashlib.sha256(DATASET_PATH.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     expected_sha256 = str(manifest.get("dataset_sha256") or "")
     if actual_sha256 != expected_sha256:
         raise RuntimeError(

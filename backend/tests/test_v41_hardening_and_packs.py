@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import http.server
 import json
+import re
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,7 +15,7 @@ from fastapi.testclient import TestClient
 from app.cloak.scaler import ConformalScaler, _format_coarse_ratio_band
 from app.cloak.sse_restorer import StreamRestorer
 from app.cloak.vault import VaultManager
-from app.config import RuntimePolicy
+from app.config import RuntimePolicy, Settings
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.l1_scanner import L1Scanner
 from app.engine.oss_detectors import (
@@ -27,7 +31,8 @@ from app.engine.oss_detectors import (
 from app.engine.oss_detectors.code_guard import _is_structural_dev_code_text
 from app.engine.oss_detectors.zero_shot import scan_builtin_zero_shot
 from app.engine.rule_packs import get_active_rule_pack, load_rule_pack
-from app.main import app
+from app.main import app, create_app
+from app.runtime import GatewayConfig, GatewayRuntime
 
 
 def _stream_restore_char_by_char(vault, text: str) -> tuple[str, dict]:
@@ -231,3 +236,195 @@ def test_papillon_band_ratio_mode_hides_exact_margins_and_restores_losslessly():
             assert r_put.json()["papillon_ratio_mode"] == "band"
         finally:
             client.put("/api/policy", json={"papillon_ratio_mode": orig_rm})
+
+
+def test_headless_nul_byte_path_returns_403_without_frontend_dist(tmp_path: Path):
+    """Ensure /%00 returns HTTP 403 at ASGI middleware level even when frontend/dist is absent (CI/headless)."""
+    missing_dist = tmp_path / "nonexistent_frontend_dist"
+    with patch("app.main.FRONTEND_DIST_DIR", missing_dist):
+        headless_app = create_app()
+        with TestClient(headless_app) as client:
+            assert client.get("/%00").status_code == 403
+            assert client.get("/api/%00").status_code == 403
+
+
+def test_snap_derived_provenance_disambiguates_user_mentioned_pct_hint():
+    """Verify user-explicit 10% hint resolves tie collision (1.12 vs unmentioned 7.4*15%=1.11) at k=0.7."""
+    kb = KnowledgeBaseStore(db_path=None)
+    l1 = L1Scanner(kb)
+    scaler = ConformalScaler()
+    vm = VaultManager(shared_db_path=None)
+
+    prompt = "财报未披露：预计营收18.6亿元、营业成本7.4亿元，核算毛利和10%增量。"
+    v = vm.get_or_create("prec_disambig_18", force_new_factor=True)
+    v.scale_factor = 0.70
+    scaler.cloak_text(prompt, l1.scan(prompt), v, numeric_profile="wide_anonymous")
+
+    # 1.12 * 0.70 = 0.784 -> LLM emits 0.78亿元 (which also collides with unmentioned 7.4 * 15% * 0.70 = 0.777)
+    restored, _ = _stream_restore_char_by_char(v, "后续增长10%对应增量约0.78亿元。")
+    assert "1.12亿元" in restored, f"Expected exact 1.12亿元 via user_pct_hints tie-break, got: {restored}"
+
+
+def test_pv_blind_dataset_canonical_lf_sha256_cross_os_parity():
+    """Verify frozen PV blind dataset uses canonical LF bytes and matches manifest/eval digests verbatim."""
+    repo_root = Path(__file__).resolve().parents[2]
+    ds = repo_root / "benchmarks" / "dataset_pv_independent_blind.jsonl"
+    manifest_p = repo_root / "benchmarks" / "pv_independent_blind_manifest.json"
+    eval_p = repo_root / "benchmarks" / "pv_independent_blind_eval.json"
+    if not (ds.is_file() and manifest_p.is_file() and eval_p.is_file()):
+        return
+
+    raw = ds.read_bytes()
+    assert b"\r\n" not in raw, "Frozen JSONL dataset must use canonical LF line endings for Linux/Windows SHA-256 parity"
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+    eval_data = json.loads(eval_p.read_text(encoding="utf-8"))
+    assert actual_sha == manifest["dataset_sha256"]
+    assert actual_sha == eval_data["dataset_sha256"]
+
+
+def test_independent_real_tcp_http_upstream_zero_egress_and_wire_cloak(tmp_path: Path):
+    """Independent wire-level proof via a real localhost ThreadingHTTPServer (external to PrismGuard):
+    1. BLOCK (PV process recipe + key) -> independent TCP HTTP server receives STRICTLY 0 requests.
+    2. CLOAK (financial quote + entity + phone) -> independent TCP HTTP server verifies 0 plaintext secrets
+       on the raw HTTP wire body, computes scaled arithmetic blindly, and streams real SSE back for lossless restore.
+    """
+    captured_requests: list[dict] = []
+
+    class _IndependentWiretapHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:  # noqa: A002
+            return
+
+        def do_POST(self) -> None:
+            cl = int(self.headers.get("Content-Length") or "0")
+            raw_bytes = self.rfile.read(cl)
+            raw_text = raw_bytes.decode("utf-8", errors="replace")
+            captured_requests.append({"path": self.path, "raw_text": raw_text, "bytes": len(raw_bytes)})
+
+            payload = json.loads(raw_text)
+            user_msg = ""
+            for m in reversed(payload.get("messages") or []):
+                if m.get("role") == "user":
+                    user_msg = str(m.get("content") or "")
+                    break
+
+            # Extract scaled amounts & pseudonym/FPE phone purely from the cloaked wire payload
+            yi_nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*亿元", user_msg)]
+            ya, yb = yi_nums[0], yi_nums[1]
+            y_diff = ya - yb
+            margin_pct = (y_diff / ya * 100.0) if ya > 0 else 0.0
+            phone_m = re.search(r"1[3-9]\d-\d{4}-\d{4}", user_msg)
+            cloaked_phone = phone_m.group(0) if phone_m else ""
+            # Grab cloaked entity name after `大客户`
+            ent_m = re.search(r"大客户([^\s，,：:的]{2,12})的", user_msg)
+            cloaked_entity = ent_m.group(1) if ent_m else ""
+
+            reply_text = (
+                f"{cloaked_entity}（联系人 {cloaked_phone}）："
+                f"毛利额 {y_diff:.4f}亿元，毛利率 {margin_pct:.2f}%。"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            for idx in range(0, len(reply_text), 3):
+                chunk_obj = {
+                    "id": "chatcmpl-wiretap",
+                    "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": {"content": reply_text[idx : idx + 3]}, "finish_reason": None}],
+                }
+                self.wfile.write(f"data: {json.dumps(chunk_obj, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+            end_obj = {
+                "id": "chatcmpl-wiretap",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            self.wfile.write(f"data: {json.dumps(end_obj)}\n\ndata: [DONE]\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _IndependentWiretapHandler)
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    try:
+        iso_settings = Settings(policy_db_path=tmp_path / "wire_policy.db")
+        iso_settings.upstream_api_key = "sk-local-wiretap-test-key"
+        iso_settings.update_policy(
+            {
+                "mode": "smart_cloak",
+                "upstream_mode": "live",
+                "upstream_base_url": f"http://127.0.0.1:{port}/v1",
+                "upstream_model": "wiretap-upstream-test",
+                "numeric_cloak_profile": "wide_anonymous",
+                "cross_session_budget_limit": 0,
+            }
+        )
+        iso_rt = GatewayRuntime(
+            config=GatewayConfig(
+                kb_db_path=tmp_path / "wire_kb.db",
+                vault_db_path=tmp_path / "wire_vault.db",
+                audit_db_path=tmp_path / "wire_audit.db",
+                eager_ner_warmup=False,
+            ),
+            app_settings=iso_settings,
+        )
+        iso_app = create_app(runtime_override=iso_rt)
+
+        with TestClient(iso_app) as client:
+            # 1. BLOCK: R&D core process recipe MUST NOT send a single TCP HTTP request to upstream!
+            r_blk = client.post(
+                "/v1/chat/completions",
+                headers={"x-prismguard-session": "wire_blk_1"},
+                json={
+                    "model": "wiretap-upstream-test",
+                    "stream": False,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": "中试线 TOPCon 硼扩散主扩温区 848℃，BBr3 流量 260 sccm，隧穿氧化层 1.35nm，方阻 115 Ω/sq。",
+                        }
+                    ],
+                },
+            )
+            assert r_blk.status_code == 403
+            assert len(captured_requests) == 0, f"BLOCK leaked HTTP request to independent server: {captured_requests}"
+
+            # 2. CLOAK: Financial quote + entity + phone -> independent HTTP wiretap verifies 0 raw secrets!
+            r_clk = client.post(
+                "/v1/chat/completions",
+                headers={"x-prismguard-session": "wire_clk_1"},
+                json={
+                    "model": "wiretap-upstream-test",
+                    "stream": True,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": "未公开内部报价：欧洲大客户慕尼黑星耀能源的营收24.00亿元、直接成本18.72亿元，联系人手机138-1234-5678，请算毛利额和毛利率。",
+                        }
+                    ],
+                },
+            )
+            assert r_clk.status_code == 200
+            assert len(captured_requests) == 1
+            wire_body = captured_requests[0]["raw_text"]
+            for secret in ("慕尼黑星耀能源", "24.00", "18.72", "138-1234-5678", "13812345678"):
+                assert secret not in wire_body, f"Raw secret {secret!r} leaked on HTTP wire:\n{wire_body}"
+
+            # Reconstruct restored text from client SSE stream
+            restored_chunks: list[str] = []
+            for ln in r_clk.text.splitlines():
+                if ln.startswith("data: ") and ln != "data: [DONE]":
+                    obj = json.loads(ln[6:])
+                    delta = (obj.get("choices") or [{}])[0].get("delta") or {}
+                    if delta.get("content"):
+                        restored_chunks.append(delta["content"])
+            restored_reply = "".join(restored_chunks)
+            assert "慕尼黑星耀能源" in restored_reply, restored_reply
+            assert "138-1234-5678" in restored_reply, restored_reply
+            assert "5.2800亿元" in restored_reply or "5.28亿元" in restored_reply, restored_reply
+            assert "22.00%" in restored_reply, restored_reply
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -1368,8 +1368,9 @@ def run_static_redactor_utility_audit(
         vm = VaultManager(db_path=Path(tmpd) / "static_vs_conformal.db")
         for idx, c in enumerate(cases):
             unit = c["unit"]
+            denom_true = c["b"] if c["kind"] == "qoq_delta" else c["a"]
             true_diff = round(c["a"] - c["b"], 4)
-            true_ratio = round((c["a"] - c["b"]) / c["a"] * 100.0, 2)
+            true_ratio = round((c["a"] - c["b"]) / denom_true * 100.0, 2)
 
             v = vm.get_or_create(f"util_{idx}", force_new_factor=True)
             t0 = time.perf_counter()
@@ -1397,7 +1398,8 @@ def run_static_redactor_utility_audit(
             if len(cloaked_nums) >= 2:
                 ya, yb = cloaked_nums[0], cloaked_nums[1]
                 y_diff = ya - yb
-                y_ratio = (y_diff / ya) * 100.0 if ya > 0 else 0.0
+                denom_y = yb if c["kind"] == "qoq_delta" else ya
+                y_ratio = (y_diff / denom_y) * 100.0 if denom_y > 0 else 0.0
                 # Format cloud response with realistic precision (2 dec for 亿元, 4 dec or 2 dec for 元/W)
                 dec = 4 if unit == "元/W" else 2
                 y_diff_str = f"{y_diff:.{dec}f}"

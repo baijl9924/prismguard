@@ -626,6 +626,24 @@ class SessionVault:
 
         if len(distinct) == 1:
             return distinct[0][1], distinct[0][2], prop_err
+
+        # Disambiguate ties using explicitly user-mentioned percentages (`user_pct_hints`),
+        # so e.g. user-requested `diff * 10%` beats an unmentioned speculative `cost * 15%`.
+        with self._lock:
+            hint_pcts = list(self.user_pct_hints[-MAX_DERIVED_USER_PCTS:])
+        if hint_pcts:
+            hint_suffixes: set[str] = set()
+            for hp in hint_pcts:
+                hv = round(hp * 100.0, 4)
+                pl = str(int(round(hv))) if abs(hv - round(hv)) < 1e-6 else f"{hv:g}"
+                hint_suffixes.add(f"_{pl}")
+            user_matched = [
+                item
+                for item in distinct
+                if any(item[2].endswith(suf) for suf in hint_suffixes)
+            ]
+            if len(user_matched) == 1:
+                return user_matched[0][1], user_matched[0][2], prop_err
         return None, "", prop_err
 
     def verify_arithmetic_provenance(

@@ -108,9 +108,30 @@ class BodySizeLimitMiddleware:
         )
         await send({"type": "http.response.body", "body": body, "more_body": False})
 
+    @staticmethod
+    async def _send_403_path(send: Any) -> None:
+        body = json.dumps({"detail": "Forbidden path"}, ensure_ascii=False).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 403,
+                "headers": [
+                    (b"content-type", b"application/json; charset=utf-8"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
+            return
+
+        path = str(scope.get("path") or "")
+        raw_path = scope.get("raw_path") or b""
+        if "\x00" in path or (isinstance(raw_path, (bytes, bytearray)) and (b"\x00" in raw_path or b"%00" in raw_path.lower())):
+            await self._send_403_path(send)
             return
 
         method = str(scope.get("method") or "GET").upper()
@@ -118,7 +139,6 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        path = str(scope.get("path") or "")
         limit = self._limit_for_path(path)
 
         # Fast-path reject via Content-Length header before reading any bytes
