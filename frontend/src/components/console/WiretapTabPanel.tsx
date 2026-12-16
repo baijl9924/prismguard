@@ -55,24 +55,24 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
           <div className="p-4">
             <div className="text-[12px] font-semibold text-[#344054]">入站检测流水线</div>
             <ol className="mt-3 space-y-2.5 text-[12.5px] text-[#475467]">
-              <li className="grid grid-cols-[54px_1fr] gap-2 items-baseline">
-                <span className="font-mono text-[11.5px] font-semibold text-[#0F172A]">
+              <li className="grid grid-cols-[68px_1fr] gap-2 items-baseline">
+                <span className="font-mono text-[11.5px] font-semibold text-[#0F172A] whitespace-nowrap">
                   1 · L0/L1
                 </span>
                 <span className="leading-[1.55]">
                   Unicode 规范化、5 层编码防偷渡、高熵凭据与 AC 自动机工艺/客户硬检测（&lt;3 ms）
                 </span>
               </li>
-              <li className="grid grid-cols-[54px_1fr] gap-2 items-baseline">
-                <span className="font-mono text-[11.5px] font-semibold text-[#0F172A]">
+              <li className="grid grid-cols-[68px_1fr] gap-2 items-baseline">
+                <span className="font-mono text-[11.5px] font-semibold text-[#0F172A] whitespace-nowrap">
                   2 · L2
                 </span>
                 <span className="leading-[1.55]">
                   本地 22.9 MB int8 ONNX 中文语义双库边距判决 + 公开实体白名单防误杀
                 </span>
               </li>
-              <li className="grid grid-cols-[54px_1fr] gap-2 items-baseline">
-                <span className="font-mono text-[11.5px] font-semibold text-[#0F172A]">
+              <li className="grid grid-cols-[68px_1fr] gap-2 items-baseline">
+                <span className="font-mono text-[11.5px] font-semibold text-[#0F172A] whitespace-nowrap">
                   3 · SSE
                 </span>
                 <span className="leading-[1.55]">
