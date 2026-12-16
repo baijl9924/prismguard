@@ -29,6 +29,8 @@ services:
       # shadow | smart_cloak | strict
       PRISM_DEFAULT_MODE: "${PRISM_DEFAULT_MODE:-smart_cloak}"
       PRISM_NUMERIC_PROFILE: "${PRISM_NUMERIC_PROFILE:-auto_intent}"
+      PRISM_PAPILLON_RATIO_MODE: "${PRISM_PAPILLON_RATIO_MODE:-exact}"
+      PRISM_RULE_PACKS: "${PRISM_RULE_PACKS:-}"
       PRISM_MULTIMODAL_IMAGE_GUARD: "${PRISM_MULTIMODAL_IMAGE_GUARD:-audit}"
       PRISM_OSS_NER_BACKEND: "${PRISM_OSS_NER_BACKEND:-builtin_zero_shot}"
       PRISM_ARBITER_MODE: "${PRISM_ARBITER_MODE:-deterministic_local}"

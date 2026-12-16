@@ -35,7 +35,7 @@ from app.cloak.vault import (
     generate_same_magnitude_scale_factor,
 )
 from app.engine.l1_scanner import L1ScanOutput, _map_span, _strip_zw_with_map
-from app.schemas import CloakMappingItem, CloakResult, NumericCloakProfile
+from app.schemas import CloakMappingItem, CloakResult, NumericCloakProfile, PapillonRatioMode
 
 
 # Unit -> (dimension_family, multiplier_to_base_unit)
@@ -695,6 +695,22 @@ _FPE_CTX_CN_ID_RE = re.compile(
 )
 
 
+def _format_coarse_ratio_band(pct: float) -> str:
+    """Map an exact percentage to a coarse 10-point business band so exact margins never leak upstream."""
+    if pct < 0.0:
+        return "负值/亏损区间"
+    if pct < 5.0:
+        return "0%–5% 极低区间"
+    if pct >= 100.0:
+        return "100% 以上区间"
+    if pct >= 95.0:
+        return "95%–100% 区间"
+    # Half-offset 10%-wide bands: [5,15), [15,25), [25,35), ..., [85,95) so round values like 20%/80% sit mid-band
+    lo = int((pct - 5.0) // 10.0) * 10 + 5
+    hi = lo + 10
+    return f"{lo}%–{hi}% 区间"
+
+
 class ConformalScaler:
     def cloak_text(
         self,
@@ -703,6 +719,7 @@ class ConformalScaler:
         vault: SessionVault,
         *,
         numeric_profile: NumericCloakProfile = "wide_anonymous",
+        papillon_ratio_mode: PapillonRatioMode | None = None,
         append_delegation_brief: bool = True,
         policy: Any = None,
         fpe_enabled: bool | None = None,
@@ -724,6 +741,24 @@ class ConformalScaler:
                 use_fpe = bool(getattr(settings.policy, "fpe_enabled", True))
             except Exception:
                 use_fpe = True
+
+        # Resolve V4.1 PAPILLON ratio disclosure mode (`exact` | `band`)
+        if papillon_ratio_mode == "band":
+            eff_ratio_mode: PapillonRatioMode = "band"
+        elif papillon_ratio_mode == "exact":
+            eff_ratio_mode = "exact"
+        elif policy is not None and getattr(policy, "papillon_ratio_mode", None) == "band":
+            eff_ratio_mode = "band"
+        elif policy is not None and getattr(policy, "papillon_ratio_mode", None) == "exact":
+            eff_ratio_mode = "exact"
+        else:
+            try:
+                from app.config import settings
+
+                raw_rm = getattr(settings.policy, "papillon_ratio_mode", "exact")
+                eff_ratio_mode = "band" if raw_rm == "band" else "exact"
+            except Exception:
+                eff_ratio_mode = "exact"
 
         # 1. Entity, PII (with Prϵϵmpt FPE) & locked finance triggers — longest span wins on overlap!
         raw_hits = list(l1_out.entity_hits) + list(l1_out.pii_hits) + list(l1_out.finance_trigger_hits)
@@ -1369,6 +1404,7 @@ class ConformalScaler:
                     growth_pcts=growth_pcts,
                     public_anchor_escalated=public_anchor_escalated,
                     public_anchor_indices=public_anchor_indices,
+                    papillon_ratio_mode=eff_ratio_mode,
                 )
         else:
             # Linear Conformal Scaling (wide_anonymous or same_magnitude with tier boundary guard)
@@ -1526,14 +1562,17 @@ class ConformalScaler:
         growth_pcts: list[float] | None = None,
         public_anchor_escalated: bool = False,
         public_anchor_indices: set[int] | None = None,
+        papillon_ratio_mode: PapillonRatioMode = "exact",
     ) -> str:
         """Build a zero-exact-number PAPILLON delegation brief containing ONLY coarse magnitude
-        tiers, semantically verified base-unit ratios, and locally pre-computed symbolic slots."""
+        tiers, semantically verified base-unit ratios (exact or coarse 10%-width bands), and
+        locally pre-computed symbolic slots."""
+        use_band = papillon_ratio_mode == "band"
         pub_idxs = public_anchor_indices or set()
         escalation_line = (
             "- 防护升级：触发已知明文公开锚点防护：自动升档 PAPILLON 零精确数值出境"
             "（阻断公开年报/历史披露锚点与内部未公开数值共享线性因子 k 或暴露跨口径精确比值）\n"
-            if public_anchor_escalated
+            if (public_anchor_escalated and not use_band)
             else ""
         )
         grouped: dict[str, list[_FinCandidate]] = {}
@@ -1658,6 +1697,23 @@ class ConformalScaler:
                     rev_base, diff_base, out_mult, out_sep, out_unit, derived_slots, out_pref
                 )
 
+                if use_band:
+                    slot_margin_pct = vault.register_symbolic_slot("FIN_MARGIN_PCT", f"{margin_pct:.2f}%")
+                    slot_cost_pct = vault.register_symbolic_slot("FIN_COST_PCT", f"{cost_pct:.2f}%")
+                    derived_slots.extend([slot_margin_pct, slot_cost_pct])
+                    m_band = _format_coarse_ratio_band(margin_pct)
+                    c_band = _format_coarse_ratio_band(cost_pct)
+                    all_slots_text = "、".join(input_slots + derived_slots)
+                    return (
+                        "\n\n【占位符格式要求】\n"
+                        f"- 业务体量档位：{eff_primary.full_tier}\n"
+                        f"- 预置占位符：核心差额/毛利 {slot_diff}{wan_clause}，"
+                        f"毛利率 {slot_margin_pct}（{m_band}），成本占比 {slot_cost_pct}（{c_band}），"
+                        f"10% 规模增量 {slot_inc10}{extra_pct_clause}。\n"
+                        f"- 输出约束：请基于“{eff_primary.short_tier}”及毛利率处于“{m_band}”撰写分析与建议，"
+                        f"引用具体金额或比率时原样保留占位符 {all_slots_text}，切勿编造具体数字。"
+                    )
+
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
@@ -1675,11 +1731,13 @@ class ConformalScaler:
             # or any multi-anchor group containing a profit anchor)!
             if has_profit or has_rev_and_cost:
                 ref_base = rev_cands[0].base_val if len(rev_cands) == 1 else anchor_ref.base_val
-                ratios_txt = " / ".join(
-                    f"{(c.base_val / ref_base * 100.0) if abs(ref_base) > 1e-12 else 0.0:.2f}%"
+                ratio_vals = [
+                    (c.base_val / ref_base * 100.0) if abs(ref_base) > 1e-12 else 0.0
                     for c in primary_group
-                )
+                ]
+                ratios_txt = " / ".join(f"{rv:.2f}%" for rv in ratio_vals)
                 margin_note = ""
+                margin_band_note = ""
                 if (
                     len(rev_cands) == 1
                     and len(cost_cands) == 1
@@ -1692,6 +1750,10 @@ class ConformalScaler:
                     )
                     derived_slots.append(slot_diff)
                     margin_note = f"，毛利占位符 {slot_diff}（毛利率 {m_pct:.2f}%）"
+                    if use_band:
+                        slot_mp = vault.register_symbolic_slot("FIN_MARGIN_PCT", f"{m_pct:.2f}%")
+                        derived_slots.append(slot_mp)
+                        margin_band_note = f"，毛利 {slot_diff}（毛利率 {slot_mp}，{_format_coarse_ratio_band(m_pct)}）"
                 inc10_disp = (ref_base * 0.10) / disp_mult
                 proj10_disp = (ref_base * 1.10) / disp_mult
                 slot_inc10 = vault.register_symbolic_slot("FIN_INC10", _fmt_slot_val(inc10_disp, sep, unit, pref_sym))
@@ -1700,6 +1762,22 @@ class ConformalScaler:
                 extra_pct_clause = _register_extra_pct_slots(
                     ref_base, ref_base, disp_mult, sep, unit, derived_slots, pref_sym
                 )
+                if use_band:
+                    band_items: list[str] = []
+                    for r_idx, rv in enumerate(ratio_vals, start=1):
+                        r_slot = vault.register_symbolic_slot(f"FIN_RATIO_{r_idx}_PCT", f"{rv:.2f}%")
+                        derived_slots.append(r_slot)
+                        band_items.append(f"{r_slot}（{_format_coarse_ratio_band(rv)}）")
+                    bands_txt = " / ".join(band_items)
+                    all_slots_text = "、".join(input_slots + derived_slots)
+                    return (
+                        "\n\n【占位符格式要求】\n"
+                        f"- 业务体量档位：{eff_primary.full_tier}\n"
+                        f"- 预置占位符：共 {len(primary_group)} 项损益关联指标，相对主项比率区间为 {bands_txt}{margin_band_note}；"
+                        f"主项 10% 增长增量 {slot_inc10}、目标主项 {slot_proj10}{extra_pct_clause}。\n"
+                        f"- 输出约束：请基于“{eff_primary.short_tier}”与上述比率区间撰写分析，"
+                        f"引用具体金额或比率时原样保留占位符 {all_slots_text}，切勿跨口径相加或编造具体数字。"
+                    )
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
@@ -1738,6 +1816,22 @@ class ConformalScaler:
                 extra_pct_clause = _register_extra_pct_slots(
                     total_sum_base, total_sum_base, disp_mult, sep, unit, derived_slots, pref_sym
                 )
+                if use_band:
+                    sa_slot = vault.register_symbolic_slot("FIN_SHARE_A_PCT", f"{share_a:.2f}%")
+                    sb_slot = vault.register_symbolic_slot("FIN_SHARE_B_PCT", f"{share_b:.2f}%")
+                    derived_slots.extend([sa_slot, sb_slot])
+                    sa_band = _format_coarse_ratio_band(share_a)
+                    sb_band = _format_coarse_ratio_band(share_b)
+                    all_slots_text = "、".join(input_slots + derived_slots)
+                    return (
+                        "\n\n【占位符格式要求】\n"
+                        f"- 业务体量档位：{eff_primary.full_tier}\n"
+                        f"- 预置占位符：合计 {slot_sum}，差值 {slot_diff}，"
+                        f"两项占比分别为 {sa_slot}（{sa_band}）与 {sb_slot}（{sb_band}）；"
+                        f"10% 合计增量 {slot_inc10}、目标合计 {slot_proj10}{extra_pct_clause}。\n"
+                        f"- 输出约束：请基于“{eff_primary.short_tier}”与上述占比区间撰写对比分析，"
+                        f"引用具体金额或比率时原样保留占位符 {all_slots_text}，切勿编造具体数字。"
+                    )
                 all_slots_text = "、".join(input_slots + derived_slots)
                 return (
                     "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
@@ -1756,10 +1850,11 @@ class ConformalScaler:
                 "FIN_DIFF", _fmt_slot_val(diff_base / disp_mult, sep, unit, pref_sym)
             )
             derived_slots.append(slot_diff)
-            shares_txt = " / ".join(
-                f"{(v / total_sum_base * 100.0) if abs(total_sum_base) > 1e-12 else 0.0:.2f}%"
+            share_vals = [
+                (v / total_sum_base * 100.0) if abs(total_sum_base) > 1e-12 else 0.0
                 for v in base_vals
-            )
+            ]
+            shares_txt = " / ".join(f"{sv:.2f}%" for sv in share_vals)
             inc10_disp = (total_sum_base * 0.10) / disp_mult
             proj10_disp = (total_sum_base * 1.10) / disp_mult
             slot_inc10 = vault.register_symbolic_slot("FIN_INC10", _fmt_slot_val(inc10_disp, sep, unit, pref_sym))
@@ -1768,6 +1863,22 @@ class ConformalScaler:
             extra_pct_clause = _register_extra_pct_slots(
                 total_sum_base, total_sum_base, disp_mult, sep, unit, derived_slots, pref_sym
             )
+            if use_band:
+                s_items: list[str] = []
+                for s_idx, sv in enumerate(share_vals, start=1):
+                    s_slot = vault.register_symbolic_slot(f"FIN_SHARE_{s_idx}_PCT", f"{sv:.2f}%")
+                    derived_slots.append(s_slot)
+                    s_items.append(f"{s_slot}（{_format_coarse_ratio_band(sv)}）")
+                s_bands_txt = " / ".join(s_items)
+                all_slots_text = "、".join(input_slots + derived_slots)
+                return (
+                    "\n\n【占位符格式要求】\n"
+                    f"- 业务体量档位：{eff_primary.full_tier}\n"
+                    f"- 预置占位符：共 {len(primary_group)} 项指标，合计 {slot_sum}，极差 {slot_diff}，"
+                    f"占比区间分别为 {s_bands_txt}；10% 合计增量 {slot_inc10}、目标合计 {slot_proj10}{extra_pct_clause}。\n"
+                    f"- 输出约束：请基于“{eff_primary.short_tier}”与上述结构占比区间撰写分析，"
+                    f"引用具体金额或比率时原样保留占位符 {all_slots_text}，切勿编造具体数字。"
+                )
             all_slots_text = "、".join(input_slots + derived_slots)
             return (
                 "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
@@ -1805,6 +1916,15 @@ class ConformalScaler:
             eff_primary.prefix_sym,
         )
         all_slots_text = "、".join(input_slots + derived_slots)
+        if use_band:
+            return (
+                "\n\n【占位符格式要求】\n"
+                f"- 业务体量档位：{eff_primary.full_tier}\n"
+                f"- 预置占位符：单季均摊 {slot_qtr}，10% 增长增量 {slot_inc10}、"
+                f"目标总规模 {slot_proj10}{extra_pct_clause}。\n"
+                f"- 输出约束：请结合“{eff_primary.short_tier}”体量撰写评价与建议，"
+                f"引用具体金额时原样保留占位符 {all_slots_text}，切勿编造具体数字。"
+            )
         return (
             "\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n"
             f"{escalation_line}"

@@ -33,7 +33,7 @@ RUN groupadd --system prismguard \
 COPY backend/pyproject.toml /tmp/prismguard-build/pyproject.toml
 COPY backend/app /tmp/prismguard-build/app
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir /tmp/prismguard-build \
+    && pip install --no-cache-dir "/tmp/prismguard-build[en-ner]" \
     && python -c "import presidio_analyzer, spacy, en_core_web_sm" \
     && rm -rf /tmp/prismguard-build
 

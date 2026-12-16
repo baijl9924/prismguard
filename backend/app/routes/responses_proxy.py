@@ -856,7 +856,8 @@ async def openai_responses_proxy(
                         elif ev.type == "tool_call_delta" and ev.tool_call is not None:
                             tc = ev.tool_call
                             tc_idx = int(tc.get("index", 0) or 0)
-                            fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                            raw_fn = tc.get("function")
+                            fn: dict[str, Any] = raw_fn if isinstance(raw_fn, dict) else {}
                             if tc_idx not in tool_items:
                                 call_id = str(tc.get("id") or f"call_{uuid.uuid4().hex[:12]}")
                                 item_id = f"fc_{call_id}"
@@ -1108,7 +1109,8 @@ async def openai_responses_proxy(
             }
         )
     for tc in restored_tcs:
-        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+        raw_fn2 = tc.get("function")
+        fn2: dict[str, Any] = raw_fn2 if isinstance(raw_fn2, dict) else {}
         call_id = str(tc.get("id") or f"call_{uuid.uuid4().hex[:12]}")
         output_items.append(
             {
@@ -1116,8 +1118,8 @@ async def openai_responses_proxy(
                 "type": "function_call",
                 "status": "completed",
                 "call_id": call_id,
-                "name": str(fn.get("name") or ""),
-                "arguments": str(fn.get("arguments") or "{}"),
+                "name": str(fn2.get("name") or ""),
+                "arguments": str(fn2.get("arguments") or "{}"),
             }
         )
 

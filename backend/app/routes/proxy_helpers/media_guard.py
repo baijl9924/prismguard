@@ -616,7 +616,8 @@ def _content_to_plain_text(content: Any) -> str:
                     parts.append(str(part.get("text", "")))
                 elif ptype in {"document", "file", "input_file"}:
                     doc_txt = _extract_document_block_text(part)
-                    file_obj = part.get("file") if isinstance(part.get("file"), dict) else part
+                    raw_file_obj = part.get("file")
+                    file_obj: dict[str, Any] = raw_file_obj if isinstance(raw_file_obj, dict) else part
                     title = str(part.get("title") or file_obj.get("filename") or "").strip()
                     if title and doc_txt:
                         parts.append(f"[document: {title}]\n{doc_txt}")

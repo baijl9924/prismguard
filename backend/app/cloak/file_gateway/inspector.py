@@ -52,8 +52,8 @@ def _inspect_document_segments(
             l1_list.append(L1ScanOutput())
         return worst, l1_list
 
-    l1_list: list[L1ScanOutput] = []
-    worst: InspectResult | None = None
+    l1_list = []
+    worst = None
     first_cloak_seg: str | None = None
 
     for seg in segments:

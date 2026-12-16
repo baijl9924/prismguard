@@ -505,7 +505,8 @@ async def anthropic_messages_proxy(
 
                             tc = ev.tool_call
                             tc_idx = int(tc.get("index", 0) or 0)
-                            fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                            raw_fn = tc.get("function")
+                            fn: dict[str, Any] = raw_fn if isinstance(raw_fn, dict) else {}
                             if tc_idx not in tool_block_map:
                                 blk_idx = next_block_idx
                                 next_block_idx += 1
@@ -652,8 +653,9 @@ async def anthropic_messages_proxy(
     if final_reply or not restored_tcs:
         content_blocks.append({"type": "text", "text": final_reply})
     for tc in restored_tcs:
-        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
-        raw_args = fn.get("arguments", "{}")
+        raw_fn2 = tc.get("function")
+        fn2: dict[str, Any] = raw_fn2 if isinstance(raw_fn2, dict) else {}
+        raw_args = fn2.get("arguments", "{}")
         parsed_input: dict[str, Any]
         if isinstance(raw_args, dict):
             parsed_input = raw_args
@@ -669,7 +671,7 @@ async def anthropic_messages_proxy(
             {
                 "type": "tool_use",
                 "id": str(tc.get("id") or f"toolu_{uuid.uuid4().hex[:12]}"),
-                "name": str(fn.get("name") or ""),
+                "name": str(fn2.get("name") or ""),
                 "input": parsed_input,
             }
         )

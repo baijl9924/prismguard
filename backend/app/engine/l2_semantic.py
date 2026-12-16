@@ -48,6 +48,7 @@ from app.engine.conformal_calibrator import (
 )
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.normalizer import normalize_canonical, normalize_canonical_if_changed
+from app.engine.rule_packs import get_active_rule_pack
 from app.schemas import DecisionAction, L2Scores
 
 
@@ -89,20 +90,8 @@ _CAL_NON_PUB_RE = re.compile(
     r"(?i:\b(?:confidential|proprietary|undisclosed|unreleased|unannounced|non-public|internal\s+only|floor\s+price|distributor\s+rebate|private\s+(?:pricing|customer))\b))"
 )
 
-# Lexical risk cues for ultra-fast (<0.3ms) window prioritization on long documents
-LEXICAL_RISK_CUES = (
-    "扩散", "硼扩", "钝化", "镀膜", "氧化层", "隧穿", "多晶硅", "掺杂", "浆料", "银浆",
-    "玻璃粉", "烧结", "方阻", "温区", "气压", "流量", "配方", "工艺", "中试", "产线",
-    "未公开", "未披露", "内部", "私下", "私底下", "暗折", "返点", "返利", "底价", "底线",
-    "折让", "特批", "闭门", "快报", "营收", "毛利", "净利", "成本", "报价", "锁量",
-    "账期", "回款", "大客户", "采购", "利润", "现金流", "预算", "测算", "保密", "绝密",
-    "机密", "秘密", "收购", "并购", "裁撤", "裁员", "别外传", "外协", "激光", "财报",
-    "业绩", "盈利", "缺口", "销售额", "公告", "汇总", "大区", "审批",
-    "透了个底", "别走大群", "让三个点", "体外循环", "虚增",
-    "confidential", "undisclosed", "unreleased", "unannounced", "proprietary",
-    "trade secret", "kickback", "layoff", "laying off", "acquisition", "gross margin",
-    "net profit", "rebate", "floor price", "boron", "wafer", "diffusion", "oxide", "sccm",
-)
+# Lexical risk cues for ultra-fast (<0.3ms) window prioritization on long documents (from declarative rule pack)
+LEXICAL_RISK_CUES = get_active_rule_pack().lexical_risk_cues
 MAX_DIRECT_SLIDE_CHARS = 3600
 MAX_ONNX_WINDOWS = 16
 PREFILTER_ONNX_WINDOWS = 5  # 1 head + 2 BM25 + 1 cue + 1-2 Self-IDF rarity: <85ms 4T 14K even under PL1/CI throttling!
@@ -312,7 +301,13 @@ def _score_postings_top2(bgs: set[str], postings_map: dict[str, list[tuple[int, 
 
 
 def _whiten_vecs(vecs: np.ndarray, bank_mean: np.ndarray) -> np.ndarray:
-    """All-but-the-Top / Isotropy Centering: subtract domain bank centroid mean and L2-normalize (<0.05ms)."""
+    """Isotropy Mean Centering: subtract domain bank centroid mean and L2-normalize (<0.05ms).
+
+    Empirical PCA ablation (`d=0, 1, 2, 3` top-PC removal on the compact domain prototype bank)
+    confirmed `d=0` mean centering strictly dominates PCA projection on both `sim_jinko` and
+    `Round 5` public web blind splits, since top principal components align with the primary
+    sensitive-vs-public discriminative axes.
+    """
     if vecs.shape[0] == 0:
         return vecs
     centered = vecs - bank_mean
@@ -1048,7 +1043,7 @@ class L2SemanticEngine:
             cloak_vecs = all_vecs[n_b : n_b + n_c]
             public_vecs = all_vecs[n_b + n_c :]
 
-            # All-but-the-Top / Isotropy Centering: domain bank centroid mean + L2 normalize
+            # Isotropy Mean Centering (d=0 centroid subtraction + L2 normalize; empirically preferred over top-PC removal)
             if all_vecs.shape[0] > 0:
                 bank_mean = np.mean(all_vecs, axis=0).astype(np.float32)
             else:
@@ -1218,13 +1213,13 @@ class L2SemanticEngine:
                 if (len(sent0) > 45 and has_sens_cue) or (has_pub_cue and has_sens_cue):
                     clauses = _split_clauses_merged(sent0)
                     if len(clauses) >= 2:
-                        segs: list[str] = [sent0]
+                        clause_segs: list[str] = [sent0]
                         seen_c: set[str] = {sent0}
                         for c in clauses:
                             if c not in seen_c:
                                 seen_c.add(c)
-                                segs.append(c)
-                        return segs[:MAX_ONNX_WINDOWS], len(segs), "full_100pct_windows"
+                                clause_segs.append(c)
+                        return clause_segs[:MAX_ONNX_WINDOWS], len(clause_segs), "full_100pct_windows"
             return unique_sents, 1, "full_100pct_windows"
 
         # Language-aware, sentence-preserving windowing:
@@ -1506,7 +1501,7 @@ class L2SemanticEngine:
         clk_vals, clk_txts = _per_seg_max(bank.cloak_vecs, bank.cloak_texts)
         pub_vals, pub_txts = _per_seg_max(bank.public_vecs, bank.public_texts)
 
-        # V4.0 All-but-the-Top / Isotropy Centering whitened margins (<0.05ms via np.dot!)
+        # V4.0 Isotropy Mean Centering margins (<0.05ms via np.dot!)
         q_vecs_w = _whiten_vecs(q_vecs, bank.bank_mean)
         n_seg = q_vecs_w.shape[0]
         w_blk_vals = (

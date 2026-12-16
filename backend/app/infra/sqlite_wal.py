@@ -79,7 +79,7 @@ class SqliteWalStore:
         conn = sqlite3.connect(
             str(self.db_path),
             timeout=self._timeout_sec,
-            isolation_level=isolation_level,
+            isolation_level=isolation_level,  # type: ignore[arg-type]
         )
         conn.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms};")
         return conn

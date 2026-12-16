@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 
+from typing import Any
+
 from app.cloak.scaler import lookup_unit_spec
 from app.cloak.sse_restorer.patterns import (
     RANGE_HYPHEN_BEFORE_RE,
@@ -17,6 +19,7 @@ from app.cloak.sse_restorer.patterns import (
     restore_json_bare_number,
     total_restoration_error_bound,
 )
+from app.cloak.vault import SessionVault
 from app.schemas import RestoreTrace
 
 
@@ -26,6 +29,13 @@ _JSON_KV_NUM_RE = re.compile(
 
 
 class _SurfaceRestorationMixin:
+    vault: SessionVault
+    _alias_re: re.Pattern[str] | None
+    _alias_lookup: dict[str, str]
+    _seen_full_aliases: set[str]
+    _sym_re: re.Pattern[str] | None
+    _record_derived_surface: Any
+    _restore_formula_unitless: Any
     def _restore_url(self, url: str) -> tuple[str, list[RestoreTrace]]:
         """Precision URL restorer:
         - Exempts protocol, normal domain names, ports, and raw numeric URL segments (e.g. /163元).

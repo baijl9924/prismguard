@@ -693,25 +693,26 @@ class PrismMCPDispatcher:
                     ),
                 }
             text = args.get("text")
-            session_id = args.get("session_id")
+            raw_restore_sid = args.get("session_id")
             restore_token = args.get("restore_token")
             if (
                 not isinstance(text, str)
                 or not text.strip()
-                or not isinstance(session_id, str)
-                or not session_id.strip()
+                or not isinstance(raw_restore_sid, str)
+                or not raw_restore_sid.strip()
                 or not isinstance(restore_token, str)
                 or not restore_token.strip()
             ):
                 return _jsonrpc_error(
                     req_id, -32602, "Invalid params: 'text', 'session_id', and 'restore_token' must be non-empty strings"
                 )
-            vault = await asyncio.to_thread(self.rt.vaults.get, session_id)
-            if vault is None:
+            session_id = raw_restore_sid
+            restore_vault = await asyncio.to_thread(self.rt.vaults.get, session_id)
+            if restore_vault is None:
                 ns_sid = namespace_session_id(request, session_id)
                 if ns_sid != session_id:
-                    vault = await asyncio.to_thread(self.rt.vaults.get, ns_sid)
-            if vault is None or vault.channel != "mcp" or not hmac.compare_digest(vault.restore_token, restore_token):
+                    restore_vault = await asyncio.to_thread(self.rt.vaults.get, ns_sid)
+            if restore_vault is None or restore_vault.channel != "mcp" or not hmac.compare_digest(restore_vault.restore_token, restore_token):
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
@@ -723,7 +724,7 @@ class PrismMCPDispatcher:
                         is_error=True,
                     ),
                 }
-            restored_text, traces = await asyncio.to_thread(restore_text_with_vault, text, vault)
+            restored_text, traces = await asyncio.to_thread(restore_text_with_vault, text, restore_vault)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -747,7 +748,7 @@ class PrismMCPDispatcher:
             supplied_tok = self._extract_supplied_restore_token(args, request)
             eff_mode = resolve_effective_mode(request, args.get("mode"), pol.mode)
             req_np = args.get("numeric_profile")
-            eff_np: NumericCloakProfile = (
+            eff_np = (
                 req_np if req_np in _VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
             )
 
@@ -878,10 +879,11 @@ class PrismMCPDispatcher:
             supplied_tok = self._extract_supplied_restore_token(args, request)
             eff_mode = resolve_effective_mode(request, args.get("mode"), pol.mode)
             req_np = args.get("numeric_profile")
-            eff_np: NumericCloakProfile = (
+            eff_np = (
                 req_np if req_np in _VALID_NUMERIC_PROFILES else pol.numeric_cloak_profile  # type: ignore[assignment]
             )
-            sys_prompt = args.get("system_prompt") if isinstance(args.get("system_prompt"), str) else ""
+            raw_sys_prompt = args.get("system_prompt")
+            sys_prompt: str = raw_sys_prompt if isinstance(raw_sys_prompt, str) else ""
 
             # P0-4: Inspect system_prompt & prompt independently, reuse exact L1+Arbiter outputs,
             # and enforce Fail-Closed zero-mapping check PER SEGMENT!

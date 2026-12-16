@@ -40,7 +40,7 @@ from app.cloak.sse_restorer.patterns import (
     infer_md_table_unit,
     total_restoration_error_bound,
 )
-from app.cloak.vault import UNIT_PRICE_FAMILIES, NumericAnchor
+from app.cloak.vault import UNIT_PRICE_FAMILIES, NumericAnchor, SessionVault
 from app.schemas import RestoreTrace
 
 
@@ -51,6 +51,18 @@ _MD_PURE_NUM_CELL_RE = re.compile(
 
 
 class _NumericRestorationMixin:
+    vault: SessionVault
+    _derived_surface_anchors: list[tuple[float, float, int, str]]
+    _recent_context: str
+    _md_table_active: bool
+    _md_table_col_units: dict[int, str]
+    _md_table_immune_cols: set[int]
+    _alias_re: re.Pattern[str] | None
+    _alias_lookup: dict[str, str]
+    _seen_full_aliases: set[str]
+    _head2_re: re.Pattern[str] | None
+    _head2_lookup: dict[str, str]
+    _sym_re: re.Pattern[str] | None
     def _record_derived_surface(
         self, scaled_val: float, real_val: float, decimals: int, family: str = ""
     ) -> None:

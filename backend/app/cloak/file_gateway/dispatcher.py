@@ -498,7 +498,7 @@ def _process_document_cloak_internal(
                 if not cell.strip():
                     cloaked_row.append(cell)
                     continue
-                eff_u: str | None = None
+                eff_u = None
                 if ci not in csv_immune_cols:
                     if ri > csv_header_row and ci in csv_col_units:
                         eff_u = csv_col_units[ci]

@@ -21,6 +21,7 @@ from app.schemas import (
     MultimodalImageGuard,
     NumericCloakProfile,
     OssNerBackend,
+    PapillonRatioMode,
     PolicyMode,
 )
 
@@ -184,6 +185,14 @@ class RuntimePolicy(BaseModel):
     numeric_cloak_profile: NumericCloakProfile = Field(
         default_factory=lambda: os.environ.get("PRISM_NUMERIC_PROFILE", "auto_intent").strip() or "auto_intent"  # type: ignore[arg-type,return-value]
     )
+    # V4.1 PAPILLON ratio disclosure mode: `exact` (backward-compatible exact ratios) vs `band` (coarse 10% bands + symbolic slots, stealth prompt)
+    papillon_ratio_mode: PapillonRatioMode = Field(
+        default_factory=lambda: (
+            os.environ.get("PRISM_PAPILLON_RATIO_MODE", "exact").strip().lower()
+            if os.environ.get("PRISM_PAPILLON_RATIO_MODE", "exact").strip().lower() in {"exact", "band"}
+            else "exact"
+        )  # type: ignore[arg-type,return-value]
+    )
     # V3.2 Multimodal Screenshot / Image Bypass Guard (audit by default; block enforces Fail-Closed 403)
     multimodal_image_guard: MultimodalImageGuard = Field(
         default_factory=lambda: os.environ.get("PRISM_MULTIMODAL_IMAGE_GUARD", "audit").strip() or "audit"  # type: ignore[arg-type,return-value]
@@ -310,7 +319,7 @@ class Settings:
 
     def _connect_policy_db(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
         assert self._policy_db_path is not None
-        conn = sqlite3.connect(str(self._policy_db_path), timeout=5.0, isolation_level=isolation_level)
+        conn = sqlite3.connect(str(self._policy_db_path), timeout=5.0, isolation_level=isolation_level)  # type: ignore[arg-type]
         conn.execute("PRAGMA busy_timeout=5000;")
         return conn
 

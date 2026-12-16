@@ -861,7 +861,7 @@ def _cloak_messages_with_inspected_detailed(
         elif isinstance(content, dict):
             copied["content"] = _cloak_json_leaves_inspected(content)
         elif isinstance(content, list):
-            new_parts = []
+            new_parts: list[Any] = []
             for part in content:
                 if isinstance(part, str):
                     new_parts.append(_cloak_next_seg(part)[0])

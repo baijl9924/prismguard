@@ -12,7 +12,10 @@ import ahocorasick
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.normalizer import normalize_canonical, normalize_canonical_if_changed
 from app.engine.oss_detectors import scan_structured_secrets
+from app.engine.rule_packs import get_active_rule_pack
 from app.schemas import HitSpan
+
+_ACTIVE_RULE_PACK = get_active_rule_pack()
 
 
 # --- Pre-compiled dimension-aware regexes ---
@@ -30,51 +33,11 @@ _PROC_UNIT_PRE_RE = re.compile(
 _FAST_PHONE_PRE_RE = re.compile(r"\d{3}(?:\d{4}|[ \-]\d{4})")
 _FINANCE_NUM_PRE_RE = re.compile(r"\d\s*(?:[亿万千元块美欧人]|/[wW瓦]|[uU][sS][dD]/|[cC][nN][yY]/|[rR][mM][bB]/|[eE][uU][rR]/)")
 
-# Split CJK (no re.IGNORECASE -> 70x faster C-level prefix table!) and lowercase-ASCII EN (no re.IGNORECASE, run on para_low!)
+# Split CJK (no re.IGNORECASE -> 70x faster C-level prefix table!) and lowercase-ASCII EN (loaded from declarative rule pack)
 _PROCESS_CONTEXT_CN_RE = re.compile(
-    r"(扩散|硼扩|磷扩|退火|烧结|钝化膜?|镀膜|氧化层|隧穿|多晶硅|掺杂|浆料|银浆|玻璃粉|湿重|方阻|温区|气体流量|气体配比|沉积气压|沉积|激光开槽|配方|配比|工艺卡|工艺参数|中试线|试制车间|SE激光|"
-    r"光刻|曝光剂量|显影液|套刻|刻蚀|蚀刻|晶圆|光刻胶|原子层沉积|合成路线|催化剂|偶联工艺|生物标志物|分层阈值|反应釜|固态电解质|干法电极|涂布|窑炉|压实密度|热处理|合金配方|射频校准|超材料)"
+    "(" + "|".join(_ACTIVE_RULE_PACK.process_context_cn_regex_terms) + ")"
 )
-_PROCESS_CONTEXT_EN_TERMS: tuple[tuple[str, bool], ...] = (
-    # (lowercase_term, require_ascii_word_boundary)
-    ("lpcvd", True),
-    ("pecvd", True),
-    ("ald", True),
-    ("leco", True),
-    ("topcon", True),
-    ("wafer", True),
-    ("boron diffusion", True),
-    ("boron tube", True),
-    ("boron", True),
-    ("diffusion", True),
-    ("phosphorus diffusion", True),
-    ("tunnel oxide", True),
-    ("bbr3", True),
-    ("pocl3", True),
-    ("silane", True),
-    ("sih4", True),
-    ("nh3", True),
-    ("voc", True),
-    ("sheet resistance", True),
-    ("fab", True),
-    ("ramp rate", True),
-    ("poly-si", True),
-    ("polysi", True),
-    ("passivation", True),
-    ("annealing", True),
-    ("sintering", True),
-    ("lithography", True),
-    ("etching", True),
-    ("deposition", True),
-    ("doping", True),
-    ("epitaxy", True),
-    ("sputtering", True),
-    ("metallization", True),
-    ("silver paste", True),
-    ("process card", True),
-    ("chamber pressure", True),
-    ("gas flow", True),
-)
+_PROCESS_CONTEXT_EN_TERMS: tuple[tuple[str, bool], ...] = _ACTIVE_RULE_PACK.process_context_en_terms
 _PROCESS_CONTEXT_EN_AUTO = ahocorasick.Automaton()
 for _en_term, _req_b in _PROCESS_CONTEXT_EN_TERMS:
     _PROCESS_CONTEXT_EN_AUTO.add_word(_en_term, (_en_term, len(_en_term), _req_b))
@@ -125,13 +88,13 @@ STRONG_CONF_INTENT_RE = _STRONG_CONF_CN_RE
 
 # Public standard test condition (STC: 25℃, 1000W/m2, AM1.5) & universal physics/optical wavelength constants
 PUBLIC_STC_RE = re.compile(r"(STC|标准测试条件|室温|环境温度|25\s*℃|25\s*°C|AM1\.5)")
-PUBLIC_OPTICAL_WAVELENGTH_VALS = {"193", "13.5", "248", "365", "1550", "1310"}
+PUBLIC_OPTICAL_WAVELENGTH_VALS = set(_ACTIVE_RULE_PACK.public_optical_wavelength_vals)
 PUBLIC_OPTICAL_CONTEXT_RE = re.compile(
     r"(?:ArF|KrF|EUV|EUVL|DUV|i-?line|深紫外|极紫外|浸没|光刻|波长|光子|发射光谱|光纤|wavelength|lithography)",
     re.IGNORECASE,
 )
 # Public semiconductor foundry marketing node names (e.g. TSMC 3nm/5nm revenue disclosure)
-PUBLIC_FOUNDRY_NODE_VALS = {"2", "3", "4", "5", "6", "7", "10", "12", "14", "16", "22", "28", "40", "45", "65", "90"}
+PUBLIC_FOUNDRY_NODE_VALS = set(_ACTIVE_RULE_PACK.public_foundry_node_vals)
 PUBLIC_FOUNDRY_NODE_CONTEXT_RE = re.compile(
     r"(?:先进制程|制程|工艺节点|先进节点|工艺代|晶圆收入|代工|process\s+node|foundry\s+node)",
     re.IGNORECASE,
@@ -209,13 +172,7 @@ _INTERNAL_FIN_CN_RE = re.compile(
     r"(未公开|未披露|内部|机密|保密|底价|特批|返点|返利|折让|出货底线|快报|预测|测算|预算|报价|单瓦|毛利|净利|回款|议价|锁量|折扣|Q[1-4]|环比|同比|违约金|合同额|框架合同|账期|滞港费|授信|采购额|赔付|预付款|总包额|转移定价|ARR|MRR|营收|收入|亏损|成本)"
 )
 _INTERNAL_FIN_EN_AUTO = ahocorasick.Automaton()
-for _fkw in (
-    "unreleased", "unannounced", "confidential", "internal", "proprietary",
-    "gross margin", "net profit", "operating profit", "ebitda", "revenue",
-    "distributor rebate", "rebate", "floor price", "unit cost", "cogs",
-    "conversion cost", "cost breakdown", "non-silicon", "silver paste",
-    "asp", "board deck", "forecast", "guidance", "volume discount", "kickback",
-):
+for _fkw in _ACTIVE_RULE_PACK.internal_finance_en_terms:
     _INTERNAL_FIN_EN_AUTO.add_word(_fkw, len(_fkw))
 _INTERNAL_FIN_EN_AUTO.make_automaton()
 
@@ -269,90 +226,7 @@ _NON_PUBLIC_DISCLOSURE_CN_AUTO.make_automaton()
 
 
 _DOC_CN_TAG_AUTO = ahocorasick.Automaton()
-for _tag_name, _words in (
-    (
-        "proc",
-        (
-            "扩散", "硼扩", "磷扩", "退火", "烧结", "钝化", "镀膜", "氧化层", "隧穿", "多晶硅",
-            "掺杂", "浆料", "银浆", "玻璃粉", "湿重", "方阻", "温区", "气体流量", "气体配比",
-            "沉积气压", "沉积", "激光开槽", "配方", "配比", "工艺卡", "工艺参数", "中试线",
-            "试制车间", "SE激光", "光刻", "曝光剂量", "显影液", "套刻", "刻蚀", "蚀刻", "晶圆",
-            "光刻胶", "原子层沉积", "合成路线", "催化剂", "偶联工艺", "生物标志物", "分层阈值",
-            "反应釜", "固态电解质", "干法电极", "涂布", "窑炉", "压实密度", "热处理", "合金配方",
-            "射频校准", "超材料",
-        ),
-    ),
-    (
-        "conf",
-        (
-            "内部", "机密", "绝密", "保密", "未公开", "未披露", "尚未揭盲", "未揭盲", "私下",
-            "暗折", "刚定型", "试制车间", "中试线", "产线", "实验室刚", "研发部", "切勿外传",
-            "严禁外传", "别外传", "闭门", "非公开", "外协", "发给代工厂", "代工外协", "外部CRO",
-        ),
-    ),
-    ("pilot", ("内部", "中试线", "产线", "试制车间")),
-    ("bio", ("引物", "分子生物学", "细胞培养", "质粒", "凝胶电泳", "扩增", "测序", "基因工程")),
-    (
-        "hr",
-        (
-            "岗位职责", "任职要求", "职位描述", "招聘启事", "诚聘", "热招", "社招", "校招",
-            "年薪", "薪资范围", "简历投递", "应聘", "福利待遇", "招聘",
-        ),
-    ),
-    (
-        "non_pub",
-        (
-            "还没披露", "还没公告", "还没发布", "还没对外披露", "还没对外公告", "还没对外发布",
-            "尚未披露", "尚未公告", "尚未发布", "尚未对外披露", "尚未对外公告", "尚未对外发布",
-            "未公开", "未披露", "未公告", "未发公告", "未发布",
-            "财报披露前", "财报公告前", "财报发布前", "年报披露前", "年报公告前", "年报发布前",
-            "季报披露前", "季报公告前", "季报发布前", "业绩披露前", "业绩公告前", "业绩发布前",
-            "内部", "机密", "绝密", "保密", "私下", "暗折", "底价", "返点", "特批", "摸底",
-            "快报", "预测", "测算", "预算",
-        ),
-    ),
-    (
-        "pub_fin",
-        (
-            "公开年报", "公开财报", "财报披露", "已公告", "已公开", "公开发布", "公开报道",
-            "公开披露", "上市公司年报", "年度报告", "季度报告", "业绩报告", "业绩公告",
-            "ESG报告", "招股书", "港交所", "香港交易所", "香港联交所", "上交所",
-            "上海证券交易所", "深交所", "深圳证券交易所", "科创板", "纳斯达克", "纽交所",
-            "纽约证券交易所", "证券代码", "股票代码", "股份代号", "首次公开募股",
-            "市值", "总市值", "年报", "财报", "季报", "出货量",
-        ),
-    ),
-    (
-        "pub_rep",
-        (
-            "公开年报", "公开财报", "财报披露", "已公告", "已公开", "公开发布", "公开报道",
-            "公开披露", "公开产品", "公开资料", "公开信息", "公开技术教材", "技术教材",
-            "公开教材", "公开统计", "上市公司年报", "教科书", "教材", "原理", "公式", "定义",
-            "怎么计算", "如何计算", "科普", "什么是", "区别是什么", "有什么区别", "有何区别",
-            "的区别", "主要区别", "区别在于", "差异在于", "有什么不同", "有何不同", "工艺特点",
-            "应用场景", "优缺点", "基础知识", "基础原理", "入门知识", "技术博客", "科普博客",
-            "实验手册", "操作指南", "教程", "综述", "维基百科", "ESG报告", "总部位于",
-            "总部设于", "总部设在", "成立于", "创立于", "创办于", "前身为", "原名为", "原称",
-            "简称", "创始人", "创办人", "联合创始人", "展会期间", "展台", "官网", "港交所",
-            "香港交易所", "香港联交所", "上交所", "上海证券交易所", "深交所", "深圳证券交易所",
-            "科创板", "纳斯达克", "纽交所", "纽约证券交易所", "台湾证券交易所", "证券代码",
-            "股票代码", "股份代号", "首次公开募股", "市值", "总市值", "世界500强", "财富500强",
-            "标普500", "跨国科技公司", "跨国公司", "全球首家", "世界首家", "全球最大", "世界最大",
-            "（英语", "（英文", "（日语", "（德语", "（荷兰语", "（韩语", "（法语",
-        ),
-    ),
-    ("stc", ("STC", "标准测试条件", "室温", "环境温度", "25℃", "25 °C", "25°C", "25 ℃", "AM1.5")),
-    (
-        "fin_cn",
-        (
-            "未公开", "未披露", "内部", "机密", "保密", "底价", "特批", "返点", "返利", "折让",
-            "出货底线", "快报", "预测", "测算", "预算", "报价", "单瓦", "毛利", "净利", "回款",
-            "议价", "锁量", "折扣", "Q1", "Q2", "Q3", "Q4", "环比", "同比", "违约金", "合同额",
-            "框架合同", "账期", "滞港费", "授信", "采购额", "赔付", "预付款", "总包额",
-            "转移定价", "ARR", "MRR", "营收", "收入", "亏损", "成本",
-        ),
-    ),
-):
+for _tag_name, _words in _ACTIVE_RULE_PACK.doc_cn_tags.items():
     for _w in _words:
         _prev = _DOC_CN_TAG_AUTO.get(_w, None)
         if _prev is None:
@@ -396,67 +270,9 @@ _PUBLIC_FIN_DISC_CN_RE = re.compile(
     r"(?:20\d{2}\s*(?:年报|财报|季报))|"
     r"(?:20\d{2}\s*(?:年|年度|Q[1-4])\s*(?:年报|财报|季报|营收|业绩|出货量))|出货量\s*\d)"
 )
-# Fast C-level Aho-Corasick for English benign/confidential context keywords (eliminates 12ms regex sweep on 60K docs!)
-# V4.0 FIX: Removed blanket domain nouns `photovoltaic` / `solar cell` from `pub_acad`!
+# Fast C-level Aho-Corasick for English benign/confidential context keywords (loaded from declarative rule pack)
 _EN_CTX_AUTO = ahocorasick.Automaton()
-for _kw, _tag in [
-    ("do not share", "conf"),
-    ("don't share", "conf"),
-    ("outside the fab", "conf"),
-    ("confidential", "conf"),
-    ("proprietary", "conf"),
-    ("internal only", "conf"),
-    ("trade secret", "conf"),
-    ("strictly internal", "conf"),
-    ("do not distribute", "conf"),
-    ("undisclosed", "conf"),
-    ("unreleased", "conf"),
-    ("unannounced", "conf"),
-    ("non-public", "conf"),
-    ("under nda", "conf"),
-    ("laying off", "conf"),
-    ("secret acquisition", "conf"),
-    ("floor price", "conf"),
-    ("distributor rebate", "conf"),
-    ("annual report", "pub_fin"),
-    ("10-k", "pub_fin"),
-    ("10-q", "pub_fin"),
-    ("earnings release", "pub_fin"),
-    ("press release", "pub_fin"),
-    ("pcr", "bio"),
-    ("dna", "bio"),
-    ("rna", "bio"),
-    ("primer", "bio"),
-    ("plasmid", "bio"),
-    ("electrophoresis", "bio"),
-    ("job description", "hr"),
-    ("responsibilities", "hr"),
-    ("qualifications", "hr"),
-    ("shockley-queisser", "pub_acad"),
-    ("researchers", "pub_acad"),
-    ("university", "pub_acad"),
-    ("laboratory", "pub_acad"),
-    ("theoretical maximum", "pub_acad"),
-    ("analytical model", "pub_acad"),
-    ("arxiv", "pub_acad"),
-    ("proceedings", "pub_acad"),
-    ("et al.", "pub_acad"),
-    ("wikipedia", "pub_acad"),
-    ("public report", "pub_acad"),
-    ("textbook", "pub_acad"),
-    ("in this paper", "pub_acad"),
-    ("in this study", "pub_acad"),
-    ("in this work", "pub_acad"),
-    ("we propose", "pub_acad"),
-    ("we demonstrate", "pub_acad"),
-    ("we present", "pub_acad"),
-    ("we report", "pub_acad"),
-    ("we investigate", "pub_acad"),
-    ("abstract:", "pub_acad"),
-    ("doi:", "pub_acad"),
-    ("preprint", "pub_acad"),
-    ("journal of", "pub_acad"),
-]:
+for _kw, _tag in _ACTIVE_RULE_PACK.en_ctx_tags:
     _EN_CTX_AUTO.add_word(_kw, (_kw, len(_kw), _tag))
 _EN_CTX_AUTO.make_automaton()
 

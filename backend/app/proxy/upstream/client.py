@@ -349,18 +349,18 @@ class UpstreamProxy(_MockUpstreamMixin):
                             if not choices:
                                 continue
                             choice0 = choices[0] or {}
-                            delta = choice0.get("delta") or {}
-                            rc = delta.get("reasoning_content")
+                            delta_obj: dict[str, Any] = choice0.get("delta") or {}
+                            rc = delta_obj.get("reasoning_content")
                             if rc:
                                 rc_str = str(rc)
                                 reasoning_chars += len(rc_str)
                                 emitted_any = True
                                 yield UpstreamStreamEvent(type="reasoning_delta", text=rc_str)
-                            content = delta.get("content")
+                            content = delta_obj.get("content")
                             if content:
                                 emitted_any = True
                                 yield UpstreamStreamEvent(type="content_delta", text=str(content))
-                            tc_deltas = delta.get("tool_calls")
+                            tc_deltas = delta_obj.get("tool_calls")
                             if isinstance(tc_deltas, list) and tc_deltas:
                                 emitted_any = True
                                 for tc in tc_deltas:

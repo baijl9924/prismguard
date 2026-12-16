@@ -445,7 +445,7 @@ def _extract_pypdf_non_body_and_images(reader: Any, max_chars: int) -> tuple[lis
                                 fspec = _safe_resolve_obj(ef_names[idx + 1])
                                 ef_dict = _safe_resolve_obj(fspec.get("/EF")) if isinstance(fspec, dict) else None
                                 fstream = _safe_resolve_obj(ef_dict.get("/F")) if isinstance(ef_dict, dict) else None
-                                if hasattr(fstream, "get_data"):
+                                if fstream is not None and hasattr(fstream, "get_data"):
                                     blob = fstream.get_data()
                                     if isinstance(blob, bytes):
                                         try:

@@ -11,6 +11,7 @@ PolicyMode = Literal["shadow", "strict", "smart_cloak"]
 OssNerBackend = Literal["off", "builtin_zero_shot", "presidio", "gliner_onnx"]
 ArbiterMode = Literal["off", "deterministic_local", "llm_skeleton"]
 NumericCloakProfile = Literal["auto_intent", "wide_anonymous", "same_magnitude", "tier_symbolic"]
+PapillonRatioMode = Literal["exact", "band"]
 MultimodalImageGuard = Literal["audit", "block", "allow"]
 KBCategory = Literal[
     "process_term",
@@ -163,6 +164,7 @@ class PolicyUpdateRequest(BaseModel):
     entropy_secret_guard: bool | None = None
     arbiter_mode: ArbiterMode | None = None
     numeric_cloak_profile: NumericCloakProfile | None = None
+    papillon_ratio_mode: PapillonRatioMode | None = None
     multimodal_image_guard: MultimodalImageGuard | None = None
     conformal_risk_alpha: float | None = Field(default=None, ge=0.005, le=0.25)
     cross_session_budget_limit: int | None = Field(default=None, ge=0, le=50)

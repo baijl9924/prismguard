@@ -45,7 +45,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
         } else {
             uv venv .venv
         }
-        uv pip install --python .venv\Scripts\python.exe -e ".\backend"
+        uv pip install --python .venv\Scripts\python.exe -e ".\backend[en-ner]"
     } else {
         if (-not $PyCmd) {
             Write-Error "[PrismGuard] Python >= 3.11 is required and was not found in PATH."
@@ -53,7 +53,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
         }
         & $PyCmd -m venv .venv
         .\.venv\Scripts\python.exe -m pip install --upgrade pip
-        .\.venv\Scripts\pip.exe install -e ".\backend"
+        .\.venv\Scripts\pip.exe install -e ".\backend[en-ner]"
     }
 }
 
@@ -62,9 +62,9 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[PrismGuard] Installing/updating missing backend dependencies..." -ForegroundColor Yellow
     if (Get-Command uv -ErrorAction SilentlyContinue) {
-        uv pip install --python .venv\Scripts\python.exe -e ".\backend"
+        uv pip install --python .venv\Scripts\python.exe -e ".\backend[en-ner]"
     } else {
-        .\.venv\Scripts\pip.exe install -e ".\backend"
+        .\.venv\Scripts\pip.exe install -e ".\backend[en-ner]"
     }
 }
 

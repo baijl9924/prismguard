@@ -203,11 +203,11 @@ def build_html(
         pv_wk = pv_sl.get("public_pv_zhwiki_live") or {}
         pv_rd = pv_sl.get("pv_unseen_process_and_rd_block") or {}
         pv_row_html = (
-            f"<tr class='hl' style='background:#ECFDF5;'>"
+            f"<tr class='hl'>"
             f"<td><b>独立光伏企业盲测（n={pv_bl['total_samples']}，SHA256 <span class='mono'>{str(pv_bl.get('dataset_sha256',''))[:8]}...</span>）</b></td>"
             f"<td>全场景零调参</td>"
-            f"<td class='mono teal'><b>F1 {pct(pv_sm['f1'])} · 召回 {pct(pv_sm['recall'])}</b> (P95 {pv_sm['latency_ms']['p95']:.1f}ms)</td>"
-            f"<td class='mono'>正则基线 {pct(pv_kw.get('f1', 0.0))}</td>"
+            f"<td class='mono accent'><b>F1 {pct(pv_sm['f1'])} · 召回 {pct(pv_sm['recall'])}</b> (P95 {pv_sm['latency_ms']['p95']:.1f}ms)</td>"
+            f"<td class='mono muted'>正则基线 {pct(pv_kw.get('f1', 0.0))}</td>"
             f"<td>公网 arXiv/维基光伏 {pv_ax.get('binary_correct',0)+pv_wk.get('binary_correct',0)}/{pv_ax.get('n',0)+pv_wk.get('n',0)} 放行；未见 LECO/0BB/ALD 工艺卡 {pv_rd.get('binary_correct',0)}/{pv_rd.get('n',0)} 阻断</td>"
             f"</tr>"
         )
@@ -232,10 +232,10 @@ def build_html(
             else ""
         )
         live_box_html = (
-            f"<div style='margin-top:8px; padding:7px 10px; border:1px solid #99F6E4; border-left:4px solid #0F766E; border-radius:6px; background:#F0FDFA; font-size:10.4px; color:#134E4A; line-height:1.44;'>"
-            f"<b>真实云端大模型联调实录（Live Proof · <span class='mono'>{live_model}</span> 共 {len(live_scs)} 组抓包，0 字节真机密出网，见 <span class='mono'>live_llm_conformal_proof.json</span>）：</b>"
-            f"① <b>财务算账（k={k1}）</b>：内网输入「慕尼黑星耀能源 24.00/18.72/0.48亿」→ 云端仅见假数「40.2864/31.4234/0.8057亿」→ 网关流式无损还原 <b>「净营收 23.5200亿 / 毛利 4.8000亿 / 20.00%」</b>；"
-            f"② <b>公开锚点防反推</b>：{'混入隆基绿能 1294.98亿年报自动切 PAPILLON（[[FIN_*]] 槽位），14 锚点无损回填 5.00亿（50,000万）' if live_s3 else '自动升档零精确数隔离'}{kimi_part}。"
+            f"<div class='callout-accent' style='margin-top:8px;'>"
+            f"<b>真实云端大模型抓包实录（<span class='mono'>{live_model}</span>，共 {len(live_scs)} 组，0 字节真机密外发，见 <span class='mono'>live_llm_conformal_proof.json</span>）：</b>"
+            f"① <b>财务算账（k={k1}）</b>：内网输入「慕尼黑星耀能源 24.00/18.72/0.48亿」→ 云端仅见假数「40.2864/31.4234/0.8057亿」→ 流式还原 <b>「净营收 23.5200亿 / 毛利 4.8000亿 / 20.00%」</b>；"
+            f"② <b>公开锚点防反推</b>：{'混入隆基绿能 1294.98亿年报自动切 PAPILLON（[[FIN_*]] 槽位），14 锚点回填 5.00亿（50,000万）' if live_s3 else '自动升档零精确数隔离'}{kimi_part}。"
             f"</div>"
         )
 
@@ -423,501 +423,625 @@ def build_html(
 <title>PrismGuard（棱镜护盾）{ver_short} 作品说明书</title>
 <style>
   {font_faces}
-  @page {{ size: 13.333in 7.5in; margin: 0; }}
+  @page {{ size: 1280px 720px; margin: 0; }}
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{
-    font-family: "IBMPlexSans", "WenQuanYi Zen Hei", "Microsoft YaHei", "PingFang SC", sans-serif;
-    color: #111827;
+  html, body {{
+    width: 1280px;
+    margin: 0;
+    padding: 0;
+    font-family: "IBMPlexSans", "Microsoft YaHei", "PingFang SC", "WenQuanYi Zen Hei", sans-serif;
+    color: #181715;
     background: #FFFFFF;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }}
-  .mono {{ font-family: "IBMPlexMono", "WenQuanYi Zen Hei Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }}
+  .mono {{
+    font-family: "IBMPlexMono", "WenQuanYi Zen Hei Mono", Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }}
   .slide {{
     width: 1280px;
     height: 720px;
     position: relative;
     overflow: hidden;
     page-break-after: always;
+    break-after: page;
     background: #FFFFFF;
-    padding: 28px 46px 24px;
+    padding: 32px 48px 26px;
     display: flex;
     flex-direction: column;
   }}
-  .slide:last-child {{ page-break-after: auto; }}
+  .slide:last-child {{ page-break-after: auto; break-after: auto; }}
+
+  /* Zero-blue warm editorial palette: Paper white + Warm charcoal ink + Stone neutrals + Swiss terracotta-bronze #9C3E18 */
+  .accent {{ color: #9C3E18; }}
+  .ink {{ color: #181715; }}
+  .muted {{ color: #757068; }}
+  .danger {{ color: #A8201A; }}
+
+  /* Header & Footer */
   .topbar {{
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     padding-bottom: 8px;
-    border-bottom: 1px solid #E4E7EC;
-    margin-bottom: 12px;
+    border-bottom: 1px solid #D1CCC3;
+    margin-bottom: 14px;
   }}
-  .brand-mini {{ font-size: 13px; font-weight: 700; color: #111827; }}
-  .brand-mini span.sub {{ color: #667085; font-weight: 500; }}
-  .page-tag {{ font-family: "IBMPlexMono", monospace; font-size: 12px; color: #667085; }}
-  h1 {{ font-size: 38px; font-weight: 700; line-height: 1.14; letter-spacing: -0.02em; color: #111827; }}
-  h2 {{ font-size: 21px; font-weight: 700; line-height: 1.24; color: #111827; margin-bottom: 4px; }}
-  .lead {{ font-size: 12.4px; color: #475467; line-height: 1.48; }}
-  .cobalt {{ color: #1B4FD8; }}
-  .teal {{ color: #0F766E; }}
-  .crimson {{ color: #C81E1E; }}
-  .amber {{ color: #B45309; }}
-  .pill {{
-    display: inline-block; padding: 2.5px 8.5px; border-radius: 4px;
-    font-size: 10.6px; font-weight: 600; border: 1px solid;
-  }}
-  .pill-blue {{ background: #EFF4FF; color: #1B4FD8; border-color: #B2DDFF; }}
-  .pill-teal {{ background: #F0FDF4; color: #0F766E; border-color: #A6F4C5; }}
-  .pill-red {{ background: #FEF2F2; color: #C81E1E; border-color: #FECACA; }}
-  .pill-amber {{ background: #FFFBEB; color: #B45309; border-color: #FDE68A; }}
-  .grid-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }}
-  .grid-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }}
-  .grid-4 {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; }}
-  .card {{
-    background: #FFFFFF;
-    border: 1px solid #E4E7EC;
-    border-radius: 8px;
-    padding: 11px 13px;
-  }}
-  .card-muted {{
-    background: #F6F8FA;
-    border: 1px solid #E4E7EC;
-    border-radius: 8px;
-    padding: 10px 13px;
-  }}
-  .kpi {{
-    background: #F6F8FA;
-    border: 1px solid #E4E7EC;
-    border-top: 3px solid #1B4FD8;
-    border-radius: 8px;
-    padding: 11px 13px;
-  }}
-  .kpi .val {{ font-size: 22.5px; font-weight: 700; color: #111827; margin: 3px 0; }}
-  .kpi .lbl {{ font-size: 11px; color: #475467; font-weight: 600; }}
-  .kpi .sub {{ font-size: 10.5px; color: #667085; line-height: 1.4; }}
-  .arch-strip {{
-    margin-top: 14px;
-    background: #FFFFFF;
-    border: 1px solid #D0D5DD;
-    border-radius: 9px;
-    padding: 12px 14px;
-  }}
-  .arch-strip-hdr {{
+  .brand-mini {{ font-size: 12.2px; font-weight: 700; color: #181715; letter-spacing: -0.01em; }}
+  .brand-mini span.sub {{ color: #757068; font-weight: 400; margin-left: 6px; }}
+  .page-tag {{ font-family: "IBMPlexMono", monospace; font-size: 11.5px; color: #757068; }}
+
+  .footer-note {{
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid #E5E1D9;
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    margin-bottom: 9px;
+    gap: 16px;
+    font-size: 10.2px;
+    color: #757068;
+  }}
+
+  /* Typography */
+  h1 {{ font-size: 40px; font-weight: 700; line-height: 1.12; letter-spacing: -0.025em; color: #181715; }}
+  h2 {{ font-size: 20.5px; font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; color: #181715; margin-bottom: 5px; }}
+  h3 {{ font-size: 12.6px; font-weight: 700; color: #181715; }}
+  .lead {{ font-size: 12.2px; color: #4A4640; line-height: 1.5; }}
+
+  /* Clean inline semantic tags */
+  .tag-mono {{
+    display: inline-block;
+    font-family: "IBMPlexMono", monospace;
+    font-size: 10.2px;
+    font-weight: 600;
+    color: #57524B;
+    letter-spacing: 0.01em;
+  }}
+  .tag-accent {{ color: #9C3E18; }}
+  .tag-danger {{ color: #A8201A; }}
+
+  /* Layout grids */
+  .grid-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }}
+  .grid-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }}
+  .grid-4 {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }}
+
+  /* Flat editorial cards */
+  .card {{
+    background: #FFFFFF;
+    border: 1px solid #E5E1D9;
+    border-radius: 5px;
+    padding: 11px 14px;
+  }}
+  .card-soft {{
+    background: #F7F6F2;
+    border: 1px solid #E5E1D9;
+    border-radius: 5px;
+    padding: 11px 14px;
+  }}
+  .card-hdr {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
     padding-bottom: 6px;
-    border-bottom: 1px solid #EAECF0;
+    margin-bottom: 7px;
+    border-bottom: 1px solid #E5E1D9;
   }}
-  .arch-pillar {{
-    background: #F8FAFC;
-    border: 1px solid #E4E7EC;
-    border-left: 3px solid #1B4FD8;
-    border-radius: 6px;
-    padding: 9px 10px;
+
+  /* Cover KPI metric cells */
+  .kpi-row {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-top: 20px;
   }}
-  .arch-pillar .tag {{ font-family: "IBMPlexMono", monospace; font-size: 10px; font-weight: 600; color: #1B4FD8; margin-bottom: 3px; }}
-  .arch-pillar .ttl {{ font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; }}
-  .arch-pillar .dsc {{ font-size: 10.4px; color: #475467; line-height: 1.42; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 10.8px; }}
-  th {{
-    text-align: left; background: #F6F8FA; color: #344054; font-weight: 700;
-    padding: 5.5px 7px; border-bottom: 1.5px solid #D0D5DD;
+  .kpi {{
+    background: #F7F6F2;
+    border: 1px solid #E5E1D9;
+    border-top: 2px solid #181715;
+    border-radius: 3px;
+    padding: 12px 14px;
   }}
-  td {{ padding: 5px 7px; border-bottom: 1px solid #EAECF0; color: #1F2937; vertical-align: top; }}
-  tr.hl {{ background: #EFF4FF; font-weight: 600; }}
-  ul.blist {{ padding-left: 15px; font-size: 11.4px; color: #344054; line-height: 1.52; }}
-  ul.blist li {{ margin-bottom: 3px; }}
+  .kpi.kpi-primary {{ border-top-color: #9C3E18; }}
+  .kpi .lbl {{ font-size: 10.8px; color: #57524B; font-weight: 600; }}
+  .kpi .val {{ font-size: 21px; font-weight: 700; color: #181715; margin: 5px 0 4px; letter-spacing: -0.02em; }}
+  .kpi.kpi-primary .val {{ color: #9C3E18; }}
+  .kpi .sub {{ font-size: 10.2px; color: #757068; line-height: 1.42; }}
+
+  /* Cover open 4-column feature strip */
+  .feature-band {{
+    margin-top: 22px;
+    padding-top: 14px;
+    border-top: 1.5px solid #181715;
+  }}
+  .feature-band-hdr {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 12px;
+  }}
+  .feature-col {{
+    padding-right: 12px;
+    border-right: 1px solid #E5E1D9;
+  }}
+  .feature-col:last-child {{ padding-right: 0; border-right: none; }}
+  .feature-col .idx {{ font-family: "IBMPlexMono", monospace; font-size: 10.2px; font-weight: 600; color: #9C3E18; margin-bottom: 4px; }}
+  .feature-col .ttl {{ font-size: 12.6px; font-weight: 700; color: #181715; margin-bottom: 4px; line-height: 1.3; }}
+  .feature-col .dsc {{ font-size: 10.4px; color: #4A4640; line-height: 1.48; }}
+
+  /* Pipeline 6-step uniform strip */
   .pipe {{
-    display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; margin-top: 8px;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+    margin-top: 10px;
   }}
   .pipe-step {{
-    background: #F8FAFC; border: 1px solid #D0D5DD; border-top: 3px solid #1B4FD8;
-    border-radius: 6px; padding: 7.5px 8.5px; font-size: 10.4px; line-height: 1.4;
+    background: #F7F6F2;
+    border: 1px solid #E5E1D9;
+    border-top: 2px solid #C9C3B8;
+    border-radius: 3px;
+    padding: 8px 9px;
+    font-size: 10.2px;
+    color: #4A4640;
+    line-height: 1.42;
   }}
-  .pipe-step b {{ display: block; font-size: 10.8px; color: #111827; margin-bottom: 2px; }}
-  .footer-note {{
-    margin-top: auto; padding-top: 7px; border-top: 1px solid #EAECF0;
-    display: flex; justify-content: space-between; font-size: 10.5px; color: #667085;
+  .pipe-step .step-num {{ font-family: "IBMPlexMono", monospace; font-size: 9.8px; font-weight: 600; color: #9C3E18; display: block; margin-bottom: 2px; }}
+  .pipe-step b {{ display: block; font-size: 10.8px; color: #181715; margin-bottom: 3px; }}
+
+  /* Callouts */
+  .callout-accent {{
+    padding: 8px 12px;
+    border: 1px solid #E5DFD5;
+    border-left: 3px solid #9C3E18;
+    border-radius: 3px;
+    background: #FAF8F4;
+    font-size: 10.3px;
+    color: #262420;
+    line-height: 1.46;
   }}
-  .warn-box {{
-    background: #FFFBEB; border: 1px solid #FDE68A; border-left: 4px solid #B45309;
-    border-radius: 6px; padding: 8.5px 12px; font-size: 11px; color: #78350F; line-height: 1.46;
+  .boundary-note {{
+    background: #F7F6F2;
+    border: 1px solid #DFDAD0;
+    border-left: 3px solid #181715;
+    border-radius: 3px;
+    padding: 9px 13px;
+    font-size: 10.6px;
+    color: #3D3A34;
+    line-height: 1.48;
   }}
+
+  /* Tables — clean horizontal hairlines, warm stone highlight */
+  table {{ width: 100%; border-collapse: collapse; font-size: 10.5px; }}
+  th {{
+    text-align: left;
+    background: #F7F6F2;
+    color: #3D3A34;
+    font-weight: 700;
+    padding: 5.5px 7px;
+    border-top: 1px solid #C9C3B8;
+    border-bottom: 1.5px solid #8C867C;
+  }}
+  td {{
+    padding: 5px 7px;
+    border-bottom: 1px solid #E5E1D9;
+    color: #262420;
+    vertical-align: top;
+    line-height: 1.38;
+  }}
+  tr.hl {{ background: #F4F1EB; font-weight: 600; }}
+  tr.hl td {{ color: #181715; }}
+  tr.hl td.accent, td.accent {{ color: #9C3E18; }}
+  tr.hl td.danger, td.danger {{ color: #A8201A; }}
+  tr.hl td.muted, td.muted {{ color: #757068; }}
+
+  ul.blist {{ padding-left: 15px; font-size: 11px; color: #3D3A34; line-height: 1.52; }}
+  ul.blist li {{ margin-bottom: 3.5px; }}
+  ul.blist li b {{ color: #181715; }}
 </style>
 </head>
 <body>
 
-<!-- SLIDE 1: COVER + V4.0 RESEARCH LINEAGE & ARCHITECTURE STRIP -->
-<section class="slide" style="background: linear-gradient(135deg, #FFFFFF 0%, #F6F8FA 100%);">
-  <div style="display:flex; justify-content:space-between; align-items:center;">
-    <div style="display:flex; gap:8px; align-items:center;">
-      <span class="pill pill-blue">2026 浙商灵珠杯 · 高校 AI 应用创新挑战赛</span>
-      <span class="pill pill-teal">命题 07 · 晶科能源（方向二：敏感信息网关拦截）</span>
-      <span class="pill pill-amber">个人参赛 · MIT 开源</span>
+<!-- SLIDE 1: COVER -->
+<section class="slide">
+  <div class="topbar">
+    <div class="brand-mini">
+      2026 浙商灵珠杯 · 命题 07 晶科能源（方向二：敏感信息网关拦截）
+      <span class="sub">· 个人参赛 · MIT 开源</span>
     </div>
-    <span class="mono" style="font-size:12px; color:#475467;">PrismGuard {ver_short} · 作品说明书</span>
+    <div class="page-tag">PrismGuard {ver_short} · 作品说明书 · 01 / 08</div>
   </div>
 
-  <div style="margin-top: 16px;">
-    <div class="mono cobalt" style="font-size:12px; font-weight:600; margin-bottom:6px;">
-      PURE-CPU &lt;100MS RESEARCH-GRADE FULL-PROTOCOL ENTERPRISE LLM PRIVACY GATEWAY
-    </div>
+  <div style="margin-top: 10px;">
     <h1>PrismGuard（棱镜护盾）{ver_short}</h1>
-    <div style="font-size:18.5px; font-weight:600; color:#344054; margin-top:5px;">
-      改一行 URL 接管全公司 AI 工具 · 研发工艺秒拦不误伤 · 财务用真大模型算账不漏底价 · 降本 {cost_saving_pct:.1f}%
+    <div style="font-size: 17.5px; font-weight: 600; color: #3D3A34; margin-top: 8px; letter-spacing: -0.01em;">
+      改一行 URL 接入企业 AI 工具 · 研发工艺入口拦截 · 财务脱敏算账 · 较云端审查降本 {cost_saving_pct:.1f}%
     </div>
-    <p class="lead" style="margin-top:9px; max-width:1080px; font-size:12.8px;">
-      针对制造与研发企业接入大模型时的<b>泄密风险、打码毁推理、云端审查慢贵</b>三大业务痛点，PrismGuard {ver_short} 在企业内网入口构建纯 CPU <b>&lt;100 ms</b> 纵深安全网关：研发核心工艺卡与生产密钥 <b>&lt;3 ms 硬阻断（0 字节外发）</b>，财务敏感报价经等比保形缩放交由<b>真实云端大模型</b>算完再毫秒无损还原，5 分钟无缝接管 <b>OpenAI（含 <span class="mono">/v1/responses</span>）、Claude、Cursor、MCP 与 Excel/Word/PPT/PDF</b>。
+    <p class="lead" style="margin-top: 10px; max-width: 1080px;">
+      面向制造与研发企业接入大模型时的<b>工艺泄密、静态打码无法计算、云端审查慢贵</b>三个实际问题，PrismGuard {ver_short} 部署在企业内网入口，在纯 CPU <b>&lt;100 ms</b> 内完成检测与分流：高危工艺卡和生产密钥 <b>&lt;3 ms 返回 HTTP 403（0 字节外发）</b>；财务报价经等比保形缩放发往真实云端大模型计算，再在流式返回时还原真实金额，兼容 <b>OpenAI（含 <span class="mono">/v1/responses</span>）、Claude、Cursor、MCP 与 Excel/Word/PPT/PDF</b>。
     </p>
   </div>
 
-  <div class="grid-4" style="margin-top: 14px;">
-    <div class="kpi">
+  <div class="kpi-row">
+    <div class="kpi kpi-primary">
       <div class="lbl">纯 CPU 入口检测 P95（主集 / 60K）</div>
-      <div class="val mono cobalt">{st['latency_ms']['p95']:.2f} ms</div>
+      <div class="val mono">{st['latency_ms']['p95']:.2f} ms</div>
       <div class="sub">Smart Cloak P95 {sm['latency_ms']['p95']:.2f} ms；60K 长文 P95 {ld[-1]['p95_ms']:.2f} ms；32 段无模板 {gd['p95_ms']:.2f} ms（{ld_sla_note}）</div>
     </div>
-    <div class="kpi" style="border-top-color:#0F766E;">
+    <div class="kpi">
       <div class="lbl">独立光伏零调参盲测（n={pv_bl.get('total_samples', 120)}）</div>
-      <div class="val mono teal">F1 {pct(pv_sm.get('f1', 0.9593))}</div>
-      <div class="sub">召回 {pct(pv_sm.get('recall', 0.9833))} · P95 {pv_sm.get('latency_ms', {}).get('p95', 33.3):.1f}ms；80 条企业回归集 {ood_f1_str}；pytest {pytest_summary} + Vitest {vitest_summary}{pw_tag}</div>
+      <div class="val mono">F1 {pct(pv_sm.get('f1', 0.9593))}</div>
+      <div class="sub">召回 {pct(pv_sm.get('recall', 0.9833))} · P95 {pv_sm.get('latency_ms', {}).get('p95', 33.3):.1f}ms；80 条回归集 {ood_f1_str}；pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag}</div>
     </div>
-    <div class="kpi" style="border-top-color:#B45309;">
-      <div class="lbl">第三方真实公网（{tp_total_n:,} 条 · 含 R5 盲测）</div>
-      <div class="val mono amber">R5 F1 {pct1(r5_agg.get('f1', wan_fix['recall']))}</div>
+    <div class="kpi">
+      <div class="lbl">第三方真实公网（{tp_total_n:,} 条 · 含 R5）</div>
+      <div class="val mono">R5 F1 {pct1(r5_agg.get('f1', wan_fix['recall']))}</div>
       <div class="sub">{r5_label}：Smart {r5_smart_benign_blocks} 误 403 / Strict {r5_strict_benign_blocks} BLOCK（{fg_strict_blocks} FinGPT + {wk_strict_blocks} 维基，百科放行 {pct1(wk_b['rate'])}）</div>
     </div>
-    <div class="kpi" style="border-top-color:#111827;">
-      <div class="lbl">100 行 CSV 脱敏 &amp; 千次成本</div>
-      <div class="val mono">{csv_ms:.1f} ms / {strict_cost}</div>
+    <div class="kpi">
+      <div class="lbl">100 行 CSV 脱敏 / 千次检测成本</div>
+      <div class="val mono">{csv_ms:.1f} ms · {strict_cost}</div>
       <div class="sub">较 V3.3（1,934 ms）提速 {csv_speedup}×；直读 report_latest.json 较纯 LLM（{lm_cost}）降本 {cost_saving_pct:.1f}%</div>
     </div>
   </div>
 
-  <!-- Redesigned V4.0 Architecture & Research Lineage Strip (fills lower canvas purposefully) -->
-  <div class="arch-strip">
-    <div class="arch-strip-hdr">
-      <div style="font-size:12.5px; font-weight:700; color:#111827;">
-        企业落地四大业务价值与底层技术护城河（单机纯 CPU · 零云端前置依赖）
-      </div>
-      <span class="mono" style="font-size:10.5px; color:#475467;">0 云端前置依赖 · 0 静态明文落盘 · 100% 自动直读实测 JSON</span>
+  <div class="feature-band">
+    <div class="feature-band-hdr">
+      <div style="font-size: 12.5px; font-weight: 700; color: #181715;">四大核心能力与底层机制（单机纯 CPU · 无云端前置依赖）</div>
+      <span class="mono" style="font-size: 10.2px; color: #757068;">0 云端前置依赖 · 0 静态明文落盘 · 实测 JSON 直读</span>
     </div>
     <div class="grid-4">
-      <div class="arch-pillar" style="border-left-color:#1B4FD8;">
-        <div class="tag">业务价值 ① · 财务真大模型算账</div>
-        <div class="ttl">脱敏照常算毛利，毫秒无损还原</div>
-        <div class="dsc">真实 DeepSeek 抓包验证：24.00亿报价脱敏算完精确还原 <b>4.8000亿 / 20.00%</b>；底层由 <b>Prϵϵmpt FPE</b>（格式保真 {fpe_fmt}，{fpe_p95:.3f}ms）+ 4 位保形驱动。</div>
+      <div class="feature-col">
+        <div class="idx">01 · 财务云端算账</div>
+        <div class="ttl">脱敏照常算毛利，客户端还原</div>
+        <div class="dsc">真实 DeepSeek 与 Kimi 抓包验证：24.00亿报价脱敏计算后还原为 <b>4.8000亿 / 20.00%</b>；底层采用 <b>Prϵϵmpt FPE</b>（格式保真 {fpe_fmt}，{fpe_p95:.3f}ms）与 4 位保形缩放。</div>
       </div>
-      <div class="arch-pillar" style="border-left-color:#0F766E;">
-        <div class="tag">业务价值 ② · 防反复探测反推</div>
-        <div class="ttl">跨会话自动升级零精确数隔离</div>
-        <div class="dsc">底层 <b>RootGuard</b> 零明文账本满 {rg_lim} 次暴露或混入上市年报锚点即自动升档 PAPILLON（{rg_esc}/{rg_tot} 会话 <b>{rg_leaks} B 外泄</b>），击碎 200 次统计恢复。</div>
+      <div class="feature-col">
+        <div class="idx">02 · 防反复探测反推</div>
+        <div class="ttl">跨会话自动切零精确数隔离</div>
+        <div class="dsc"><b>RootGuard</b> 零明文账本满 {rg_lim} 次暴露或混入上市年报锚点即自动升档 PAPILLON（{rg_esc}/{rg_tot} 会话 <b>{rg_leaks} B 外泄</b>），阻断 200 次跨会话统计恢复。</div>
       </div>
-      <div class="arch-pillar" style="border-left-color:#B45309;">
-        <div class="tag">业务价值 ③ · 研发秒拦不误伤</div>
-        <div class="ttl">工艺卡 0 字节拦死，开发代码零误杀</div>
-        <div class="dsc">独立光伏盲测（n={pv_bl.get('total_samples', 120)}）F1 <b>{pct(pv_sm.get('f1', 0.9593))}</b>、未见工艺卡 <b>15/15</b> 阻断；底层由白化 BGE L2 + <b>Mondrian Conformal</b>（α=0.05 覆盖 {conf_cov_005}）驱动。</div>
+      <div class="feature-col">
+        <div class="idx">03 · 研发入口拦截</div>
+        <div class="ttl">工艺卡 0 字节拦截，代码不误伤</div>
+        <div class="dsc">独立光伏盲测（n={pv_bl.get('total_samples', 120)}）F1 <b>{pct(pv_sm.get('f1', 0.9593))}</b>、未见工艺卡 <b>15/15</b> 阻断；底层采用白化 BGE L2 与 <b>Mondrian Conformal</b>（α=0.05 覆盖 {conf_cov_005}）。</div>
       </div>
-      <div class="arch-pillar" style="border-left-color:#C81E1E;">
-        <div class="tag">业务价值 ④ · 5 分钟接管全公司 AI</div>
-        <div class="ttl">改一行 URL 全协议接管 + 降本 {cost_saving_pct:.1f}%</div>
-        <div class="dsc">原生兼容 OpenAI <span class="mono">/v1/responses</span>、Claude、Cursor、MCP 与 8 类文档；附红队靶场、SHA-256 哈希链验签与命题 07 打标语料导出。</div>
+      <div class="feature-col">
+        <div class="idx">04 · 多协议低成本接入</div>
+        <div class="ttl">改一行 URL 全协议接入，降本 {cost_saving_pct:.1f}%</div>
+        <div class="dsc">由 <span class="mono">GovernanceGateway</span> + 无状态 <span class="mono">ProtocolCodec</span> 承接 OpenAI <span class="mono">/v1/responses</span>、Claude、Cursor、MCP 与 8 类文档；支持哈希链验签与打标语料导出。</div>
       </div>
     </div>
   </div>
 
   <div class="footer-note">
     <span>开源仓库：https://github.com/baijl9924/prismguard（MIT License）</span>
-    <span>实测数据自动直读 benchmarks/report_latest.json（V{ver_str} · {env['os']} · {env['cpu_logical_cores']} vCPU · intra_op={intra_threads} · Presidio {pres_pkg_ver}）</span>
+    <span>数据直读 benchmarks/report_latest.json（V{ver_str} · {env['os']} · {env['cpu_logical_cores']} vCPU · intra_op={intra_threads} · Presidio {pres_pkg_ver}）</span>
   </div>
 </section>
 
 <!-- SLIDE 2: PAIN POINTS & ARCHITECTURE -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 企业痛点洞察、白化语义与 Split Conformal 五层入口架构</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 入口侧五层纯 CPU 检测架构与三档运行模式</span></div>
     <div class="page-tag">02 / 08</div>
   </div>
-  <h2>一、企业三大落地痛点与入口侧五层纯 CPU 防线（支持零阻断灰度试运行）</h2>
-  <p class="lead">针对改写商密漏报、日常开发代码/公开百科误杀、零宽/ROT13/多行YAML/跨轮分片绕过、静态打码毁推理及跨会话聚合攻击五大难题，PrismGuard {ver_short} 在入口侧完成全量处置：</p>
+  <h2>一、企业痛点与入口侧五层纯 CPU 检测流水线</h2>
+  <p class="lead">针对改写商密漏报、开发代码与公开百科误杀、零宽/ROT13/多行 YAML/跨轮分片绕过、静态打码无法计算及跨会话聚合攻击，PrismGuard {ver_short} 在请求入口完成检测与处置：</p>
 
   <div class="pipe">
-    <div class="pipe-step" style="border-top-color:#C81E1E;">
-      <b>1. 规范化 &amp; L0 硬锁</b>
-      7类 NFKC/同形字先于偷渡扫描；捕获 <span class="mono">\\u200b</span> 拆键、CJK 紧邻密钥、SendGrid/Bearer
+    <div class="pipe-step">
+      <span class="step-num">STEP 01</span>
+      <b>规范化与 L0 硬锁</b>
+      7 类 NFKC/同形字先于偷渡扫描；拦截 <span class="mono">\\u200b</span> 拆键、CJK 紧邻密钥、SendGrid/Bearer
     </div>
-    <div class="pipe-step" style="border-top-color:#C81E1E;">
-      <b>2. 5 层偷渡 &amp; 隐写验伪</b>
-      Base32/85/Gzip/ROT13/<span class="mono">\\xNN</span>/空距数组 B64；Pillow 验伪 + PNG <span class="mono">tEXt/iTXt</span> &amp; JPEG EXIF 扫描
+    <div class="pipe-step">
+      <span class="step-num">STEP 02</span>
+      <b>5 层偷渡与隐写验伪</b>
+      Base32/85/Gzip/ROT13/<span class="mono">\\xNN</span>/空距数组 B64；Pillow 验伪 + PNG <span class="mono">tEXt/iTXt</span> &amp; JPEG EXIF
     </div>
-    <div class="pipe-step" style="border-top-color:#1B4FD8;">
-      <b>3. 段落级 L1 &amp; 公开实体</b>
-      豁免词严控段落级（防跨段投毒）；多行 YAML/JSON 配方聚合；运行时可热编辑公开实体 Trie
+    <div class="pipe-step">
+      <span class="step-num">STEP 03</span>
+      <b>段落级 L1 与公开实体</b>
+      豁免词限定段落级（防跨段投毒）；多行 YAML/JSON 配方聚合；运行时可编辑公开实体 Trie
     </div>
-    <div class="pipe-step" style="border-top-color:#1B4FD8;">
-      <b>4. 白化 BGE L2 + Conformal</b>
-      22.9MB int8 去中心白化压降各向异性；Split Conformal 输出预测集 <span class="mono">C(x)</span>（α 可调）
+    <div class="pipe-step">
+      <span class="step-num">STEP 04</span>
+      <b>白化 BGE L2 + Conformal</b>
+      22.9MB int8 去中心白化抑制各向异性；Split Conformal 输出预测集 <span class="mono">C(x)</span>（α 可调）
     </div>
-    <div class="pipe-step" style="border-top-color:#0F766E;">
-      <b>5. 单调骨架仲裁 &amp; 跨轮</b>
-      仅在 <span class="mono">|C(x)|&gt;1</span> 弃权或灰区时触发；过滤免疫单位与公开段，跨 Assistant 回复拼接用户分片
+    <div class="pipe-step">
+      <span class="step-num">STEP 05</span>
+      <b>单调骨架仲裁与跨轮</b>
+      仅在 <span class="mono">|C(x)|&gt;1</span> 弃权或灰区触发；过滤免疫单位与公开段，跨回复拼接用户分片
     </div>
-    <div class="pipe-step" style="border-top-color:#0F766E;">
-      <b>6. Prϵϵmpt FPE + RootGuard</b>
-      FPE 双射脱敏 + RootGuard 满 {rg_lim} 次自动升档 PAPILLON；AES-GCM v2 AAD + {n200_ms:.2f}ms 流式还原
+    <div class="pipe-step">
+      <span class="step-num">STEP 06</span>
+      <b>Prϵϵmpt FPE + RootGuard</b>
+      FPE 双射脱敏 + RootGuard 满 {rg_lim} 次自动切 PAPILLON；AES-GCM v2 AAD + {n200_ms:.2f}ms 还原
     </div>
   </div>
 
-  <div class="grid-3" style="margin-top: 12px; flex: 1;">
+  <div class="grid-3" style="margin-top: 16px;">
     <div class="card">
-      <div style="font-size:12.8px; font-weight:700; margin-bottom:4px;" class="amber">SHADOW · 零阻断灰度观测 &amp; 压降误报</div>
+      <div class="card-hdr">
+        <h3>SHADOW · 灰度观测模式</h3>
+        <span class="tag-mono">PASS + AUDIT</span>
+      </div>
       <ul class="blist">
-        <li><b>全检零阻断上线</b>：完整运行五层检测，精确记录 <span class="mono">shadow_would_action</span> 写入 SHA-256 哈希链并提供 <span class="mono">/api/audit/shadow-summary</span> 看板；</li>
-        <li><b>开发者与名企零误杀</b>：修复 SQL/UUID/localhost/camelCase 函数调用与公开名企无魔法词误报（企业零魔法词回归集 40 条无害样本误 403 = <b>{ood_f403}</b>）；</li>
-        <li><b>单调防降级</b>：全局开启 <span class="mono">smart_cloak/strict</span> 后，非管理员 Header 永不可降级。</li>
+        <li><b>无阻断试运行</b>：完整执行五层检测，将 <span class="mono">shadow_would_action</span> 写入 SHA-256 哈希链并在 <span class="mono">/api/audit/shadow-summary</span> 汇总；</li>
+        <li><b>开发者与名企防误杀</b>：修复 SQL/UUID/localhost/camelCase 函数调用与公开名企误报（80 条回归集 40 条无害样本误 403 = <b>{ood_f403}</b>）；</li>
+        <li><b>单调防降级</b>：全局开启 <span class="mono">smart_cloak/strict</span> 后，非管理员请求头不可降级。</li>
       </ul>
     </div>
     <div class="card">
-      <div style="font-size:12.8px; font-weight:700; margin-bottom:4px;" class="cobalt">CLOAK · 保形 + Prϵϵmpt FPE + RootGuard</div>
+      <div class="card-hdr">
+        <h3>CLOAK · 保形与 FPE 脱敏</h3>
+        <span class="tag-mono tag-accent">SMART CLOAK</span>
+      </div>
       <ul class="blist">
-        <li><b>全口径金融与区间覆盖</b>：支持简写 <span class="mono">4.5亿/500万</span>、多币种 <span class="mono">$12M/€5M</span>、负值保留与 <span class="mono">0.61-0.64元/W</span> 双端同因子区间脱敏；</li>
-        <li><b>Prϵϵmpt FPE + 跨会话预算</b>：结构化标识双射加密保真 {fpe_fmt}；RootGuard 追踪同一真值暴露次数，满 {rg_lim} 次自动升档 PAPILLON 0 字节外发；</li>
-        <li><b>语境感知 Presidio 门控</b>：学术/公开财经语境抑制裸 <span class="mono">PERSON</span> 误脱敏（arXiv 插件放行 {pct1(ax_p['rate'])}）。</li>
+        <li><b>多格式金融数值覆盖</b>：支持简写 <span class="mono">4.5亿/500万</span>、多币种 <span class="mono">$12M/€5M</span>、负值保留与 <span class="mono">0.61-0.64元/W</span> 同因子区间脱敏；</li>
+        <li><b>Prϵϵmpt FPE + 暴露预算</b>：结构化标识双射加密保真 {fpe_fmt}；RootGuard 统计同一真值跨会话暴露次数，满 {rg_lim} 次自动切 PAPILLON 0 字节外发；</li>
+        <li><b>语境感知 Presidio 门控</b>：在学术与公开财经语境抑制裸 <span class="mono">PERSON</span> 误脱敏（arXiv 插件放行 {pct1(ax_p['rate'])}）。</li>
       </ul>
     </div>
     <div class="card">
-      <div style="font-size:12.8px; font-weight:700; margin-bottom:4px;" class="crimson">BLOCK · 入口硬阻断（0 字节外发）</div>
+      <div class="card-hdr">
+        <h3>BLOCK · 入口阻断模式</h3>
+        <span class="tag-mono tag-danger">HTTP 403 · 0 B</span>
+      </div>
       <ul class="blist">
-        <li><b>非线性配方 &amp; 商业间谍直拦</b>：中英工艺卡、多行 YAML/JSON/Markdown 表格配方、秘密并购/未公布裁员一律 <span class="mono">HTTP 403</span>；</li>
-        <li><b>零映射与协议字段 Fail-Closed</b>：全面纳入 <span class="mono">tools/stop/tool_choice/metadata</span> 检查，Assistant 历史防明文泄露；</li>
-        <li><b>多 Worker 原子同步</b>：策略、词库、公开实体与 MCP 会话统一落盘 SQLite WAL。</li>
+        <li><b>非线性配方与高密文本直拦</b>：中英工艺卡、多行 YAML/JSON/Markdown 表格配方、秘密并购或未公布裁员直接返回 <span class="mono">HTTP 403</span>；</li>
+        <li><b>协议扩展字段 Fail-Closed</b>：覆盖 <span class="mono">tools/stop/tool_choice/metadata</span> 检查，并防止 Assistant 历史明文回传；</li>
+        <li><b>多 Worker 共享状态</b>：策略、词库、公开实体、限流与 MCP 会话统一落盘 SQLite WAL。</li>
       </ul>
     </div>
   </div>
 
   <div class="footer-note">
-    <span>PrismGuard {ver_short} · 五层纵深架构、白化 Conformal 路由与零误杀工程</span>
-    <span>请求进入即判定 · 单调严格度只升不降 · 规避"生成完再扫"外泄窗口</span>
+    <span>PrismGuard {ver_short} · 五层入口检测与 Conformal 路由</span>
+    <span>请求进入即判定 · 单调严格度只升不降 · 避免“生成后再审”的明文外发窗口</span>
   </div>
 </section>
 
-<!-- SLIDE 3: PRIVACY ALGEBRA (PREEMPT FPE + ROOTGUARD + PROVABLE ERROR BOUND + STREAM RESTORER) -->
+<!-- SLIDE 3: PRIVACY ALGEBRA -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 研究级隐私代数：Prϵϵmpt FPE、RootGuard 跨会话预算与严格两阶段误差界</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 隐私代数：Prϵϵmpt FPE、RootGuard 暴露预算与两阶段误差界</span></div>
     <div class="page-tag">03 / 08</div>
   </div>
-  <h2>二、核心突破：财务用真大模型算账不漏底价、防反推隔离与毫秒级无损还原</h2>
-  <p class="lead">告别“打星号毁算术”与“多次提问反推底价”：真实云端大模型全程只处理假名与缩放假数，客户端毫秒级无损还原真实答案，底层由可证隐私代数护航：</p>
+  <h2>二、财务脱敏计算：等比保形缩放、防反推隔离与流式还原</h2>
+  <p class="lead">解决“静态打码无法计算”与“多次探测反推底价”两类问题：云端大模型只处理假名与缩放数值，客户端在流式返回时还原真实金额与比率：</p>
   {live_box_html}
 
-  <table style="margin-top:9px;">
+  <table style="margin-top:10px;">
     <thead>
       <tr>
-        <th style="width:19%;">隐私保护原语</th>
-        <th style="width:35%;">V4.0 数学与密码学机制</th>
+        <th style="width:19%;">隐私原语</th>
+        <th style="width:36%;">V4.0 数学与密码学机制</th>
         <th style="width:24%;">实测指标（自动直读）</th>
-        <th style="width:22%;">边界与适用场景</th>
+        <th style="width:21%;">适用边界</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td><b><span class="mono">wide / same_mag</span></b><br/>4 位高精度保形缩放</td>
-        <td>4 位小数 CSPRNG 因子（&gt;15,600 / 2,602 空间）；严格两阶段误差上界 <span class="mono">0.005/k + 0.005</span>（云端前向传播 + 终态 2 位量化）</td>
-        <td>500 次随机因子包络率 <b class="teal">{prec_bound_rate}</b>（越界违例 <span class="mono">{prec_max_viol:.4f}</span>）；单次 MAPE <span class="mono">{pct1(diff['blind_single_query_mape'])}</span></td>
-        <td>单次/低频财务算术推理；保留区间单调性与 LaTeX/表格公式</td>
+        <td><b><span class="mono">wide / same_mag</span></b><br/><span class="muted">4 位保形缩放</span></td>
+        <td>4 位小数 CSPRNG 因子（&gt;15,600 / 2,602 空间）；两阶段总误差上界 <span class="mono">0.005/k + 0.005</span>（云端前向传播 + 终态 2 位量化）</td>
+        <td>500 次试次包络率 <b class="accent">{prec_bound_rate}</b>（违例 <span class="mono">{prec_max_viol:.4f}</span>）；单次 MAPE <span class="mono">{pct1(diff['blind_single_query_mape'])}</span></td>
+        <td>单次/低频财务计算；保持区间单调性与表格/LaTeX 算式</td>
       </tr>
       <tr class="hl">
-        <td><b>RootGuard Budget</b><br/>量化 HMAC 暴露账本</td>
-        <td>受 DP3/RootGuard 启发的 SQLite WAL 零明文 3 位有效数字相对分桶 HMAC 账本（抗 ±0.01% 微扰，非正式 (ε,δ)-DP）；达 <span class="mono">limit={rg_lim}</span> 自动升档 <span class="mono">tier_symbolic</span></td>
-        <td>200 会话实测：无保护均值误差 <b class="crimson">{rg_no_mean}</b> → 开启后 <b>{rg_esc}/{rg_tot}</b> 升档，后续精确外泄 <b class="teal">{rg_leaks} B</b></td>
-        <td>粉碎 30–200 次跨会话精确/微扰统计恢复攻击</td>
+        <td><b>RootGuard Budget</b><br/><span class="muted">量化 HMAC 暴露账本</span></td>
+        <td>SQLite WAL 零明文 3 位有效数字相对分桶 HMAC 账本（抗 ±0.01% 微扰，非正式 (ε,δ)-DP）；满 <span class="mono">limit={rg_lim}</span> 自动切 <span class="mono">tier_symbolic</span></td>
+        <td>200 会话：无保护误差 <b class="danger">{rg_no_mean}</b> → 开启后 <b>{rg_esc}/{rg_tot}</b> 升档，后续精确外发 <b class="accent">{rg_leaks} B</b></td>
+        <td>阻断 30–200 次跨会话精确或微扰统计恢复攻击</td>
       </tr>
       <tr>
-        <td><b>Prϵϵmpt FPE</b><br/>类 FF1 6 轮 Feistel</td>
-        <td>按 <span class="mono">vault_key + session_id</span> 派生的类 FF1 6 轮 HMAC-SHA256 Feistel 双射加密（轻量 CPU 变体，非 10 轮 NIST AES-FF1），保真手机/卡号/身份证/工单</td>
-        <td>n={fpe_n} 格式保真 <b class="teal">{fpe_fmt}</b>、无损还原 <b class="teal">{fpe_rt}</b>、P95 <b class="cobalt">{fpe_p95:.4f} ms</b></td>
-        <td>云端代码/表单需校验位数与格式的结构化 PII 场景</td>
+        <td><b>Prϵϵmpt FPE</b><br/><span class="muted">类 FF1 6 轮 Feistel</span></td>
+        <td>基于 <span class="mono">vault_key + session_id</span> 派生的 6 轮 HMAC-SHA256 Feistel 双射（轻量 CPU 变体，非 10 轮 NIST AES-FF1），保真手机/卡号/身份证/工单</td>
+        <td>n={fpe_n} 格式保真 <b class="accent">{fpe_fmt}</b>、还原 <b class="accent">{fpe_rt}</b>、P95 <b class="mono">{fpe_p95:.4f} ms</b></td>
+        <td>云端代码或表单需校验位数与格式的结构化 PII</td>
       </tr>
       <tr>
-        <td><b>Mondrian Conformal</b><br/>全链路类别条件风控</td>
+        <td><b>Mondrian Conformal</b><br/><span class="muted">类别条件风险控制</span></td>
         <td>融合 L0/L1/白化 L2/OSS-NER 类别条件分位点 <span class="mono">q̂(α,c)</span>（n={conf_cal_n}），高 OOD 距离保守弃权并路由单调骨架仲裁</td>
-        <td>OOD80 α=0.05 覆盖 <b class="cobalt">{conf_ood_cov_005}</b>（FN <b class="teal">{conf_ood_fn_005}</b>）；{r5_mond_txt}LOO {conf_cov_005}</td>
-        <td>独立 R5 盲集 1,000 次 Bootstrap 95% CI 坦诚验证分布偏移边界</td>
+        <td>OOD80 α=0.05 覆盖 <b class="accent">{conf_ood_cov_005}</b>（FN <b>{conf_ood_fn_005}</b>）；{r5_mond_txt}LOO {conf_cov_005}</td>
+        <td>独立 R5 盲集 1,000 次 Bootstrap 95% CI 验证分布偏移边界</td>
       </tr>
     </tbody>
   </table>
 
-  <div class="grid-2" style="margin-top:11px; flex:1;">
+  <div class="grid-2" style="margin-top:12px;">
     <div class="card">
-      <div style="font-size:12.6px; font-weight:700; margin-bottom:4px;" class="cobalt">StreamRestorer V4.0：Markdown 表格、LaTeX 公式与 1 字符流安全</div>
+      <div class="card-hdr">
+        <h3>StreamRestorer V4.0：复杂排版与 1 字符流保护</h3>
+        <span class="tag-mono tag-accent">N=200 · {n200_ms:.2f} ms</span>
+      </div>
       <ul class="blist">
-        <li><b>复杂排版全还原</b>：新增 Markdown 金融表格按列头推断单位并还原裸数字、LaTeX 公式（<span class="mono">\\frac / \\times / \\div</span>）还原、跨单位 <span class="mono">5000万→0.5亿</span> 精确吸附及 2 字缩写假名无歧义回填；</li>
-        <li><b>零误破坏保护</b>：保护连字符日期 <span class="mono">2025-03</span>、跨币种货币族隔离、倒数分子与左乘周期，1 字符流式切分及孤立代理对 0 损坏，N=200 仍稳居 <b><span class="mono">{n200_ms:.2f} ms</span></b>；</li>
-        <li><b>还原误差界溯源</b>：每条派生 <span class="mono">RestoreTrace</span> 携带精确 <span class="mono">error_bound = 0.005/k + 0.005</span> 供前端展示校验。</li>
+        <li><b>表格与公式还原</b>：支持 Markdown 金融表格按列头推断单位并还原裸数字、LaTeX 公式（<span class="mono">\\frac / \\times / \\div</span>）还原、跨单位 <span class="mono">5000万→0.5亿</span> 吸附与 2 字简称回填；</li>
+        <li><b>防误破坏保护</b>：保护连字符日期 <span class="mono">2025-03</span>、跨币种隔离、倒数分子与左乘周期，1 字符流切分及孤立代理对 0 损坏；</li>
+        <li><b>误差界溯源</b>：每条派生 <span class="mono">RestoreTrace</span> 附带 <span class="mono">error_bound = 0.005/k + 0.005</span> 供前端展示核对。</li>
       </ul>
     </div>
-    <div class="card-muted">
-      <div style="font-size:12.6px; font-weight:700; margin-bottom:4px;" class="teal">多 Worker 并发密库与防篡改哈希链审计</div>
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3>多 Worker 并发密库与哈希链审计</h3>
+        <span class="tag-mono">{wal['consistent_roundtrips']}/{wal['total_cross_process_roundtrips']} WAL 一致</span>
+      </div>
       <ul class="blist">
-        <li><b>并发原子密库（<span class="mono">vault/manager.py</span>）</b>：<span class="mono">BEGIN IMMEDIATE</span> + <span class="mono">INSERT OR IGNORE</span> 消除双 Worker 竞态覆写因子，读取刷新 TTL 并执行 SQLite <span class="mono">max_sessions</span> 淘汰防盘爆；</li>
-        <li><b>AES-256-GCM v2 AAD 密钥环</b>：绑定 <span class="mono">session_id</span> AAD 杜绝跨行调包，双 OS 进程实测 <b>{wal['consistent_roundtrips']}/{wal['total_cross_process_roundtrips']} 一致（0 锁冲突）</b>；</li>
-        <li><b>在线哈希链验签（<span class="mono">/api/audit/verify</span>）</b>：将 <span class="mono">upstream_mode</span> 纳入 SHA-256 链并脱敏敏感预览，控制台一键验证整链完整性。</li>
+        <li><b>原子密库（<span class="mono">vault/manager.py</span>）</b>：<span class="mono">BEGIN IMMEDIATE</span> + <span class="mono">INSERT OR IGNORE</span> 消除双 Worker 竞态覆写因子，读取刷新 TTL 并按 <span class="mono">max_sessions</span> 淘汰；</li>
+        <li><b>AES-256-GCM v2 AAD 密钥环</b>：绑定 <span class="mono">session_id</span> AAD 防跨行调包，双 OS 进程压测 <b>{wal['consistent_roundtrips']}/{wal['total_cross_process_roundtrips']} 一致（0 锁冲突）</b>；</li>
+        <li><b>在线哈希链验签（<span class="mono">/api/audit/verify</span>）</b>：将 <span class="mono">upstream_mode</span> 纳入 SHA-256 链并脱敏预览字段，控制台支持整链核验。</li>
       </ul>
     </div>
   </div>
 
   <div class="footer-note">
-    <span>PrismGuard {ver_short} · 研究级隐私代数与流式逆还原</span>
-    <span>严格两阶段误差界 100% 闭环 · 静态落盘零明文 · RootGuard 终结跨会话聚合恢复</span>
+    <span>PrismGuard {ver_short} · 隐私代数与流式逆还原</span>
+    <span>两阶段误差界 100% 包络 · 静态落盘零明文 · RootGuard 阻断跨会话统计恢复</span>
   </div>
 </section>
 
-<!-- SLIDE 4: V4.0 RED-TEAM HARDENING & OFFICE/PDF GATEWAY -->
+<!-- SLIDE 4: RED-TEAM HARDENING & OFFICE/PDF GATEWAY -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 红队全项攻防实证（{vsec['passed_checks']}/{vsec['total_checks']} 回归 + OOD 20 项对抗）</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 红队攻防回归（{vsec['passed_checks']}/{vsec['total_checks']}）与办公文档脱敏</span></div>
     <div class="page-tag">04 / 08</div>
   </div>
-  <h2>三、研发防泄密闭环：反偷渡隐写全拦死、Office/PDF 全格式脱敏与开发代码零误杀</h2>
-  <p class="lead">V4.0 根治规范化次序、ROT13 拼写、PNG 元数据隐写、多行 YAML/JSON 配方、跨段豁免投毒与 OOXML 隐藏修订全线绕过：</p>
+  <h2>三、研发防泄密：编码隐写拦截、Office/PDF 脱敏与开发代码防误杀</h2>
+  <p class="lead">V4.0 针对规范化顺序、ROT13 拼写、PNG 元数据隐写、多行 YAML/JSON 配方、跨段豁免投毒与 OOXML 修订痕迹做了系统修复：</p>
 
   <div class="grid-2" style="margin-top:9px;">
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
-        <b class="crimson" style="font-size:12.4px;">1. 编码/隐写/跨轮防偷渡（{smug_s['passed']}/{smug_s['total']} + OOD 红队）</b>
-        <span class="pill pill-red">规范化前置 · 0 绕过</span>
+      <div class="card-hdr">
+        <h3>1. 编码、隐写与跨轮防偷渡</h3>
+        <span class="tag-mono tag-danger">{smug_s['passed']}/{smug_s['total']} + OOD 红队 · 0 绕过</span>
       </div>
       <table>
-        <thead><tr><th>红队绕过手法</th><th>旧版盲区</th><th>V4.0 根治处置</th></tr></thead>
+        <thead><tr><th>绕过手法</th><th>旧版盲区</th><th>V4.0 处置</th></tr></thead>
         <tbody>
-          <tr><td><span class="mono">\\u200b</span> 拆解 <span class="mono">sk-live-</span> / Base64</td><td class="crimson">扫描先于规范化</td><td class="teal"><b>规范化文本直送偷渡引擎 403</b></td></tr>
-          <tr><td>ROT13 PEM / <span class="mono">\\xNN</span> Hex / 空格数组 B64</td><td class="crimson">拼写漏洞/未覆盖</td><td class="teal"><b>修复 cevingr + 全量解码 403</b></td></tr>
-          <tr><td>合法 PNG <span class="mono">tEXt/iTXt</span> &amp; JPEG EXIF 隐写</td><td class="crimson">验伪通过即放行</td><td class="teal"><b>图像验伪同步深扫元数据块 403</b></td></tr>
-          <tr><td>首段公开年报 + 次段内部营收/配方</td><td class="crimson">全局豁免投毒</td><td class="teal"><b>豁免严控段落级 · 独立检出</b></td></tr>
-          <tr><td>3 轮拆键 + Assistant 隔断 / 工具挤占</td><td class="amber">跨轮拼接断裂</td><td class="teal"><b>分离 tools 元数据 + 仅拼 user 轮 403</b></td></tr>
+          <tr><td><span class="mono">\\u200b</span> 拆解 <span class="mono">sk-live-</span> / Base64</td><td class="muted">扫描先于规范化</td><td><b>规范化文本直送偷渡引擎 403</b></td></tr>
+          <tr><td>ROT13 PEM / <span class="mono">\\xNN</span> Hex / 空格数组 B64</td><td class="muted">拼写漏洞/未覆盖</td><td><b>修复 cevingr + 全量解码 403</b></td></tr>
+          <tr><td>合法 PNG <span class="mono">tEXt/iTXt</span> &amp; JPEG EXIF 隐写</td><td class="muted">验伪通过即放行</td><td><b>图像验伪同步扫描元数据块 403</b></td></tr>
+          <tr><td>首段公开年报 + 次段内部营收/配方</td><td class="muted">全局豁免投毒</td><td><b>豁免限定段落级 · 独立检出</b></td></tr>
+          <tr><td>3 轮拆键 + Assistant 隔断 / 工具挤占</td><td class="muted">跨轮拼接断裂</td><td><b>分离 tools 元数据 + 仅拼 user 轮 403</b></td></tr>
         </tbody>
       </table>
     </div>
 
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
-        <b class="cobalt" style="font-size:12.4px;">2. Office &amp; PDF 办公文档网关（{fg_s['passed']}/{fg_s['total']} PASSED）</b>
-        <span class="pill pill-blue">{csv_ms:.1f} ms / 100 行</span>
+      <div class="card-hdr">
+        <h3>2. Office 与 PDF 办公文档网关</h3>
+        <span class="tag-mono tag-accent">{fg_s['passed']}/{fg_s['total']} · {csv_ms:.1f} ms / 100 行</span>
       </div>
       <table>
-        <thead><tr><th>办公文档隐蔽泄密面</th><th>旧版缺陷</th><th>V4.0 根治方案</th></tr></thead>
+        <thead><tr><th>隐藏泄密面</th><th>旧版缺陷</th><th>V4.0 方案</th></tr></thead>
         <tbody>
-          <tr><td><b>行式 P&amp;L 财报 Excel</b> &amp; <span class="mono">VLOOKUP/1-C2/B2</span></td><td class="crimson">仅列头/误缩常量</td><td class="teal"><b>支持行式表头 + 函数参数白名单</b></td></tr>
-          <tr><td>Word <span class="mono">&lt;w:delText&gt;</span> 修订痕迹 &amp; 图表 XML</td><td class="crimson">删除态明文残留</td><td class="teal"><b>全扫修订/图表/app.xml + 零改动保格式</b></td></tr>
-          <tr><td>Excel <span class="mono">threadedComments/persons/calcChain</span></td><td class="crimson">批注泄露/悬空引用</td><td class="teal"><b>全量脱敏 + 清理悬空 rels 0 修复报错</b></td></tr>
-          <tr><td>PDF <span class="mono">/Annots /AcroForm /Metadata</span> &amp; 图文混排</td><td class="crimson">批注与扫描页绕过</td><td class="teal"><b>全扫注释表单 + 混合图像页按策略拦截</b></td></tr>
-          <tr><td>OOXML 嵌套文件二次取密库 &amp; 命名空间</td><td class="amber">误返 403 / 污染前缀</td><td class="teal"><b>密库会话复用 + 保留原生 XML 命名空间</b></td></tr>
+          <tr><td><b>行式 P&amp;L 财报 Excel</b> &amp; <span class="mono">VLOOKUP/1-C2/B2</span></td><td class="muted">仅列头/误缩常量</td><td><b>支持行式表头 + 函数参数白名单</b></td></tr>
+          <tr><td>Word <span class="mono">&lt;w:delText&gt;</span> 修订痕迹 &amp; 图表 XML</td><td class="muted">删除态明文残留</td><td><b>扫描修订/图表/app.xml + 无改动保格式</b></td></tr>
+          <tr><td>Excel <span class="mono">threadedComments/persons/calcChain</span></td><td class="muted">批注泄露/悬空引用</td><td><b>脱敏并清理悬空 rels，打开 0 报错</b></td></tr>
+          <tr><td>PDF <span class="mono">/Annots /AcroForm /Metadata</span> &amp; 混排</td><td class="muted">批注与扫描页绕过</td><td><b>扫描注释表单 + 混合图像页按策略拦截</b></td></tr>
+          <tr><td>OOXML 嵌套文件二次取密库 &amp; 命名空间</td><td class="muted">误返 403 / 前缀污染</td><td><b>密库会话复用 + 保留原生 XML 命名空间</b></td></tr>
         </tbody>
       </table>
     </div>
   </div>
 
-  <div class="grid-2" style="margin-top:9px; flex:1;">
-    <div class="card-muted">
-      <b class="teal" style="font-size:12.2px;">3. 开发者与公开百科防误杀全面革新（{l1_s['passed']}/{l1_s['total']} + OOD 40 无害）</b>
-      <ul class="blist" style="margin-top:4px;">
-        <li><b>消除开发误 403</b>：正则词边界彻底杜绝 <span class="mono">efficiency/electron/UUID</span> 误判；豁免函数调用赋值（<span class="mono">fetchUserOAuthAccessToken(req)</span>）、占位符与 <span class="mono">localhost</span> 教程库连串；</li>
-        <li><b>公开名企免魔法词</b>：移除 <span class="mono">solar cell</span> 宽泛豁免但反转名企默认策略（比亚迪/宁德时代/隆基/通威/台积电/阿斯麦等无密词直放），支持 <span class="mono">/api/public-entities</span> 运行时热增删；</li>
-        <li><b>收紧中文/英文机构正则</b>：行业泛词停用表 + 国家前缀裁剪，使 <span class="mono">zh.wikipedia.org</span> R5 放行率达 <b>{pct1(wk_b['rate'])}</b>（Smart {wk_blocks} 误 403 / Strict {wk_strict_blocks} BLOCK）。</li>
+  <div class="grid-2" style="margin-top:12px;">
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3>3. 开发者代码与公开百科防误杀</h3>
+        <span class="tag-mono">{l1_s['passed']}/{l1_s['total']} + OOD 40 无害</span>
+      </div>
+      <ul class="blist">
+        <li><b>消除开发误 403</b>：词边界规则避免 <span class="mono">efficiency/electron/UUID</span> 误判；豁免函数调用赋值（<span class="mono">fetchUserOAuthAccessToken(req)</span>）、占位符与 <span class="mono">localhost</span> 示例连接串；</li>
+        <li><b>公开名企免提示词</b>：移除 <span class="mono">solar cell</span> 宽泛豁免并反转名企默认策略（比亚迪/宁德时代/隆基/通威/台积电/阿斯麦等无密词直接放行），支持 <span class="mono">/api/public-entities</span> 热维护；</li>
+        <li><b>收紧机构正则</b>：行业泛词停用表与国家前缀裁剪，使 <span class="mono">zh.wikipedia.org</span> R5 放行率达 <b>{pct1(wk_b['rate'])}</b>（Smart {wk_blocks} 误 403 / Strict {wk_strict_blocks} BLOCK）。</li>
       </ul>
     </div>
-    <div class="card-muted">
-      <b class="amber" style="font-size:12.2px;">4. 网关认证、MCP 防泄密与多 Worker 运维安全（{ve_s['passed']+pol_s['passed']}/{ve_s['total']+pol_s['total']} PASSED）</b>
-      <ul class="blist" style="margin-top:4px;">
-        <li><b>锁定 <span class="mono">/api/console/stream</span></b>：非回环强制校验鉴权，隔离 console 与 proxy 通道防跨会话劫持，并支持完整多轮 <span class="mono">history[]</span> 跨轮防偷渡；</li>
-        <li><b>消除 MCP <span class="mono">restore_token</span> 泄露</b>：MCP 工具返回值不再向云端暴露恢复令牌；<span class="mono">/api/v1/restore</span> 支持租户密钥并严控命名空间防越权；</li>
-        <li><b>边界纵深</b>：强制请求体上限 HTTP 413、MCP 活跃会话落盘 SQLite WAL 支持多 Worker、<span class="mono">/readyz</span> 实时探活数据库读写。</li>
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3>4. 网关认证、MCP 与多 Worker 安全</h3>
+        <span class="tag-mono">{ve_s['passed']+pol_s['passed']}/{ve_s['total']+pol_s['total']} PASSED</span>
+      </div>
+      <ul class="blist">
+        <li><b>锁定 <span class="mono">/api/console/stream</span></b>：非回环强制鉴权，隔离 console 与 proxy 通道防跨会话劫持，并支持多轮 <span class="mono">history[]</span> 跨轮检测；</li>
+        <li><b>消除 MCP <span class="mono">restore_token</span> 泄露</b>：MCP 工具默认不向云端返回恢复令牌；<span class="mono">/api/v1/restore</span> 校验租户密钥与命名空间；</li>
+        <li><b>边界与共享状态</b>：强制请求体上限 HTTP 413、MCP 会话与限流统一落盘 SQLite WAL、<span class="mono">/readyz</span> 实时探活数据库读写。</li>
       </ul>
     </div>
   </div>
 
   <div class="footer-note">
-    <span>PrismGuard {ver_short} · 红队全项纵深安全与文档网关实证</span>
-    <span>{vsec['total_checks']} 项安全回归 + 80 条企业零魔法词回归 + 后端 {pytest_summary} pytest 形成三重防线</span>
+    <span>PrismGuard {ver_short} · 红队安全与办公文档网关</span>
+    <span>{vsec['total_checks']} 项安全回归 + 80 条企业零魔法词回归 + 后端 {pytest_summary} pytest</span>
   </div>
 </section>
 
-<!-- SLIDE 5: FULL PROTOCOL (INCL. /v1/responses) & COMMERCIAL V4.0 WORKBENCH -->
+<!-- SLIDE 5: MULTI-PROTOCOL & WEB WORKBENCH -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 全协议生态（含 OpenAI /v1/responses）与 V4.0 商用级交互控制台</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 多协议适配（含 OpenAI /v1/responses）与 Web 控制台</span></div>
     <div class="page-tag">05 / 08</div>
   </div>
-  <h2>四、5 分钟无感接管全公司 AI 工具与开箱即用企业安全工作台（{bundle_kb} 零 ECharts）</h2>
-  <p class="lead">V4.0 原生补齐 OpenAI <span class="mono">/v1/responses</span>（Codex CLI / SDK v2），全面升级控制台为真多轮对话 + 红队靶场 + 哈希链在线验签工作台：</p>
+  <h2>四、多协议客户端接入与 Web 安全控制台（{bundle_kb}，不依赖 ECharts）</h2>
+  <p class="lead">V4.0 由 <span class="mono">GovernanceGateway</span> + 无状态 <span class="mono">ProtocolCodec</span> 统一承接多协议代理，控制台集成多轮会话、红队靶场与哈希链验签：</p>
 
   <div class="grid-3" style="margin-top:10px;">
     <div class="card">
-      <span class="pill pill-blue">OpenAI /chat · /responses · /embeddings</span>
-      <h3 style="font-size:12.8px; margin:6px 0 4px;">Cursor / Codex CLI / Windsurf / SDK</h3>
+      <div class="card-hdr">
+        <h3>Cursor / Codex CLI / SDK</h3>
+        <span class="tag-mono tag-accent">OpenAI /v1/*</span>
+      </div>
       <ul class="blist">
-        <li><b>新增 <span class="mono">POST /v1/responses</span></b>：原生兼容 Codex CLI &amp; OpenAI SDK v2（<span class="mono">input / instructions / SSE</span> 事件流翻译与双向保形还原）；</li>
-        <li>全检 <span class="mono">tools/tool_choice/stop/metadata</span>，工具名采用 ASCII 安全别名防 400；</li>
-        <li>上游 <span class="mono">ReadTimeout</span> 零重复计费重试，清理错误回显防泄露上游地址与密钥。</li>
+        <li><b>新增 <span class="mono">POST /v1/responses</span></b>：兼容 Codex CLI &amp; OpenAI SDK v2（<span class="mono">input / instructions / SSE</span> 事件流翻译与双向还原）；</li>
+        <li>覆盖 <span class="mono">tools/tool_choice/stop/metadata</span> 检测，工具名使用 ASCII 别名防上游 400；</li>
+        <li>上游 <span class="mono">ReadTimeout</span> 不做重复计费重试，清理错误回显防止泄露上游地址和密钥。</li>
       </ul>
     </div>
     <div class="card">
-      <span class="pill pill-teal">Anthropic /v1/messages</span>
-      <h3 style="font-size:12.8px; margin:6px 0 4px;">Claude Code CLI / Anthropic SDK</h3>
+      <div class="card-hdr">
+        <h3>Claude Code / Anthropic SDK</h3>
+        <span class="tag-mono tag-accent">/v1/messages</span>
+      </div>
       <ul class="blist">
-        <li>原生兼容 <span class="mono">thinking</span> 与加密 <span class="mono">redacted_thinking</span> 块（零偷渡误 403），透传 <span class="mono">anthropic-beta</span>；</li>
-        <li><span class="mono">document</span> 块与嵌套 <span class="mono">tool_result</span> 全面接入加密/扫描 PDF 检测与保形；</li>
-        <li>流式 <span class="mono">flush</span> 精准匹配 delta 类型，<span class="mono">count_tokens</span> PDF 解析移入线程池。</li>
+        <li>兼容 <span class="mono">thinking</span> 与加密 <span class="mono">redacted_thinking</span> 块（不误报 403），透传 <span class="mono">anthropic-beta</span>；</li>
+        <li><span class="mono">document</span> 块与嵌套 <span class="mono">tool_result</span> 接入加密/扫描 PDF 检测与脱敏；</li>
+        <li>流式 <span class="mono">flush</span> 按块类型匹配 delta，<span class="mono">count_tokens</span> PDF 解析移入线程池。</li>
       </ul>
     </div>
     <div class="card">
-      <span class="pill pill-amber">MCP 2025-03-26 &amp; Policy-as-Code</span>
-      <h3 style="font-size:12.8px; margin:6px 0 4px;">多 Worker WAL + 可观测 API</h3>
+      <div class="card-hdr">
+        <h3>多 Worker WAL + 可观测 API</h3>
+        <span class="tag-mono tag-accent">MCP 2025-03-26</span>
+      </div>
       <ul class="blist">
-        <li>MCP 活跃会话全量持久化至 SQLite WAL，多 Worker 部署 0 404 与 0 跨租户删除；</li>
-        <li>新增 8 项 V4.0 API：<span class="mono">/api/audit/verify</span>、<b><span class="mono">/export-labeled</span>（命题07反哺方向一打标/方向三评测）</b>、<span class="mono">/shadow-summary</span>、<span class="mono">/public-entities</span>、<span class="mono">/privacy-budget/status</span>、<span class="mono">/conformal/calibration</span>、<span class="mono">/policy/export|import</span>；</li>
-        <li>默认 <span class="mono">docker-compose.yml</span> 只读根文件系统 + 最小权限。</li>
+        <li>MCP 会话与限流均基于 <span class="mono">SqliteWalStore</span> 持久化，多 Worker 部署 0 404 与 0 跨租户删除；</li>
+        <li>提供 8 项 V4.0 API：<span class="mono">/api/audit/verify</span>、<b><span class="mono">/export-labeled</span>（反哺方向一/三）</b>、<span class="mono">/shadow-summary</span>、<span class="mono">/public-entities</span>、<span class="mono">/privacy-budget/status</span>、<span class="mono">/conformal/calibration</span>、<span class="mono">/policy/export|import</span>；</li>
+        <li><span class="mono">docker-compose.yml</span> 默认只读根文件系统与最小权限。</li>
       </ul>
     </div>
   </div>
 
-  <div class="grid-2" style="margin-top:11px; flex:1;">
-    <div class="card-muted">
-      <b class="cobalt" style="font-size:12.6px;">V4.0 商用级交互控制台（{bundle_kb} · Vitest {vitest_summary} 全绿）</b>
-      <ul class="blist" style="margin-top:4px;">
-        <li><b>真多轮透视对话 + 4 位高精度因子</b>：支持跨轮共享 <span class="mono">session_id</span> 与 4 位小数 <span class="mono">k</span> 核对，内置跨 3 轮分片攻防、RootGuard 自动升档 PAPILLON、生物医药 YAML 阻断等跨行业一键演练；</li>
-        <li><b>红队攻防靶场（<span class="mono">RedTeamLabPanel</span>）</b>：支持一键发射 6 类实时红队载荷并逐层追踪 <span class="mono">Norm → L0/Smug → L1 → Whitened L2 + C(x) → Arbiter → 0B</span>，文件面板新增 <span class="mono">.pdf/.pptx</span> 示例；</li>
-        <li><b>消除布局抖动与硬编码</b>：SVG 悬浮 Tooltip 零位移、&lt;100ms 徽章动态判定、顶栏恢复 1 键 Mock/Live 切换。</li>
+  <div class="grid-2" style="margin-top:14px;">
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3>V4.0 Web 控制台（自研 SVG 图表）</h3>
+        <span class="tag-mono">{bundle_kb} · Vitest {vitest_summary}</span>
+      </div>
+      <ul class="blist">
+        <li><b>多轮透视与 4 位因子核对</b>：支持跨轮共享 <span class="mono">session_id</span> 与 4 位小数 <span class="mono">k</span> 核对，内置跨 3 轮分片攻防、RootGuard 升档 PAPILLON 与生物医药 YAML 阻断示例；</li>
+        <li><b>红队攻防靶场（<span class="mono">RedTeamLabPanel</span>）</b>：内置 6 类实时红队载荷并展示 <span class="mono">Norm → L0/Smug → L1 → Whitened L2 + C(x) → Arbiter → 0B</span> 链路，文件面板附 <span class="mono">.pdf/.pptx</span> 示例；</li>
+        <li><b>稳定交互</b>：SVG Tooltip 无位移抖动、&lt;100ms 徽章动态判定、顶栏支持 Mock/Live 切换。</li>
       </ul>
     </div>
-    <div class="card-muted">
-      <b class="teal" style="font-size:12.6px;">策略治理中心：哈希链验签、Shadow 看板与研究级旋钮</b>
-      <ul class="blist" style="margin-top:4px;">
-        <li><b>SHA-256 哈希链一键验签 + 命题 07 打标导出</b>：展示 <span class="mono">head_hash</span> 与 Shadow 看板，审计台一键导出 <b>零明文打标语料 JSONL（<span class="mono">/api/audit/export-labeled</span>）</b>，并在控制台实时显示单请求降本徽章（降本 <b>{cost_saving_pct:.1f}%</b>）；</li>
-        <li><b>V4.0 研究参数可视化</b>：内置 Split Conformal 风险容忍度 α 滑块、RootGuard 跨会话预算上限与 Prϵϵmpt FPE 开关，附 <b>Policy-as-Code JSON 导出/导入</b> 与 <b>公开实体白名单 CRUD</b>；</li>
-        <li><b>毫秒级专有词库热更新</b>：导入 {hr['entries_hot_reloaded']} 条暗号耗时 <b><span class="mono">{hr['hot_reload_ms']:.2f} ms</span></b>，召回由 {pct(hr['before_hot_reload']['strict_recall'])} 跃升至 <b>{pct(hr['after_hot_reload']['strict_recall'])}</b>。</li>
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3>策略治理中心与热更新</h3>
+        <span class="tag-mono tag-accent">降本 {cost_saving_pct:.1f}%</span>
+      </div>
+      <ul class="blist">
+        <li><b>SHA-256 哈希链验签与打标导出</b>：展示 <span class="mono">head_hash</span> 与 Shadow 看板，支持一键导出 <b>无明文打标语料 JSONL（<span class="mono">/api/audit/export-labeled</span>）</b> 及实时单请求降本徽章；</li>
+        <li><b>V4.0 策略参数配置</b>：提供 Split Conformal 容忍度 α 滑块、RootGuard 跨会话预算上限与 Prϵϵmpt FPE 开关，附 <b>Policy-as-Code JSON 导出/导入</b> 与 <b>公开实体白名单 CRUD</b>；</li>
+        <li><b>专有词库热更新</b>：导入 {hr['entries_hot_reloaded']} 条暗号耗时 <b><span class="mono">{hr['hot_reload_ms']:.2f} ms</span></b>，召回从 {pct(hr['before_hot_reload']['strict_recall'])} 升到 <b>{pct(hr['after_hot_reload']['strict_recall'])}</b>。</li>
       </ul>
     </div>
   </div>
 
   <div class="footer-note">
-    <span>PrismGuard {ver_short} · 全协议生态与商用级安全控制台</span>
-    <span>Cursor / Codex CLI / Claude Code / Cherry Studio 零侵入接管 · 前后端 0 TypeScript 错误</span>
+    <span>PrismGuard {ver_short} · 多协议代理与 Web 安全控制台</span>
+    <span>Cursor / Codex CLI / Claude Code / Cherry Studio 改 URL 接入 · TypeScript 0 错误</span>
   </div>
 </section>
 
-<!-- SLIDE 6: BENCHMARKS — ZERO-TUNING OOD + REAL PRESIDIO + ORACLE VS PREFILTER -->
+<!-- SLIDE 6: BENCHMARKS 1 -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 诚实评测 ①：Higress / 静态打码 / 真装 Presidio 同口径对比、企业零魔法词回归与全窗 Oracle 验证</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 评测 ①：竞品同口径对比、企业零魔法词回归与全窗 Oracle 验证</span></div>
     <div class="page-tag">06 / 08</div>
   </div>
-  <h2>五、算清企业账：较云端审核降本 {cost_saving_pct:.1f}%、百毫秒高并发与开源竞品同口径对比</h2>
-  <p class="lead"><b>方法论透明</b>：主集 125 条同口径配对 <b>Higress OSS 本地规则</b>、真实 <span class="mono">presidio-analyzer=={pres_pkg_ver}</span> 与纯 LLM 审查；<b>无偏泛化</b>与<b>静态打码算术损毁对比</b>见下方实测（未本地安装的 ProtectAI LLM-Guard DeBERTa-v3 CPU 300–1500ms 仅按公开规格披露，零虚构分数）。</p>
+  <h2>五、成本、延迟与开源基线同口径对比（较云端审核降本 {cost_saving_pct:.1f}%）</h2>
+  <p class="lead">主集 125 条同口径配对 <b>Higress OSS 本地规则模拟</b>、真实 <span class="mono">presidio-analyzer=={pres_pkg_ver}</span> 与纯云端 LLM；未本地安装的 ProtectAI LLM-Guard（DeBERTa-v3 CPU 300–1500ms）仅列公开规格，不填分数。</p>
 
   <table style="margin-top:6px;">
     <thead>
@@ -936,185 +1060,197 @@ def build_html(
       {higress_row_html}
       <tr><td>{pr_label}</td><td class="mono">{pct(pr['f1'])}</td><td class="mono">{pct(pr['recall'])}</td><td class="mono">{pct(pr['false_positive_rate'])}</td><td class="mono">{pr['latency_ms']['p50']:.2f} ms</td><td class="mono">{pr['latency_ms']['p95']:.2f} ms</td><td class="mono">{pr_cost}</td></tr>
       <tr><td>{pzh_label}</td><td class="mono">{pct(pzh['f1'])}</td><td class="mono">{pct(pzh['recall'])}</td><td class="mono">{pct(pzh['false_positive_rate'])}</td><td class="mono">{pzh['latency_ms']['p50']:.2f} ms</td><td class="mono">{pzh['latency_ms']['p95']:.2f} ms</td><td class="mono">{pzh_cost}</td></tr>
-      <tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash）</td><td class="mono">{pct(lm['f1'])}</td><td class="mono">{pct(lm['recall'])}</td><td class="mono">{pct(lm['false_positive_rate'])}</td><td class="mono">{lm['latency_ms']['p50']:.1f} ms</td><td class="mono crimson">{lm['latency_ms']['p95']:.1f} ms</td><td class="mono crimson">{lm_cost}</td></tr>
-      <tr class="hl"><td><b>PrismGuard {ver_short} Strict（纯 CPU 二分类）</b></td><td class="mono cobalt">{pct(st['f1'])}</td><td class="mono cobalt">{pct(st['recall'])}</td><td class="mono cobalt">{pct(st['false_positive_rate'])}</td><td class="mono cobalt">{st['latency_ms']['p50']:.2f} ms</td><td class="mono cobalt">{st['latency_ms']['p95']:.2f} ms</td><td class="mono cobalt">{strict_cost}</td></tr>
-      <tr class="hl"><td><b>PrismGuard {ver_short} Smart Cloak（三级保形）</b></td><td class="mono teal">三级 {pct(sm['three_class_accuracy'])}</td><td class="mono teal">SSE {pct(sm['roundtrip_sse_restoration_exact_rate'])}</td><td class="mono teal">热更新 {sm['hot_reload_50_entries_ms']:.1f}ms</td><td class="mono teal">{sm['latency_ms']['p50']:.2f} ms</td><td class="mono teal">{sm['latency_ms']['p95']:.2f} ms</td><td class="mono teal">{smart_cost}</td></tr>
+      <tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash）</td><td class="mono">{pct(lm['f1'])}</td><td class="mono">{pct(lm['recall'])}</td><td class="mono">{pct(lm['false_positive_rate'])}</td><td class="mono">{lm['latency_ms']['p50']:.1f} ms</td><td class="mono danger">{lm['latency_ms']['p95']:.1f} ms</td><td class="mono danger">{lm_cost}</td></tr>
+      <tr class="hl"><td><b>PrismGuard {ver_short} Strict（纯 CPU 二分类）</b></td><td class="mono accent">{pct(st['f1'])}</td><td class="mono accent">{pct(st['recall'])}</td><td class="mono accent">{pct(st['false_positive_rate'])}</td><td class="mono accent">{st['latency_ms']['p50']:.2f} ms</td><td class="mono accent">{st['latency_ms']['p95']:.2f} ms</td><td class="mono accent">{strict_cost}</td></tr>
+      <tr class="hl"><td><b>PrismGuard {ver_short} Smart Cloak（三级保形）</b></td><td class="mono">三级 {pct(sm['three_class_accuracy'])}</td><td class="mono">SSE {pct(sm['roundtrip_sse_restoration_exact_rate'])}</td><td class="mono">热更新 {sm['hot_reload_50_entries_ms']:.1f}ms</td><td class="mono">{sm['latency_ms']['p50']:.2f} ms</td><td class="mono">{sm['latency_ms']['p95']:.2f} ms</td><td class="mono">{smart_cost}</td></tr>
     </tbody>
   </table>
 
-  <div class="grid-2" style="margin-top:8px; flex:1;">
+  <div class="grid-2" style="margin-top:10px;">
     <div class="card">
-      <b style="font-size:11.6px;" class="cobalt">超长文（2K–60K）&amp; 全窗穷举 Oracle vs 预筛对比</b>
-      <table style="margin-top:3px;">
-        <thead><tr><th>文档长度</th><th>工艺召回</th><th>商密召回</th><th>真 0-Cue</th><th>P95</th><th>P99</th></tr></thead>
+      <div class="card-hdr" style="margin-bottom:5px; padding-bottom:4px;">
+        <h3>长文（2K–60K）与全窗 Oracle vs 预筛</h3>
+        <span class="tag-mono tag-accent">召回保持 {ora_ret}</span>
+      </div>
+      <table>
+        <thead><tr><th>文档长度</th><th>工艺召回</th><th>商密召回</th><th>0-Cue</th><th>P95</th><th>P99</th></tr></thead>
         <tbody>
           {ld_rows}
-          <tr class="hl"><td><b>真32段无模板多样</b></td><td colspan="2" class="mono">32 独立学科零模板</td><td class="mono teal"><b>{gd['zero_cue_caught']}/{gd['zero_cue_injections_tested']}</b></td><td class="mono teal"><b>{gd['p95_ms']:.2f} ms</b></td><td class="mono teal"><b>{gd['p99_ms']:.2f} ms</b></td></tr>
+          <tr class="hl"><td><b>32 段无模板多样</b></td><td colspan="2" class="mono">32 独立学科零模板</td><td class="mono accent"><b>{gd['zero_cue_caught']}/{gd['zero_cue_injections_tested']}</b></td><td class="mono accent"><b>{gd['p95_ms']:.2f} ms</b></td><td class="mono accent"><b>{gd['p99_ms']:.2f} ms</b></td></tr>
         </tbody>
       </table>
-      <div style="margin-top:4px; font-size:10.1px; color:#344054; line-height:1.38;">
-        • <b>全窗 Oracle &amp; 长文并发</b>：预筛召回保持 <b><span class="mono teal">{ora_ret}</span></b>、提速 <b><span class="mono cobalt">{ora_speedup_txt}</span></b>{ld_c4_txt}。
+      <div style="margin-top:5px; font-size:10px; color:#4A4640; line-height:1.42;">
+        • <b>全窗 Oracle 与长文并发</b>：预筛召回保持 <b><span class="mono accent">{ora_ret}</span></b>，提速 <b><span class="mono">{ora_speedup_txt}</span></b>{ld_c4_txt}。
       </div>
     </div>
     <div class="card">
-      <b style="font-size:11.6px;" class="teal">纯 CPU 并发、企业零魔法词回归 &amp; 静态打码实用性对比</b>
-      <table style="margin-top:3px;">
-        <thead><tr><th>并发规模</th><th>吞吐 QPS</th><th>P50</th><th>P95</th><th>进程 RSS*</th></tr></thead>
+      <div class="card-hdr" style="margin-bottom:5px; padding-bottom:4px;">
+        <h3>短文本多线程吞吐、80 条回归与静态打码</h3>
+        <span class="tag-mono">主集均长 47 字 · 引擎直调</span>
+      </div>
+      <table>
+        <thead><tr><th>并发规模（短文本引擎直调）</th><th>吞吐 QPS</th><th>P50</th><th>P95</th><th>进程 RSS*</th></tr></thead>
         <tbody>{conc_rows}</tbody>
       </table>
-      <div style="margin-top:4px; font-size:10.1px; color:#475467; line-height:1.38;">
-        • <b>企业零魔法词回归（n={ood_n}）</b>：Strict F1 <b><span class="mono cobalt">{ood_f1_str}</span></b>（FPR <span class="mono">{ood_fpr_str}</span>{ood_hg_str}{ood_llm_str}）｜ Smart <b><span class="mono teal">{ood_3cls_str}</span></b>（误 403={ood_f403}；已降级为回归集）。<br/>
-        • <b>静态打码（LLM-Redactor）vs 保形（n={sr_n}）</b>：静态打码算术/格式保留 <b class="crimson">{pct1(sr_static_a)}/0.0%</b> vs PrismGuard <b class="teal">{pct1(sr_pg_a)}/{fpe_fmt}</b>。<br/>
-        • <b>入口 P95 &amp; 多进程内存</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>；*表内 RSS 含同进程 Presidio 对照加载，生产独立单 Worker 仅 ~346 MB，4 Worker 单进程仅 274 MB。
+      <div style="margin-top:5px; font-size:10px; color:#4A4640; line-height:1.42;">
+        • <b>负载区分</b>：上表为主集 125 条短文本（均长 47 字）进程内直调；中长文（~435 字）单进程 HTTP 高并发受 L2 语义计算限制，生产按 <span class="mono">PRISM_WORKERS=2~4</span> 扩容。<br/>
+        • <b>回归与静态打码（n={ood_n}/{sr_n}）</b>：80 条回归 F1 <b><span class="mono accent">{ood_f1_str}</span></b>（Smart <b>{ood_3cls_str}</b>）；静态打码算术/格式 <b class="danger">{pct1(sr_static_a)}/0.0%</b> vs 本方案 <b class="accent">{pct1(sr_pg_a)}/{fpe_fmt}</b>。<br/>
+        • <b>入口 P95 与内存</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>；*RSS 含 Presidio 加载，独立单 Worker ~346 MB / 4 Worker ~274 MB。
       </div>
     </div>
   </div>
 
   <div class="footer-note">
-    <span>PrismGuard {ver_short} · 真实 Presidio 基准、企业零魔法词回归与全窗 Oracle 实证</span>
-    <span>所有成本与延迟 100% 自动直读 report_latest.json &amp; cross_os_linux_repro.json</span>
+    <span>PrismGuard {ver_short} · 真实 Presidio 基准、企业零魔法词回归与全窗 Oracle 验证</span>
+    <span>成本与延迟均自动直读 benchmarks/report_latest.json 与 cross_os_linux_repro.json</span>
   </div>
 </section>
 
-<!-- SLIDE 7: REAL THIRD-PARTY WEB CORPUS & ROOTGUARD THREAT MODEL -->
+<!-- SLIDE 7: BENCHMARKS 2 & THREAT MODEL -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 诚实评测 ②：{tp_total_n:,} 条第三方真实公网（含全新 {r5_label}）与严格数学威胁模型</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 评测 ②：{tp_total_n:,} 条真实公网（含 {r5_label}）与安全边界</span></div>
     <div class="page-tag">07 / 08</div>
   </div>
-  <h2>六、不藏短板：独立光伏盲测（n={pv_bl.get('total_samples', 120)}）、{tp_total_n:,} 条真实公网盲测与安全边界</h2>
-  <p class="lead">新增针对光伏制造场景独立构建的 120 条零调参盲测（公网实抓 arXiv/维基光伏 40 条 + 外部独立盲写 80 条），叠加 HuggingFace/arXiv/中文维基 7 大真实数据源（全新 Round 5 n={r5_man.get('total_samples', 427)} 冻结零调参），全量错例透明公开：</p>
+  <h2>六、独立光伏盲测（n={pv_bl.get('total_samples', 120)}）、{tp_total_n:,} 条真实公网盲测与安全边界</h2>
+  <p class="lead">针对光伏制造场景构建 120 条零调参盲测（公网实抓 arXiv/维基光伏 40 条 + 外部独立盲写 80 条），叠加 HuggingFace/arXiv/中文维基 7 个公开数据源（Round 5 n={r5_man.get('total_samples', 427)} 冻结零调参），全部错例随包公开：</p>
 
   <table style="margin-top:8px;">
     <thead>
       <tr>
         <th style="width:27%;">第三方真实公网数据源（{r5_label}）</th>
         <th style="width:12%;">评测口径</th>
-        <th style="width:19%;">内置引擎（默认）</th>
-        <th style="width:18%;">Presidio 插件</th>
-        <th style="width:24%;">客观表现与 V{tp_ver} 工程说明</th>
+        <th style="width:20%;">内置引擎（默认）</th>
+        <th style="width:17%;">Presidio 插件</th>
+        <th style="width:24%;">实测表现与 V{tp_ver} 说明</th>
       </tr>
     </thead>
     <tbody>
       {pv_row_html}
-      <tr class="hl">
+      <tr>
         <td><b><span class="mono">wan9yu/pii-bench-zh</span></b>（中文 PII，n={wan_r5_b['n']}）</td>
         <td>敏感召回率</td>
-        <td class="mono teal"><b>{pct(wan_fix['recall'])}</b> (P95 {wan_p95_ms:.2f}ms)</td>
+        <td class="mono accent"><b>{pct(wan_fix['recall'])}</b> (P95 {wan_p95_ms:.2f}ms)</td>
         <td class="mono">{pct(wan_r5_p['rate'])}</td>
-        <td>中文结构化 PII 主战场，高速高召回</td>
+        <td>中文结构化 PII 高召回、低延迟</td>
       </tr>
       <tr>
         <td><b><span class="mono">arXiv.org</span></b> 光伏/钙钛矿/EUV 摘要（n={ax_b['n']}）</td>
         <td>公开论文放行</td>
-        <td class="mono teal"><b>{pct(ax_b['rate'])}</b>（Smart {ax_b_blocks} / Strict {ax_bs_blocks} 误 403）</td>
-        <td class="mono {'teal' if ax_p['rate'] >= 0.7 else 'amber'}"><b>{pct(ax_p['rate'])}</b> (P95 {ax_p['p95_ms']:.1f}ms)</td>
-        <td>V4.0 语境感知 + SLA 门控（P95 稳居 &lt;100ms）</td>
+        <td class="mono accent"><b>{pct(ax_b['rate'])}</b>（Smart {ax_b_blocks} / Strict {ax_bs_blocks} 误 403）</td>
+        <td class="mono"><b>{pct(ax_p['rate'])}</b> (P95 {ax_p['p95_ms']:.1f}ms)</td>
+        <td>V4.0 语境感知 + SLA 门控（P95 &lt;100ms）</td>
       </tr>
       <tr>
         <td><b><span class="mono">suolyer/webqa</span></b> &amp; <b><span class="mono">FinGPT/fiqa_qa</span></b>（各 n={wq_b['n']}）</td>
         <td>无害问答放行</td>
-        <td class="mono teal"><b>{pct(wq_b['rate'])} / {pct(fg_b['rate'])}</b>（Smart 0 误 403 / Strict {fg_strict_blocks} BLOCK）</td>
-        <td class="mono {'teal' if fg_p['rate'] >= 0.75 else 'amber'}">— / {pct(fg_p['rate'])}（{fg_p_fpr:.1f}% 误报）</td>
-        <td>内置零售理财/公开问答防误脱敏 + 插件动态披露</td>
+        <td class="mono"><b>{pct(wq_b['rate'])} / {pct(fg_b['rate'])}</b>（Smart 0 误 403 / Strict {fg_strict_blocks} BLOCK）</td>
+        <td class="mono muted">— / {pct(fg_p['rate'])}（{fg_p_fpr:.1f}% 误报）</td>
+        <td>内置零售理财/公开问答防误脱敏 + 插件对比</td>
       </tr>
-      <tr class="hl">
+      <tr>
         <td><b><span class="mono">zh.wikipedia.org</span></b> 中文科技/企业词条（n={wk_b['n']}）</td>
         <td>无害放行率</td>
-        <td class="mono {'teal' if wk_b['rate'] >= 0.8 else 'amber'}"><b>{pct(wk_b['rate'])}</b>（Smart {wk_blocks} 误 403·{wk_cloaks} 软保形 / Strict {wk_strict_blocks} BLOCK）</td>
-        <td class="mono">—</td>
+        <td class="mono"><b>{pct(wk_b['rate'])}</b>（Smart {wk_blocks} 误 403·{wk_cloaks} 软保形 / Strict {wk_strict_blocks} BLOCK）</td>
+        <td class="mono muted">—</td>
         <td>{wk_note}</td>
       </tr>
       <tr>
         <td><b><span class="mono">nvidia/Nemotron-PII</span></b>（英文企业 PII，n={nem_b['n']}）</td>
         <td>敏感召回率</td>
-        <td class="mono {'teal' if nem_b['rate'] >= 0.85 else 'amber'}"><b>{pct(nem_b['rate'])}</b> (P95 {nem_b['p95_ms']:.2f}ms)</td>
-        <td class="mono teal"><b>{pct(nem_p['rate'])}</b> (P95 {nem_p['p95_ms']:.2f}ms)</td>
-        <td>SLA 受控自动英文 PII 路由 + 学术/公开财经门控</td>
+        <td class="mono"><b>{pct(nem_b['rate'])}</b> (P95 {nem_b['p95_ms']:.2f}ms)</td>
+        <td class="mono"><b>{pct(nem_p['rate'])}</b> (P95 {nem_p['p95_ms']:.2f}ms)</td>
+        <td>SLA 受控英文 PII 路由 + 学术/公开财经门控</td>
       </tr>
       <tr>
         <td><b><span class="mono">ai4privacy/pii-masking-200k</span></b>（英文 PII，n={ai4_b['n']}）</td>
         <td>敏感召回率</td>
-        <td class="mono {'teal' if ai4_b['rate'] >= 0.85 else 'amber'}"><b>{pct(ai4_b['rate'])}</b> (P95 {ai4_b['p95_ms']:.2f}ms)</td>
-        <td class="mono teal"><b>{pct(ai4_p['rate'])}</b> (P95 {ai4_p['p95_ms']:.2f}ms)</td>
-        <td>英文自由 PII 漏检 {ai4_b_miss:.1f}% 如实披露，逐样本可审计</td>
+        <td class="mono"><b>{pct(ai4_b['rate'])}</b> (P95 {ai4_b['p95_ms']:.2f}ms)</td>
+        <td class="mono"><b>{pct(ai4_p['rate'])}</b> (P95 {ai4_p['p95_ms']:.2f}ms)</td>
+        <td>英文自由 PII 漏检 {ai4_b_miss:.1f}% 逐样本留痕可查</td>
       </tr>
     </tbody>
   </table>
 
-  <div class="warn-box" style="margin-top:10px; flex:1;">
-    <b style="font-size:12.2px; color:#92400E;">V4.0 严格数学威胁模型：已解问题 vs 剩余边界（100% 诚实披露）</b>
-    <div class="grid-2" style="margin-top:4px; gap:13px;">
+  <div class="boundary-note" style="margin-top:14px;">
+    <div style="font-size:11.8px; font-weight:700; color:#181715; margin-bottom:5px;">V4.0 安全威胁模型：已解决问题与剩余边界</div>
+    <div class="grid-2" style="gap:16px;">
       <div>
-        • <b>RootGuard + 已知明文公开锚点双重自动升档</b>：200 次跨会话平均误差由 <b>{rg_no_mean}</b> 归零（<b>{rg_esc}/{rg_tot}</b> 升档，精确外泄 <b>{rg_leaks} B</b>）；<b>{pa_esc_txt}</b>。<br/>
-        • <b>两阶段量化总误差界可证无矛盾</b>：500 试次严格满足 <span class="mono">abs_err ≤ 0.005/k + 0.005</span>（包络率 <b>{prec_bound_rate}</b>，违例 <b>{prec_max_viol:.4f}</b>）。
+        • <b>RootGuard + 公开锚点自动升档</b>：200 次跨会话平均误差由 <b>{rg_no_mean}</b> 归零（<b>{rg_esc}/{rg_tot}</b> 升档，精确外泄 <b>{rg_leaks} B</b>）；<b>{pa_esc_txt}</b>。<br/>
+        • <b>两阶段量化总误差界</b>：500 试次均满足 <span class="mono">abs_err ≤ 0.005/k + 0.005</span>（包络率 <b>{prec_bound_rate}</b>，违例 <b>{prec_max_viol:.4f}</b>）。
       </div>
       <div>
-        • <b>剩余诚实边界</b>：(1) 隐式未标注外部已知明文锚点仍存在线性边界，高敏账目可强制切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) Mondrian 校准集每类 72 条导致 <span class="mono">α=0.01</span> 保守全弃权且 R5 分布偏移覆盖 91.8%，R5 英文自由 PII 漏检与全量错例随包公开；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
+        • <b>剩余边界</b>：(1) 隐式未标注外部已知明文锚点仍存在线性边界，高敏账目需显式切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) Mondrian 校准集每类 72 条导致 <span class="mono">α=0.01</span> 保守全弃权且 R5 分布偏移覆盖 91.8%，英文自由 PII 漏检与全部错例随包公开；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
       </div>
     </div>
   </div>
 
   <div class="footer-note">
     <span>PrismGuard {ver_short} · 第三方公网留出实测与数学威胁模型</span>
-    <span>全部原始数据留痕于 benchmarks/real_web_thirdparty_eval.json 与 report_latest.json</span>
+    <span>原始数据留痕于 benchmarks/real_web_thirdparty_eval.json 与 report_latest.json</span>
   </div>
 </section>
 
 <!-- SLIDE 8: COMPLIANCE, AI DISCLOSURE & JUDGE GUIDE -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 开源合规、AI 辅助披露与评委一键验收指南</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 开源合规、AI 辅助披露与评委验收指南</span></div>
     <div class="page-tag">08 / 08</div>
   </div>
   <h2>七、开源合规声明、AI 工具边界与评委 3 步快速验收</h2>
 
-  <div class="grid-2" style="margin-top:8px; flex:1;">
-    <div style="display:flex; flex-direction:column; gap:9px;">
-      <div class="card">
-        <b style="font-size:12.6px;" class="cobalt">1. 第三方开源许可完整清单（详见 NOTICE.md &amp; LICENSE）</b>
-        <ul class="blist" style="margin-top:4px;">
-          <li><b>本项目许可证</b>：标准 <b>MIT License</b>（根目录 <span class="mono">LICENSE</span>）；</li>
-          <li><b>后端与安全库</b>：FastAPI / Pydantic / ONNX Runtime / <b>presidio-analyzer</b>（MIT）、Uvicorn / HTTPX / pyahocorasick / NumPy / psutil / pypdf（BSD-3-Clause）、Tokenizers（Apache-2.0）、cryptography（Apache-2.0/BSD-3-Clause）、defusedxml（PSF-2.0）、Pillow（MIT-CMU/HPND）；</li>
-          <li><b>本地模型与前端</b>：<span class="mono">BAAI/bge-small-zh-v1.5</span> INT8 ONNX（MIT）、React / Vite / Tailwind / Vitest &amp; @testing-library/react（MIT，<b>零 ECharts</b>）、Lucide（ISC）、IBM Plex 字体（OFL-1.1/MIT）。</li>
-        </ul>
+  <div class="grid-2" style="margin-top:12px; row-gap:14px;">
+    <div class="card">
+      <div class="card-hdr">
+        <h3><span class="mono accent" style="margin-right:6px;">01</span>第三方开源许可清单（详见 NOTICE.md）</h3>
+        <span class="tag-mono">MIT License</span>
       </div>
-
-      <div class="card-muted">
-        <b style="font-size:12.6px;" class="teal">2. AI 辅助工具使用与数据真实性承诺（规则第 06 节）</b>
-        <ul class="blist" style="margin-top:4px;">
-          <li>个人主导架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE / RootGuard 量化暴露账本 / Mondrian Split Conformal）、安全不变量定义与零调参盲测方法设计；合理使用 AI 编程助手辅助模块实现、红队测试扩写与文档排版；</li>
-          <li><b>零虚构数据与零矛盾审计</b>：全部延迟、成本、真实 Presidio 指标、80 条企业回归集、120 条光伏零调参盲测、{vsec['total_checks']} 项红队回归与 {tp_total_n:,} 条公网指标均由脚本直读落盘，经唯一清单 <span class="mono">release_manifest.json</span> 同步，零密钥/零个人路径/零死链。</li>
-        </ul>
-      </div>
+      <ul class="blist">
+        <li><b>本项目许可证</b>：标准 <b>MIT License</b>（根目录 <span class="mono">LICENSE</span>）；</li>
+        <li><b>后端与安全库</b>：FastAPI / Pydantic / ONNX Runtime / <b>presidio-analyzer</b> / Ruff（MIT）、Uvicorn / HTTPX / pyahocorasick / NumPy / psutil / pypdf（BSD-3-Clause）、Tokenizers（Apache-2.0）、cryptography（Apache-2.0/BSD-3-Clause）、defusedxml（PSF-2.0）、Pillow（MIT-CMU/HPND）；</li>
+        <li><b>本地模型与前端</b>：<span class="mono">BAAI/bge-small-zh-v1.5</span> INT8 ONNX（MIT）、React / Vite / Tailwind / Vitest &amp; @testing-library/react（MIT，无 ECharts）、Lucide（ISC）、IBM Plex 字体（OFL-1.1/MIT）。</li>
+      </ul>
     </div>
 
-    <div style="display:flex; flex-direction:column; gap:9px;">
-      <div class="card" style="background:#F6F8FA;">
-        <b style="font-size:12.6px;">3. 评委 3 步快速验收路径（完全离线可复现）</b>
-        <ul class="blist" style="margin-top:4px;">
-          <li><b>第 1 步（一键 4 阶段离线验收与同包清洁复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，完整依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag}、OOD/V4.0 算法核验及 <b>独立光伏盲测 SHA-256 + 真实云端 0 泄露审计</b>，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 对单一冻结交付 ZIP 同 SHA256 解包复跑；</li>
-          <li><b>第 2 步（一键离线启动控制台）</b>：运行 <span class="mono">.\\start.ps1</span> / <span class="mono">./start.sh</span>（或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验多轮透视、RootGuard 自动升档、红队靶场、SHA-256 验签与 <b>导出打标语料 JSONL</b>；</li>
-          <li><b>第 3 步（全量基准与竞品对照复现）</b>：运行 <span class="mono">python benchmarks/run_eval.py</span> 一键复跑 80 条企业零魔法词回归集、Higress 本地规则、静态打码实用性、真装 Presidio、RootGuard、Split Conformal、Prϵϵmpt FPE 与全窗 Oracle 对比。</li>
-        </ul>
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3><span class="mono accent" style="margin-right:6px;">02</span>AI 工具使用与数据真实性声明（规则第 06 节）</h3>
       </div>
+      <ul class="blist">
+        <li>个人主导架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE / RootGuard 量化暴露账本 / Mondrian Split Conformal）、安全不变量定义与零调参盲测方法；编码重构、红队测试扩写与文档排版合理使用 AI 编程助手；</li>
+        <li><b>数据可复核</b>：全部延迟、成本、Presidio 实测、80 条企业回归集、120 条光伏零调参盲测、{vsec['total_checks']} 项红队回归与 {tp_total_n:,} 条公网指标均由脚本直读落盘，经 <span class="mono">release_manifest.json</span> 统一同步，0 密钥/0 个人路径/0 死链。</li>
+      </ul>
+    </div>
 
-      <div class="card" style="border-left: 4px solid #1B4FD8;">
-        <b style="font-size:12.6px;">4. 最终提交包内容核查（单包 &lt; 60 MB 远低于 100 MB 红线）</b>
-        <div style="font-size:11.2px; color:#344054; line-height:1.58; margin-top:4px;">
-          • <span class="mono">backend/</span> &amp; <span class="mono">frontend/</span>（{ver_short} 隐私代数网关 + {bundle_kb} 零 ECharts 控制台 + 双端测试）<br/>
-          • <span class="mono">models/bge-small-zh-v1.5-int8/</span>（22.9 MB 离线 INT8 ONNX 模型）<br/>
-          • <span class="mono">benchmarks/</span>（80 条企业零魔法词回归集 + 120 条光伏零调参盲测 + 4 套回归集 + {tp_total_n:,} 条公网实测含 R5 盲测 + {ver_short} report_latest.json）<br/>
-          • <span class="mono">{demo_video_rel}</span>（1080p 产品演示片及字幕脚本）<br/>
-          • <span class="mono">docs/PrismGuard_V40_作品说明书.pdf</span>、<span class="mono">README.md</span>、<span class="mono">HANDOFF.md</span>、<span class="mono">NOTICE.md</span>、<span class="mono">LICENSE</span>、<span class="mono">Dockerfile</span>
-        </div>
+    <div class="card-soft">
+      <div class="card-hdr">
+        <h3><span class="mono accent" style="margin-right:6px;">03</span>评委 3 步快速验收路径（离线可复现）</h3>
+      </div>
+      <ul class="blist">
+        <li><b>第 1 步（4 阶段离线验收与同包复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag}、OOD/V4.0 算法核验与光伏盲测 SHA-256 + 云端抓包 0 泄露核验，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 解包复跑；</li>
+        <li><b>第 2 步（离线启动控制台）</b>：运行 <span class="mono">.\\start.ps1</span> / <span class="mono">./start.sh</span>（或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验多轮透视、RootGuard 升档、红队靶场、SHA-256 验签与打标语料导出；</li>
+        <li><b>第 3 步（全量基准复现）</b>：运行 <span class="mono">python benchmarks/run_eval.py</span> 复跑 80 条企业回归集、Higress 本地规则、静态打码对比、真实 Presidio、RootGuard、Split Conformal、Prϵϵmpt FPE 与全窗 Oracle 对比。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <h3><span class="mono accent" style="margin-right:6px;">04</span>提交包内容核查</h3>
+        <span class="tag-mono">&lt; 60 MB / 100 MB 限额</span>
+      </div>
+      <div style="font-size:10.8px; color:#3D3A34; line-height:1.62;">
+        • <span class="mono">backend/</span> &amp; <span class="mono">frontend/</span>（{ver_short} 隐私代数网关 + {bundle_kb} 自研 SVG 控制台 + 双端测试）<br/>
+        • <span class="mono">models/bge-small-zh-v1.5-int8/</span>（22.9 MB 离线 INT8 ONNX 模型）<br/>
+        • <span class="mono">benchmarks/</span>（80 条回归集 + 120 条光伏盲测 + 4 套回归集 + {tp_total_n:,} 条公网实测含 R5 盲测 + report_latest.json）<br/>
+        • <span class="mono">{demo_video_rel}</span>（1080p 产品演示片及字幕脚本）<br/>
+        • <span class="mono">docs/PrismGuard_V40_作品说明书.pdf</span>、<span class="mono">README.md</span>、<span class="mono">HANDOFF.md</span>、<span class="mono">NOTICE.md</span>、<span class="mono">LICENSE</span>、<span class="mono">Dockerfile</span>
       </div>
     </div>
   </div>
 
   <div class="footer-note">
     <span>PrismGuard（棱镜护盾）{ver_short} · 2026 浙商灵珠杯 · 命题 07 方向二</span>
-    <span>本地零明文落盘 · 请求入口 &lt;100ms · 零调参盲测与数学边界 100% 透明</span>
+    <span>本地零明文落盘 · 请求入口 &lt;100ms · 零调参盲测与安全边界完整留痕</span>
   </div>
 </section>
 
@@ -1138,10 +1274,12 @@ def render_pdf(html_path: Path, out_pdf: Path) -> None:
             if browser is not None:
                 page = browser.new_page(viewport={"width": 1280, "height": 720})
                 page.goto(html_path.as_uri(), wait_until="networkidle")
+                page.emulate_media(media="print")
                 page.pdf(
                     path=str(out_pdf),
-                    width="13.333in",
-                    height="7.5in",
+                    width="1280px",
+                    height="720px",
+                    prefer_css_page_size=True,
                     print_background=True,
                     margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
                 )

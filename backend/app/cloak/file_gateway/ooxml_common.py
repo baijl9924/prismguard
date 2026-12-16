@@ -301,9 +301,13 @@ def _rewrite_sheet_refs(formula: str, renamed_sheets: dict[str, str]) -> str:
         # 2. Unquoted sheet references: `OldName!A1` -> `'NewName'!A1` (safe even if new_name has spaces)
         needs_q = bool(re.search(r"[^A-Za-z0-9_\u4e00-\u9fff]", new_name))
         repl_unq = f"'{new_esc}'!" if needs_q else f"{new_name}!"
+
+        def _repl_unquoted(_m: re.Match[str], _r: str = repl_unq) -> str:
+            return _r
+
         out = re.sub(
             rf"(?<![A-Za-z0-9_'\u4e00-\u9fff]){re.escape(old_name)}!",
-            lambda _m, r=repl_unq: r,
+            _repl_unquoted,
             out,
         )
     return out

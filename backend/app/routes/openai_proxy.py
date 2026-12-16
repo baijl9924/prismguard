@@ -433,8 +433,9 @@ async def openai_embeddings(
     safe_session_hdr = sanitize_session_id_header(session_id)
 
     raw_user = body.get("user")
-    has_user_seg = isinstance(raw_user, str) and bool(raw_user.strip())
-    emb_inspect_list = list(input_list) + ([raw_user.strip()] if has_user_seg else [])
+    user_seg = raw_user.strip() if isinstance(raw_user, str) else ""
+    has_user_seg = bool(user_seg)
+    emb_inspect_list = list(input_list) + ([user_seg] if has_user_seg else [])
 
     inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
         emb_inspect_list,

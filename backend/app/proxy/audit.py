@@ -248,7 +248,7 @@ class AuditStore:
         self._init_db()
 
     def _connect(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=isolation_level)
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=isolation_level)  # type: ignore[arg-type]
         conn.execute("PRAGMA busy_timeout=10000;")
         conn.row_factory = sqlite3.Row
         return conn
@@ -912,7 +912,7 @@ class AuditStore:
                     "detail": f"broken_link_at:{row_id}",
                     "verified_at": verified_at,
                 }
-            common_kwargs = {
+            common_kwargs: dict[str, Any] = {
                 "prev_hash": prev_h,
                 "req_id": row_id,
                 "timestamp": str(r["timestamp"]),
