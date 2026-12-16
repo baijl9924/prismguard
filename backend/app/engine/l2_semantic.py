@@ -436,13 +436,13 @@ class L2SemanticEngine:
         self._model_cache_key = (str(model_path.resolve()), self._max_length)
 
         cpu_cnt = os.cpu_count() or 4
-        # Respect physical AVX2/FMA core count when available so parallel ONNX sessions never thrash L3/HT!
-        phys_cores = max(2, cpu_cnt // 2) if cpu_cnt >= 8 else cpu_cnt
+        # Respect physical AVX2/FMA core count (including 4-vCPU/2-core cloud VMs) so parallel ONNX sessions never thrash HT!
+        phys_cores = max(2, cpu_cnt // 2)
         default_pool_size = min(4, max(2, phys_cores // 4))
         self._pool_size = _parse_positive_int_env(
             "PRISM_ONNX_POOL_SIZE", default_pool_size, low=1, high=8
         )
-        default_intra_threads = max(1, min(4, max(2, phys_cores) // self._pool_size))
+        default_intra_threads = max(1, min(4, phys_cores // self._pool_size))
         self._intra_op_threads = _parse_positive_int_env(
             "PRISM_ONNX_INTRA_THREADS", default_intra_threads, low=1, high=4
         )
