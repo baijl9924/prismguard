@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Lock } from 'lucide-react'
 import { ApiError, fetchAuditLogs, openConsoleStream } from '../api/client'
 import {
@@ -85,6 +85,65 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
   const [numericProfile, setNumericProfile] = useState<NumericCloakProfile>(
     policy?.numeric_cloak_profile ?? 'auto_intent',
   )
+  const [leftPanePct, setLeftPanePct] = useState<number>(() => {
+    if (typeof window === 'undefined') return 56
+    try {
+      const saved = Number(window.localStorage.getItem('prism_console_split_pct'))
+      return Number.isFinite(saved) && saved >= 32 && saved <= 72 ? saved : 56
+    } catch {
+      return 56
+    }
+  })
+  const [isResizingSplit, setIsResizingSplit] = useState(false)
+  const splitContainerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem('prism_console_split_pct', String(Number(leftPanePct.toFixed(1))))
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [leftPanePct])
+
+  useEffect(() => {
+    if (!isResizingSplit) return
+    const prevCursor = document.body.style.cursor
+    const prevUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    const handleMouseMove = (ev: MouseEvent) => {
+      const container = splitContainerRef.current
+      if (!container) return
+      const rect = container.getBoundingClientRect()
+      if (rect.width <= 0) return
+      const rawPct = ((ev.clientX - rect.left) / rect.width) * 100
+      const clamped = Math.min(72, Math.max(32, Math.round(rawPct * 2) / 2))
+      setLeftPanePct(clamped)
+    }
+
+    const handleMouseUp = () => {
+      setIsResizingSplit(false)
+    }
+
+    window.addEventListener('mousemove', handleMouseMove)
+    window.addEventListener('mouseup', handleMouseUp)
+    return () => {
+      document.body.style.cursor = prevCursor
+      document.body.style.userSelect = prevUserSelect
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [isResizingSplit])
+
+  const handleStepSplit = useCallback((deltaPct: number) => {
+    setLeftPanePct((prev) => Math.min(72, Math.max(32, Number((prev + deltaPct).toFixed(1)))))
+  }, [])
+
+  const handleResetSplit = useCallback(() => {
+    setLeftPanePct(56)
+  }, [])
 
   const abortRef = useRef<AbortController | null>(null)
   const sequenceCancelledRef = useRef(false)
@@ -641,8 +700,12 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
   )
 
   return (
-    <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-52px)] min-h-[calc(100vh-52px)] w-full bg-white lg:overflow-hidden">
-      {/* LEFT PANE (~58%): Cleanroom Intranet Multi-Turn Employee Workspace */}
+    <div
+      ref={splitContainerRef}
+      style={{ '--console-left-w': `${leftPanePct}%` } as CSSProperties}
+      className="flex flex-col lg:flex-row lg:h-[calc(100vh-52px)] min-h-[calc(100vh-52px)] w-full bg-white lg:overflow-hidden"
+    >
+      {/* LEFT PANE (Resizable 32%–72%, default 56%): Cleanroom Intranet Multi-Turn Employee Workspace */}
       <ConsoleLeftStreamPane
         turns={turns}
         selectedTurnId={selectedTurn?.id ?? null}
@@ -666,18 +729,23 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
         onOpenLiveProof={onOpenLiveProof}
       />
 
-      {/* CENTER VERTICAL BOUNDARY — THE PRISM REFRACTION SEAM (desktop split view) */}
+      {/* CENTER VERTICAL BOUNDARY — DRAGGABLE PRISM REFRACTION SEAM (desktop split view) */}
       <div className="hidden lg:flex">
         <PrismSeamIndicator
           inspect={inspect}
           cloaked={cloaked}
           running={Boolean(selectedTurn?.running ?? running)}
           beamSeq={beamSeq}
+          resizing={isResizingSplit}
+          splitPct={leftPanePct}
+          onStartResize={() => setIsResizingSplit(true)}
+          onResetSplit={handleResetSplit}
+          onStepSplit={handleStepSplit}
         />
       </div>
 
-      {/* RIGHT PANE (~42%): Synchronized Cloud Wiretap & Telemetry Inspector */}
-      <aside className="w-full lg:w-[42%] min-w-0 flex flex-col bg-[#F5F7FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E2E8F0]">
+      {/* RIGHT PANE (Flexible remaining width): Synchronized Cloud Wiretap & Telemetry Inspector */}
+      <aside className="w-full lg:flex-1 min-w-0 flex flex-col bg-[#F5F7FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E2E8F0]">
         <div className="h-12 border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-2 shrink-0">
           <div
             ref={tabContainerRef}
@@ -764,7 +832,7 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[86px] lg:pr-4 xl:pl-[96px] xl:pr-6 py-3.5">
+        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[82px] lg:pr-4 xl:pl-[88px] xl:pr-6 py-3.5">
           {inspectorTab === 'wiretap' ? (
             <WiretapTabPanel
               inspect={inspect}

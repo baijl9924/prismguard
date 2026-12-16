@@ -199,7 +199,10 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   const activeMoreScenario = MORE_PRESET_SCENARIOS.find((sc) => sc.id === activePresetId)
 
   return (
-    <section className="w-full lg:w-[58%] min-w-0 flex flex-col bg-white min-h-0 flex-1 lg:flex-initial">
+    <section
+      data-testid="console-left-pane"
+      className="w-full lg:w-[var(--console-left-w,56%)] lg:basis-[var(--console-left-w,56%)] lg:grow-0 lg:shrink-0 min-w-0 flex flex-col bg-white min-h-0 flex-1"
+    >
       {/* Top Quiet Prompt Example Strip: 4 primary scenarios + collapsible More menu */}
       <div className="h-12 bg-[#F9FAFB] border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center gap-2 shrink-0">
         <div className="flex items-center gap-2 overflow-x-auto min-w-0">

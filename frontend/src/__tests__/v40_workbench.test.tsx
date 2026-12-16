@@ -1250,4 +1250,53 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
       globalThis.fetch = origFetch
     }
   })
+
+  it('supports dragging, keyboard resizing, and double-click resetting the ConsolePage Prism seam splitter', async () => {
+    const origFetch = globalThis.fetch
+    window.localStorage.removeItem('prism_console_split_pct')
+    globalThis.fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ logs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+
+    try {
+      const { container } = render(<ConsolePage policy={BASE_POLICY} />)
+      const splitRoot = container.firstElementChild as HTMLElement
+      vi.spyOn(splitRoot, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 800,
+        width: 1000,
+        height: 800,
+        toJSON: () => ({}),
+      })
+
+      const resizer = screen.getByTestId('console-split-resizer')
+      expect(resizer).toHaveAttribute('aria-valuenow', '56')
+
+      // Mouse drag to 42% (widening right wiretap pane)
+      fireEvent.mouseDown(resizer, { clientX: 560 })
+      fireEvent.mouseMove(window, { clientX: 420 })
+      fireEvent.mouseUp(window)
+      expect(resizer).toHaveAttribute('aria-valuenow', '42')
+      expect(splitRoot.style.getPropertyValue('--console-left-w')).toBe('42%')
+
+      // Keyboard ArrowRight steps +3% -> 45%
+      fireEvent.keyDown(resizer, { key: 'ArrowRight' })
+      expect(resizer).toHaveAttribute('aria-valuenow', '45')
+
+      // Double-click resets back to default 56%
+      fireEvent.doubleClick(resizer)
+      expect(resizer).toHaveAttribute('aria-valuenow', '56')
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
 })

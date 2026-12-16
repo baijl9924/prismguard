@@ -7,11 +7,21 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
   cloaked,
   running,
   beamSeq,
+  resizing = false,
+  splitPct = 56,
+  onStartResize,
+  onResetSplit,
+  onStepSplit,
 }: {
   inspect: InspectResult | null
   cloaked: CloakedRequestPayload | null
   running: boolean
   beamSeq: number
+  resizing?: boolean
+  splitPct?: number
+  onStartResize?: () => void
+  onResetSplit?: () => void
+  onStepSplit?: (deltaPct: number) => void
 }) {
   const action = inspect?.action ?? null
   const totalMs = inspect?.latency.total_detect_ms ?? 0
@@ -62,9 +72,65 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
 
   return (
     <div
-      className={`relative w-px shrink-0 z-20 transition-colors duration-200 ${seamLineCls}`}
+      className={`relative w-px shrink-0 z-20 transition-colors duration-200 group ${
+        resizing ? 'bg-[#1B4FD8]' : seamLineCls
+      }`}
       aria-label="棱镜折射边界"
     >
+      {/* Full-height draggable splitter hit-rail straddling the 1px optical seam */}
+      {onStartResize && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="左右拖动调整内网区与公网抓包区宽度（双击恢复默认比例）"
+          aria-valuenow={Math.round(splitPct)}
+          aria-valuemin={32}
+          aria-valuemax={72}
+          tabIndex={0}
+          data-testid="console-split-resizer"
+          title="左右拖动调整分栏宽度，双击恢复默认比例"
+          onMouseDown={(ev) => {
+            ev.preventDefault()
+            onStartResize()
+          }}
+          onDoubleClick={() => onResetSplit?.()}
+          onKeyDown={(ev) => {
+            if (!onStepSplit) return
+            if (ev.key === 'ArrowLeft') {
+              ev.preventDefault()
+              onStepSplit(-3)
+            } else if (ev.key === 'ArrowRight') {
+              ev.preventDefault()
+              onStepSplit(3)
+            } else if (ev.key === 'Home') {
+              ev.preventDefault()
+              onStepSplit(-100)
+            } else if (ev.key === 'End') {
+              ev.preventDefault()
+              onStepSplit(100)
+            }
+          }}
+          className="absolute inset-y-0 -left-[7px] w-[15px] cursor-col-resize select-none flex items-center justify-center focus:outline-none"
+        >
+          <span
+            aria-hidden="true"
+            className={`h-full transition-colors ${
+              resizing
+                ? 'w-[2px] bg-[#1B4FD8]'
+                : 'w-px bg-transparent group-hover:w-[2px] group-hover:bg-[#1B4FD8]/75'
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`absolute top-[56%] h-10 w-[3px] rounded-full transition-colors ${
+              resizing
+                ? 'bg-[#1B4FD8]'
+                : 'bg-[#CBD5E1] group-hover:bg-[#1B4FD8]'
+            }`}
+          />
+        </div>
+      )}
+
       {/* 240ms GPU-composited vertical optical scan pulse */}
       {beamSeq > 0 && (
         <div className="pointer-events-none absolute inset-y-0 -left-[1px] w-[3px] overflow-hidden">
@@ -124,7 +190,19 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
         {/* Central Architectural Prism Badge (Widened to 136px for 4-decimal factor & clear directional cues) */}
         <div
           data-testid="prism-seam-badge"
-          className={`w-[136px] bg-white border rounded-[4px] px-2.5 py-2.5 text-center transition-colors duration-200 ${badgeBorderCls}`}
+          title={onStartResize ? '按住左右拖动可调整双栏宽度，双击恢复默认比例' : undefined}
+          onMouseDown={
+            onStartResize
+              ? (ev) => {
+                  ev.preventDefault()
+                  onStartResize()
+                }
+              : undefined
+          }
+          onDoubleClick={onResetSplit}
+          className={`w-[136px] bg-white border rounded-[4px] px-2.5 py-2.5 text-center transition-colors duration-200 ${
+            onStartResize ? 'cursor-col-resize' : ''
+          } ${resizing ? 'border-[#1B4FD8]' : badgeBorderCls}`}
         >
           {inspect ? (
             <>
