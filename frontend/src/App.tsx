@@ -18,6 +18,7 @@ import {
   updatePolicy as apiUpdatePolicy,
 } from './api/client'
 import { AuthStatusResponse, PolicyConfig, PolicyMode } from './types'
+import { getEffectivePolicy } from './api/pagesDemoRuntime'
 import { AdminAuthModal } from './components/AdminAuthModal'
 import { ByokUpstreamModal } from './components/ByokUpstreamModal'
 import { ConsolePage } from './pages/ConsolePage'
@@ -155,7 +156,9 @@ export default function App() {
   const [tab, setTab] = useState<TabKey>(() =>
     typeof window !== 'undefined' ? parseHashToTab(window.location.hash) : 'console',
   )
-  const [policy, setPolicy] = useState<PolicyConfig | null>(null)
+  const [policy, setPolicy] = useState<PolicyConfig | null>(() =>
+    isPagesDemo ? getEffectivePolicy() : null,
+  )
   const [appVersionLabel, setAppVersionLabel] = useState<string>('V4.0')
   const [demoAvailable, setDemoAvailable] = useState<boolean>(true)
   const [showDemoModal, setShowDemoModal] = useState<boolean>(false)

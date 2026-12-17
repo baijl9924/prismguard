@@ -170,12 +170,21 @@ async function ensureBooted(): Promise<void> {
     benchPvBlind = bPv
     benchLiveProof = bLp
 
-    try {
-      const head = await window.fetch(baseStaticUrl('demo/prismguard-v40-demo.mp4'), { method: 'HEAD' })
-      demoVideoAvailable = head.ok
-    } catch {
-      demoVideoAvailable = false
-    }
+    // Non-blocking video probe with timeout so static boot never stalls on media HEAD
+    void (async () => {
+      try {
+        const ctrl = new AbortController()
+        const tid = window.setTimeout(() => ctrl.abort(), 3000)
+        const head = await window.fetch(baseStaticUrl('demo/prismguard-v40-demo.mp4'), {
+          method: 'HEAD',
+          signal: ctrl.signal,
+        })
+        window.clearTimeout(tid)
+        demoVideoAvailable = head.ok
+      } catch {
+        demoVideoAvailable = false
+      }
+    })()
 
     // Seed 3 authentic initial audit rows so Telemetry & Hash Chain Verify have rich initial state
     if (auditLogs.length === 0) {
@@ -1130,7 +1139,7 @@ export function isGitHubPagesMode(): boolean {
   return import.meta.env.VITE_GITHUB_PAGES === 'true'
 }
 
-function getEffectivePolicy(): PolicyConfig {
+export function getEffectivePolicy(): PolicyConfig {
   const byok = loadByokUpstream()
   const effUpstreamMode = currentPolicy.upstream_mode === 'mock' ? 'mock' : 'live'
   if (byok.enabled && byok.apiKey) {
@@ -1314,17 +1323,29 @@ function buildCloakedHistoryMessages(
 }
 
 export async function handlePagesDemoFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  await ensureBooted()
   const urlObj = new URL(input, 'http://pages.local')
   const path = urlObj.pathname
   const method = (init.method || 'GET').toUpperCase()
   const bodyText = typeof init.body === 'string' ? init.body : ''
   const bodyJson: Record<string, unknown> = bodyText ? (JSON.parse(bodyText) as Record<string, unknown>) : {}
 
-  // 1. Auth & Health & Policy
+  // Fast-path endpoints that do not depend on static benchmark/KB JSONs (0 ms initial render)
   if (path === '/api/auth/status') {
     return jsonResponse({ auth_required: false, authenticated: true, client_is_loopback: true })
   }
+  if (path === '/api/policy' && method === 'GET') {
+    void ensureBooted()
+    return jsonResponse(getEffectivePolicy())
+  }
+  if (path === '/api/policy' && method === 'PUT') {
+    const patch = bodyJson as Partial<PolicyConfig>
+    currentPolicy = { ...currentPolicy, ...patch }
+    return jsonResponse(getEffectivePolicy())
+  }
+
+  await ensureBooted()
+
+  // 1. Health & Policy Import/Export
   if (path === '/api/health' || path === '/health') {
     return jsonResponse({
       status: 'ok',
@@ -1336,14 +1357,6 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
       rule_packs: rulePack?.pack_ids ?? ['pv_semiconductor'],
       pages_demo_mode: true,
     })
-  }
-  if (path === '/api/policy' && method === 'GET') {
-    return jsonResponse(getEffectivePolicy())
-  }
-  if (path === '/api/policy' && method === 'PUT') {
-    const patch = bodyJson as Partial<PolicyConfig>
-    currentPolicy = { ...currentPolicy, ...patch }
-    return jsonResponse(getEffectivePolicy())
   }
   if (path === '/api/policy/export') {
     return jsonResponse({
