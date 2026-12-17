@@ -29,6 +29,7 @@ import { RichTraceMarkdown } from '../RichTraceMarkdown'
 import { BlockIncidentCard } from './BlockEvidenceCard'
 import { PromptWithInlineHighlights } from './PromptHighlights'
 import {
+  MORE_PRESET_SCENARIOS,
   PRESET_SCENARIOS,
   PRIMARY_PRESET_SCENARIOS,
   PresetScenario,
@@ -223,7 +224,6 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   }, [moreMenuOpen])
 
   const activeScenario = PRESET_SCENARIOS.find((sc) => sc.id === activePresetId)
-  const primaryIds = useMemo(() => new Set(PRIMARY_PRESET_SCENARIOS.map((s) => s.id)), [])
 
   return (
     <section
@@ -252,86 +252,85 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div ref={moreMenuRef} className="relative shrink-0">
-            <button
-              type="button"
-              data-testid="btn-more-presets"
-              aria-expanded={moreMenuOpen}
-              disabled={running}
-              onClick={() => setMoreMenuOpen((v) => !v)}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-[12.5px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-                activeScenario || moreMenuOpen
-                  ? 'bg-[#F8FAFC] border-[#1B4FD8] text-[#111827]'
-                  : 'bg-white border-[#E4E7EC] hover:border-[#D0D5DD] text-[#344054] hover:text-[#111827]'
-              }`}
-            >
-              {activeScenario && (
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeScenario.dotColor}`} />
-              )}
-              <span>{activeScenario ? activeScenario.label : '验证用例'}</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-[#667085] transition-transform duration-150 ${
-                  moreMenuOpen ? 'rotate-180' : ''
+          {turns.length > 0 && (
+            <div ref={moreMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                data-testid="btn-more-presets"
+                aria-expanded={moreMenuOpen}
+                disabled={running}
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-[12.5px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                  activeScenario || moreMenuOpen
+                    ? 'bg-[#F8FAFC] border-[#1B4FD8] text-[#111827]'
+                    : 'bg-white border-[#E4E7EC] hover:border-[#D0D5DD] text-[#344054] hover:text-[#111827]'
                 }`}
-              />
-            </button>
-
-            {moreMenuOpen && (
-              <div
-                data-testid="more-presets-menu"
-                role="menu"
-                className="absolute right-0 top-[36px] z-30 w-[300px] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover py-1 animate-surface-in"
               >
-                {PRESET_SCENARIOS.map((sc) => {
-                  const tagCls =
-                    sc.actionTag === 'BLOCK'
-                      ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
-                      : sc.actionTag === 'CLOAK'
-                        ? 'text-[#1B4FD8] bg-[#EFF4FF] border-[#BFDBFE]'
-                        : 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
-                  const menuTestId =
-                    turns.length === 0 && primaryIds.has(sc.id)
-                      ? `menu-preset-${sc.id}`
-                      : `preset-${sc.id}`
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      role="menuitem"
-                      data-testid={menuTestId}
-                      disabled={running}
-                      onClick={() => {
-                        setMoreMenuOpen(false)
-                        onRunPreset(sc)
-                      }}
-                      className="w-full px-3 py-2 text-left hover:bg-[#F6F8FA] transition-colors flex items-start gap-2"
-                    >
-                      <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="text-[12.5px] font-medium text-[#111827]">
-                            {sc.label}
-                          </span>
-                          <span
-                            className={`px-1 py-0.5 rounded-[3px] border font-mono text-[10px] font-semibold leading-none shrink-0 ${tagCls}`}
-                          >
-                            {sc.actionTag}
-                          </span>
-                        </span>
-                        <span className="block text-[11.5px] text-[#667085] leading-snug mt-0.5 line-clamp-2">
-                          {sc.summary}
-                        </span>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+                {activeScenario && (
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeScenario.dotColor}`} />
+                )}
+                <span>{activeScenario ? activeScenario.label : '验证用例'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[#667085] transition-transform duration-150 ${
+                    moreMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
 
-          {onOpenLiveProof && turns.length > 0 && (
+              {moreMenuOpen && (
+                <div
+                  data-testid="more-presets-menu"
+                  role="menu"
+                  className="absolute right-0 top-[36px] z-30 w-[300px] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover py-1 animate-surface-in"
+                >
+                  {PRESET_SCENARIOS.map((sc) => {
+                    const tagCls =
+                      sc.actionTag === 'BLOCK'
+                        ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
+                        : sc.actionTag === 'CLOAK'
+                          ? 'text-[#1B4FD8] bg-[#EFF4FF] border-[#BFDBFE]'
+                          : 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`preset-${sc.id}`}
+                        disabled={running}
+                        onClick={() => {
+                          setMoreMenuOpen(false)
+                          onRunPreset(sc)
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-[#F6F8FA] transition-colors flex items-start gap-2"
+                      >
+                        <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="text-[12.5px] font-medium text-[#111827]">
+                              {sc.label}
+                            </span>
+                            <span
+                              className={`px-1 py-0.5 rounded-[3px] border font-mono text-[10px] font-semibold leading-none shrink-0 ${tagCls}`}
+                            >
+                              {sc.actionTag}
+                            </span>
+                          </span>
+                          <span className="block text-[11.5px] text-[#667085] leading-snug mt-0.5 line-clamp-2">
+                            {sc.summary}
+                          </span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {onOpenLiveProof && (
             <button
               type="button"
+              data-testid={turns.length === 0 ? 'btn-jump-live-proof' : undefined}
               onClick={onOpenLiveProof}
               className="hidden sm:inline-flex shrink-0 h-8 px-2.5 rounded-md border border-[#E4E7EC] bg-white hover:bg-[#F6F8FA] text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] items-center gap-1 transition-colors"
             >
@@ -471,23 +470,77 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 </div>
               </div>
 
-              {/* Standardized Policy Regression Verification Suite (2x2 Hairline Grid) */}
+              {/* Standardized Policy Regression Verification Suite (2x2 Hairline Grid + 2 Extra Cases) */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="text-[12.5px] font-semibold text-[#0F172A]">
                     标准策略验证用例
                   </span>
-                  {onOpenLiveProof && (
+                  <div ref={moreMenuRef} className="relative shrink-0">
                     <button
                       type="button"
-                      data-testid="btn-jump-live-proof"
-                      onClick={onOpenLiveProof}
-                      className="text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] inline-flex items-center gap-1 transition-colors"
+                      data-testid="btn-more-presets"
+                      aria-expanded={moreMenuOpen}
+                      disabled={running}
+                      onClick={() => setMoreMenuOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] transition-colors disabled:opacity-50"
                     >
-                      <span>查看云端联调实录与基准</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      <span>更多专项用例 ({MORE_PRESET_SCENARIOS.length})</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                          moreMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
-                  )}
+
+                    {moreMenuOpen && (
+                      <div
+                        data-testid="more-presets-menu"
+                        role="menu"
+                        className="absolute right-0 top-[26px] z-30 w-[300px] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover py-1 animate-surface-in"
+                      >
+                        {MORE_PRESET_SCENARIOS.map((sc) => {
+                          const tagCls =
+                            sc.actionTag === 'BLOCK'
+                              ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
+                              : sc.actionTag === 'CLOAK'
+                                ? 'text-[#1B4FD8] bg-[#EFF4FF] border-[#BFDBFE]'
+                                : 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
+                          return (
+                            <button
+                              key={sc.id}
+                              type="button"
+                              role="menuitem"
+                              data-testid={`preset-${sc.id}`}
+                              disabled={running}
+                              onClick={() => {
+                                setMoreMenuOpen(false)
+                                onRunPreset(sc)
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-[#F6F8FA] transition-colors flex items-start gap-2"
+                            >
+                              <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center justify-between gap-2">
+                                  <span className="text-[12.5px] font-medium text-[#111827]">
+                                    {sc.label}
+                                  </span>
+                                  <span
+                                    className={`px-1 py-0.5 rounded-[3px] border font-mono text-[10px] font-semibold leading-none shrink-0 ${tagCls}`}
+                                  >
+                                    {sc.actionTag}
+                                  </span>
+                                </span>
+                                <span className="block text-[11.5px] text-[#667085] leading-snug mt-0.5 line-clamp-2">
+                                  {sc.summary}
+                                </span>
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
