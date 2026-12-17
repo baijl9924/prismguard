@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileSpreadsheet, Flame, ShieldCheck, Terminal } from 'lucide-react'
+import { FileSpreadsheet, ShieldAlert, Terminal } from 'lucide-react'
 import { fetchEnginesStatus, fetchIntegrationSnippets } from '../api/client'
 import { ClientOs, EnginesStatusResponse, SnippetsResponse } from '../types'
 import { ArbiterPlayground } from '../components/integrations/ArbiterPlayground'
@@ -8,7 +8,8 @@ import { McpCallMeta, McpWorkbench } from '../components/integrations/McpWorkben
 import { ProtocolSnippetsCard } from '../components/integrations/ProtocolSnippetsCard'
 import { RedTeamLabPanel } from '../components/integrations/RedTeamLabPanel'
 
-type PlaygroundTab = 'mcp' | 'redteam' | 'arbiter' | 'files'
+type PlaygroundTab = 'mcp' | 'security' | 'files'
+type SecuritySubMode = 'redteam' | 'arbiter'
 
 function detectDefaultOs(): ClientOs {
   if (typeof navigator === 'undefined') return 'macos'
@@ -25,6 +26,7 @@ export function IntegrationsPage() {
   const [snippetsError, setSnippetsError] = useState(false)
   const [engines, setEngines] = useState<EnginesStatusResponse | null>(null)
   const [playTab, setPlayTab] = useState<PlaygroundTab>('mcp')
+  const [securitySubMode, setSecuritySubMode] = useState<SecuritySubMode>('redteam')
   const [mcpMeta, setMcpMeta] = useState<McpCallMeta | null>(null)
 
   const fetchSnippetsForOs = useCallback(
@@ -65,14 +67,14 @@ export function IntegrationsPage() {
         <header className="shrink-0 pb-3 border-b border-[#E4E7EC] flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-3xl">
             <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight">
-              主流 AI 工具无缝接入中心与安全协议演练台
+              多协议接入中心与安全验证
             </h1>
             <p className="text-[12.5px] text-[#475467] mt-1 leading-snug">
-              原生支持 <span className="font-mono text-[#111827]">MCP (stdio + HTTP)</span>、
+              支持 <span className="font-mono text-[#111827]">MCP (stdio + HTTP)</span>、
               <span className="font-mono text-[#111827]">OpenAI /v1/responses &amp; /v1/chat/completions</span>、
               <span className="font-mono text-[#111827]">/v1/embeddings</span> 与{' '}
               <span className="font-mono text-[#111827]">Anthropic /v1/messages</span>{' '}
-              多通道协议，内置红队攻防靶场与 PDF/PPTX/Office 脱敏验证。
+              代理接入，内置安全对抗检验与 Office/PDF 文档脱敏。
             </p>
           </div>
 
@@ -109,9 +111,9 @@ export function IntegrationsPage() {
 
           {/* RIGHT: Interactive MCP, Arbiter & Document Cloak Verification Lab */}
           <section className="lg:col-span-7 flex flex-col min-h-0 border border-[#E4E7EC] rounded-[6px] bg-white overflow-hidden">
-            {/* Sub-Tab Bar */}
+            {/* Sub-Tab Bar (consolidated from 4 tabs down to 3) */}
             <div className="shrink-0 h-10 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3 overflow-x-auto">
-              <div className="flex items-center gap-4 h-full shrink-0">
+              <div className="flex items-center gap-5 h-full shrink-0">
                 <button
                   type="button"
                   data-testid="playground-tab-mcp"
@@ -121,7 +123,7 @@ export function IntegrationsPage() {
                   }`}
                 >
                   <Terminal className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                  <span>MCP 实测</span>
+                  <span>MCP 工具台</span>
                   {playTab === 'mcp' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}
@@ -129,28 +131,14 @@ export function IntegrationsPage() {
                 <button
                   type="button"
                   data-testid="playground-tab-redteam"
-                  onClick={() => setPlayTab('redteam')}
+                  onClick={() => setPlayTab('security')}
                   className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
-                    playTab === 'redteam' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
+                    playTab === 'security' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
                   }`}
                 >
-                  <Flame className="w-3.5 h-3.5 text-[#C81E1E]" />
-                  <span>红队靶场</span>
-                  {playTab === 'redteam' && (
-                    <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  data-testid="playground-tab-arbiter"
-                  onClick={() => setPlayTab('arbiter')}
-                  className={`relative h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
-                    playTab === 'arbiter' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" />
-                  <span>骨架仲裁</span>
-                  {playTab === 'arbiter' && (
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#C81E1E]" />
+                  <span>安全对抗</span>
+                  {playTab === 'security' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}
                 </button>
@@ -163,7 +151,7 @@ export function IntegrationsPage() {
                   }`}
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                  <span>文档与图像</span>
+                  <span>文档脱敏</span>
                   {playTab === 'files' && (
                     <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
                   )}
@@ -177,14 +165,48 @@ export function IntegrationsPage() {
                   HTTP {mcpMeta.status} · 往返 RTT {mcpMeta.ms} ms
                 </span>
               )}
+              {playTab === 'security' && (
+                <div
+                  role="group"
+                  aria-label="安全对抗模式切换"
+                  className="inline-flex items-center p-0.5 rounded-[4px] bg-white border border-[#E4E7EC] text-[11.5px] shrink-0"
+                >
+                  <button
+                    type="button"
+                    data-testid="security-submode-redteam"
+                    onClick={() => setSecuritySubMode('redteam')}
+                    className={`h-6 px-2 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+                      securitySubMode === 'redteam'
+                        ? 'bg-[#FEF2F2] text-[#C81E1E] border border-[#FECACA]'
+                        : 'text-[#475467] hover:text-[#111827] border border-transparent'
+                    }`}
+                  >
+                    对抗载荷 (6 向量)
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="security-submode-arbiter"
+                    onClick={() => setSecuritySubMode('arbiter')}
+                    className={`h-6 px-2 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+                      securitySubMode === 'arbiter'
+                        ? 'bg-[#F0FDF4] text-[#0F766E] border border-[#BBF7D0]'
+                        : 'text-[#475467] hover:text-[#111827] border border-transparent'
+                    }`}
+                  >
+                    骨架仲裁自测
+                  </button>
+                </div>
+              )}
             </div>
 
             {playTab === 'mcp' ? (
               <McpWorkbench onMetaChange={setMcpMeta} />
-            ) : playTab === 'redteam' ? (
-              <RedTeamLabPanel />
-            ) : playTab === 'arbiter' ? (
-              <ArbiterPlayground />
+            ) : playTab === 'security' ? (
+              securitySubMode === 'redteam' ? (
+                <RedTeamLabPanel />
+              ) : (
+                <ArbiterPlayground />
+              )
             ) : (
               <FileCloakPanel />
             )}

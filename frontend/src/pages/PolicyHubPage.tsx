@@ -9,7 +9,6 @@ import {
   SlidersHorizontal,
   Upload,
   X,
-  Zap,
 } from 'lucide-react'
 import {
   ApiError,
@@ -92,9 +91,9 @@ export function PolicyHubPage({
 
   const [draft, setDraft] = useState<PolicyDraftState>(() => buildDraftFromPolicy(policy))
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
-  const [leftTab, setLeftTab] = useState<'policy' | 'kb'>('policy')
   const [rightView, setRightView] = useState<'kb' | 'public_entities' | 'audit'>('kb')
   const [rulePackSnapshot, setRulePackSnapshot] = useState<RulePackSnapshotResponse | null>(null)
+  const [showKbImportModal, setShowKbImportModal] = useState(false)
   const [showYamlStudio, setShowYamlStudio] = useState(false)
   const [isUploadingYaml, setIsUploadingYaml] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -227,13 +226,16 @@ export function PolicyHubPage({
   }, [loadEntries, authEpoch])
 
   useEffect(() => {
-    if (!showYamlStudio) return
+    if (!showYamlStudio && !showKbImportModal) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowYamlStudio(false)
+      if (e.key === 'Escape') {
+        setShowYamlStudio(false)
+        setShowKbImportModal(false)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [showYamlStudio])
+  }, [showYamlStudio, showKbImportModal])
 
   const handleQuickUploadYaml = async (file: File) => {
     setIsUploadingYaml(true)
@@ -610,18 +612,6 @@ export function PolicyHubPage({
                 {lastReload ? formatMs(lastReload.total_reload_ms) : '待触发'}
               </span>
             </div>
-            <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
-            <button
-              type="button"
-              data-testid="btn-demo-import"
-              disabled={isMutatingKB}
-              onClick={() => void handleDemoBatchImport()}
-              title="导入 3 条演示仿真词条，验证毫秒级零重训热更新"
-              className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] disabled:opacity-50 border border-[#D0D5DD] text-[#344054] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B4FD8]/25"
-            >
-              <Zap className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
-              <span>导入演示样例</span>
-            </button>
           </div>
         </header>
 
@@ -677,56 +667,30 @@ export function PolicyHubPage({
           style={{ '--policy-sidebar-w': `${sidebarWidth}px` } as CSSProperties}
           className="mt-3 flex-1 min-h-0 flex flex-col lg:flex-row border border-[#E4E7EC] bg-white overflow-hidden"
         >
-          {/* Left Column: Resizable Policy & KB Import Studio Controls */}
+          {/* Left Column: Dedicated Policy & Engine Controls Sidebar */}
           {!sidebarCollapsed && (
             <aside
               data-testid="policy-left-sidebar"
               className="w-full lg:w-[var(--policy-sidebar-w)] lg:shrink-0 lg:h-full min-h-0 flex flex-col bg-[#F6F8FA] border-b lg:border-b-0 border-[#E4E7EC]"
             >
-            <div className="shrink-0 px-3 pt-2.5 pb-2 bg-white border-b border-[#E4E7EC] flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLeftTab('policy')}
-                className={`flex-1 h-7 px-2 rounded-[4px] text-[12px] font-medium whitespace-nowrap transition-colors flex items-center justify-center gap-1.5 ${
-                  leftTab === 'policy'
-                    ? 'bg-[#EEF2FF] text-[#1B4FD8] border border-[#C7D7FE]'
-                    : 'bg-white text-[#475467] border border-transparent hover:bg-[#F6F8FA] hover:text-[#111827]'
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span>分层引擎与策略</span>
-                {isPolicyDirty && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0"
-                    aria-label="有未保存修改"
-                  />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setLeftTab('kb')}
-                className={`flex-1 h-7 px-2 rounded-[4px] text-[12px] font-medium whitespace-nowrap transition-colors flex items-center justify-center gap-1.5 ${
-                  leftTab === 'kb'
-                    ? 'bg-[#EEF2FF] text-[#1B4FD8] border border-[#C7D7FE]'
-                    : 'bg-white text-[#475467] border border-transparent hover:bg-[#F6F8FA] hover:text-[#111827]'
-                }`}
-              >
-                <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span>热更新导入与新增</span>
-              </button>
+            <div className="shrink-0 h-[43px] px-4 bg-white border-b border-[#E4E7EC] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+                <span>引擎与风控策略</span>
+              </div>
+              {isPolicyDirty && (
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#B45309]"
+                  aria-label="有未保存修改"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0" />
+                  <span>未保存</span>
+                </span>
+              )}
             </div>
 
             <div className="flex-1 min-h-0 lg:overflow-y-auto divide-y divide-[#E4E7EC]">
-              {leftTab === 'kb' && (
-                <KbHotReloadPanel
-                  isMutating={isMutatingKB}
-                  onUploadFile={handleUpload}
-                  onResetKb={async () => setPendingResetConfirm(true)}
-                  onAddEntry={handleAddEntry}
-                />
-              )}
-
-              {leftTab === 'policy' && policy && onPolicyChange && (
+              {policy && onPolicyChange && (
                 <PolicyControlsPanel
                   draft={draft}
                   isDirty={isPolicyDirty}
@@ -738,7 +702,7 @@ export function PolicyHubPage({
               )}
             </div>
 
-            {leftTab === 'policy' && policy && onPolicyChange && (
+            {policy && onPolicyChange && (
               <div className="shrink-0 border-t border-[#E4E7EC] bg-white px-4 py-2.5 space-y-2">
                 <div className="flex items-center gap-2">
                   {isPolicyDirty && (
@@ -863,11 +827,10 @@ export function PolicyHubPage({
                   rulePackSnapshot={rulePackSnapshot}
                   isLoading={isLoadingEntries}
                   isMutating={isMutatingKB}
-                  isUploadingYaml={isUploadingYaml}
                   deletingId={deletingId}
                   onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
+                  onOpenImportModal={() => setShowKbImportModal(true)}
                   onOpenYamlStudio={() => setShowYamlStudio(true)}
-                  onQuickUploadYaml={(file) => void handleQuickUploadYaml(file)}
                 />
               ) : rightView === 'public_entities' ? (
                 <PublicEntityAllowlistPanel authEpoch={authEpoch} />
@@ -878,6 +841,66 @@ export function PolicyHubPage({
           </section>
         </div>
       </div>
+
+      {/* Modal: Unified Add Entry & Batch Import (CSV / JSON / YAML) */}
+      {showKbImportModal && (
+        <div
+          data-testid="kb-import-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="新增词条与批量导入规则"
+          onClick={() => setShowKbImportModal(false)}
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[560px] bg-white rounded-[6px] border border-[#D0D5DD] shadow-xl overflow-hidden"
+          >
+            <div className="px-5 py-3 border-b border-[#E4E7EC] bg-[#F8FAFC] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[14px] font-semibold text-[#0F172A]">新增词条与批量导入规则</h2>
+                <p className="text-[11.5px] text-[#667085] mt-0.5">
+                  支持单条录入、CSV/JSON 词库导入及 YAML 规则包自动解析入库
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="btn-close-kb-import"
+                onClick={() => setShowKbImportModal(false)}
+                className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] inline-flex items-center gap-1 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>关闭</span>
+              </button>
+            </div>
+            <KbHotReloadPanel
+              isMutating={isMutatingKB}
+              isUploadingYaml={isUploadingYaml}
+              onUploadFile={async (file) => {
+                await handleUpload(file)
+                setShowKbImportModal(false)
+              }}
+              onUploadYaml={async (file) => {
+                await handleQuickUploadYaml(file)
+                setShowKbImportModal(false)
+              }}
+              onDemoImport={async () => {
+                await handleDemoBatchImport()
+                setShowKbImportModal(false)
+              }}
+              onResetKb={async () => {
+                setShowKbImportModal(false)
+                setPendingResetConfirm(true)
+              }}
+              onAddEntry={async (payload) => {
+                const ok = await handleAddEntry(payload)
+                if (ok) setShowKbImportModal(false)
+                return ok
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Modal: Declarative YAML Rule Pack Source & Overlay Manager */}
       {showYamlStudio && (

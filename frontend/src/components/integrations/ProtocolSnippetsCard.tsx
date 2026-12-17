@@ -122,7 +122,7 @@ export function ProtocolSnippetsCard({
                       : 'text-[#475467] hover:text-[#111827] border border-transparent'
                   }`}
                 >
-                  本机模板
+                  本机地址
                 </button>
                 <button
                   type="button"
@@ -133,7 +133,7 @@ export function ProtocolSnippetsCard({
                       : 'text-[#475467] hover:text-[#111827] border border-transparent'
                   }`}
                 >
-                  演示地址
+                  当前域名
                 </button>
               </div>
               <div
@@ -292,12 +292,17 @@ export function ProtocolSnippetsCard({
           </div>
         </div>
 
-        {/* 3. Open-Source Detection Stack Live Status */}
-        <div className="px-4 py-3">
-          <h2 className="text-[13px] font-semibold text-[#111827] mb-2">
-            开源算法与分层防线状态
-          </h2>
-          <div className="space-y-1.5 text-[12px]">
+        {/* 3. Open-Source Detection Stack Live Status (collapsed by default to reduce read-only noise) */}
+        <details className="px-4 py-3 group">
+          <summary className="cursor-pointer select-none flex items-center justify-between gap-2 text-[13px] font-semibold text-[#111827] list-none">
+            <span>分层防线与检索引擎状态</span>
+            <span className="font-mono text-[11.5px] font-normal text-[#0F766E]">
+              {engines?.l0_deterministic.entropy_secret_guard === false
+                ? '部分开启 · 展开查看'
+                : 'L0/L1/L2 运行中 · 展开'}
+            </span>
+          </summary>
+          <div className="mt-2.5 space-y-1.5 text-[12px]">
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-[#E4E7EC] rounded-[4px]">
               <span className="font-medium text-[#111827] truncate">
                 L0 确定性硬锁（NFKC / PEM / DSN / 熵）
@@ -353,7 +358,7 @@ export function ProtocolSnippetsCard({
               </div>
             )}
           </div>
-        </div>
+        </details>
       </div>
     </section>
   )

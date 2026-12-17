@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { FileCode2, Search, Trash2, Upload, X } from 'lucide-react'
+import { FileCode2, Plus, Search, Trash2, X } from 'lucide-react'
 import { KBEntry, RulePackSnapshotResponse } from '../../types'
 import { CATEGORIES, CATEGORY_MAP } from './constants'
 import { mergeKbAndYamlRules, UnifiedRuleItem } from './yamlRuleParser'
@@ -13,11 +13,10 @@ interface Props {
   rulePackSnapshot?: RulePackSnapshotResponse | null
   isLoading: boolean
   isMutating: boolean
-  isUploadingYaml?: boolean
   deletingId: string | null
   onDeleteEntry: (entry: KBEntry) => void
+  onOpenImportModal?: () => void
   onOpenYamlStudio?: () => void
-  onQuickUploadYaml?: (file: File) => void
   headerExtra?: React.ReactNode
 }
 
@@ -26,11 +25,10 @@ export function KbAssetDirectory({
   rulePackSnapshot,
   isLoading,
   isMutating,
-  isUploadingYaml = false,
   deletingId,
   onDeleteEntry,
+  onOpenImportModal,
   onOpenYamlStudio,
-  onQuickUploadYaml,
   headerExtra,
 }: Props) {
   const [activeCategory, setActiveCategory] = useState<string>('all')
@@ -180,25 +178,17 @@ export function KbAssetDirectory({
               )}
             </div>
 
-            {onQuickUploadYaml && (
-              <label
-                title="上传 .yaml / .yml 规则文件，自动解析并并入下方词库目录生效"
-                className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[#344054] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+            {onOpenImportModal && (
+              <button
+                type="button"
+                data-testid="btn-open-kb-import"
+                onClick={onOpenImportModal}
+                title="新增敏感词条，或批量导入 CSV / JSON / YAML 规则"
+                className="h-8 px-2.5 rounded-[4px] bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[12px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors"
               >
-                <Upload className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
-                <span>{isUploadingYaml ? '解析中...' : '导入 YAML'}</span>
-                <input
-                  type="file"
-                  accept=".yaml,.yml,.json"
-                  disabled={isUploadingYaml}
-                  className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) onQuickUploadYaml(f)
-                    e.target.value = ''
-                  }}
-                />
-              </label>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>新增 / 导入</span>
+              </button>
             )}
 
             {onOpenYamlStudio && (
@@ -207,7 +197,7 @@ export function KbAssetDirectory({
                 data-testid="btn-open-yaml-studio"
                 onClick={onOpenYamlStudio}
                 title="查看完整 YAML 源码、在线编写 Overlay 或下载规则包"
-                className="h-8 px-2.5 rounded-[4px] bg-[#F8FAFC] hover:bg-[#EFF4FF] border border-[#D0D5DD] hover:border-[#BFDBFE] text-[#344054] hover:text-[#1B4FD8] text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[#344054] hover:text-[#111827] text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
                 <FileCode2 className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
                 <span>YAML 源码</span>

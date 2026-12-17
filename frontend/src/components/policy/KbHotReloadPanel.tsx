@@ -4,14 +4,20 @@ import { MUTABLE_CATEGORIES } from './constants'
 
 interface Props {
   isMutating: boolean
+  isUploadingYaml?: boolean
   onUploadFile: (file: File) => Promise<void>
+  onUploadYaml?: (file: File) => Promise<void>
+  onDemoImport?: () => Promise<void>
   onResetKb: () => Promise<void>
   onAddEntry: (payload: { category: string; text: string; note: string }) => Promise<boolean>
 }
 
 export function KbHotReloadPanel({
   isMutating,
+  isUploadingYaml = false,
   onUploadFile,
+  onUploadYaml,
+  onDemoImport,
   onResetKb,
   onAddEntry,
 }: Props) {
@@ -38,17 +44,19 @@ export function KbHotReloadPanel({
 
   return (
     <>
-      {/* Section 1: Sub-second Hot-Reload File Import & Reset (Demo sample button lives once in header) */}
-      <section className="px-4 py-3">
+      {/* Section 1: Sub-second Hot-Reload File Import (CSV / JSON / YAML) & Reset */}
+      <section className="px-5 py-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[13px] font-semibold text-[#111827]">批量文件导入与重置</h2>
-          <span className="text-[12px] font-mono tabular-nums text-[#667085]">CSV / JSON</span>
+          <span className="text-[11.5px] font-mono tabular-nums text-[#667085]">
+            CSV / JSON / YAML
+          </span>
         </div>
 
-        <div className="mt-2 grid grid-cols-2 gap-2">
+        <div className={`mt-2.5 grid gap-2 ${onUploadYaml ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
           <label className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F9FAFB] border border-[#D0D5DD] text-[#111827] text-[12px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
             <Upload className="w-3.5 h-3.5 text-[#475467] shrink-0" />
-            <span>上传 CSV / JSON</span>
+            <span>导入 CSV / JSON</span>
             <input
               type="file"
               accept=".csv,.json"
@@ -62,6 +70,24 @@ export function KbHotReloadPanel({
             />
           </label>
 
+          {onUploadYaml && (
+            <label className="h-8 px-2.5 rounded-[4px] bg-[#F8FAFC] hover:bg-[#EFF4FF] border border-[#D0D5DD] hover:border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+              <Upload className="w-3.5 h-3.5 shrink-0" />
+              <span>{isUploadingYaml ? 'YAML 解析中...' : '导入 YAML 规则'}</span>
+              <input
+                type="file"
+                accept=".yaml,.yml,.json"
+                disabled={isUploadingYaml}
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) void onUploadYaml(file)
+                  e.target.value = ''
+                }}
+              />
+            </label>
+          )}
+
           <button
             type="button"
             disabled={isMutating}
@@ -72,10 +98,25 @@ export function KbHotReloadPanel({
             <span>恢复默认词库</span>
           </button>
         </div>
+
+        {onDemoImport && (
+          <div className="mt-2 flex items-center justify-between text-[11.5px] text-[#667085]">
+            <span>导入后原子重建 L1 自动机与 L2 语义索引，免重训毫秒级生效。</span>
+            <button
+              type="button"
+              data-testid="btn-demo-import"
+              disabled={isMutating}
+              onClick={() => void onDemoImport()}
+              className="text-[#1B4FD8] hover:underline font-medium whitespace-nowrap shrink-0 ml-2 disabled:opacity-45"
+            >
+              载入 3 条示例词条
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Section 2: Manual Sensitive Term Addition */}
-      <section className="px-4 py-3">
+      <section className="px-5 py-4 border-t border-[#E4E7EC]">
         <h2 className="text-[13px] font-semibold text-[#111827]">手动新增敏感词条</h2>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-2 space-y-2">

@@ -27,7 +27,7 @@ import { RichTraceMarkdown } from '../RichTraceMarkdown'
 import { BlockIncidentCard } from './BlockEvidenceCard'
 import { PromptWithInlineHighlights } from './PromptHighlights'
 import {
-  MORE_PRESET_SCENARIOS,
+  PRESET_SCENARIOS,
   PRIMARY_PRESET_SCENARIOS,
   PresetScenario,
 } from './presets'
@@ -209,115 +209,114 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
     return () => document.removeEventListener('mousedown', handlePointerDown)
   }, [moreMenuOpen])
 
-  const activeMoreScenario = MORE_PRESET_SCENARIOS.find((sc) => sc.id === activePresetId)
+  const activeScenario = PRESET_SCENARIOS.find((sc) => sc.id === activePresetId)
+  const primaryIds = useMemo(() => new Set(PRIMARY_PRESET_SCENARIOS.map((s) => s.id)), [])
 
   return (
     <section
       data-testid="console-left-pane"
       className="w-full lg:w-[var(--console-left-w,56%)] lg:basis-[var(--console-left-w,56%)] lg:grow-0 lg:shrink-0 min-w-0 flex flex-col bg-white min-h-0 flex-1"
     >
-      {/* Top Quiet Prompt Example Strip: 4 primary scenarios + collapsible More menu */}
-      <div className="h-12 bg-[#F9FAFB] border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-2 overflow-x-auto min-w-0">
-          {PRIMARY_PRESET_SCENARIOS.map((sc) => {
-            const isActive = activePresetId === sc.id
-            return (
-              <button
-                key={sc.id}
-                type="button"
-                data-testid={`preset-${sc.id}`}
-                title={sc.summary}
-                onClick={() => onRunPreset(sc)}
-                disabled={running}
-                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 ${
-                  isActive
-                    ? 'bg-white border-[#1B4FD8] text-[#111827] shadow-xs'
-                    : 'bg-white border-[#E4E7EC] text-[#475467] hover:border-[#D0D5DD] hover:text-[#111827]'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
-                <span>{sc.label}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div ref={moreMenuRef} className="relative shrink-0">
-          <button
-            type="button"
-            data-testid="btn-more-presets"
-            aria-expanded={moreMenuOpen}
-            disabled={running}
-            onClick={() => setMoreMenuOpen((v) => !v)}
-            className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-md border text-[12.5px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-              activeMoreScenario || moreMenuOpen
-                ? 'bg-white border-[#1B4FD8] text-[#111827]'
-                : 'bg-transparent border-transparent hover:bg-white hover:border-[#E4E7EC] text-[#475467] hover:text-[#111827]'
-            }`}
-          >
-            <span>{activeMoreScenario ? activeMoreScenario.label : '更多用例'}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#667085]" />
-          </button>
-
-          {moreMenuOpen && (
-            <div
-              data-testid="more-presets-menu"
-              role="menu"
-              className="absolute right-0 lg:left-0 top-[36px] z-30 w-[260px] bg-white border border-[#D0D5DD] rounded-md shadow-lg py-1"
-            >
-              {MORE_PRESET_SCENARIOS.map((sc) => (
-                <button
-                  key={sc.id}
-                  type="button"
-                  role="menuitem"
-                  data-testid={`preset-${sc.id}`}
-                  disabled={running}
-                  onClick={() => {
-                    setMoreMenuOpen(false)
-                    onRunPreset(sc)
-                  }}
-                  className="w-full px-3 py-2 text-left hover:bg-[#F6F8FA] transition-colors flex items-start gap-2"
-                >
-                  <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
-                  <span className="min-w-0">
-                    <span className="block text-[12.5px] font-medium text-[#111827]">
-                      {sc.label}
-                    </span>
-                    <span className="block text-[11.5px] text-[#667085] leading-snug mt-0.5 line-clamp-2">
-                      {sc.summary}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Left Domain Subheader */}
-      <div className="h-9 bg-white border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center justify-between gap-3 shrink-0">
+      {/* Unified Left Domain Header (aligned with right h-12 inspector tab bar) */}
+      <div className="h-12 bg-white border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[13px] font-semibold text-[#111827]">内网业务域</span>
+          <span className="text-[13.5px] font-semibold text-[#111827] whitespace-nowrap">
+            内网业务域
+          </span>
           {turns.length > 0 && (
             <span
               data-testid="console-turn-count-badge"
-              className="px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-[#E4E7EC] font-mono text-[12px] text-[#475467] tabular-nums"
+              className="px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-[#E4E7EC] font-mono text-[11.5px] text-[#475467] tabular-nums whitespace-nowrap"
             >
               多轮会话 · {turns.length} 轮
             </span>
           )}
+          {sequenceProgress && (
+            <span className="text-[12px] text-[#1B4FD8] truncate hidden sm:inline">
+              执行中：{sequenceProgress.label}（{sequenceProgress.current}/{sequenceProgress.total}）
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[12px] text-[#475467] truncate">
-            {sequenceProgress
-              ? `用例执行中：${sequenceProgress.label}（${sequenceProgress.current}/${sequenceProgress.total}）`
-              : '原始业务输入与流式逆还原结果（点击任意轮次联动右侧抓包）'}
-          </span>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div ref={moreMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              data-testid="btn-more-presets"
+              aria-expanded={moreMenuOpen}
+              disabled={running}
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border text-[12.5px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                activeScenario || moreMenuOpen
+                  ? 'bg-[#F8FAFC] border-[#1B4FD8] text-[#111827]'
+                  : 'bg-white border-[#E4E7EC] hover:border-[#D0D5DD] text-[#344054] hover:text-[#111827]'
+              }`}
+            >
+              {activeScenario && (
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeScenario.dotColor}`} />
+              )}
+              <span>{activeScenario ? activeScenario.label : '验证用例'}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#667085]" />
+            </button>
+
+            {moreMenuOpen && (
+              <div
+                data-testid="more-presets-menu"
+                role="menu"
+                className="absolute right-0 top-[36px] z-30 w-[300px] bg-white border border-[#D0D5DD] rounded-md shadow-lg py-1"
+              >
+                {PRESET_SCENARIOS.map((sc) => {
+                  const tagCls =
+                    sc.actionTag === 'BLOCK'
+                      ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
+                      : sc.actionTag === 'CLOAK'
+                        ? 'text-[#1B4FD8] bg-[#EFF4FF] border-[#BFDBFE]'
+                        : 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
+                  const menuTestId =
+                    turns.length === 0 && primaryIds.has(sc.id)
+                      ? `menu-preset-${sc.id}`
+                      : `preset-${sc.id}`
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      role="menuitem"
+                      data-testid={menuTestId}
+                      disabled={running}
+                      onClick={() => {
+                        setMoreMenuOpen(false)
+                        onRunPreset(sc)
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-[#F6F8FA] transition-colors flex items-start gap-2"
+                    >
+                      <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${sc.dotColor}`} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-[12.5px] font-medium text-[#111827]">
+                            {sc.label}
+                          </span>
+                          <span
+                            className={`px-1 py-0.5 rounded-[3px] border font-mono text-[10px] font-semibold leading-none shrink-0 ${tagCls}`}
+                          >
+                            {sc.actionTag}
+                          </span>
+                        </span>
+                        <span className="block text-[11.5px] text-[#667085] leading-snug mt-0.5 line-clamp-2">
+                          {sc.summary}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
           {onOpenLiveProof && turns.length > 0 && (
             <button
               type="button"
               onClick={onOpenLiveProof}
-              className="shrink-0 px-2 py-0.5 rounded-[3px] border border-[#A7F3D0] bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[11.5px] font-medium text-[#065F46] inline-flex items-center gap-1 transition-colors"
+              className="hidden sm:inline-flex shrink-0 h-8 px-2.5 rounded-md border border-[#E4E7EC] bg-white hover:bg-[#F6F8FA] text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] items-center gap-1 transition-colors"
             >
               <span>云端抓包基线</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -464,7 +463,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {PRIMARY_PRESET_SCENARIOS.map((sc, idx) => {
+                  {PRIMARY_PRESET_SCENARIOS.map((sc) => {
                     const tagCls =
                       sc.actionTag === 'BLOCK'
                         ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
@@ -475,7 +474,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                       <button
                         key={sc.id}
                         type="button"
-                        data-testid={idx === 0 ? 'btn-run-default-demo' : `starter-case-${sc.id}`}
+                        data-testid={`preset-${sc.id}`}
                         disabled={running}
                         onClick={() => onRunPreset(sc)}
                         className="group text-left p-3.5 rounded-[5px] bg-white hover:bg-[#FAFBFD] border border-[#E2E8F0] hover:border-[#CBD5E1] transition-colors disabled:opacity-50"

@@ -23,13 +23,10 @@ import {
 } from '../components/benchmark/types'
 
 const BENCHMARK_SECTIONS = [
-  { id: 'bench-live-proof', label: '云端联调实录' },
-  { id: 'bench-pv-blind', label: '光伏盲测 (n=120)' },
-  { id: 'bench-baselines', label: '多基线对比' },
-  { id: 'bench-v40-proof', label: '算法与防探测' },
-  { id: 'bench-third-party', label: '真实网页语料' },
-  { id: 'bench-long-doc', label: '长文本与并发' },
-  { id: 'bench-appendix', label: '误差披露' },
+  { id: 'bench-live-proof', label: '云端联调' },
+  { id: 'bench-pv-blind', label: '盲测与基线' },
+  { id: 'bench-v40-proof', label: '算法与公网语料' },
+  { id: 'bench-long-doc', label: '长文并发与附录' },
 ] as const
 
 export function BenchmarkPage() {
@@ -267,15 +264,24 @@ export function BenchmarkPage() {
           <SecurityAndLongDocCards report={report} minZeroCueRecall={minZeroCueRecall} />
         </div>
 
-        {/* 6. Transparent Error Disclosure & Cost Formula Appendix */}
-        <div id="bench-appendix" className="scroll-mt-14 cv-auto">
-          <ErrorDisclosureAppendix
-            report={report}
-            minZeroCueRecall={minZeroCueRecall}
-            maxDocLenK={maxDocLenK}
-            thirdPartyTotalSamples={thirdPartyTotalSamples}
-          />
-        </div>
+        {/* 6. Transparent Error Disclosure & Cost Formula Appendix (collapsed by default) */}
+        <details
+          id="bench-appendix"
+          className="mt-6 scroll-mt-14 cv-auto border border-[#E2E8F0] rounded-[5px] bg-white overflow-hidden"
+        >
+          <summary className="cursor-pointer select-none px-4 py-3 bg-[#F8FAFC] hover:bg-[#F1F5F9] transition-colors flex items-center justify-between gap-3 text-[13px] font-semibold text-[#0F172A]">
+            <span>附录：已知误差披露、竞品口径与透明成本核算公式</span>
+            <span className="text-[12px] font-normal text-[#475467]">点击展开明细</span>
+          </summary>
+          <div className="px-4 pb-4">
+            <ErrorDisclosureAppendix
+              report={report}
+              minZeroCueRecall={minZeroCueRecall}
+              maxDocLenK={maxDocLenK}
+              thirdPartyTotalSamples={thirdPartyTotalSamples}
+            />
+          </div>
+        </details>
       </div>
     </div>
   )
