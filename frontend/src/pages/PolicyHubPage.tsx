@@ -601,41 +601,41 @@ export function PolicyHubPage({
   )
 
   return (
-    <div className="bg-white text-[#111827] lg:h-[calc(100vh-52px)] lg:overflow-hidden">
+    <div className="bg-[#F6F8FB] text-[#0B1220] lg:h-[calc(100vh-54px)] lg:overflow-hidden">
       <div className="h-full flex flex-col max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:overflow-hidden">
         {/* Top Studio Header Bar */}
-        <header className="shrink-0 pb-3 border-b border-[#E4E7EC] flex flex-wrap items-end justify-between gap-4">
+        <header className="shrink-0 pb-3.5 flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-4xl">
-            <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight">
+            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#0B1220] leading-tight">
               企业敏感资产知识库与策略工作室
             </h1>
-            <p className="text-[12.5px] text-[#475467] mt-1 leading-snug">
+            <p className="text-[12.5px] text-[#425066] mt-1 leading-snug">
               增删词条或批量导入客户与工艺清单后，SQLite WAL 持久化并驱动 L1 自动机与 L2 本地 int8 ONNX 语义索引原子重建，免重训毫秒级热生效。
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#475467] shrink-0">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#425066] shrink-0">
             <div className="flex items-baseline gap-1.5">
               <span>当前词条</span>
               {kbAuthRequired ? (
                 <button
                   type="button"
                   onClick={() => emitAuthRequired('读取企业敏感资产词库需要管理员令牌')}
-                  className="inline-flex items-center gap-1 font-mono text-[12px] font-medium text-[#C81E1E] underline"
+                  className="inline-flex items-center gap-1 font-mono text-[12px] font-medium text-[#DC2626] underline"
                 >
                   <Lock className="w-3 h-3" />
                   需鉴权
                 </button>
               ) : (
-                <span className="font-mono tabular-nums text-[15px] font-semibold text-[#111827]">
+                <span className="font-mono tabular-nums text-[15px] font-semibold text-[#0B1220]">
                   {allEntries.length}
                 </span>
               )}
             </div>
-            <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-[#CBD5E1]" aria-hidden="true" />
             <div className="flex items-baseline gap-1.5">
               <span>最近重建</span>
-              <span className="font-mono tabular-nums text-[13px] font-medium text-[#111827]">
+              <span className="font-mono tabular-nums text-[13px] font-medium text-[#0B1220]">
                 {lastReload ? formatMs(lastReload.total_reload_ms) : '待触发'}
               </span>
             </div>
@@ -688,11 +688,11 @@ export function PolicyHubPage({
           </div>
         )}
 
-        {/* Main 2-Column Resizable & Collapsible Cleanroom Studio */}
+        {/* Main 2-Column Resizable & Collapsible Studio */}
         <div
           ref={splitContainerRef}
           style={{ '--policy-sidebar-w': `${sidebarWidth}px` } as CSSProperties}
-          className="mt-3 flex-1 min-h-0 flex flex-col lg:flex-row border border-[#E4E7EC] bg-white overflow-hidden"
+          className="mt-1 flex-1 min-h-0 flex flex-col lg:flex-row border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card"
         >
           {/* Left Column: Dedicated Policy & Engine Controls Sidebar */}
           {!sidebarCollapsed && (

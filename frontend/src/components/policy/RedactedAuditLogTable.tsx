@@ -101,9 +101,13 @@ export function RedactedAuditLogTable({ headerExtra, authEpoch = 0 }: Props) {
   }, [])
 
   useEffect(() => {
+    if (!searchQuery) {
+      void loadData()
+      return
+    }
     const timer = window.setTimeout(() => {
       void loadData()
-    }, searchQuery ? 200 : 0)
+    }, 180)
     return () => window.clearTimeout(timer)
   }, [loadData, authEpoch, searchQuery])
 

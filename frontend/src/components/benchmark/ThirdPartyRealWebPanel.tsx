@@ -238,7 +238,7 @@ export function ThirdPartyRealWebPanel({ data, loading, error }: Props) {
       id="thirdparty-real-web-section"
       data-testid="thirdparty-real-web-panel"
       aria-label="第三方公开真实网页语料评测"
-      className="mt-5 border border-[#E4E7EC] rounded-[6px] bg-white overflow-hidden scroll-mt-4"
+      className="mt-6 border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card scroll-mt-4"
     >
       {/* Header */}
       <div className="px-5 py-3.5 bg-[#F6F8FA] border-b border-[#E4E7EC] flex flex-wrap items-start justify-between gap-3">

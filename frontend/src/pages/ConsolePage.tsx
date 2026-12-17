@@ -768,7 +768,7 @@ export function ConsolePage({
     <div
       ref={splitContainerRef}
       style={{ '--console-left-w': `${leftPanePct}%` } as CSSProperties}
-      className="flex flex-col lg:flex-row lg:h-[calc(100vh-52px)] min-h-[calc(100vh-52px)] w-full bg-white lg:overflow-hidden"
+      className="flex flex-col lg:flex-row lg:h-[calc(100vh-54px)] min-h-[calc(100vh-54px)] w-full bg-[#F6F8FB] lg:overflow-hidden"
     >
       {/* LEFT PANE (Resizable 32%–72%, default 56%): Cleanroom Intranet Multi-Turn Employee Workspace */}
       <ConsoleLeftStreamPane
@@ -816,12 +816,12 @@ export function ConsolePage({
         />
       </div>
 
-      {/* RIGHT PANE (Flexible remaining width): Synchronized Cloud Wiretap & Telemetry Inspector */}
-      <aside className="w-full lg:flex-1 min-w-0 flex flex-col bg-[#F5F7FA] min-h-[420px] lg:min-h-0 border-t lg:border-t-0 border-[#E2E8F0]">
-        <div className="h-12 border-b border-[#E4E7EC] px-4 xl:px-5 flex items-center justify-between gap-2 shrink-0">
+      {/* RIGHT PANE: Obsidian Dark Public Wiretap & Telemetry Instrument */}
+      <aside className="w-full lg:flex-1 min-w-0 flex flex-col wiretap-surface-bg text-[#EDF2FA] min-h-[440px] lg:min-h-0 border-t lg:border-t-0 border-[#1E293B]">
+        <div className="h-12 bg-[#0D1320] border-b border-[#1E293B] px-5 xl:px-6 flex items-center justify-between gap-3 shrink-0">
           <div
             ref={tabContainerRef}
-            className="relative flex items-center gap-4 xl:gap-5 h-full min-w-0"
+            className="relative flex items-center gap-5 h-full min-w-0"
           >
             {(
               [
@@ -838,15 +838,15 @@ export function ConsolePage({
                 type="button"
                 data-testid={`inspector-tab-${t.id}`}
                 onClick={() => setInspectorTab(t.id)}
-                className={`h-full flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
+                className={`h-full flex items-center gap-1.5 text-[13px] transition-colors whitespace-nowrap ${
                   inspectorTab === t.id
-                    ? 'text-[#111827]'
-                    : 'text-[#475467] hover:text-[#111827]'
+                    ? 'text-white font-semibold'
+                    : 'text-[#8B9BB4] font-medium hover:text-[#DCE5F2]'
                 }`}
               >
                 <span>{t.label}</span>
                 {t.id === 'logs' && (
-                  <span className="inline-flex items-center font-mono text-[12px] text-[#475467] tabular-nums">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[#162033] font-mono text-[11px] text-[#A7B5CA] tabular-nums leading-none">
                     {logsAuthRequired ? <Lock className="w-3 h-3" aria-label="需鉴权" /> : logs.length}
                   </span>
                 )}
@@ -856,7 +856,7 @@ export function ConsolePage({
             {tabIndicator.ready && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 bottom-0 h-[2px] w-px origin-left bg-[#1B4FD8] transition-transform duration-200 ease-out"
+                className="pointer-events-none absolute left-0 bottom-0 h-[2px] w-px origin-left bg-[#38BDF8] transition-transform duration-200 ease-out"
                 style={{
                   transform: `translateX(${tabIndicator.left}px) scaleX(${tabIndicator.width})`,
                 }}
@@ -866,23 +866,25 @@ export function ConsolePage({
 
           <span
             title="入口检测延迟（仅含本地 L0/L1/L2 扫描与保形，不含外部大模型网络往返）"
-            className={`font-mono text-[12px] tabular-nums px-2 py-1 rounded bg-white border border-[#E4E7EC] whitespace-nowrap shrink-0 ${
+            className={`font-mono text-[11.5px] tabular-nums px-2.5 py-1 rounded-[5px] bg-[#111827] border border-[#27354C] whitespace-nowrap shrink-0 ${
               inspect && totalMs >= 100
-                ? 'text-[#C81E1E] font-medium'
+                ? 'text-[#F87171] font-medium'
                 : inspect
-                  ? 'text-[#0F766E] font-medium'
-                  : 'text-[#667085]'
+                  ? 'text-[#2DD4BF] font-medium'
+                  : 'text-[#94A3B8]'
             }`}
           >
-            {inspect ? `入口检测 ${totalMs.toFixed(1)} ms / 100 ms` : '待检测 · SLA <100 ms'}
+            {inspect ? `入口检测 ${totalMs.toFixed(1)} ms / 100 ms` : 'SLA <100 ms'}
           </span>
         </div>
 
         {selectedTurn && (
-          <div className="min-h-9 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
+          <div className="min-h-9 py-1.5 bg-[#0F1726] border-b border-[#1E293B] px-5 xl:px-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[12.5px] font-semibold text-[#111827] whitespace-nowrap">公网抓包域</span>
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[11.5px] text-[#1B4FD8] tabular-nums whitespace-nowrap">
+              <span className="text-[12.5px] font-semibold text-[#EDF2FA] whitespace-nowrap">
+                公网抓包域
+              </span>
+              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#162033] border border-[#27354C] font-mono text-[11px] text-[#7DD3FC] tabular-nums whitespace-nowrap">
                 同步第 #{selectedTurn.turnNumber} 轮
               </span>
             </div>
@@ -890,21 +892,21 @@ export function ConsolePage({
               <span
                 data-testid="console-cost-savings-badge"
                 title="按 4-vCPU 边缘节点 $0.08/h 与本请求实际入口检测耗时动态折算，对比纯云端 LLM 安全审查（$0.0652/千次）"
-                className="inline-flex items-center px-2 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] font-mono text-[11.5px] font-medium text-[#0F766E] tabular-nums whitespace-nowrap"
+                className="inline-flex items-center px-2 py-0.5 rounded-[4px] bg-[#0D9488]/15 border border-[#2DD4BF]/35 font-mono text-[11px] font-medium text-[#5EEAD4] tabular-nums whitespace-nowrap"
               >
                 网关成本 {formatCostPer1kUsd(costComparison.gateway_cost_per_1k_usd)}/千次 vs 纯LLM $
                 {costComparison.llm_guard_cost_per_1k_usd.toFixed(4)} · 降本{' '}
                 {formatSavingsPct(costComparison.savings_pct, costComparison.gateway_cost_per_1k_usd)}
               </span>
             ) : (
-              <span className="text-[12px] text-[#475467] truncate">
+              <span className="text-[12px] text-[#8B9BB4] truncate">
                 敏感实体与财务值已替换 · 公开参数透传
               </span>
             )}
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[82px] lg:pr-4 xl:pl-[88px] xl:pr-6 py-3.5">
+        <div className="flex-1 overflow-y-auto min-h-0 px-5 xl:px-6 py-4 scroll-wiretap">
           {inspectorTab === 'wiretap' ? (
             <WiretapTabPanel
               inspect={inspect}

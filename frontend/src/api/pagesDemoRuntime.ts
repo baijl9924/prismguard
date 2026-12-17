@@ -213,7 +213,7 @@ async function ensureBooted(): Promise<void> {
         cloak_ms: 0.55,
         total_detect_ms: 15.17,
         upstream_mode: 'mock',
-        prompt_preview: '[已保形脱敏] 慕尼黑星耀能源 营收/成本/返点财务测算',
+        prompt_preview: '[已保形脱敏] 瑞湾物流股份 营收/成本/返点财务测算',
         cloaked_preview: '瑞湾物流股份 预计营收 167.8600亿元、营业成本 134.2880亿元...',
         hit_count: 4,
         restore_count: 6,
@@ -1897,7 +1897,12 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
       cloak_ms: cloakOut ? 0.48 : 0,
       total_detect_ms: inspectRes.latency.total_detect_ms,
       upstream_mode: upstreamLabel,
-      prompt_preview: inspectRes.action === 'BLOCK' ? '[高危风险已入口拦截，原文不落盘]' : prompt.slice(0, 120),
+      prompt_preview:
+        inspectRes.action === 'BLOCK'
+          ? '[高危风险已入口拦截，原文不落盘]'
+          : inspectRes.action === 'CLOAK'
+            ? `[已保形脱敏] ${(cloakOut?.cloakedText ?? prompt).slice(0, 108)}`
+            : prompt.slice(0, 120),
       cloaked_preview: inspectRes.action === 'BLOCK' ? '[HTTP 403 BLOCKED]' : (cloakOut?.cloakedText ?? prompt).slice(0, 120),
       hit_count: inspectRes.hits.length,
       restore_count: reply?.traces.length ?? 0,

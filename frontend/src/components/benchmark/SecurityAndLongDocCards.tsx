@@ -128,7 +128,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
   return (
     <section
       aria-label="泛化鲁棒性与压力实测"
-      className="grid grid-cols-1 lg:grid-cols-2 border-b border-[#E4E7EC] bg-white"
+      className="mt-6 grid grid-cols-1 lg:grid-cols-2 border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card px-5"
     >
       {/* Row 1 (Full Width): Regression Suites, Cross-Industry, Security Regression & Differential Probing */}
       <div className="lg:col-span-2 py-5 border-b border-[#E4E7EC] grid grid-cols-1 lg:grid-cols-12 gap-6 min-w-0">
@@ -447,10 +447,10 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
         </div>
       </div>
 
-      {/* Row 2 Left: Long-Doc Sweep & Honest Zero-Cue Disclosure */}
+      {/* Row 2 Left: Long-Doc Sweep & Honest Zero-Cue Disclosure — top-aligned flow (no vertical chasm) */}
       <div
         id="long-doc-section"
-        className="py-4 lg:pr-6 flex flex-col justify-between min-w-0 scroll-mt-4 border-b lg:border-b-0 lg:border-r border-[#E4E7EC]"
+        className="py-5 lg:pr-6 flex flex-col gap-5 min-w-0 scroll-mt-4 border-b lg:border-b-0 lg:border-r border-[#E2E7EE]"
       >
         <div>
           <div className="flex items-baseline justify-between gap-2">
@@ -629,7 +629,7 @@ export function SecurityAndLongDocCards({ report, minZeroCueRecall }: Props) {
       </div>
 
       {/* Col 3: Pure-CPU Concurrency Stress + SSE Boundary Matrix */}
-      <div className="py-4 lg:pl-5 flex flex-col justify-between gap-4 min-w-0">
+      <div className="py-5 lg:pl-6 flex flex-col gap-5 min-w-0">
         <div>
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-[14px] font-semibold text-[#111827]">纯 CPU 多并发压测</h2>

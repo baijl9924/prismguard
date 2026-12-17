@@ -120,7 +120,7 @@ export function ProtocolSnippetsCard({
     toolsWithResponses.find((t) => t.id === selectedToolId) ?? toolsWithResponses[0] ?? null
 
   return (
-    <section className="lg:col-span-5 flex flex-col min-h-0 border border-[#E4E7EC] rounded-[6px] bg-[#F6F8FA] overflow-hidden">
+    <section className="lg:col-span-5 flex flex-col min-h-0 border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card">
       <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#E4E7EC] pb-5">
         {/* 1. One-Click Client Config Generator */}
         <div className="p-4 bg-white">
@@ -228,16 +228,16 @@ export function ProtocolSnippetsCard({
 
               {activeTool && (
                 <div className="mt-2">
-                  <div className="rounded-[5px] border border-[#E4E7EC] overflow-hidden bg-[#111827] text-[#F9FAFB]">
-                    <div className="px-3 py-1 bg-[#1F2937] border-b border-white/10 flex items-center justify-between gap-2 text-[11.5px]">
-                      <span className="font-mono text-[#D1D5DB] truncate">
+                  <div className="rounded-[6px] border border-[#1E293B] overflow-hidden bg-[#0A0F1A] text-[#EDF2FA]">
+                    <div className="px-3.5 py-1.5 bg-[#141D2E] border-b border-[#1E293B] flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="font-mono text-[#A7B5CA] truncate">
                         {activeTool.config_file}
                       </span>
                       <button
                         type="button"
                         data-testid="btn-copy-snippet"
                         onClick={() => void copyText(activeTool.id, activeTool.snippet)}
-                        className="shrink-0 h-6 px-2 rounded-[4px] bg-white/10 hover:bg-white/20 text-white text-[11.5px] flex items-center gap-1 transition-colors"
+                        className="shrink-0 h-6 px-2.5 rounded-[4px] bg-[#1E293B] hover:bg-[#314159] text-[#EDF2FA] text-[11.5px] flex items-center gap-1 transition-colors"
                       >
                         {copiedKey === activeTool.id ? (
                           <>

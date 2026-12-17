@@ -170,7 +170,7 @@ export function V40AlgorithmicProofCard({ report, thirdParty }: Props) {
     <section
       data-testid="v40-algorithmic-proof-card"
       aria-label="V4.0 分裂共形风险控制与 RootGuard 跨会话防御实证"
-      className="mt-5 border border-[#E4E7EC] rounded-[6px] bg-white overflow-hidden"
+      className="mt-6 border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card"
     >
       <div className="px-5 py-3.5 bg-[#F6F8FA] border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

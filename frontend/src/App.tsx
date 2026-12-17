@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Info,
   Lock,
+  Play,
   Plug,
   SlidersHorizontal,
   Unlock,
@@ -83,34 +84,41 @@ function tabToHash(tab: TabKey): string {
   return `#/${tab}`
 }
 
-function PrismEmblem() {
+function PrismEmblem({ size = 22 }: { size?: number }) {
   return (
     <svg
-      width="20"
-      height="20"
-      viewBox="0 0 20 20"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
       className="shrink-0"
     >
+      {/* Left daylight facet */}
+      <polygon points="12,3 12,20 3.2,20" fill="#FFFFFF" />
+      {/* Right refracted obsidian facet */}
+      <polygon points="12,3 20.8,20 12,20" fill="#0B1220" />
+      {/* Subtle optical cobalt inner edge */}
+      <line x1="12" y1="3.4" x2="12" y2="19.6" stroke="#1D4ED8" strokeWidth="1.6" />
+      {/* Outer precision triangular frame */}
       <polygon
-        points="10,2 18,16.5 2,16.5"
-        stroke="#111827"
-        strokeWidth="1.5"
+        points="12,3 20.8,20 3.2,20"
+        stroke="#0B1220"
+        strokeWidth="1.6"
         strokeLinejoin="miter"
-        fill="#FFFFFF"
+        fill="none"
       />
-      <polygon points="10,2 18,16.5 10,16.5" fill="#EFF4FF" />
-      <line x1="10" y1="2.5" x2="10" y2="16.5" stroke="#1B4FD8" strokeWidth="1.4" />
+      {/* Outbound cyan refraction micro-ray */}
+      <line x1="16.4" y1="11.8" x2="21.2" y2="10.4" stroke="#38BDF8" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   )
 }
 
 function PageLoadingFallback() {
   return (
-    <div className="h-[calc(100vh-52px)] flex items-center justify-center bg-white">
-      <div className="flex items-center gap-2.5 text-[13px] text-[#475467]">
-        <span className="w-2 h-2 rounded-full bg-[#1B4FD8]" />
+    <div className="h-[calc(100vh-54px)] flex items-center justify-center bg-[#F6F8FB]">
+      <div className="flex items-center gap-2.5 text-[13px] text-[#425066]">
+        <span className="w-1.5 h-1.5 rounded-full bg-[#1D4ED8]" />
         <span>正在加载工作区模块...</span>
       </div>
     </div>
@@ -130,7 +138,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '影子审计',
     shortLabel: '影子',
     testId: 'mode-shadow',
-    activeClass: 'bg-[#D97706] text-white border border-[#D97706] shadow-sm',
+    activeClass: 'bg-[#B45309] text-white border border-[#B45309] shadow-xs',
     title: '影子旁路模式：全量执行检测并写入审计日志，但 100% 透传不拦截不改写',
   },
   {
@@ -138,7 +146,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '智能保形',
     shortLabel: '保形',
     testId: 'mode-smart',
-    activeClass: 'bg-[#1B4FD8] text-white border border-[#1B4FD8] shadow-sm',
+    activeClass: 'bg-[#0B1220] text-white border border-[#0B1220] shadow-xs',
     title: '智能保形模式：商密/财务自动等比缩放与符号委派，核心工艺与密钥 403 硬阻断',
   },
   {
@@ -146,7 +154,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '严格阻断',
     shortLabel: '严格',
     testId: 'mode-strict',
-    activeClass: 'bg-[#C81E1E] text-white border border-[#C81E1E] shadow-sm',
+    activeClass: 'bg-[#DC2626] text-white border border-[#DC2626] shadow-xs',
     title: '严格阻断模式：所有敏感商密、工艺与高危凭据一律在入口 HTTP 403 拦截',
   },
 ]
@@ -331,7 +339,7 @@ export default function App() {
   const renderPolicyModeGroup = (compact = false) =>
     policy ? (
       <div
-        className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-md p-0.5"
+        className="inline-flex items-center bg-[#EEF2F7] border border-[#DCE3EC] rounded-[6px] p-0.5"
         role="group"
         aria-label="运行与拦截策略模式"
       >
@@ -342,10 +350,10 @@ export default function App() {
             data-testid={compact ? `${opt.testId}-mobile` : opt.testId}
             title={opt.title}
             onClick={() => void handleHeaderPolicyPatch({ mode: opt.value })}
-            className={`h-7 px-2 rounded-[4px] text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+            className={`h-7 px-2.5 rounded-[4px] text-[12px] font-medium transition-colors whitespace-nowrap ${
               policy.mode === opt.value
                 ? opt.activeClass
-                : 'text-[#475467] hover:text-[#111827] border border-transparent'
+                : 'text-[#425066] hover:text-[#0B1220] border border-transparent'
             }`}
           >
             {compact ? opt.shortLabel : opt.label}
@@ -360,7 +368,7 @@ export default function App() {
         data-testid={compact ? 'upstream-status-mobile' : 'upstream-status'}
         role="group"
         aria-label="推理通道切换"
-        className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-md p-0.5 whitespace-nowrap"
+        className="inline-flex items-center bg-[#EEF2F7] border border-[#DCE3EC] rounded-[6px] p-0.5 whitespace-nowrap"
       >
         <button
           type="button"
@@ -373,15 +381,10 @@ export default function App() {
           title="离线验证模式：在本地校验判决与脱敏链路，不发起外部云端请求"
           className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
             policy.upstream_mode === 'mock'
-              ? 'bg-white text-[#344054] border border-[#D0D5DD]'
-              : 'text-[#667085] hover:text-[#111827] border border-transparent'
+              ? 'bg-white text-[#0B1220] border border-[#CBD5E1] shadow-xs'
+              : 'text-[#64748B] hover:text-[#0B1220] border border-transparent'
           }`}
         >
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              policy.upstream_mode === 'mock' ? 'bg-[#D97706]' : 'bg-[#CBD5E1]'
-            }`}
-          />
           <span>{compact ? '离线' : '离线验证'}</span>
         </button>
         <button
@@ -398,26 +401,17 @@ export default function App() {
               ? `切换直连生产上游大模型：${policy.upstream_model}`
               : '未配置 UPSTREAM_API_KEY，请在服务端 .env 配置后启用生产上游通道'
           }
-          className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+          className={`h-7 px-2.5 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
             policy.upstream_mode === 'live'
-              ? 'bg-[#0F766E] text-white border border-[#0F766E] shadow-sm'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+              ? 'bg-[#0D9488] text-white border border-[#0D9488] shadow-xs'
+              : 'text-[#425066] hover:text-[#0B1220] border border-transparent'
           }`}
         >
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              policy.upstream_mode === 'live'
-                ? 'bg-white'
-                : policy.has_live_api_key
-                  ? 'bg-[#0F766E]'
-                  : 'bg-[#98A2B3]'
-            }`}
-          />
           <span>
             {policy.upstream_mode === 'live'
               ? compact
-                ? '上游'
-                : `生产上游 · ${policy.upstream_model}`
+                ? '实时'
+                : `实时 · ${policy.upstream_model}`
               : compact
                 ? '上游'
                 : '生产上游'}
@@ -427,108 +421,79 @@ export default function App() {
     ) : null
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#111827]">
-      {/* 52px Cleanroom Optical Navigation Header */}
-      <header className="relative h-[52px] bg-white border-b border-[#E4E7EC] px-3 lg:px-5 flex items-center justify-between gap-2 shrink-0 z-30">
-        <div className="flex items-center gap-3 lg:gap-5 min-w-0 h-full flex-1">
-          {/* Geometric Prism Emblem & Brand */}
-          <div className="flex items-center gap-1.5 shrink-0 select-none">
-            <PrismEmblem />
-            <span className="font-semibold text-[14px] text-[#111827] tracking-[-0.01em]">
-              PrismGuard
-            </span>
-            <span className="hidden sm:inline text-[12.5px] text-[#475467] font-normal">
-              棱镜护盾
-            </span>
+    <div className="min-h-screen flex flex-col bg-[#F6F8FB] text-[#0B1220]">
+      {/* 54px Dual-Domain Optical Instrument Navigation Header */}
+      <header className="relative h-[54px] bg-white border-b border-[#E2E7EE] px-4 lg:px-5 flex items-center justify-between gap-3 shrink-0 z-30">
+        <div className="flex items-center gap-4 lg:gap-6 min-w-0 h-full flex-1">
+          {/* Brand Mark */}
+          <div className="flex items-center gap-2 shrink-0 select-none">
+            <PrismEmblem size={22} />
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-semibold text-[15px] text-[#0B1220] tracking-[-0.02em]">
+                PrismGuard
+              </span>
+              <span className="hidden sm:inline text-[12.5px] text-[#425066] font-medium">
+                棱镜护盾
+              </span>
+            </div>
             <span
               data-testid="app-version-badge"
-              className="px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-[#E4E7EC] font-mono text-[11px] font-medium text-[#475467] leading-none"
+              className="px-1.5 py-0.5 rounded-[4px] bg-[#EEF2F7] text-[#425066] font-mono text-[11px] font-medium leading-none"
             >
               {appVersionLabel}
             </span>
           </div>
 
-          <div className="h-4 w-px bg-[#E4E7EC] shrink-0" aria-hidden="true" />
+          <div className="h-4 w-px bg-[#E2E7EE] shrink-0" aria-hidden="true" />
 
-          {/* Hairline Text Navigation Tabs (horizontally scrollable on narrow mobile screens) */}
+          {/* Primary Navigation Tabs */}
           <nav
-            className="flex items-center gap-3 lg:gap-5 h-full overflow-x-auto min-w-0"
+            className="flex items-center gap-4 lg:gap-6 h-full overflow-x-auto min-w-0"
             aria-label="主导航"
           >
-            <button
-              type="button"
-              data-testid="nav-console"
-              onClick={() => navigateTab('console')}
-              className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'console' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
-              }`}
-            >
-              安全控制台
-              {tab === 'console' && (
-                <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="nav-kb"
-              onMouseEnter={() => void preloadPolicyHub()}
-              onFocus={() => void preloadPolicyHub()}
-              onClick={() => navigateTab('policy')}
-              className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'policy' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
-              }`}
-            >
-              策略与规则
-              {tab === 'policy' && (
-                <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="nav-benchmark"
-              onMouseEnter={() => void preloadBenchmark()}
-              onFocus={() => void preloadBenchmark()}
-              onClick={() => navigateTab('benchmark')}
-              className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'benchmark' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
-              }`}
-            >
-              评测基线
-              {tab === 'benchmark' && (
-                <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="nav-integrations"
-              onMouseEnter={() => void preloadIntegrations()}
-              onFocus={() => void preloadIntegrations()}
-              onClick={() => navigateTab('integrations')}
-              className={`relative h-full flex items-center text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tab === 'integrations' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
-              }`}
-            >
-              协议接入
-              {tab === 'integrations' && (
-                <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
-              )}
-            </button>
+            {(
+              [
+                { key: 'console', testId: 'nav-console', label: '安全控制台' },
+                { key: 'policy', testId: 'nav-kb', label: '策略与规则', preload: preloadPolicyHub },
+                { key: 'benchmark', testId: 'nav-benchmark', label: '评测基线', preload: preloadBenchmark },
+                { key: 'integrations', testId: 'nav-integrations', label: '协议接入', preload: preloadIntegrations },
+              ] as const
+            ).map((item) => {
+              const active = tab === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid={item.testId}
+                  onMouseEnter={'preload' in item ? () => void item.preload() : undefined}
+                  onFocus={'preload' in item ? () => void item.preload() : undefined}
+                  onClick={() => navigateTab(item.key)}
+                  className={`relative h-full flex items-center text-[13.5px] transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'text-[#0B1220] font-semibold'
+                      : 'text-[#526075] font-medium hover:text-[#0B1220]'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1D4ED8]" />
+                  )}
+                </button>
+              )
+            })}
           </nav>
         </div>
 
-        {/* Right Controls: Desktop Inline (>= 1280px) + Compact Overflow Drawer (< 1280px) */}
+        {/* Right Controls: Inline from lg (>=1024px) to prevent premature collapse on laptop screens */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden xl:flex items-center gap-2">
+          <div className="hidden lg:flex items-center gap-2">
             {policy ? (
               <>
                 {renderPolicyModeGroup(false)}
                 {renderUpstreamGroup(false)}
               </>
             ) : (
-              <div className="text-[12px] text-[#667085]">连接网关中...</div>
+              <div className="text-[12px] text-[#64748B]">连接网关中...</div>
             )}
 
             {isPagesDemo && (
@@ -536,10 +501,10 @@ export default function App() {
                 type="button"
                 data-testid="btn-byok-upstream"
                 onClick={() => setShowByokModal(true)}
-                className="h-8 px-2.5 rounded-md border border-[#E4E7EC] bg-white hover:bg-[#F8FAFC] hover:border-[#1B4FD8] text-[12px] font-medium text-[#344054] hover:text-[#1B4FD8] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                className="h-8 px-2.5 rounded-[6px] border border-[#CBD5E1] bg-white hover:bg-[#F6F8FB] hover:border-[#1D4ED8] text-[12px] font-medium text-[#0B1220] hover:text-[#1D4ED8] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 title="切换内置阿里云百炼模型（qwen-plus / qwen-max / qwen-turbo / deepseek-v3）或配置自备 API Key"
               >
-                <Plug className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+                <Plug className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                 <span>模型配置</span>
               </button>
             )}
@@ -554,26 +519,24 @@ export default function App() {
                   setDemoVideoSrc(`${base.endsWith('/') ? base : `${base}/`}demo/prismguard-v40-demo.mp4`)
                   setShowDemoModal(true)
                 }}
-                className="w-8 h-8 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#E4E7EC] text-[#667085] hover:text-[#111827] transition-colors inline-flex items-center justify-center shrink-0"
+                className="w-8 h-8 rounded-[6px] bg-white hover:bg-[#EEF2F7] border border-[#E2E7EE] text-[#425066] hover:text-[#0B1220] transition-colors inline-flex items-center justify-center shrink-0"
                 title={`查看 PrismGuard ${appVersionLabel} 运行录像`}
               >
-                <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                  <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
-                </svg>
+                <Play className="w-3.5 h-3.5 fill-current" />
               </button>
             )}
           </div>
 
-          {/* Narrow viewport (<1280px) collapsible controls trigger */}
+          {/* Narrow viewport (<1024px) collapsible controls trigger */}
           <button
             type="button"
             data-testid="btn-header-overflow"
             aria-expanded={mobileControlsOpen}
             aria-label="展开策略模式与通道控制菜单"
             onClick={() => setMobileControlsOpen((v) => !v)}
-            className="xl:hidden h-8 px-2.5 rounded-md bg-[#F6F8FA] hover:bg-[#EEF2F6] border border-[#D0D5DD] text-[#344054] text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+            className="lg:hidden h-8 px-2.5 rounded-[6px] bg-[#EEF2F7] hover:bg-[#E2E7EE] border border-[#CBD5E1] text-[#0B1220] text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#1B4FD8]" />
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span className="hidden sm:inline">
               {policy
                 ? policy.mode === 'shadow'
@@ -585,7 +548,7 @@ export default function App() {
             </span>
           </button>
 
-          {/* Global Admin Auth Lock Status Badge (hidden in static Pages showcase unless auth required) */}
+          {/* Global Admin Auth Lock Status Badge */}
           {(!isPagesDemo || needsAdminUnlock || authStatus?.auth_required) && (
             <div className="relative">
               <button
@@ -614,12 +577,12 @@ export default function App() {
                       ? '已解锁'
                       : '本地开发免鉴权'
                 }
-                className={`h-8 rounded-md border text-[12px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                className={`h-8 rounded-[6px] border text-[12px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                   needsAdminUnlock
-                    ? 'px-2.5 bg-[#FEF2F2] hover:bg-[#FEE2E2] border-[#FECACA] text-[#C81E1E]'
+                    ? 'px-2.5 bg-[#FEF2F2] hover:bg-[#FEE2E2] border-[#FECACA] text-[#DC2626]'
                     : authStatus?.auth_required
-                      ? 'px-2.5 bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
-                      : 'w-8 bg-white hover:bg-[#F6F8FA] border-[#E4E7EC] text-[#475467]'
+                      ? 'px-2.5 bg-[#F0FDFA] hover:bg-[#CCFBF1] border-[#99F6E4] text-[#0D9488]'
+                      : 'w-8 bg-white hover:bg-[#EEF2F7] border-[#E2E7EE] text-[#425066]'
                 }`}
               >
                 {needsAdminUnlock ? (
@@ -633,7 +596,7 @@ export default function App() {
                     <span>已解锁</span>
                   </>
                 ) : (
-                  <Unlock className="w-3.5 h-3.5 shrink-0 text-[#0F766E]" />
+                  <Unlock className="w-3.5 h-3.5 shrink-0 text-[#0D9488]" />
                 )}
               </button>
 
@@ -642,36 +605,36 @@ export default function App() {
                   data-testid="local-dev-auth-popover"
                   role="dialog"
                   aria-label="本地开发免鉴权说明"
-                  className="absolute right-0 top-[40px] z-40 w-[320px] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover p-3.5 space-y-2.5 text-[12px] animate-surface-in"
+                  className="absolute right-0 top-[42px] z-40 w-[328px] bg-white border border-[#CBD5E1] rounded-[8px] elevation-popover p-4 space-y-2.5 text-[12.5px] animate-surface-in"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-semibold text-[#111827]">
-                      <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <div className="flex items-center gap-1.5 font-semibold text-[#0B1220]">
+                      <CheckCircle2 className="w-4 h-4 text-[#0D9488] shrink-0" />
                       <span>本地开发免鉴权</span>
                     </div>
                     <button
                       type="button"
                       aria-label="关闭说明"
                       onClick={() => setShowLocalAuthPopover(false)}
-                      className="p-0.5 text-[#667085] hover:text-[#111827]"
+                      className="p-0.5 text-[#64748B] hover:text-[#0B1220]"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <p className="text-[#475467] leading-relaxed">
+                  <p className="text-[#425066] leading-relaxed">
                     当前通过本机回环地址访问且服务端未强制开启{' '}
-                    <code className="font-mono text-[#111827] bg-[#F6F8FA] px-1 rounded">
+                    <code className="font-mono text-[#0B1220] bg-[#EEF2F7] px-1 py-0.5 rounded text-[12px]">
                       PRISM_ADMIN_TOKEN
                     </code>
                     ，策略修改、词库热更新与审计导出可直接免密操作。
                   </p>
-                  <p className="text-[#667085] leading-relaxed">
+                  <p className="text-[#64748B] leading-relaxed text-[12px]">
                     生产环境部署至非回环地址时，建议在 <code className="font-mono">.env</code>{' '}
                     配置 <code className="font-mono">PRISM_ADMIN_TOKEN</code> 与{' '}
                     <code className="font-mono">PRISM_CLIENT_KEYS</code> 开启强制鉴权。
                   </p>
-                  <div className="pt-1.5 border-t border-[#E4E7EC] flex items-center justify-between">
-                    <span className="font-mono text-[#0F766E]">
+                  <div className="pt-2 border-t border-[#E2E7EE] flex items-center justify-between">
+                    <span className="font-mono text-[12px] text-[#0D9488]">
                       {authStatus.client_is_loopback ? 'loopback: true' : 'dev mode'}
                     </span>
                     <button
@@ -681,7 +644,7 @@ export default function App() {
                         setAuthModalReason(null)
                         setShowAuthModal(true)
                       }}
-                      className="text-[#1B4FD8] hover:underline font-medium"
+                      className="text-[#1D4ED8] hover:underline font-medium"
                     >
                       高级：手动配置令牌
                     </button>
@@ -692,31 +655,31 @@ export default function App() {
           )}
         </div>
 
-        {/* Collapsible Secondary Controls Popover for <1280px viewports */}
+        {/* Collapsible Secondary Controls Popover for <1024px viewports */}
         {mobileControlsOpen && (
           <div
             data-testid="header-overflow-menu"
-            className="xl:hidden absolute right-3 top-[54px] z-40 w-[min(360px,calc(100vw-24px))] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover p-3 space-y-2.5 animate-surface-in"
+            className="lg:hidden absolute right-4 top-[58px] z-40 w-[min(360px,calc(100vw-24px))] bg-white border border-[#CBD5E1] rounded-[8px] elevation-popover p-3.5 space-y-3 animate-surface-in"
           >
-            <div className="flex items-center justify-between text-[12px] font-semibold text-[#111827]">
+            <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#0B1220]">
               <span>网关模式与通道控制</span>
               <button
                 type="button"
                 aria-label="关闭菜单"
                 onClick={() => setMobileControlsOpen(false)}
-                className="p-0.5 text-[#667085] hover:text-[#111827]"
+                className="p-0.5 text-[#64748B] hover:text-[#0B1220]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
             {policy ? (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] text-[#475467]">运行模式</span>
+                  <span className="text-[12px] text-[#425066]">运行模式</span>
                   {renderPolicyModeGroup(true)}
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] text-[#475467]">推理通道</span>
+                  <span className="text-[12px] text-[#425066]">推理通道</span>
                   {renderUpstreamGroup(true)}
                 </div>
                 {isPagesDemo && (
@@ -726,15 +689,15 @@ export default function App() {
                       setMobileControlsOpen(false)
                       setShowByokModal(true)
                     }}
-                    className="w-full h-8 px-2.5 rounded-md bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#344054] text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
+                    className="w-full h-8 px-2.5 rounded-[6px] bg-white hover:bg-[#F6F8FB] border border-[#CBD5E1] text-[#0B1220] text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
                   >
-                    <Plug className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                    <span>切换模型 / 自备密钥（当前：{policy.upstream_model}）</span>
+                    <Plug className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                    <span>切换模型 / 自备上游 Key</span>
                   </button>
                 )}
               </div>
             ) : (
-              <div className="text-[12px] text-[#667085]">正在连接网关后端...</div>
+              <div className="text-[12px] text-[#64748B]">正在连接网关后端...</div>
             )}
             {demoAvailable && (
               <button
@@ -745,11 +708,9 @@ export default function App() {
                   setDemoVideoSrc(`${base.endsWith('/') ? base : `${base}/`}demo/prismguard-v40-demo.mp4`)
                   setShowDemoModal(true)
                 }}
-                className="w-full h-8 px-2.5 rounded-md bg-[#EFF4FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1B4FD8] text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
+                className="w-full h-8 px-2.5 rounded-[6px] bg-[#0B1220] hover:bg-[#1E293B] text-white text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
               >
-                <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                  <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
-                </svg>
+                <Play className="w-3 h-3 fill-current" />
                 <span>播放 PrismGuard {appVersionLabel} 官方实拍演示片</span>
               </button>
             )}
@@ -762,10 +723,10 @@ export default function App() {
         <div
           role="status"
           data-testid="global-shadow-warning-strip"
-          className="bg-[#FFFBEB] border-b border-[#FDE68A] px-4 lg:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#92400E] shrink-0"
+          className="bg-[#FFFBEB] border-b border-[#FDE68A] px-4 lg:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#92400E] shrink-0"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+            <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0" />
             <span>
               <strong>影子审计模式（仅留痕不阻断）：</strong>
               当前请求仅执行检测与审计落盘，将 100% 原样透传上游，生产防护请切换至智能保形或严格阻断。
@@ -774,7 +735,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => void handleHeaderPolicyPatch({ mode: 'smart_cloak' })}
-            className="h-6 px-2.5 rounded bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+            className="h-6 px-2.5 rounded-[4px] bg-[#0B1220] hover:bg-[#1E293B] text-white text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors"
           >
             切回智能保形
           </button>
@@ -786,48 +747,37 @@ export default function App() {
         <div
           role="status"
           data-testid="global-toast"
-          className="fixed bottom-4 right-4 z-50 max-w-[420px] elevation-popover rounded-[6px] border px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] animate-surface-in"
+          className="fixed bottom-4 right-4 z-50 max-w-[440px] rounded-[8px] border px-3.5 py-2.5 elevation-popover flex items-start gap-2.5 text-[12.5px] animate-surface-in bg-white"
           style={{
-            backgroundColor:
-              toast.tone === 'error'
-                ? '#FEF2F2'
-                : toast.tone === 'success'
-                  ? '#F0FDF4'
-                  : '#EFF4FF',
             borderColor:
               toast.tone === 'error'
-                ? '#FECACA'
+                ? '#FCA5A5'
                 : toast.tone === 'success'
-                  ? '#BBF7D0'
+                  ? '#99F6E4'
                   : '#BFDBFE',
-            color:
-              toast.tone === 'error'
-                ? '#991B1B'
-                : toast.tone === 'success'
-                  ? '#14532D'
-                  : '#1E3A8A',
+            color: '#0B1220',
           }}
         >
           {toast.tone === 'error' ? (
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#C81E1E]" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
           ) : toast.tone === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D]" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#0D9488]" />
           ) : (
-            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#1B4FD8]" />
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#1D4ED8]" />
           )}
           <span className="leading-snug flex-1">{toast.text}</span>
           <button
             type="button"
             aria-label="关闭提示"
             onClick={() => setToast(null)}
-            className="p-0.5 opacity-70 hover:opacity-100 shrink-0"
+            className="p-0.5 text-[#64748B] hover:text-[#0B1220] shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Main Workspace — ConsolePage stays mounted via CSS hidden so tab switches never kill active SSE streams or drafts */}
+      {/* Main Workspace */}
       <main className="flex-1 min-h-0">
         <div className={tab === 'console' ? 'h-full' : 'hidden'} aria-hidden={tab !== 'console'}>
           <ConsolePage
@@ -874,7 +824,7 @@ export default function App() {
         onLoggedOut={handleLoggedOut}
       />
 
-      {/* Upstream Model Selector & Optional BYOK Modal (GitHub Pages Live Mode) */}
+      {/* Upstream Model Selector & Optional BYOK Modal */}
       <ByokUpstreamModal
         open={showByokModal}
         policy={policy}
@@ -897,24 +847,24 @@ export default function App() {
         }}
       />
 
-      {/* Cleanroom Official Promo Video Modal */}
+      {/* Official Promo Video Modal */}
       {showDemoModal && (
         <div
           data-testid="demo-video-modal"
-          className="fixed inset-0 z-50 bg-[#0F172A]/75 flex items-center justify-center p-4 lg:p-8 animate-backdrop-in"
+          className="fixed inset-0 z-50 bg-[#0A0F1A]/80 flex items-center justify-center p-4 lg:p-8 animate-backdrop-in"
           onClick={() => setShowDemoModal(false)}
           role="dialog"
           aria-modal="true"
           aria-label={`PrismGuard ${appVersionLabel} 官方实拍演示片`}
         >
           <div
-            className="w-full max-w-[1040px] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal overflow-hidden animate-surface-in"
+            className="w-full max-w-[1040px] bg-white rounded-[8px] border border-[#CBD5E1] elevation-modal overflow-hidden animate-surface-in"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="h-11 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3">
+            <div className="h-12 px-4 border-b border-[#E2E7EE] bg-[#F6F8FB] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
-                <PrismEmblem />
-                <span className="text-[13px] font-semibold text-[#111827] truncate">
+                <PrismEmblem size={18} />
+                <span className="text-[13.5px] font-semibold text-[#0B1220] truncate">
                   PrismGuard {appVersionLabel} 官方实拍演示片
                   {videoDurationSec != null ? `（${videoDurationSec.toFixed(1)} 秒 · 1080p）` : '（1080p 实拍）'}
                 </span>
@@ -923,7 +873,7 @@ export default function App() {
                 <a
                   href={demoVideoSrc}
                   download="PrismGuard_V40_Demo.mp4"
-                  className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] inline-flex items-center"
+                  className="h-7 px-2.5 rounded-[5px] bg-white hover:bg-[#EEF2F7] border border-[#CBD5E1] text-[12px] font-medium text-[#0B1220] inline-flex items-center transition-colors"
                 >
                   下载 MP4
                 </a>
@@ -931,26 +881,25 @@ export default function App() {
                   type="button"
                   data-testid="btn-close-demo-modal"
                   onClick={() => setShowDemoModal(false)}
-                  className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#FEF2F2] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] hover:text-[#C81E1E]"
+                  className="h-7 px-2.5 rounded-[5px] bg-white hover:bg-[#FEF2F2] border border-[#CBD5E1] text-[12px] font-medium text-[#425066] hover:text-[#DC2626] transition-colors"
                 >
                   关闭 (Esc)
                 </button>
               </div>
             </div>
 
-            {/* V4.0 Official Demo Highlights Strip */}
             <div
               data-testid="video-v40-highlights-banner"
-              className="px-4 py-2 bg-[#F0FDF4] border-b border-[#BBF7D0] text-[12px] text-[#065F46] flex items-center gap-2 leading-relaxed"
+              className="px-4 py-2.5 bg-[#F0FDFA] border-b border-[#99F6E4] text-[12.5px] text-[#115E59] flex items-center gap-2 leading-relaxed"
             >
-              <Info className="w-4 h-4 text-[#0F766E] shrink-0" />
+              <Info className="w-4 h-4 text-[#0D9488] shrink-0" />
               <span>
-                <strong className="font-semibold text-[#064E3B]">PrismGuard {appVersionLabel} 官方实拍演示片：</strong>
+                <strong className="font-semibold text-[#0F766E]">PrismGuard {appVersionLabel} 官方实拍演示片：</strong>
                 涵盖多轮保形脱敏与算力降本、403 工艺/凭据硬阻断、RootGuard 跨会话自动升档 PAPILLON、Split Conformal 风险校准、Prϵϵmpt FPE、6 向量红队演练、SHA-256 审计哈希链核验及零明文打标语料 JSONL 导出。
               </span>
             </div>
 
-            <div className="bg-[#0F172A] aspect-video w-full">
+            <div className="bg-[#0A0F1A] aspect-video w-full">
               <video
                 data-testid="demo-video-player"
                 src={demoVideoSrc}

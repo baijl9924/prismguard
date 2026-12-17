@@ -28,25 +28,25 @@ export function PvIndependentBlindCard({ data }: Props) {
     <section
       id="pv-independent-blind"
       data-testid="pv-independent-blind-card"
-      className="mt-6 border border-[#D0D5DD] rounded-[4px] bg-white overflow-hidden"
+      className="mt-6 border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card"
     >
-      <div className="px-4 py-3 border-b border-[#E4E7EC] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-4 border-b border-[#E2E7EE] bg-white flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[15px] font-semibold text-[#111827]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[15.5px] font-semibold text-[#0B1220] tracking-[-0.015em]">
               独立光伏企业场景零调参盲测（n={data.total_samples}）
             </h2>
-            <span className="px-2 py-0.5 text-[11px] font-mono bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] rounded-[3px]">
+            <span className="font-mono text-[11.5px] font-medium text-[#0D9488]">
               评测前冻结 SHA-256 · 严格零调参
             </span>
           </div>
-          <p className="mt-1 text-[12px] text-[#475467]">
+          <p className="mt-1 text-[12.5px] text-[#425066] leading-relaxed">
             面向光伏与高端制造真实业务场景独立构建：{data.composition.real_public_web_verbatim_pv} 条实时公网原文抓取（arXiv 光伏论文 + 中文维基光伏词条，与 R1–R5 零重叠）+ {data.composition.independent_blind_external_llm} 条独立外部盲写光伏研发工艺/MES凭据/报价底价/PII 样本；评测后未对规则或阈值做任何微调，全部错例完整披露。
           </p>
         </div>
         <span
           title={`SHA-256: ${data.dataset_sha256}`}
-          className="px-2 py-0.5 text-[11px] font-mono bg-white border border-[#D0D5DD] rounded-[3px] text-[#475467]"
+          className="px-2 py-0.5 text-[11.5px] font-mono bg-[#F6F8FB] border border-[#E2E7EE] rounded-[4px] text-[#425066] shrink-0"
         >
           SHA256 {data.dataset_sha256.slice(0, 12)}
         </span>

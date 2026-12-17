@@ -61,33 +61,33 @@ export function IntegrationsPage() {
   }, [])
 
   return (
-    <div className="bg-white text-[#111827] lg:h-[calc(100vh-52px)] lg:overflow-hidden">
+    <div className="bg-[#F6F8FB] text-[#0B1220] lg:h-[calc(100vh-54px)] lg:overflow-hidden">
       <div className="h-full flex flex-col max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:overflow-hidden">
         {/* Top Cleanroom Header */}
-        <header className="shrink-0 pb-3 border-b border-[#E4E7EC] flex flex-wrap items-end justify-between gap-4">
+        <header className="shrink-0 pb-3.5 flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-3xl">
-            <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight">
+            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#0B1220] leading-tight">
               多协议接入中心与安全验证
             </h1>
-            <p className="text-[12.5px] text-[#475467] mt-1 leading-snug">
-              支持 <span className="font-mono text-[#111827]">MCP (stdio + HTTP)</span>、
-              <span className="font-mono text-[#111827]">OpenAI /v1/responses &amp; /v1/chat/completions</span>、
-              <span className="font-mono text-[#111827]">/v1/embeddings</span> 与{' '}
-              <span className="font-mono text-[#111827]">Anthropic /v1/messages</span>{' '}
+            <p className="text-[12.5px] text-[#425066] mt-1 leading-snug">
+              支持 <span className="font-mono text-[#0B1220]">MCP (stdio + HTTP)</span>、
+              <span className="font-mono text-[#0B1220]">OpenAI /v1/responses &amp; /v1/chat/completions</span>、
+              <span className="font-mono text-[#0B1220]">/v1/embeddings</span> 与{' '}
+              <span className="font-mono text-[#0B1220]">Anthropic /v1/messages</span>{' '}
               代理接入，内置安全对抗检验与 Office/PDF 文档脱敏。
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#475467] shrink-0 font-mono">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#425066] shrink-0 font-mono">
             <span>MCP {engines?.mcp.protocol_version ?? '2025-03-26'}</span>
-            <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-[#CBD5E1]" aria-hidden="true" />
             <span>NER: {engines?.oss_ner.active_backend ?? 'builtin_zero_shot'}</span>
-            <span className="h-3.5 w-px bg-[#E4E7EC]" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-[#CBD5E1]" aria-hidden="true" />
             <span
               className={
                 engines?.skeleton_arbiter.mode === 'off'
-                  ? 'text-[#667085] font-medium'
-                  : 'text-[#0F766E] font-medium'
+                  ? 'text-[#64748B] font-medium'
+                  : 'text-[#0D9488] font-medium'
               }
             >
               {engines?.skeleton_arbiter.mode === 'off' ? '骨架仲裁已关闭' : 'Fail-Closed 单调锁'}
@@ -96,7 +96,7 @@ export function IntegrationsPage() {
         </header>
 
         {/* Main 2-Column Workspace */}
-        <div className="flex-1 min-h-0 mt-3 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:overflow-hidden">
+        <div className="flex-1 min-h-0 mt-1 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:overflow-hidden">
           {/* LEFT: Config Snippets + Multi-Protocol Endpoints + Open-Source Engine Status */}
           <ProtocolSnippetsCard
             snippets={snippets}
@@ -110,9 +110,9 @@ export function IntegrationsPage() {
           />
 
           {/* RIGHT: Interactive MCP, Arbiter & Document Cloak Verification Lab */}
-          <section className="lg:col-span-7 flex flex-col min-h-0 border border-[#E4E7EC] rounded-[6px] bg-white overflow-hidden">
+          <section className="lg:col-span-7 flex flex-col min-h-0 border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card">
             {/* Sub-Tab Bar (consolidated from 4 tabs down to 3) */}
-            <div className="shrink-0 h-10 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3 overflow-x-auto">
+            <div className="shrink-0 h-11 px-4 border-b border-[#E2E7EE] bg-[#FAFBFD] flex items-center justify-between gap-3 overflow-x-auto">
               <div className="flex items-center gap-5 h-full shrink-0">
                 <button
                   type="button"

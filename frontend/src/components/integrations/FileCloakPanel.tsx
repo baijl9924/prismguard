@@ -487,13 +487,13 @@ export function FileCloakPanel() {
                     )}
                   </div>
 
-                  <div className="border border-[#BFDBFE] rounded-[5px] overflow-hidden flex flex-col">
-                    <div className="h-7 px-3 bg-[#EFF4FF] border-b border-[#BFDBFE] flex items-center justify-between text-[12px] text-[#1B4FD8]">
-                      <span>可外发脱敏副本（全表同会话一致）</span>
-                      <span className="font-mono">{docResult.cloak_ms ?? 0} ms</span>
+                  <div className="border border-[#1E293B] rounded-[6px] overflow-hidden flex flex-col bg-[#0B101B]">
+                    <div className="h-8 px-3 bg-[#141D2E] border-b border-[#1E293B] flex items-center justify-between text-[12px] text-[#7DD3FC]">
+                      <span className="font-medium">可外发脱敏副本（全表同会话一致）</span>
+                      <span className="font-mono text-[#2DD4BF]">{docResult.cloak_ms ?? 0} ms</span>
                     </div>
                     {docResult.file_format === 'csv' && docResult.preview_cloaked ? (
-                      <div className="overflow-x-auto max-h-[200px] bg-white">
+                      <div className="overflow-x-auto max-h-[200px] bg-[#0B101B] scroll-wiretap">
                         <table className="w-full text-left text-[12px] border-collapse">
                           <tbody>
                             {parseCsvRows(docResult.preview_cloaked, 6).map((cells, rIdx) => (
@@ -501,8 +501,8 @@ export function FileCloakPanel() {
                                 key={rIdx}
                                 className={
                                   rIdx === 0
-                                    ? 'bg-[#EFF4FF]/60 font-semibold text-[#1B4FD8] border-b border-[#BFDBFE]'
-                                    : 'border-b border-[#F0F2F5] text-[#111827]'
+                                    ? 'bg-[#111827] font-semibold text-[#7DD3FC] border-b border-[#1E293B]'
+                                    : 'border-b border-[#1E293B]/70 text-[#EDF2FA]'
                                 }
                               >
                                 {cells.map((cell, cIdx) => (
@@ -523,7 +523,7 @@ export function FileCloakPanel() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#111827] bg-white whitespace-pre-wrap break-all max-h-[190px] overflow-auto">
+                      <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#EDF2FA] bg-[#0B101B] whitespace-pre-wrap break-all max-h-[190px] overflow-auto scroll-wiretap">
                         {docResult.preview_cloaked}
                       </pre>
                     )}
@@ -547,43 +547,43 @@ export function FileCloakPanel() {
         </div>
       )}
 
-      {/* Compact 8-Format Office & PDF Deep DLP Coverage Matrix (balances right column density) */}
+      {/* Compact 8-Format Office & PDF Deep DLP Coverage Matrix — sits directly below preview with zero empty chasm */}
       <div
         data-testid="file-cloak-format-matrix"
-        className="mt-auto border border-[#E4E7EC] rounded-[6px] bg-[#FAFBFD] overflow-hidden shrink-0"
+        className="border border-[#E2E7EE] rounded-[8px] bg-[#FAFBFD] overflow-hidden shrink-0"
       >
-        <div className="px-3.5 py-2 bg-[#F6F8FA] border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+        <div className="px-3.5 py-2.5 bg-[#F6F8FB] border-b border-[#E2E7EE] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0B1220]">
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
             <span>8 格式办公文档深度防泄密覆盖矩阵</span>
           </div>
-          <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0F766E]">
+          <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0D9488]">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>隐匿元数据清洗 · 同会话可逆</span>
           </span>
         </div>
-        <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 gap-2">
+        <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {OFFICE_FORMAT_MATRIX.map((row, idx) => (
             <div
               key={row.ext}
-              className={`p-2 rounded-[5px] bg-white border border-[#E4E7EC] space-y-1 ${
+              className={`p-2.5 rounded-[6px] bg-white border border-[#E2E7EE] space-y-1 ${
                 idx === OFFICE_FORMAT_MATRIX.length - 1 ? 'md:col-span-2' : ''
               }`}
             >
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] font-mono text-[11.5px] font-semibold text-[#1B4FD8] shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="px-1.5 py-0.5 rounded-[4px] bg-[#EFF6FF] font-mono text-[11.5px] font-semibold text-[#1D4ED8] shrink-0">
                     {row.ext}
                   </span>
-                  <span className="text-[12px] font-semibold text-[#111827] truncate" title={row.title}>
+                  <span className="text-[12.5px] font-semibold text-[#0B1220]">
                     {row.title}
                   </span>
                 </div>
-                <span className="px-1.5 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-medium text-[#0F766E] shrink-0">
+                <span className="text-[11px] font-medium text-[#0D9488] shrink-0">
                   {row.badge}
                 </span>
               </div>
-              <p className="text-[11.5px] text-[#475467] leading-snug">{row.detail}</p>
+              <p className="text-[12px] text-[#425066] leading-snug">{row.detail}</p>
             </div>
           ))}
         </div>

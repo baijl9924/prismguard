@@ -155,40 +155,40 @@ export function BenchmarkPage() {
     : null
 
   return (
-    <div className="bg-white text-[#111827] min-h-full">
-      <div className="max-w-[1360px] mx-auto px-6 lg:px-8 py-5">
+    <div className="bg-[#F6F8FB] text-[#0B1220] min-h-full">
+      <div className="max-w-[1360px] mx-auto px-6 lg:px-8 py-6">
         {/* 1. Report Header */}
-        <header className="pb-4 flex flex-wrap items-end justify-between gap-4">
+        <header className="pb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-[#0F172A] leading-tight">
+            <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-[#0B1220] leading-tight">
               多基线实测基准报告
             </h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#475467]">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#425066]">
               <span>
                 内部回归主集{' '}
-                <span className="font-mono tabular-nums text-[#111827]">
+                <span className="font-mono tabular-nums font-medium text-[#0B1220]">
                   {pairedCommon}/{totalSamples}
                 </span>{' '}
                 同集配对
               </span>
-              <span className="h-3 w-px bg-[#D0D5DD]" aria-hidden="true" />
+              <span className="h-3 w-px bg-[#CBD5E1]" aria-hidden="true" />
               <span data-testid="benchmark-header-corpus-counts">
                 跨行业集（n={xind?.total_samples ?? '—'}）+ 真实网页第三方集（n=
                 {thirdPartyTotalSamples > 0 ? thirdPartyTotalSamples.toLocaleString() : '—'}）
               </span>
-              <span className="h-3 w-px bg-[#D0D5DD]" aria-hidden="true" />
-              <span className="text-[#0F766E] font-medium">
+              <span className="h-3 w-px bg-[#CBD5E1]" aria-hidden="true" />
+              <span className="text-[#0D9488] font-medium">
                 全部网关耗时均为纯 CPU 本地检测延迟（不含云端模型网络往返）
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[12px] font-mono tabular-nums text-[#667085]">
+          <div className="flex flex-wrap items-center gap-2.5 text-[12px] font-mono tabular-nums text-[#64748B]">
             <span>Run {fmtUtc(report.generated_at)}</span>
             {report.dataset.sha256 && (
               <span
                 title={`Dataset SHA-256: ${report.dataset.sha256}`}
-                className="px-2 py-0.5 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[3px] text-[#475467]"
+                className="px-2 py-0.5 bg-white border border-[#E2E7EE] rounded-[4px] text-[#425066]"
               >
                 SHA256 {report.dataset.sha256.slice(0, 8)}
               </span>
@@ -200,7 +200,7 @@ export function BenchmarkPage() {
         <nav
           aria-label="实测基准章节导航"
           data-testid="benchmark-section-nav"
-          className="sticky top-0 z-20 -mx-6 lg:-mx-8 px-6 lg:px-8 mb-5 py-2 bg-white border-y border-[#E2E8F0] flex items-center gap-1 overflow-x-auto text-[12px]"
+          className="sticky top-0 z-20 -mx-6 lg:-mx-8 px-6 lg:px-8 mb-6 py-2.5 bg-white border-y border-[#E2E7EE] flex items-center gap-1.5 overflow-x-auto text-[12.5px]"
         >
           {BENCHMARK_SECTIONS.map((sec) => {
             const isActive = activeSection === sec.id
@@ -212,10 +212,10 @@ export function BenchmarkPage() {
                   setActiveSection(sec.id)
                   document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }}
-                className={`px-2.5 py-1 rounded-[4px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1 rounded-[5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'bg-[#EFF4FF] text-[#1B4FD8]'
-                    : 'text-[#475467] hover:text-[#0F172A] hover:bg-[#F5F7FA]'
+                    ? 'bg-[#0B1220] text-white'
+                    : 'text-[#425066] hover:text-[#0B1220] hover:bg-[#EEF2F7]'
                 }`}
               >
                 {sec.label}
@@ -235,7 +235,10 @@ export function BenchmarkPage() {
         </div>
 
         {/* 3. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary & Charts */}
-        <div id="bench-baselines" className="scroll-mt-14">
+        <div
+          id="bench-baselines"
+          className="mt-6 scroll-mt-14 bg-white border border-[#E2E7EE] rounded-[8px] p-5 elevation-card"
+        >
           <SyntheticSuiteSection
             report={report}
             thirdParty={thirdParty}
@@ -268,14 +271,14 @@ export function BenchmarkPage() {
         {/* 6. Transparent Error Disclosure & Cost Formula Appendix (collapsed by default) */}
         <details
           id="bench-appendix"
-          className="mt-6 scroll-mt-14 cv-auto border border-[#E2E8F0] rounded-[5px] bg-white overflow-hidden group"
+          className="mt-6 scroll-mt-14 cv-auto border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card group"
         >
-          <summary className="no-marker cursor-pointer select-none px-4 py-3 bg-[#F8FAFC] hover:bg-[#F1F5F9] transition-colors flex items-center justify-between gap-3 text-[13px] font-semibold text-[#0F172A]">
-            <span className="inline-flex items-center gap-1.5">
-              <ChevronRight className="w-4 h-4 text-[#667085] transition-transform duration-150 group-open:rotate-90 shrink-0" />
+          <summary className="no-marker cursor-pointer select-none px-5 py-3.5 bg-white hover:bg-[#F6F8FB] transition-colors flex items-center justify-between gap-3 text-[13.5px] font-semibold text-[#0B1220]">
+            <span className="inline-flex items-center gap-2">
+              <ChevronRight className="w-4 h-4 text-[#64748B] transition-transform duration-150 group-open:rotate-90 shrink-0" />
               <span>附录：已知误差披露、竞品口径与透明成本核算公式</span>
             </span>
-            <span className="text-[12px] font-normal text-[#475467]">点击展开明细</span>
+            <span className="text-[12px] font-normal text-[#425066]">点击展开明细</span>
           </summary>
           <div className="px-4 pb-4">
             <ErrorDisclosureAppendix

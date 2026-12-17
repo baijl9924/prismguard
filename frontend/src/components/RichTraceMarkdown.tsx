@@ -7,6 +7,7 @@ interface Props {
   text: string
   traces?: RestoreTrace[]
   variant?: 'restored' | 'cloud'
+  theme?: 'light' | 'dark'
   activeOriginal?: string | null
   activeCloaked?: string | null
   activeIndex?: number | null
@@ -59,6 +60,7 @@ interface TraceRenderCtx {
   traceMap: Map<string, RestoreTrace>
   traceRegex: RegExp | null
   variant: 'restored' | 'cloud'
+  isDark: boolean
   activeOriginal: string | null
   activeCloaked: string | null
   activeIndex: number | null
@@ -349,7 +351,11 @@ function renderInlineWithTraces(
         return (
           <span
             key={`${keyPrefix}-cm-${idx}`}
-            className="inline-flex items-baseline bg-[#EFF4FF] text-[#111827] border-b-2 border-[#1B4FD8] px-1 rounded-[2px] font-semibold whitespace-nowrap transition-colors"
+            className={
+              ctx.isDark
+                ? 'inline-flex items-baseline bg-[#38BDF8]/25 text-white border-b-2 border-[#38BDF8] px-1 rounded-[3px] font-semibold whitespace-nowrap transition-colors'
+                : 'inline-flex items-baseline bg-[#DBEAFE] text-[#0B1220] border-b-2 border-[#1D4ED8] px-1 rounded-[3px] font-semibold whitespace-nowrap transition-colors'
+            }
           >
             <span className={IS_NUMERIC_UNIT_RE.test(part) ? 'font-mono tabular-nums' : ''}>
               {part}
@@ -357,7 +363,11 @@ function renderInlineWithTraces(
             {ctx.activeIndex != null && (
               <span
                 aria-hidden="true"
-                className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-[3px] bg-[#1B4FD8] text-white font-mono text-[11px] font-semibold leading-none self-center tabular-nums select-none"
+                className={
+                  ctx.isDark
+                    ? 'ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-[3px] bg-[#38BDF8] text-[#0A0F1A] font-mono text-[11px] font-semibold leading-none self-center tabular-nums select-none'
+                    : 'ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-[3px] bg-[#1D4ED8] text-white font-mono text-[11px] font-semibold leading-none self-center tabular-nums select-none'
+                }
               >
                 {ctx.activeIndex}
               </span>
@@ -454,9 +464,11 @@ function renderFormattedInline(
         <code
           key={`${keyPrefix}-code-${idx}`}
           className={
-            ctx.variant === 'cloud'
-              ? 'px-1 py-0.5 mx-0.5 rounded bg-[#F3F4F6] border border-[#E4E7EC] font-mono text-[12px] text-[#111827]'
-              : 'px-1.5 py-0.5 mx-0.5 rounded bg-[#F6F8FA] border border-[#E4E7EC] font-mono text-[12.5px] text-[#111827]'
+            ctx.isDark
+              ? 'px-1.5 py-0.5 mx-0.5 rounded bg-[#162033] border border-[#27354C] font-mono text-[12px] text-[#7DD3FC]'
+              : ctx.variant === 'cloud'
+                ? 'px-1 py-0.5 mx-0.5 rounded bg-[#EEF2F7] border border-[#E2E7EE] font-mono text-[12px] text-[#0B1220]'
+                : 'px-1.5 py-0.5 mx-0.5 rounded bg-[#EEF2F7] border border-[#E2E7EE] font-mono text-[12.5px] text-[#0B1220]'
           }
         >
           {renderInlineWithTraces(inner, ctx, `${keyPrefix}-ci-${idx}`, {
@@ -480,7 +492,11 @@ function renderFormattedInline(
               href={safeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#1B4FD8] underline decoration-[#1B4FD8]/40 hover:decoration-[#1B4FD8] underline-offset-2 break-words"
+              className={
+                ctx.isDark
+                  ? 'text-[#38BDF8] underline decoration-[#38BDF8]/40 hover:decoration-[#38BDF8] underline-offset-2 break-words'
+                  : 'text-[#1D4ED8] underline decoration-[#1D4ED8]/40 hover:decoration-[#1D4ED8] underline-offset-2 break-words'
+              }
             >
               {renderInlineWithTraces(label, ctx, `${keyPrefix}-ai-${idx}`)}
             </a>
@@ -499,7 +515,10 @@ function renderFormattedInline(
     if (chunk.startsWith('***') && chunk.endsWith('***') && chunk.length > 6) {
       const inner = chunk.slice(3, -3)
       return (
-        <strong key={`${keyPrefix}-bi-${idx}`} className="font-semibold text-[#111827]">
+        <strong
+          key={`${keyPrefix}-bi-${idx}`}
+          className={`font-semibold ${ctx.isDark ? 'text-white' : 'text-[#0B1220]'}`}
+        >
           <em className="italic">
             {renderInlineWithTraces(inner, ctx, `${keyPrefix}-bii-${idx}`)}
           </em>
@@ -511,7 +530,10 @@ function renderFormattedInline(
     if (chunk.startsWith('**') && chunk.endsWith('**') && chunk.length > 4) {
       const inner = chunk.slice(2, -2)
       return (
-        <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold text-[#111827]">
+        <strong
+          key={`${keyPrefix}-b-${idx}`}
+          className={`font-semibold ${ctx.isDark ? 'text-white' : 'text-[#0B1220]'}`}
+        >
           {renderInlineWithTraces(inner, ctx, `${keyPrefix}-binner-${idx}`)}
         </strong>
       )
@@ -521,7 +543,10 @@ function renderFormattedInline(
     if (chunk.startsWith('~~') && chunk.endsWith('~~') && chunk.length > 4) {
       const inner = chunk.slice(2, -2)
       return (
-        <del key={`${keyPrefix}-del-${idx}`} className="line-through text-[#667085]">
+        <del
+          key={`${keyPrefix}-del-${idx}`}
+          className={`line-through ${ctx.isDark ? 'text-[#7B8BA3]' : 'text-[#64748B]'}`}
+        >
           {renderInlineWithTraces(inner, ctx, `${keyPrefix}-deli-${idx}`)}
         </del>
       )
@@ -531,7 +556,10 @@ function renderFormattedInline(
     if (chunk.startsWith('*') && chunk.endsWith('*') && chunk.length > 2) {
       const inner = chunk.slice(1, -1)
       return (
-        <em key={`${keyPrefix}-em-${idx}`} className="italic text-[#1F2937]">
+        <em
+          key={`${keyPrefix}-em-${idx}`}
+          className={`italic ${ctx.isDark ? 'text-[#CBD5E1]' : 'text-[#1F2937]'}`}
+        >
           {renderInlineWithTraces(inner, ctx, `${keyPrefix}-emi-${idx}`)}
         </em>
       )
@@ -569,19 +597,39 @@ const FencedCodeBlock = React.memo(function FencedCodeBlock({
   const codeLines = code.split('\n')
 
   return (
-    <div className="my-2 rounded-[5px] border border-[#E4E7EC] overflow-hidden bg-[#F8FAFC]">
-      <div className="h-7 px-3 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between gap-2 text-[11.5px]">
-        <span className="font-mono font-medium text-[#475467] uppercase tracking-[0.03em]">
+    <div
+      className={
+        ctx.isDark
+          ? 'my-2 rounded-[6px] border border-[#27354C] overflow-hidden bg-[#0A0F1A]'
+          : 'my-2 rounded-[6px] border border-[#E2E7EE] overflow-hidden bg-[#F6F8FB]'
+      }
+    >
+      <div
+        className={
+          ctx.isDark
+            ? 'h-7 px-3 bg-[#111827] border-b border-[#27354C] flex items-center justify-between gap-2 text-[11.5px]'
+            : 'h-7 px-3 bg-[#EEF2F7] border-b border-[#E2E7EE] flex items-center justify-between gap-2 text-[11.5px]'
+        }
+      >
+        <span
+          className={`font-mono font-medium uppercase tracking-[0.03em] ${
+            ctx.isDark ? 'text-[#94A3B8]' : 'text-[#425066]'
+          }`}
+        >
           {lang || 'code'}
         </span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="h-5 px-2 rounded-[3px] bg-white hover:bg-[#EFF4FF] border border-[#D0D5DD] hover:border-[#BFDBFE] text-[#344054] hover:text-[#1B4FD8] text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+          className={
+            ctx.isDark
+              ? 'h-5 px-2 rounded-[3px] bg-[#162033] hover:bg-[#1E293B] border border-[#314159] text-[#DCE5F2] hover:text-[#38BDF8] text-[11px] font-medium inline-flex items-center gap-1 transition-colors'
+              : 'h-5 px-2 rounded-[3px] bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#93C5FD] text-[#425066] hover:text-[#1D4ED8] text-[11px] font-medium inline-flex items-center gap-1 transition-colors'
+          }
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3 text-[#0F766E]" />
+              <Check className={`w-3 h-3 ${ctx.isDark ? 'text-[#2DD4BF]' : 'text-[#0D9488]'}`} />
               <span>已复制</span>
             </>
           ) : (
@@ -592,7 +640,13 @@ const FencedCodeBlock = React.memo(function FencedCodeBlock({
           )}
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto font-mono text-[12px] leading-[1.65] text-[#111827] bg-white">
+      <pre
+        className={
+          ctx.isDark
+            ? 'p-3 overflow-x-auto font-mono text-[12px] leading-[1.65] text-[#EDF2FA] bg-[#0A0F1A]'
+            : 'p-3 overflow-x-auto font-mono text-[12px] leading-[1.65] text-[#0B1220] bg-white'
+        }
+      >
         <code>
           {codeLines.map((ln, idx) => (
             <React.Fragment key={`cb-${blockKey}-${idx}`}>
@@ -666,10 +720,12 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
   text,
   traces = [],
   variant = 'restored',
+  theme = 'light',
   activeOriginal = null,
   activeCloaked = null,
   activeIndex = null,
 }: Props) {
+  const isDark = theme === 'dark'
   const { traceMap, traceRegex } = useMemo(() => {
     const map = new Map<string, RestoreTrace>()
     if (variant !== 'restored' || traces.length === 0) {
@@ -696,15 +752,17 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
     traceMap,
     traceRegex,
     variant,
+    isDark,
     activeOriginal,
     activeCloaked,
     activeIndex,
   }
 
-  const baseTextCls =
-    variant === 'cloud'
+  const baseTextCls = isDark
+    ? 'font-sans text-[13.5px] leading-[1.72] text-[#DCE5F2] prose-cjk'
+    : variant === 'cloud'
       ? 'font-sans text-[13.5px] leading-[1.7] text-[#344054] prose-cjk'
-      : 'font-sans text-[14px] leading-[1.7] text-[#1F2937] prose-cjk'
+      : 'font-sans text-[14px] leading-[1.72] text-[#1E293B] prose-cjk'
 
   return (
     <div className={`space-y-2 ${baseTextCls}`}>
@@ -714,7 +772,12 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
             return <div key={block.key} className="h-1" />
 
           case 'hr':
-            return <hr key={block.key} className="border-t border-[#E4E7EC] my-2" />
+            return (
+              <hr
+                key={block.key}
+                className={`border-t my-2 ${isDark ? 'border-[#1E293B]' : 'border-[#E2E7EE]'}`}
+              />
+            )
 
           case 'code':
             return (
@@ -731,11 +794,21 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
             return (
               <div
                 key={block.key}
-                className="my-2 overflow-x-auto border border-[#E4E7EC] rounded-[5px] bg-white"
+                className={
+                  isDark
+                    ? 'my-2 overflow-x-auto border border-[#27354C] rounded-[6px] bg-[#0D1320]'
+                    : 'my-2 overflow-x-auto border border-[#E2E7EE] rounded-[6px] bg-white'
+                }
               >
                 <table className="w-full border-collapse text-[12.5px] leading-[1.55]">
                   <thead>
-                    <tr className="bg-[#F6F8FA] border-b border-[#E4E7EC] text-[#475467]">
+                    <tr
+                      className={
+                        isDark
+                          ? 'bg-[#162033] border-b border-[#27354C] text-[#A7B5CA]'
+                          : 'bg-[#F6F8FB] border-b border-[#E2E7EE] text-[#425066]'
+                      }
+                    >
                       {block.headers.map((header, cIdx) => (
                         <th
                           key={`th-${block.key}-${cIdx}`}
@@ -746,13 +819,16 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F0F2F5]">
+                  <tbody className={isDark ? 'divide-y divide-[#1E293B]' : 'divide-y divide-[#EEF2F7]'}>
                     {block.rows.map((row, rIdx) => (
-                      <tr key={`tr-${block.key}-${rIdx}`} className="hover:bg-[#FAFBFD]">
+                      <tr
+                        key={`tr-${block.key}-${rIdx}`}
+                        className={isDark ? 'hover:bg-[#141D2E]' : 'hover:bg-[#F8FAFC]'}
+                      >
                         {row.map((cell, cIdx) => (
                           <td
                             key={`td-${block.key}-${rIdx}-${cIdx}`}
-                            className={`py-2 px-3 text-[#111827] align-top ${alignClass(block.aligns[cIdx])}`}
+                            className={`py-2 px-3 align-top ${isDark ? 'text-[#EDF2FA]' : 'text-[#0B1220]'} ${alignClass(block.aligns[cIdx])}`}
                           >
                             {renderFormattedInline(cell, ctx, `td-${block.key}-${rIdx}-${cIdx}`)}
                           </td>
@@ -768,7 +844,11 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
             return (
               <blockquote
                 key={block.key}
-                className="border-l-2 border-[#1B4FD8]/45 bg-[#F8FAFC] pl-3.5 pr-3 py-2 my-2 rounded-r-[4px] text-[#344054] space-y-1"
+                className={
+                  isDark
+                    ? 'border-l-2 border-[#38BDF8]/60 bg-[#141D2E] pl-3.5 pr-3 py-2 my-2 rounded-r-[4px] text-[#CBD5E1] space-y-1'
+                    : 'border-l-2 border-[#1D4ED8]/45 bg-[#F6F8FB] pl-3.5 pr-3 py-2 my-2 rounded-r-[4px] text-[#344054] space-y-1'
+                }
               >
                 {block.lines.map((qLine, qIdx) =>
                   qLine.trim() ? (
@@ -783,14 +863,15 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
             )
 
           case 'heading': {
-            const hCls =
-              variant === 'cloud'
-                ? 'text-[14px] font-semibold text-[#111827] pt-1.5'
+            const hCls = isDark
+              ? 'text-[14px] font-semibold text-white pt-1.5'
+              : variant === 'cloud'
+                ? 'text-[14px] font-semibold text-[#0B1220] pt-1.5'
                 : block.level <= 2
-                  ? 'text-[15.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-2'
+                  ? 'text-[15.5px] font-semibold text-[#0B1220] tracking-[-0.01em] pt-2'
                   : block.level <= 4
-                    ? 'text-[14.5px] font-semibold text-[#111827] tracking-[-0.01em] pt-1.5'
-                    : 'text-[13.5px] font-semibold text-[#344054] pt-1'
+                    ? 'text-[14.5px] font-semibold text-[#0B1220] tracking-[-0.01em] pt-1.5'
+                    : 'text-[13.5px] font-semibold text-[#425066] pt-1'
             return renderHeadingElement(
               block.level,
               block.key,
@@ -812,8 +893,12 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
                       aria-hidden="true"
                       className={`mt-[10px] w-1.5 h-1.5 shrink-0 ${
                         item.indent > 0
-                          ? 'rounded-full border border-[#667085] bg-white'
-                          : 'rounded-full bg-[#667085]'
+                          ? isDark
+                            ? 'rounded-full border border-[#7B8BA3] bg-transparent'
+                            : 'rounded-full border border-[#64748B] bg-white'
+                          : isDark
+                            ? 'rounded-full bg-[#38BDF8]'
+                            : 'rounded-full bg-[#64748B]'
                       }`}
                     />
                     <div className="flex-1 min-w-0">
@@ -833,7 +918,11 @@ export const RichTraceMarkdown = React.memo(function RichTraceMarkdown({
                     style={item.indent > 0 ? { paddingLeft: `${item.indent * 16}px` } : undefined}
                     className="flex items-start gap-2"
                   >
-                    <span className="w-5 text-right font-mono text-[13px] text-[#475467] shrink-0 tabular-nums leading-[1.7]">
+                    <span
+                      className={`w-5 text-right font-mono text-[13px] shrink-0 tabular-nums leading-[1.7] ${
+                        isDark ? 'text-[#7B8BA3]' : 'text-[#425066]'
+                      }`}
+                    >
                       {item.marker}
                     </span>
                     <div className="flex-1 min-w-0">

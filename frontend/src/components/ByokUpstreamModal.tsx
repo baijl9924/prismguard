@@ -136,21 +136,21 @@ export function ByokUpstreamModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="byok-upstream-title"
-      className="fixed inset-0 z-50 bg-[#0F172A]/55 flex items-center justify-center p-4 animate-backdrop-in"
+      className="fixed inset-0 z-50 bg-[#0A0F1A]/65 flex items-center justify-center p-4 animate-backdrop-in"
       onClick={() => {
         if (!testing) onClose()
       }}
     >
       <div
-        className="w-full max-w-[480px] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal overflow-hidden animate-surface-in"
+        className="w-full max-w-[496px] bg-white rounded-[8px] border border-[#CBD5E1] elevation-modal overflow-hidden animate-surface-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-[#F6F8FB] border-b border-[#E2E7EE] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Plug className="w-4 h-4 text-[#1B4FD8] shrink-0" />
+            <Plug className="w-4 h-4 text-[#1D4ED8] shrink-0" />
             <h2
               id="byok-upstream-title"
-              className="text-[14px] font-semibold text-[#0F172A] truncate"
+              className="text-[14.5px] font-semibold text-[#0B1220] truncate"
             >
               上游大模型路由与配置
             </h2>
@@ -168,22 +168,22 @@ export function ByokUpstreamModal({
 
         <div className="p-4 space-y-4">
           {/* Built-in Zero-Config Alibaba Bailian Managed Edge Proxy */}
-          <div className="p-3.5 rounded-[6px] bg-[#F0FDF4] border border-[#BBF7D0] space-y-2.5">
+          <div className="p-4 rounded-[6px] bg-[#0B101B] border border-[#1E293B] space-y-2.5 text-[#EDF2FA]">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#065F46]">
-                <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
+                <ShieldCheck className="w-4 h-4 text-[#2DD4BF] shrink-0" />
                 <span>内置阿里云百炼通道（免配置开箱直连）</span>
               </div>
               {!hasActiveKey && policy?.upstream_mode === 'live' && (
-                <span className="px-1.5 py-0.5 rounded bg-white border border-[#BBF7D0] font-mono text-[11px] font-medium text-[#0F766E]">
+                <span className="px-2 py-0.5 rounded-[4px] bg-[#0D9488]/20 border border-[#2DD4BF]/40 text-[11px] font-medium text-[#2DD4BF]">
                   当前生效
                 </span>
               )}
             </div>
-            <p className="text-[12px] text-[#065F46]/90 leading-relaxed">
+            <p className="text-[12px] text-[#A7B5CA] leading-relaxed">
               API 密钥托管于 Cloudflare 边缘加密凭据（零明文入库），无需填写 Key 即可直接流式对话与保形还原。点选下方模型立即切换：
             </p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
               {MANAGED_BAILIAN_MODELS.map((m) => {
                 const isSelected = !hasActiveKey && policy?.upstream_model === m && policy?.upstream_mode === 'live'
                 return (
@@ -199,10 +199,10 @@ export function ByokUpstreamModal({
                       onSelectManagedModel?.(m)
                       onClose()
                     }}
-                    className={`h-7 px-2.5 rounded-[4px] border font-mono text-[12px] font-medium transition-colors ${
+                    className={`h-7 px-2.5 rounded-[5px] border font-mono text-[12px] font-medium transition-colors ${
                       isSelected
-                        ? 'bg-[#0F766E] border-[#0F766E] text-white'
-                        : 'bg-white border-[#BBF7D0] text-[#065F46] hover:border-[#0F766E]'
+                        ? 'bg-[#2DD4BF] border-[#2DD4BF] text-[#0A0F1A] font-semibold'
+                        : 'bg-[#111827] border-[#314159] text-[#EDF2FA] hover:border-[#38BDF8] hover:text-[#38BDF8]'
                     }`}
                   >
                     {m}

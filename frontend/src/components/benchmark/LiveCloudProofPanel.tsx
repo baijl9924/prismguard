@@ -38,34 +38,34 @@ export function LiveCloudProofPanel({ data }: Props) {
     <section
       id="live-cloud-proof"
       data-testid="live-cloud-proof-panel"
-      className="mt-6 border border-[#D0D5DD] rounded-[4px] bg-white overflow-hidden"
+      className="border border-[#E2E7EE] rounded-[8px] bg-white overflow-hidden elevation-card"
     >
-      <div className="px-4 py-3 border-b border-[#E4E7EC] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-4 border-b border-[#E2E7EE] bg-white flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[15px] font-semibold text-[#111827]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[16px] font-semibold text-[#0B1220] tracking-[-0.015em]">
               真实云端大模型脱敏计算与流式还原实录（Live Proof）
             </h2>
-            <span className="px-2 py-0.5 text-[11px] font-mono bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] rounded-[3px]">
+            <span className="font-mono text-[11.5px] font-medium text-[#0D9488]">
               真实云端 · {modelBadgeText}
             </span>
             {data.all_scenarios_zero_leak && (
-              <span className="px-2 py-0.5 text-[11px] font-mono bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4] rounded-[3px]">
-                全场景真实机密出网 0 字节
+              <span className="text-[11.5px] font-medium text-[#425066]">
+                · 全场景真实机密出网 0 字节
               </span>
             )}
           </div>
-          <p className="mt-1 text-[12px] text-[#475467]">
-            以下 {data.scenarios.length} 组实录直接通过 PrismGuard 实时连接真实云端大模型抓包生成（非 Mock），无需配置 API Key 亦可逐字核验「真输入 → 云端假数算账 → 客户端无损还原」完整链路。
+          <p className="mt-1 text-[12.5px] text-[#425066] leading-relaxed">
+            以下 {data.scenarios.length} 组实录直接通过 PrismGuard 实时连接真实云端大模型抓包生成（非 Mock），可逐字核验「内网真输入 → 公网假数算账 → 员工端无损还原」完整链路。
           </p>
         </div>
-        <div className="text-[11px] font-mono text-[#667085] tabular-nums">
+        <div className="text-[11.5px] font-mono text-[#64748B] tabular-nums">
           Captured {fmtUtc(data.captured_at_utc)}
         </div>
       </div>
 
       {/* Scenario selector tabs */}
-      <div className="px-4 pt-3 pb-2 border-b border-[#EAECF0] flex flex-wrap gap-2 bg-white">
+      <div className="px-5 py-2.5 border-b border-[#EEF2F7] flex flex-wrap gap-1.5 bg-[#FAFBFD]">
         {data.scenarios.map((item, idx) => {
           const active = idx === activeIdx
           return (
@@ -73,10 +73,10 @@ export function LiveCloudProofPanel({ data }: Props) {
               key={item.scenario_id}
               type="button"
               onClick={() => setActiveIdx(idx)}
-              className={`px-3 py-1.5 text-[12px] rounded-[3px] border transition-colors ${
+              className={`px-3 py-1.5 text-[12px] rounded-[5px] border transition-colors ${
                 active
-                  ? 'bg-[#111827] text-white border-[#111827] font-medium'
-                  : 'bg-white text-[#344054] border-[#D0D5DD] hover:bg-[#F9FAFB]'
+                  ? 'bg-[#0B1220] text-white border-[#0B1220] font-medium'
+                  : 'bg-white text-[#425066] border-[#DCE3EC] hover:border-[#94A3B8] hover:text-[#0B1220]'
               }`}
             >
               {SHORT_TAB_LABEL[item.scenario_id] ?? item.title}
@@ -85,74 +85,64 @@ export function LiveCloudProofPanel({ data }: Props) {
         })}
       </div>
 
-      {/* Scenario summary strip */}
-      <div className="px-4 py-2.5 bg-[#FCFCFD] border-b border-[#EAECF0] flex flex-wrap items-center justify-between gap-3 text-[12px]">
-        <div className="text-[#344054]">
-          <span className="font-semibold text-[#111827]">{sc.title}</span>
-          <span className="mx-2 text-[#D0D5DD]">|</span>
+      {/* Clean Telemetry Summary Ledger */}
+      <div className="px-5 py-2.5 bg-white border-b border-[#E2E7EE] flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+        <div className="text-[#425066]">
+          <span className="font-semibold text-[#0B1220]">{sc.title}</span>
+          <span className="mx-2 text-[#CBD5E1]">|</span>
           <span>{sc.business_value}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] tabular-nums">
           <span
-            className={`px-2 py-0.5 rounded-[3px] border font-semibold ${
-              isBlock
-                ? 'bg-[#FEF2F2] text-[#C81E1E] border-[#FECACA]'
-                : 'bg-[#EFF4FF] text-[#1B4FD8] border-[#BFDBFE]'
+            className={`font-semibold ${
+              isBlock ? 'text-[#DC2626]' : 'text-[#1D4ED8]'
             }`}
           >
             {sc.action}
           </span>
-          <span className="px-2 py-0.5 rounded-[3px] bg-[#F6F8FA] border border-[#E4E7EC] text-[#344054]">
-            本地检测 {fmtMs(sc.detect_ms)}
-          </span>
+          <span className="text-[#425066]">本地检测 {fmtMs(sc.detect_ms)}</span>
           {sc.scale_factor != null ? (
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E]">
-              保形因子 k={sc.scale_factor}
-            </span>
+            <span className="text-[#0D9488] font-medium">保形因子 k={sc.scale_factor}</span>
           ) : !isBlock ? (
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#F0FDF4] border border-[#BBF7D0] text-[#0F766E]">
-              PAPILLON 零精确数出境
-            </span>
+            <span className="text-[#0D9488] font-medium">PAPILLON 零精确数出境</span>
           ) : (
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#C81E1E]">
-              外发 0 Bytes
-            </span>
+            <span className="text-[#DC2626] font-medium">外发 0 Bytes</span>
           )}
-          <span className="px-2 py-0.5 rounded-[3px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46]">
+          <span className="text-[#0D9488] font-semibold">
             机密泄漏 {sc.raw_secrets_leaked_upstream} 处
           </span>
         </div>
       </div>
 
-      {/* 3-Column Wiretap Proof */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-[#EAECF0]">
-        {/* Col 1: Raw User Input + Mapping */}
-        <div className="p-4 flex flex-col gap-3">
-          <div className="text-[12px] font-semibold text-[#111827] flex items-center justify-between">
+      {/* 3-Column Dual-Domain Wiretap Proof (Daylight Intranet | Obsidian Cloud Wiretap | Daylight Restored) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E7EE]">
+        {/* Col 1: Raw User Input + Mapping (Daylight Intranet) */}
+        <div className="p-4 flex flex-col gap-3 bg-white">
+          <div className="text-[12.5px] font-semibold text-[#0B1220] flex items-center justify-between">
             <span>① 企业员工真实输入（内网）</span>
-            <span className="font-mono text-[11px] font-normal text-[#667085]">原始敏感数据</span>
+            <span className="text-[11.5px] font-normal text-[#64748B]">原始敏感数据</span>
           </div>
-          <div className="p-3 rounded-[3px] bg-[#F9FAFB] border border-[#E4E7EC] text-[12px] leading-relaxed text-[#1F2937] whitespace-pre-wrap">
+          <div className="p-3 rounded-[6px] bg-[#F6F8FB] border border-[#E2E7EE] text-[12.5px] leading-relaxed text-[#0B1220] whitespace-pre-wrap">
             {sc.user_raw_prompt}
           </div>
           {sc.mappings.length > 0 && (
             <div>
-              <div className="text-[11px] font-medium text-[#475467] mb-1.5">
-                本地会话加密映射（仅存内网内存/WAL，0 字节出网）
+              <div className="text-[11.5px] font-medium text-[#526075] mb-1.5">
+                本地会话加密映射（仅存内网密库，0 字节出网）
               </div>
-              <div className="border border-[#EAECF0] rounded-[3px] overflow-hidden">
-                <table className="w-full text-[11px] font-mono">
-                  <thead className="bg-[#F8FAFC] text-[#667085] border-b border-[#EAECF0]">
+              <div className="border border-[#E2E7EE] rounded-[6px] overflow-hidden">
+                <table className="w-full text-[11.5px] font-mono">
+                  <thead className="bg-[#F6F8FB] text-[#526075] border-b border-[#E2E7EE]">
                     <tr>
-                      <th className="text-left px-2 py-1 font-medium">真实原值</th>
-                      <th className="text-left px-2 py-1 font-medium">出网假值/槽位</th>
+                      <th className="text-left px-2.5 py-1.5 font-medium">真实原值</th>
+                      <th className="text-left px-2.5 py-1.5 font-medium">出网假值/槽位</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F2F4F7]">
+                  <tbody className="divide-y divide-[#EEF2F7]">
                     {sc.mappings.map((m, i) => (
                       <tr key={i}>
-                        <td className="px-2 py-1 text-[#B42318]">{m.original}</td>
-                        <td className="px-2 py-1 text-[#0F766E]">{m.cloaked}</td>
+                        <td className="px-2.5 py-1.5 text-[#DC2626]">{m.original}</td>
+                        <td className="px-2.5 py-1.5 text-[#0D9488]">{m.cloaked}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -162,48 +152,48 @@ export function LiveCloudProofPanel({ data }: Props) {
           )}
         </div>
 
-        {/* Col 2: Cloud Wiretap (Actual Prompt & Raw Model Reply) */}
-        <div className="p-4 flex flex-col gap-3 bg-[#FCFCFD]">
-          <div className="text-[12px] font-semibold text-[#111827] flex items-center justify-between">
-            <span>② 云端抓包（{sc.upstream_model ?? '未调用云端'} 实际所见）</span>
-            <span className="font-mono text-[11px] font-normal text-[#0F766E]">
+        {/* Col 2: Cloud Wiretap (Obsidian Public Wiretap Instrument!) */}
+        <div className="p-4 flex flex-col gap-3 bg-[#0B101B] text-[#EDF2FA]">
+          <div className="text-[12.5px] font-semibold text-white flex items-center justify-between gap-2">
+            <span className="truncate">② 云端抓包（{sc.upstream_model ?? '未调用云端'} 实际所见）</span>
+            <span className="font-mono text-[11.5px] font-medium text-[#2DD4BF] shrink-0">
               {isBlock ? '0 Bytes' : `${sc.egress_bytes} Bytes`}
             </span>
           </div>
-          <div className="p-3 rounded-[3px] bg-white border border-[#E4E7EC] text-[11.5px] leading-relaxed text-[#344054] whitespace-pre-wrap max-h-[160px] overflow-y-auto">
+          <div className="p-3 rounded-[6px] bg-[#111827] border border-[#1E293B] text-[12px] leading-relaxed text-[#CBD5E1] whitespace-pre-wrap max-h-[168px] overflow-y-auto scroll-wiretap">
             {sc.cloud_wiretap_prompt}
           </div>
-          <div className="text-[11px] font-medium text-[#475467]">
+          <div className="text-[11.5px] font-medium text-[#8B9BB4]">
             云端大模型基于脱敏数据算出的原始回复（未还原）
           </div>
           <div
             data-testid="live-proof-cloud-response"
-            className="p-3 rounded-[3px] bg-white border border-[#E4E7EC] text-[12px] leading-relaxed text-[#475467] max-h-[240px] overflow-y-auto"
+            className="p-3 rounded-[6px] bg-[#111827] border border-[#1E293B] text-[12px] leading-relaxed text-[#DCE5F2] max-h-[250px] overflow-y-auto scroll-wiretap"
           >
             {isBlock ? (
-              <span className="font-mono text-[11.5px] text-[#667085]">
+              <span className="font-mono text-[12px] text-[#FCA5A5]">
                 {sc.cloud_raw_response}
               </span>
             ) : (
-              <RichTraceMarkdown text={sc.cloud_raw_response} variant="cloud" />
+              <RichTraceMarkdown text={sc.cloud_raw_response} variant="cloud" theme="dark" />
             )}
           </div>
         </div>
 
-        {/* Col 3: Restored Client Answer */}
-        <div className="p-4 flex flex-col gap-3">
-          <div className="text-[12px] font-semibold text-[#111827] flex items-center justify-between">
+        {/* Col 3: Restored Client Answer (Daylight Intranet) */}
+        <div className="p-4 flex flex-col gap-3 bg-white">
+          <div className="text-[12.5px] font-semibold text-[#0B1220] flex items-center justify-between">
             <span>③ 网关 SSE 实时还原（员工最终所见）</span>
             {sc.restoration_integrity?.verified ? (
-              <span className="font-mono text-[11px] text-[#065F46]">
+              <span className="font-mono text-[11.5px] font-medium text-[#0D9488]">
                 校验通过 · {sc.restoration_integrity.checked_anchors ?? 0} 锚点
               </span>
             ) : isBlock ? (
-              <span className="font-mono text-[11px] text-[#B42318]">入口硬熔断</span>
+              <span className="font-mono text-[11.5px] font-medium text-[#DC2626]">入口硬熔断</span>
             ) : null}
           </div>
           {isBlock ? (
-            <div className="p-3.5 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[12px] text-[#991B1B] leading-relaxed">
+            <div className="p-3.5 rounded-[6px] bg-[#FEF2F2] border border-[#FECACA] text-[12.5px] text-[#991B1B] leading-relaxed">
               <div className="font-semibold mb-1">高危核心工艺配方已在入口阻断（HTTP 403）</div>
               <div>
                 网关在 {fmtMs(sc.detect_ms)} 内识别多维中试工艺参数（温度 / 流量 / 膜厚 / 方阻），直接本地拦截，真实云端大模型全程未收到任何字节。
@@ -212,9 +202,9 @@ export function LiveCloudProofPanel({ data }: Props) {
           ) : (
             <div
               data-testid="live-proof-restored-response"
-              className="p-3 rounded-[3px] bg-[#F0FDFA] border border-[#99F6E4] text-[12px] leading-relaxed text-[#111827] max-h-[410px] overflow-y-auto"
+              className="p-3.5 rounded-[6px] bg-[#F6F8FB] border border-[#E2E7EE] border-l-[2.5px] border-l-[#0D9488] text-[12.5px] leading-relaxed text-[#0B1220] max-h-[420px] overflow-y-auto"
             >
-              <RichTraceMarkdown text={sc.client_restored_response} variant="restored" />
+              <RichTraceMarkdown text={sc.client_restored_response} variant="restored" theme="light" />
             </div>
           )}
         </div>
