@@ -108,6 +108,8 @@ export function PolicyHubPage({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [isResizingSidebar, setIsResizingSidebar] = useState(false)
   const splitContainerRef = useRef<HTMLDivElement | null>(null)
+  const latestSidebarWidthRef = useRef<number>(sidebarWidth)
+  latestSidebarWidthRef.current = sidebarWidth
   const [engineStatus, setEngineStatus] = useState<EnginesStatusResponse | null>(null)
   const [conformalCal, setConformalCal] = useState<ConformalCalibrationResponse | null>(null)
   const [budgetStatus, setBudgetStatus] = useState<PrivacyBudgetStatusResponse | null>(null)
@@ -128,6 +130,17 @@ export function PolicyHubPage({
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
 
+    let rafId: number | null = null
+    let pendingWidth = latestSidebarWidthRef.current
+
+    const flushWidth = () => {
+      rafId = null
+      const container = splitContainerRef.current
+      if (container) {
+        container.style.setProperty('--policy-sidebar-w', `${pendingWidth}px`)
+      }
+    }
+
     const handleMouseMove = (ev: MouseEvent) => {
       const container = splitContainerRef.current
       if (!container) return
@@ -135,16 +148,30 @@ export function PolicyHubPage({
       const maxWidth =
         rect.width > 0 ? Math.max(290, Math.min(560, Math.floor(rect.width * 0.55))) : 560
       const next = Math.min(maxWidth, Math.max(290, Math.round(ev.clientX - rect.left)))
-      setSidebarWidth(next)
+      pendingWidth = next
+      latestSidebarWidthRef.current = next
+      if (rafId == null) {
+        rafId = window.requestAnimationFrame(flushWidth)
+      }
     }
 
     const handleMouseUp = () => {
+      if (rafId != null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      const finalWidth = latestSidebarWidthRef.current
+      splitContainerRef.current?.style.setProperty('--policy-sidebar-w', `${finalWidth}px`)
+      setSidebarWidth(finalWidth)
       setIsResizingSidebar(false)
     }
 
     window.addEventListener('mousemove', handleMouseMove)
     window.addEventListener('mouseup', handleMouseUp)
     return () => {
+      if (rafId != null) {
+        window.cancelAnimationFrame(rafId)
+      }
       document.body.style.cursor = prevCursor
       document.body.style.userSelect = prevUserSelect
       window.removeEventListener('mousemove', handleMouseMove)
@@ -509,7 +536,7 @@ export function PolicyHubPage({
   const viewToggle = (
     <div
       data-testid="policy-right-tab-bar"
-      className="shrink-0 px-4 pt-2.5 pb-2 bg-white border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2"
+      className="shrink-0 min-h-[46px] lg:h-[46px] px-4 py-1.5 lg:py-0 bg-white border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2"
     >
       <div className="flex items-center gap-2 min-w-0 overflow-x-auto">
         <button
@@ -673,7 +700,7 @@ export function PolicyHubPage({
               data-testid="policy-left-sidebar"
               className="w-full lg:w-[var(--policy-sidebar-w)] lg:shrink-0 lg:h-full min-h-0 flex flex-col bg-[#F6F8FA] border-b lg:border-b-0 border-[#E4E7EC]"
             >
-            <div className="shrink-0 h-[43px] px-4 bg-white border-b border-[#E4E7EC] flex items-center justify-between gap-2">
+            <div className="shrink-0 h-[46px] px-4 bg-white border-b border-[#E4E7EC] flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
                 <span>引擎与风控策略</span>
@@ -800,10 +827,10 @@ export function PolicyHubPage({
               className="hidden lg:flex relative w-2 -mx-[3px] z-20 cursor-col-resize select-none items-center justify-center group focus:outline-none"
             >
               <span
-                className={`h-full transition-colors ${
+                className={`h-full w-[2px] origin-center transition-[transform,background-color] duration-150 ${
                   isResizingSidebar
-                    ? 'w-[2px] bg-[#1B4FD8]'
-                    : 'w-px bg-[#E4E7EC] group-hover:w-[2px] group-hover:bg-[#1B4FD8]'
+                    ? 'scale-x-100 bg-[#1B4FD8]'
+                    : 'scale-x-50 bg-[#E4E7EC] group-hover:scale-x-100 group-hover:bg-[#1B4FD8]'
                 }`}
               />
               <span
@@ -850,11 +877,11 @@ export function PolicyHubPage({
           aria-modal="true"
           aria-label="新增词条与批量导入规则"
           onClick={() => setShowKbImportModal(false)}
-          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4 animate-backdrop-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[560px] bg-white rounded-[6px] border border-[#D0D5DD] shadow-xl overflow-hidden"
+            className="w-full max-w-[560px] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal overflow-hidden animate-surface-in"
           >
             <div className="px-5 py-3 border-b border-[#E4E7EC] bg-[#F8FAFC] flex items-center justify-between gap-3">
               <div>
@@ -910,11 +937,11 @@ export function PolicyHubPage({
           aria-modal="true"
           aria-label="YAML 规则包源码与 Overlay 管理"
           onClick={() => setShowYamlStudio(false)}
-          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4 lg:p-6"
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4 lg:p-6 animate-backdrop-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[980px] h-[min(84vh,760px)] bg-white rounded-[6px] border border-[#D0D5DD] shadow-xl flex flex-col overflow-hidden"
+            className="w-full max-w-[980px] h-[min(84vh,760px)] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal flex flex-col overflow-hidden animate-surface-in"
           >
             <div className="shrink-0 px-4 py-2.5 border-b border-[#E4E7EC] bg-[#F8FAFC] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">

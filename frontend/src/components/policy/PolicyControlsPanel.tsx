@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import {
   ArbiterMode,
   ConformalCalibrationResponse,
@@ -272,23 +272,23 @@ export function PolicyControlsPanel({
           </select>
         </div>
 
-        {/* 4.5 V4.0 Research Controls: Prϵϵmpt FPE, RootGuard Budget, Split Conformal Alpha */}
+        {/* 4.5 Cryptographic & Conformal Risk Controls: FPE, RootGuard Budget, Split Conformal Alpha */}
         <div className="pt-2 border-t border-[#E4E7EC] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] font-semibold text-[#111827]">
-              V4.0 密码学与共形风险控制
+              密码学与共形风控
             </span>
-            <span className="font-mono text-[12px] text-[#1B4FD8]">NDSS/ACL 2026</span>
+            <span className="font-mono text-[11.5px] text-[#667085]">FPE · Conformal</span>
           </div>
 
-          {/* Prϵϵmpt Format-Preserving Encryption Toggle */}
+          {/* Format-Preserving Encryption Toggle */}
           <div
             className="flex items-center justify-between gap-3 py-2 px-3 bg-white border border-[#E4E7EC] rounded-[5px]"
             title="6 轮 Feistel HMAC-SHA256，保留卡号/工号/手机号格式无损可逆"
           >
             <div className="min-w-0">
               <div className="text-[12.5px] font-medium text-[#111827] leading-tight">
-                Prϵϵmpt 格式保持加密（FPE）
+                格式保持加密（FPE）
               </div>
               <div className="text-[12px] text-[#667085] leading-tight mt-0.5 truncate">
                 6 轮 Feistel · 卡号/工号/手机号无损可逆
@@ -299,7 +299,7 @@ export function PolicyControlsPanel({
               role="switch"
               data-testid="switch-fpe-enabled"
               aria-checked={draft.fpeEnabled}
-              aria-label="切换 Prϵϵmpt 格式保持加密"
+              aria-label="切换格式保持加密"
               onClick={() => onChange({ fpeEnabled: !draft.fpeEnabled })}
               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
                 draft.fpeEnabled
@@ -411,11 +411,11 @@ export function PolicyControlsPanel({
             className="w-full py-1.5 px-2.5 rounded-[4px] bg-white hover:bg-[#F9FAFB] border border-[#E4E7EC] flex items-center justify-between gap-2 text-[12px] font-medium text-[#344054] transition-colors"
           >
             <span>高级引擎参数与可选插件（6 项）</span>
-            {advancedOpen ? (
-              <ChevronDown className="w-3.5 h-3.5 text-[#667085]" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-[#667085]" />
-            )}
+            <ChevronRight
+              className={`w-3.5 h-3.5 text-[#667085] transition-transform duration-150 ${
+                advancedOpen ? 'rotate-90' : ''
+              }`}
+            />
           </button>
 
           {advancedOpen && (

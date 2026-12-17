@@ -4,13 +4,28 @@
 
 :root {
   --surface-cleanroom: #ffffff;
+  --surface-subtle: #f8fafc;
   --surface-wiretap: #f5f7fa;
   --ink-primary: #0f172a;
   --ink-secondary: #475467;
+  --ink-muted: #667085;
   --rule-hairline: #e2e8f0;
+  --rule-control: #cbd5e1;
   --accent-prism: #1b4fd8;
   --signal-block: #c81e1e;
   --signal-ok: #0f766e;
+}
+
+.elevation-popover {
+  box-shadow:
+    0 8px 20px -6px rgba(15, 23, 42, 0.1),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05);
+}
+
+.elevation-modal {
+  box-shadow:
+    0 16px 36px -10px rgba(15, 23, 42, 0.16),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06);
 }
 
 @layer base {
@@ -93,6 +108,27 @@
   }
 }
 
+/* Crisp GPU-composited surface entrance for popovers, modals, and toasts */
+@keyframes surface-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 .animate-prism-beam {
   animation: prism-beam 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -101,9 +137,27 @@
   animation: restore-flash 180ms ease-out forwards;
 }
 
+.animate-surface-in {
+  animation: surface-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: backdrop-in 120ms ease-out both;
+}
+
+summary.no-marker {
+  list-style: none;
+}
+
+summary.no-marker::-webkit-details-marker {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-prism-beam,
-  .animate-restore-flash {
+  .animate-restore-flash,
+  .animate-surface-in,
+  .animate-backdrop-in {
     animation: none !important;
   }
 }

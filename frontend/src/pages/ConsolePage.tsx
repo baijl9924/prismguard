@@ -113,6 +113,8 @@ export function ConsolePage({
   })
   const [isResizingSplit, setIsResizingSplit] = useState(false)
   const splitContainerRef = useRef<HTMLDivElement | null>(null)
+  const latestSplitPctRef = useRef<number>(leftPanePct)
+  latestSplitPctRef.current = leftPanePct
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -130,6 +132,17 @@ export function ConsolePage({
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
 
+    let rafId: number | null = null
+    let pendingPct = latestSplitPctRef.current
+
+    const flushWidth = () => {
+      rafId = null
+      const container = splitContainerRef.current
+      if (container) {
+        container.style.setProperty('--console-left-w', `${pendingPct}%`)
+      }
+    }
+
     const handleMouseMove = (ev: MouseEvent) => {
       const container = splitContainerRef.current
       if (!container) return
@@ -137,16 +150,30 @@ export function ConsolePage({
       if (rect.width <= 0) return
       const rawPct = ((ev.clientX - rect.left) / rect.width) * 100
       const clamped = Math.min(72, Math.max(32, Math.round(rawPct * 2) / 2))
-      setLeftPanePct(clamped)
+      pendingPct = clamped
+      latestSplitPctRef.current = clamped
+      if (rafId == null) {
+        rafId = window.requestAnimationFrame(flushWidth)
+      }
     }
 
     const handleMouseUp = () => {
+      if (rafId != null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      const finalPct = latestSplitPctRef.current
+      splitContainerRef.current?.style.setProperty('--console-left-w', `${finalPct}%`)
+      setLeftPanePct(finalPct)
       setIsResizingSplit(false)
     }
 
     window.addEventListener('mousemove', handleMouseMove)
     window.addEventListener('mouseup', handleMouseUp)
     return () => {
+      if (rafId != null) {
+        window.cancelAnimationFrame(rafId)
+      }
       document.body.style.cursor = prevCursor
       document.body.style.userSelect = prevUserSelect
       window.removeEventListener('mousemove', handleMouseMove)
@@ -848,31 +875,31 @@ export function ConsolePage({
           </span>
         </div>
 
-        <div className="min-h-9 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[13px] font-semibold text-[#111827] whitespace-nowrap">公网抓包域</span>
-            {selectedTurn && (
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#1B4FD8] tabular-nums whitespace-nowrap">
+        {selectedTurn && (
+          <div className="min-h-9 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] px-4 xl:px-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[12.5px] font-semibold text-[#111827] whitespace-nowrap">公网抓包域</span>
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[11.5px] text-[#1B4FD8] tabular-nums whitespace-nowrap">
                 同步第 #{selectedTurn.turnNumber} 轮
+              </span>
+            </div>
+            {costComparison ? (
+              <span
+                data-testid="console-cost-savings-badge"
+                title="按 4-vCPU 边缘节点 $0.08/h 与本请求实际入口检测耗时动态折算，对比纯云端 LLM 安全审查（$0.0652/千次）"
+                className="inline-flex items-center px-2 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] font-mono text-[11.5px] font-medium text-[#0F766E] tabular-nums whitespace-nowrap"
+              >
+                网关成本 {formatCostPer1kUsd(costComparison.gateway_cost_per_1k_usd)}/千次 vs 纯LLM $
+                {costComparison.llm_guard_cost_per_1k_usd.toFixed(4)} · 降本{' '}
+                {formatSavingsPct(costComparison.savings_pct, costComparison.gateway_cost_per_1k_usd)}
+              </span>
+            ) : (
+              <span className="text-[12px] text-[#475467] truncate">
+                敏感实体与财务值已替换 · 公开参数透传
               </span>
             )}
           </div>
-          {costComparison ? (
-            <span
-              data-testid="console-cost-savings-badge"
-              title="按 4-vCPU 边缘节点 $0.08/h 与本请求实际入口检测耗时动态折算，对比纯云端 LLM 安全审查（$0.0652/千次）"
-              className="inline-flex items-center px-2 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] font-mono text-[11.5px] font-medium text-[#0F766E] tabular-nums whitespace-nowrap"
-            >
-              网关成本 {formatCostPer1kUsd(costComparison.gateway_cost_per_1k_usd)}/千次 vs 纯LLM $
-              {costComparison.llm_guard_cost_per_1k_usd.toFixed(4)} · 降本{' '}
-              {formatSavingsPct(costComparison.savings_pct, costComparison.gateway_cost_per_1k_usd)}
-            </span>
-          ) : (
-            <span className="text-[12px] text-[#475467] truncate">
-              敏感实体与财务值已替换 · 公开参数透传
-            </span>
-          )}
-        </div>
+        )}
 
         <div className="flex-1 overflow-y-auto min-h-0 px-4 lg:pl-[82px] lg:pr-4 xl:pl-[88px] xl:pr-6 py-3.5">
           {inspectorTab === 'wiretap' ? (

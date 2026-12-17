@@ -65,10 +65,7 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
   const stemStroke =
     action === 'CLOAK' ? '#1B4FD8' : action === 'BLOCK' ? '#C81E1E' : '#98A2B3'
 
-  const beamGradient =
-    action === 'BLOCK'
-      ? 'linear-gradient(180deg, rgba(200,30,30,0) 0%, rgba(200,30,30,0.95) 50%, rgba(200,30,30,0) 100%)'
-      : 'linear-gradient(180deg, rgba(27,79,216,0) 0%, rgba(27,79,216,0.95) 50%, rgba(27,79,216,0) 100%)'
+  const beamNeedleCls = action === 'BLOCK' ? 'bg-[#C81E1E]/85' : 'bg-[#1B4FD8]/85'
 
   return (
     <div
@@ -114,10 +111,10 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
         >
           <span
             aria-hidden="true"
-            className={`h-full transition-colors ${
+            className={`h-full w-[2px] origin-center transition-[transform,background-color] duration-150 ${
               resizing
-                ? 'w-[2px] bg-[#1B4FD8]'
-                : 'w-px bg-transparent group-hover:w-[2px] group-hover:bg-[#1B4FD8]/75'
+                ? 'scale-x-100 bg-[#1B4FD8]'
+                : 'scale-x-50 bg-transparent group-hover:scale-x-100 group-hover:bg-[#1B4FD8]/75'
             }`}
           />
           <span
@@ -136,8 +133,7 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
         <div className="pointer-events-none absolute inset-y-0 -left-[1px] w-[3px] overflow-hidden">
           <div
             key={beamSeq}
-            className="w-full h-36 animate-prism-beam"
-            style={{ background: beamGradient }}
+            className={`w-full h-24 rounded-full animate-prism-beam ${beamNeedleCls}`}
           />
         </div>
       )}
@@ -231,7 +227,7 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
                         {isBudgetEscalated ? '自动 PAPILLON' : '符号委派'}
                         <span
                           role="tooltip"
-                          className="pointer-events-none invisible opacity-0 group-hover/factor:visible group-hover/factor:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-[256px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
+                          className="pointer-events-none invisible opacity-0 group-hover/factor:visible group-hover/factor:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-[256px] px-3 py-2 rounded-[6px] bg-white border border-[#D0D5DD] elevation-popover text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
                         >
                           {SYMBOLIC_TOOLTIP}
                         </span>
@@ -252,7 +248,7 @@ export const PrismSeamIndicator = React.memo(function PrismSeamIndicator({
                           k={cloaked.scale_factor.toFixed(4)}
                           <span
                             role="tooltip"
-                            className="pointer-events-none invisible opacity-0 group-hover/factor:visible group-hover/factor:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-[256px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
+                            className="pointer-events-none invisible opacity-0 group-hover/factor:visible group-hover/factor:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-[256px] px-3 py-2 rounded-[6px] bg-white border border-[#D0D5DD] elevation-popover text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
                           >
                             {cloaked.effective_profile === 'same_magnitude'
                               ? SAME_MAG_TOOLTIP

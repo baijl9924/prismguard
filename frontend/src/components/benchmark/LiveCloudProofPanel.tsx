@@ -96,8 +96,8 @@ export function LiveCloudProofPanel({ data }: Props) {
           <span
             className={`px-2 py-0.5 rounded-[3px] border font-semibold ${
               isBlock
-                ? 'bg-[#FEF2F2] text-[#B42318] border-[#FECACA]'
-                : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                ? 'bg-[#FEF2F2] text-[#C81E1E] border-[#FECACA]'
+                : 'bg-[#EFF4FF] text-[#1B4FD8] border-[#BFDBFE]'
             }`}
           >
             {sc.action}
@@ -110,11 +110,11 @@ export function LiveCloudProofPanel({ data }: Props) {
               保形因子 k={sc.scale_factor}
             </span>
           ) : !isBlock ? (
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3]">
+            <span className="px-2 py-0.5 rounded-[3px] bg-[#F0FDF4] border border-[#BBF7D0] text-[#0F766E]">
               PAPILLON 零精确数出境
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#B42318]">
+            <span className="px-2 py-0.5 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#C81E1E]">
               外发 0 Bytes
             </span>
           )}

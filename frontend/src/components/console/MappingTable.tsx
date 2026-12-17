@@ -62,7 +62,7 @@ export const MappingTable = React.memo(function MappingTable({
               {cloaked.scale_factor.toFixed(4)}
               <span
                 role="tooltip"
-                className="pointer-events-none invisible opacity-0 group-hover/fbadge:visible group-hover/fbadge:opacity-100 transition-opacity duration-150 absolute right-0 bottom-full mb-2 z-40 w-[248px] px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
+                className="pointer-events-none invisible opacity-0 group-hover/fbadge:visible group-hover/fbadge:opacity-100 transition-opacity duration-150 absolute right-0 bottom-full mb-2 z-40 w-[248px] px-3 py-2 rounded-[6px] bg-white border border-[#D0D5DD] elevation-popover text-left font-sans font-normal text-[12px] text-[#344054] leading-[1.55]"
               >
                 {cloaked.effective_profile === 'same_magnitude'
                   ? SAME_MAG_TOOLTIP
@@ -105,7 +105,7 @@ export const MappingTable = React.memo(function MappingTable({
 
       {(cloaked.fpe_token_count ?? 0) > 0 && (
         <div className="mb-2.5 px-3 py-1.5 rounded bg-[#EFF4FF] border border-[#BFDBFE] text-[12px] text-[#1E3A8A] flex items-center justify-between gap-2">
-          <span>Prϵϵmpt 格式保持加密（FPE）已保护结构化标识符，保持原始格式可无损双射还原</span>
+          <span>格式保持加密（FPE）已保护结构化标识符，保持原始格式可无损双射还原</span>
           <span className="font-mono font-semibold shrink-0">
             FPE ×{cloaked.fpe_token_count}
           </span>

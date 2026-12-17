@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Check, Copy, RefreshCw } from 'lucide-react'
+import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { ClientOs, EnginesStatusResponse, SnippetsResponse, ToolSnippet } from '../../types'
 import { copyToClipboard } from '../../utils/clipboard'
 
@@ -8,6 +8,25 @@ const OS_OPTIONS: ReadonlyArray<{ id: ClientOs; label: string }> = [
   { id: 'windows', label: 'Windows' },
   { id: 'linux', label: 'Linux' },
 ]
+
+function getCompactToolLabel(tool: ToolSnippet): string {
+  switch (tool.id) {
+    case 'cursor':
+      return 'Cursor / Windsurf'
+    case 'claude_code':
+      return 'Claude Code CLI'
+    case 'claude_desktop':
+      return tool.name.includes('远程') ? 'Claude Desktop (HTTP)' : 'Claude Desktop (stdio)'
+    case 'cherry_studio':
+      return 'Cherry / Chatbox / Cline'
+    case 'openai_responses':
+      return 'Codex / Responses API'
+    case 'python_sdk':
+      return 'Python SDK'
+    default:
+      return tool.name
+  }
+}
 
 interface Props {
   snippets: SnippetsResponse | null
@@ -193,6 +212,7 @@ export function ProtocolSnippetsCard({
                       role="tab"
                       aria-selected={isActive}
                       data-testid={`tool-tab-${tool.id}`}
+                      title={tool.name}
                       onClick={() => setSelectedToolId(tool.id)}
                       className={`h-7 px-2.5 rounded-[4px] text-[12px] font-medium border transition-colors ${
                         isActive
@@ -200,7 +220,7 @@ export function ProtocolSnippetsCard({
                           : 'bg-white border-[#D0D5DD] text-[#344054] hover:border-[#98A2B3]'
                       }`}
                     >
-                      {tool.name}
+                      {getCompactToolLabel(tool)}
                     </button>
                   )
                 })}
@@ -238,12 +258,13 @@ export function ProtocolSnippetsCard({
                       {activeTool.snippet}
                     </pre>
                   </div>
-                  <details className="mt-1.5 text-[12px] text-[#475467]">
-                    <summary className="cursor-pointer select-none hover:text-[#111827] leading-snug">
-                      <span className="text-[#1B4FD8] font-medium mr-1">[{activeTool.protocol}]</span>
+                  <details className="mt-1.5 text-[12px] text-[#475467] group/note">
+                    <summary className="no-marker cursor-pointer select-none hover:text-[#111827] leading-snug inline-flex items-center gap-1">
+                      <ChevronRight className="w-3.5 h-3.5 text-[#667085] transition-transform duration-150 group-open/note:rotate-90 shrink-0" />
+                      <span className="text-[#1B4FD8] font-medium">[{activeTool.protocol}]</span>
                       <span className="text-[#475467]">查看接入说明与代理覆盖范围</span>
                     </summary>
-                    <p className="mt-1 pl-3 border-l-2 border-[#E4E7EC] text-[12px] text-[#475467] leading-relaxed">
+                    <p className="mt-1.5 ml-1.5 pl-3 border-l-2 border-[#E4E7EC] text-[12px] text-[#475467] leading-relaxed">
                       {activeTool.note}
                     </p>
                   </details>
@@ -294,12 +315,15 @@ export function ProtocolSnippetsCard({
 
         {/* 3. Open-Source Detection Stack Live Status (collapsed by default to reduce read-only noise) */}
         <details className="px-4 py-3 group">
-          <summary className="cursor-pointer select-none flex items-center justify-between gap-2 text-[13px] font-semibold text-[#111827] list-none">
-            <span>分层防线与检索引擎状态</span>
+          <summary className="no-marker cursor-pointer select-none flex items-center justify-between gap-2 text-[13px] font-semibold text-[#111827]">
+            <span className="inline-flex items-center gap-1.5">
+              <ChevronRight className="w-3.5 h-3.5 text-[#667085] transition-transform duration-150 group-open:rotate-90 shrink-0" />
+              <span>分层防线与检索引擎状态</span>
+            </span>
             <span className="font-mono text-[11.5px] font-normal text-[#0F766E]">
               {engines?.l0_deterministic.entropy_secret_guard === false
-                ? '部分开启 · 展开查看'
-                : 'L0/L1/L2 运行中 · 展开'}
+                ? '部分开启'
+                : 'L0/L1/L2 运行中'}
             </span>
           </summary>
           <div className="mt-2.5 space-y-1.5 text-[12px]">

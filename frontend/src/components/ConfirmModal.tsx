@@ -49,13 +49,13 @@ export function ConfirmModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
-      className="fixed inset-0 z-50 bg-[#0F172A]/55 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0F172A]/55 flex items-center justify-center p-4 animate-backdrop-in"
       onClick={() => {
         if (!busy) onCancel()
       }}
     >
       <div
-        className="w-full max-w-[440px] bg-white rounded-[6px] border border-[#D0D5DD] shadow-lg overflow-hidden"
+        className="w-full max-w-[440px] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal overflow-hidden animate-surface-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div

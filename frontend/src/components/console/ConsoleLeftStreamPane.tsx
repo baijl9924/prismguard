@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   Square,
   XCircle,
 } from 'lucide-react'
+import { copyToClipboard } from '../../utils/clipboard'
 import {
   AuditMetrics,
   CloakedRequestPayload,
@@ -115,7 +117,9 @@ function TurnFormulaTable({ traces }: { traces: RestoreTrace[] }) {
         </div>
         <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#475467] shrink-0">
           <span>{expanded ? '收起公式明细' : '展开 4 位公式明细'}</span>
-          {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          <ChevronRight
+            className={`w-4 h-4 transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}
+          />
         </span>
       </button>
 
@@ -189,7 +193,16 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const prevTurnCountRef = useRef(0)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [copiedEndpoint, setCopiedEndpoint] = useState<string | null>(null)
   const moreMenuRef = useRef<HTMLDivElement | null>(null)
+
+  const handleCopyEndpoint = async (path: string) => {
+    const ok = await copyToClipboard(path)
+    if (ok) {
+      setCopiedEndpoint(path)
+      window.setTimeout(() => setCopiedEndpoint((prev) => (prev === path ? null : prev)), 1500)
+    }
+  }
 
   useEffect(() => {
     if (turns.length > prevTurnCountRef.current && scrollRef.current) {
@@ -256,14 +269,18 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeScenario.dotColor}`} />
               )}
               <span>{activeScenario ? activeScenario.label : '验证用例'}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#667085]" />
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#667085] transition-transform duration-150 ${
+                  moreMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
             {moreMenuOpen && (
               <div
                 data-testid="more-presets-menu"
                 role="menu"
-                className="absolute right-0 top-[36px] z-30 w-[300px] bg-white border border-[#D0D5DD] rounded-md shadow-lg py-1"
+                className="absolute right-0 top-[36px] z-30 w-[300px] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover py-1 animate-surface-in"
               >
                 {PRESET_SCENARIOS.map((sc) => {
                   const tagCls =
@@ -332,7 +349,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       >
         <div className="max-w-[760px]">
           {turns.length === 0 ? (
-            <div className="pt-3 pb-6 space-y-5">
+            <div className="pt-2 xl:pt-3 pb-5 space-y-4 xl:space-y-5">
               {/* Operational Workspace Heading */}
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -344,19 +361,19 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                     <span>网关运行中 · Fail-Closed</span>
                   </span>
                 </div>
-                <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
+                <p className="text-[13px] text-[#475467] leading-[1.6] mt-1.5">
                   校验 L0/L1/L2 判决、保形脱敏映射与流式逆还原链路；支持自定义报文、多轮上下文及跨会话隐私预算核验。
                 </p>
               </div>
 
-              {/* 4-Column Live Gateway Runtime Posture Band */}
+              {/* 4-Column Live Gateway Runtime Posture Band (2x2 on 1024px, 4-across on >=1280px) */}
               <div
                 data-testid="console-gateway-posture"
-                className="border-y border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]"
+                className="border-y border-[#E2E8F0] grid grid-cols-2 xl:grid-cols-4"
               >
-                <div className="py-3 sm:pr-4">
+                <div className="py-2.5 xl:py-3 pr-3 xl:pr-4 border-b xl:border-b-0 border-r border-[#E2E8F0]">
                   <div className="text-[11.5px] text-[#667085]">当前防护策略</div>
-                  <div className="mt-1 text-[13.5px] font-semibold text-[#0F172A]">
+                  <div className="mt-0.5 text-[13.5px] font-semibold text-[#0F172A]">
                     {policy?.mode === 'strict'
                       ? '严格阻断'
                       : policy?.mode === 'shadow'
@@ -368,41 +385,41 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                   </div>
                 </div>
 
-                <div className="py-3 sm:px-4">
+                <div className="py-2.5 xl:py-3 pl-3 xl:px-4 border-b xl:border-b-0 xl:border-r border-[#E2E8F0]">
                   <div className="text-[11.5px] text-[#667085]">累计审计流量</div>
-                  <div className="mt-1 font-mono text-[13.5px] font-semibold text-[#0F172A] tabular-nums">
+                  <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-[#0F172A] tabular-nums">
                     {auditMetrics
                       ? `${auditMetrics.total_requests} 次`
                       : recentLogCount > 0
                         ? `${recentLogCount} 条近期`
                         : '0 次'}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
                     {auditMetrics && auditMetrics.total_requests > 0
                       ? `拦 ${auditMetrics.block_count} · 脱 ${auditMetrics.cloak_count} · 放 ${auditMetrics.pass_count}`
                       : 'SHA-256 审计链就绪'}
                   </div>
                 </div>
 
-                <div className="py-3 sm:px-4">
+                <div className="py-2.5 xl:py-3 pr-3 xl:px-4 border-r border-[#E2E8F0]">
                   <div className="text-[11.5px] text-[#667085]">加密与共形风控</div>
-                  <div className="mt-1 text-[13.5px] font-semibold text-[#0F172A]">
+                  <div className="mt-0.5 text-[13.5px] font-semibold text-[#0F172A] whitespace-nowrap">
                     {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE · RootGuard'}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
                     α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)} · 预算阈值{' '}
                     {policy?.cross_session_budget_limit ?? 3}
                   </div>
                 </div>
 
-                <div className="py-3 sm:pl-4">
+                <div className="py-2.5 xl:py-3 pl-3 xl:pl-4">
                   <div className="text-[11.5px] text-[#667085]">上游推理路由</div>
-                  <div className="mt-1 text-[13.5px] font-semibold text-[#0F172A] truncate">
+                  <div className="mt-0.5 text-[13.5px] font-semibold text-[#0F172A] truncate">
                     {policy?.upstream_mode === 'live'
                       ? policy.upstream_model || '生产上游'
                       : '离线验证通道'}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
                     {auditMetrics && auditMetrics.p95_detect_ms > 0
                       ? `P95 ${auditMetrics.p95_detect_ms.toFixed(1)} ms`
                       : '入口 SLO <100 ms'}
@@ -411,13 +428,24 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               </div>
 
               {/* Production Protocol Endpoints Quick-Access Bar */}
-              <div className="px-3.5 py-2.5 rounded-[5px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 text-[#475467]">
-                  <span className="font-semibold text-[#0F172A]">代理端点</span>
-                  <code className="font-mono text-[11.5px] text-[#344054]">/v1/chat/completions</code>
-                  <code className="font-mono text-[11.5px] text-[#344054]">/v1/responses</code>
-                  <code className="font-mono text-[11.5px] text-[#344054]">/v1/messages</code>
-                  <code className="font-mono text-[11.5px] text-[#344054]">/mcp</code>
+              <div className="px-3.5 py-2 rounded-[5px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-[#475467]">
+                  <span className="font-semibold text-[#0F172A] mr-1">代理端点</span>
+                  {['/v1/chat/completions', '/v1/responses', '/v1/messages', '/mcp'].map((ep) => {
+                    const isCopied = copiedEndpoint === ep
+                    return (
+                      <button
+                        key={ep}
+                        type="button"
+                        onClick={() => void handleCopyEndpoint(ep)}
+                        title={`点击复制 ${ep}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] font-mono text-[11.5px] text-[#344054] hover:text-[#1B4FD8] hover:bg-white border border-transparent hover:border-[#E2E8F0] transition-colors"
+                      >
+                        <span>{ep}</span>
+                        {isCopied && <Check className="w-3 h-3 text-[#0F766E] shrink-0" />}
+                      </button>
+                    )
+                  })}
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   {onOpenPolicy && (
@@ -445,7 +473,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
 
               {/* Standardized Policy Regression Verification Suite (2x2 Hairline Grid) */}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="text-[12.5px] font-semibold text-[#0F172A]">
                     标准策略验证用例
                   </span>
@@ -477,14 +505,15 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                         data-testid={`preset-${sc.id}`}
                         disabled={running}
                         onClick={() => onRunPreset(sc)}
-                        className="group text-left p-3.5 rounded-[5px] bg-white hover:bg-[#FAFBFD] border border-[#E2E8F0] hover:border-[#CBD5E1] transition-colors disabled:opacity-50"
+                        className="group text-left p-3 xl:p-3.5 rounded-[5px] bg-white hover:bg-[#FAFBFD] border border-[#E2E8F0] hover:border-[#93C5FD] transition-colors disabled:opacity-50"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-semibold text-[#0F172A] group-hover:text-[#1B4FD8] transition-colors">
-                            {sc.label}
+                          <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#0F172A] group-hover:text-[#1B4FD8] transition-colors">
+                            <span>{sc.label}</span>
+                            <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0" />
                           </span>
                           <span
-                            className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[10.5px] font-semibold leading-none ${tagCls}`}
+                            className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[10.5px] font-semibold leading-none shrink-0 ${tagCls}`}
                           >
                             {sc.actionTag}
                           </span>

@@ -419,7 +419,7 @@ function renderInlineWithTraces(
         )}
         <span
           role="tooltip"
-          className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-2 z-40 w-max max-w-[300px] whitespace-normal px-3 py-2 rounded-md bg-white border border-[#D0D5DD] shadow-lg text-left"
+          className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-2 z-40 w-max max-w-[300px] whitespace-normal px-3 py-2 rounded-[6px] bg-white border border-[#D0D5DD] elevation-popover text-left"
         >
           <span className="block text-[12px] font-sans font-normal text-[#475467] leading-snug mb-1">
             {getTraceKindLabel(tr.kind)}

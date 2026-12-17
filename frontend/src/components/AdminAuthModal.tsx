@@ -96,11 +96,11 @@ export function AdminAuthModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-auth-modal-title"
-      className="fixed inset-0 z-50 bg-[#0F172A]/55 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0F172A]/55 flex items-center justify-center p-4 animate-backdrop-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[440px] bg-white rounded-[6px] border border-[#D0D5DD] shadow-lg overflow-hidden"
+        className="w-full max-w-[440px] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal overflow-hidden animate-surface-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-3 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between gap-3">

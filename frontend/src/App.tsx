@@ -367,13 +367,13 @@ export default function App() {
           title="离线验证模式：在本地校验判决与脱敏链路，不发起外部云端请求"
           className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
             policy.upstream_mode === 'mock'
-              ? 'bg-white text-[#92400E] border border-[#FDE68A] shadow-sm'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
+              ? 'bg-white text-[#344054] border border-[#D0D5DD]'
+              : 'text-[#667085] hover:text-[#111827] border border-transparent'
           }`}
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              policy.upstream_mode === 'mock' ? 'bg-[#D97706]' : 'bg-[#98A2B3]'
+              policy.upstream_mode === 'mock' ? 'bg-[#D97706]' : 'bg-[#CBD5E1]'
             }`}
           />
           <span>{compact ? '离线' : '离线验证'}</span>
@@ -634,7 +634,7 @@ export default function App() {
                   data-testid="local-dev-auth-popover"
                   role="dialog"
                   aria-label="本地开发免鉴权说明"
-                  className="absolute right-0 top-[40px] z-40 w-[320px] bg-white border border-[#D0D5DD] rounded-[8px] shadow-lg p-3.5 space-y-2.5 text-[12px]"
+                  className="absolute right-0 top-[40px] z-40 w-[320px] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover p-3.5 space-y-2.5 text-[12px] animate-surface-in"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 font-semibold text-[#111827]">
@@ -688,7 +688,7 @@ export default function App() {
         {mobileControlsOpen && (
           <div
             data-testid="header-overflow-menu"
-            className="xl:hidden absolute right-3 top-[54px] z-40 w-[min(360px,calc(100vw-24px))] bg-white border border-[#D0D5DD] rounded-[8px] shadow-lg p-3 space-y-2.5"
+            className="xl:hidden absolute right-3 top-[54px] z-40 w-[min(360px,calc(100vw-24px))] bg-white border border-[#D0D5DD] rounded-[6px] elevation-popover p-3 space-y-2.5 animate-surface-in"
           >
             <div className="flex items-center justify-between text-[12px] font-semibold text-[#111827]">
               <span>网关模式与通道控制</span>
@@ -767,7 +767,7 @@ export default function App() {
         <div
           role="status"
           data-testid="global-toast"
-          className="fixed bottom-4 right-4 z-50 max-w-[420px] shadow-lg rounded-[6px] border px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px]"
+          className="fixed bottom-4 right-4 z-50 max-w-[420px] elevation-popover rounded-[6px] border px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] animate-surface-in"
           style={{
             backgroundColor:
               toast.tone === 'error'
@@ -858,14 +858,14 @@ export default function App() {
       {showDemoModal && (
         <div
           data-testid="demo-video-modal"
-          className="fixed inset-0 z-50 bg-[#0F172A]/75 flex items-center justify-center p-4 lg:p-8"
+          className="fixed inset-0 z-50 bg-[#0F172A]/75 flex items-center justify-center p-4 lg:p-8 animate-backdrop-in"
           onClick={() => setShowDemoModal(false)}
           role="dialog"
           aria-modal="true"
           aria-label={`PrismGuard ${appVersionLabel} 官方实拍演示片`}
         >
           <div
-            className="w-full max-w-[1040px] bg-white rounded-[6px] border border-[#D0D5DD] shadow-lg overflow-hidden"
+            className="w-full max-w-[1040px] bg-white rounded-[6px] border border-[#D0D5DD] elevation-modal overflow-hidden animate-surface-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="h-11 px-4 border-b border-[#E4E7EC] bg-[#F6F8FA] flex items-center justify-between gap-3">

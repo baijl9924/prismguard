@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import {
   fetchBenchmarkLatest,
   fetchBenchmarkLiveProof,
@@ -267,10 +268,13 @@ export function BenchmarkPage() {
         {/* 6. Transparent Error Disclosure & Cost Formula Appendix (collapsed by default) */}
         <details
           id="bench-appendix"
-          className="mt-6 scroll-mt-14 cv-auto border border-[#E2E8F0] rounded-[5px] bg-white overflow-hidden"
+          className="mt-6 scroll-mt-14 cv-auto border border-[#E2E8F0] rounded-[5px] bg-white overflow-hidden group"
         >
-          <summary className="cursor-pointer select-none px-4 py-3 bg-[#F8FAFC] hover:bg-[#F1F5F9] transition-colors flex items-center justify-between gap-3 text-[13px] font-semibold text-[#0F172A]">
-            <span>附录：已知误差披露、竞品口径与透明成本核算公式</span>
+          <summary className="no-marker cursor-pointer select-none px-4 py-3 bg-[#F8FAFC] hover:bg-[#F1F5F9] transition-colors flex items-center justify-between gap-3 text-[13px] font-semibold text-[#0F172A]">
+            <span className="inline-flex items-center gap-1.5">
+              <ChevronRight className="w-4 h-4 text-[#667085] transition-transform duration-150 group-open:rotate-90 shrink-0" />
+              <span>附录：已知误差披露、竞品口径与透明成本核算公式</span>
+            </span>
             <span className="text-[12px] font-normal text-[#475467]">点击展开明细</span>
           </summary>
           <div className="px-4 pb-4">

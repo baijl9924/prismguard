@@ -478,8 +478,8 @@ export function McpWorkbench({ onMetaChange }: Props) {
       )}
 
       {mcpViewMode === 'parsed' ? (
-        <div className="flex flex-col gap-3 flex-1 min-h-0">
-          <div className="px-3 py-2 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[5px] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <div className="flex flex-col flex-1 min-h-[260px] border border-[#E4E7EC] rounded-[5px] overflow-hidden">
+          <div className="px-3 py-2 bg-[#F6F8FA] border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <div className="flex items-center gap-2 min-w-0">
               <span className="px-1.5 py-0.5 rounded bg-white border border-[#D0D5DD] font-mono text-[12px] font-semibold text-[#1B4FD8] shrink-0">
                 {mcpMeta?.action || 'MCP Ready'}
@@ -489,18 +489,12 @@ export function McpWorkbench({ onMetaChange }: Props) {
             <button
               type="button"
               onClick={() => setMcpViewMode('raw')}
-              className="px-2 py-0.5 rounded bg-white hover:bg-[#EFF4FF] border border-[#D0D5DD] text-[11.5px] font-medium text-[#344054] hover:text-[#1B4FD8] shrink-0"
+              className="px-2 py-0.5 rounded bg-white hover:bg-[#EFF4FF] border border-[#D0D5DD] text-[11.5px] font-medium text-[#344054] hover:text-[#1B4FD8] transition-colors shrink-0"
             >
               按需展开原始 JSON-RPC 帧
             </button>
           </div>
-
-          <div className="flex flex-col flex-1 min-h-[240px] border border-[#E4E7EC] rounded-[5px] overflow-hidden">
-            <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-[#E4E7EC] text-[12px] font-medium text-[#475467] flex items-center justify-between gap-2">
-              <span className="truncate">结构化工具载荷（脱敏商用视图）</span>
-              <span className="font-mono text-[12px] text-[#0F766E] shrink-0">Structured View</span>
-            </div>
-            <div data-testid="mcp-response-pre" className="flex-1 p-3.5 bg-white overflow-auto">
+          <div data-testid="mcp-response-pre" className="flex-1 p-3.5 bg-white overflow-auto">
               {parsedView?.kind === 'tools' && parsedView.tools ? (
                 <div
                   data-testid="mcp-tools-grid"
@@ -644,7 +638,6 @@ export function McpWorkbench({ onMetaChange }: Props) {
                 </pre>
               )}
             </div>
-          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-h-0">
