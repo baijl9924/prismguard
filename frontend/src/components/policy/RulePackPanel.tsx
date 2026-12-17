@@ -25,27 +25,38 @@ import { copyToClipboard } from '../../utils/clipboard'
 export interface RulePackPanelProps {
   headerExtra?: React.ReactNode
   authEpoch?: number
+  initialSnapshot?: RulePackSnapshotResponse | null
   onChanged?: (snapshot: RulePackSnapshotResponse) => void
 }
 
-export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePackPanelProps) {
-  const [snapshot, setSnapshot] = useState<RulePackSnapshotResponse | null>(null)
-  const [loading, setLoading] = useState(true)
+export function RulePackPanel({
+  headerExtra,
+  authEpoch = 0,
+  initialSnapshot = null,
+  onChanged,
+}: RulePackPanelProps) {
+  const [snapshot, setSnapshot] = useState<RulePackSnapshotResponse | null>(initialSnapshot)
+  const [loading, setLoading] = useState(!initialSnapshot)
   const [busy, setBusy] = useState(false)
   const [subTab, setSubTab] = useState<'inspect' | 'editor'>('inspect')
   const [searchTerm, setSearchTerm] = useState('')
-  const [yamlDraft, setYamlDraft] = useState('')
+  const [yamlDraft, setYamlDraft] = useState(initialSnapshot?.sample_overlay_yaml || '')
   const [filenameDraft, setFilenameDraft] = useState('custom_rules_overlay.yaml')
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
+  const onChangedRef = React.useRef(onChanged)
+  onChangedRef.current = onChanged
+  const hasSnapshotRef = React.useRef(Boolean(initialSnapshot))
 
   const loadSnapshot = useCallback(async () => {
-    setLoading(true)
+    if (!hasSnapshotRef.current) {
+      setLoading(true)
+    }
     try {
       const data = await fetchRulePacks()
+      hasSnapshotRef.current = true
       setSnapshot(data)
       setYamlDraft((prev) => (prev.trim() ? prev : data.sample_overlay_yaml || ''))
-      onChanged?.(data)
     } catch (err) {
       setNotice({
         tone: 'error',
@@ -54,7 +65,7 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
     } finally {
       setLoading(false)
     }
-  }, [onChanged])
+  }, [])
 
   useEffect(() => {
     void loadSnapshot()
@@ -65,8 +76,9 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
     setNotice(null)
     try {
       const res = await uploadRulePackFile(file)
+      hasSnapshotRef.current = true
       setSnapshot(res.snapshot)
-      onChanged?.(res.snapshot)
+      onChangedRef.current?.(res.snapshot)
       setFilenameDraft(file.name)
       const txt = await file.text()
       setYamlDraft(txt)
@@ -93,8 +105,9 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
         yaml_text: yamlDraft,
         filename: filenameDraft.trim() || 'custom_overlay.yaml',
       })
+      hasSnapshotRef.current = true
       setSnapshot(res.snapshot)
-      onChanged?.(res.snapshot)
+      onChangedRef.current?.(res.snapshot)
       setNotice({
         tone: 'success',
         text: `自定义 YAML Overlay「${res.overlay?.pack_id}」（mode=${res.overlay?.mode}）已热生效，L1/L2 重建耗时 ${res.reload_ms} ms`,
@@ -114,8 +127,9 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
     setNotice(null)
     try {
       const res = await deleteRulePackOverlay(packId)
+      hasSnapshotRef.current = true
       setSnapshot(res.snapshot)
-      onChanged?.(res.snapshot)
+      onChangedRef.current?.(res.snapshot)
       setNotice({
         tone: 'success',
         text: `已移除规则包「${packId}」，引擎已热重载（${res.reload_ms} ms）`,
@@ -135,8 +149,9 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
     setNotice(null)
     try {
       const res = await clearRulePackOverlays()
+      hasSnapshotRef.current = true
       setSnapshot(res.snapshot)
-      onChanged?.(res.snapshot)
+      onChangedRef.current?.(res.snapshot)
       setNotice({
         tone: 'success',
         text: `已恢复出厂默认 pv_semiconductor.yaml（${res.reload_ms} ms）`,

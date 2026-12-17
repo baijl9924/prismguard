@@ -1396,9 +1396,19 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
       expect(screen.getByText('慕尼黑星耀能源')).toBeInTheDocument()
       expect(screen.queryByText('硼扩散炉')).not.toBeInTheDocument()
 
-      // Clicking YAML 源码 opens and closes the modal cleanly
+      // Clicking YAML 源码 opens modal immediately without infinite fetch/flash loop
+      const callsBeforeOpen = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([u]) => String(u).startsWith('/api/rule-packs'),
+      ).length
       fireEvent.click(screen.getByTestId('btn-open-yaml-studio'))
       expect(screen.getByTestId('yaml-studio-modal')).toBeInTheDocument()
+      expect(screen.queryByText('正在加载 YAML 规则包...')).not.toBeInTheDocument()
+      await waitFor(() => {
+        const callsAfterOpen = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(
+          ([u]) => String(u).startsWith('/api/rule-packs'),
+        ).length
+        expect(callsAfterOpen - callsBeforeOpen).toBeLessThanOrEqual(1)
+      })
       fireEvent.click(screen.getByTestId('btn-close-yaml-studio'))
       expect(screen.queryByTestId('yaml-studio-modal')).not.toBeInTheDocument()
     } finally {

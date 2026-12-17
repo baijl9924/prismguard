@@ -938,6 +938,7 @@ export function PolicyHubPage({
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
               <RulePackPanel
                 authEpoch={authEpoch}
+                initialSnapshot={rulePackSnapshot}
                 onChanged={(nextSnap) => {
                   setRulePackSnapshot(nextSnap)
                   onKBChanged()
