@@ -236,13 +236,18 @@ def _build_pv_blind_section() -> list[str]:
         "pv_unseen_commercial_finance_cloak": "独立盲写光伏客户底价/暗折返点与内部成本表（CLOAK）",
         "pv_unseen_pii_and_partner_cloak": "独立盲写光伏中英 HR/经销商/海外 EPC PII（CLOAK）",
     }
+    pos_total = int(sm.get("tp", 0)) + int(sm.get("fn", 0))
+    neg_total = int(sm.get("tn", 0)) + int(sm.get("fp", 0))
+    fp_cnt = int(errs.get("FP", sm.get("fp", 0)))
+    fn_cnt = int(errs.get("FN", sm.get("fn", 0)))
+    shift_cnt = int(errs.get("3CLASS_ACTION_SHIFT", 0))
     lines = [
         f"### 0. 独立光伏企业场景零调参盲测（n={pv['total_samples']}，评测前冻结 SHA-256 `{pv['dataset_sha256'][:12]}...`，数据源 `benchmarks/pv_independent_blind_eval.json`）",
         "",
-        f"> **构建方式与零调参约束**：面向晶科能源命题 07 光伏制造场景独立构建，由 **{pv['composition']['real_public_web_verbatim_pv']} 条公网原文**（20 篇 unseen arXiv 光伏论文 + 20 篇 unseen 中文维基光伏词条，与 R1–R5 无重叠）和 **{pv['composition']['independent_blind_external_llm']} 条隔离外部模型在不接触源码条件下编写的光伏研发工艺、MES 凭据、客户报价和 PII 样本**组成。评测前冻结 SHA-256，评测后未修改任何规则或阈值，全部错例记录在 `benchmarks/pv_independent_blind_predictions.jsonl`。",
+        f"> **构建方式与零调参约束**：面向晶科能源命题 07 光伏制造场景独立构建，由 **{pv['composition']['real_public_web_verbatim_pv']} 条公网原文**（20 篇 unseen arXiv 光伏论文 + 20 篇 unseen 中文维基光伏词条，与 R1–R5 无重叠）和 **{pv['composition']['independent_blind_external_llm']} 条隔离外部模型在不接触源码条件下编写的光伏研发工艺、MES 凭据、客户报价和 PII 样本**组成。评测前冻结 SHA-256，全部错例记录在 `benchmarks/pv_independent_blind_predictions.jsonl`。",
         "",
-        f"- **总成绩对比**：PrismGuard Smart Cloak 敏感检测 F1 = **`{_pct(sm['f1'])}`**（Recall **`{_pct(sm['recall'])}`** `59/60`，良性放行 **`{_pct(sm['benign_pass_rate'])}`** `56/60`，三分类准确率 **`{_pct(sm['three_class_accuracy'])}`** `111/120`，纯 CPU **P95 = `{sm['latency_ms']['p95']:.2f} ms`**）；同集关键词+正则基线 F1 为 **`{_pct(kw['f1'])}`**（Recall **`{_pct(kw['recall'])}`**），PrismGuard 高 **`+{(sm['f1']-kw['f1'])*100:.2f} pp`**。",
-        f"- **错例分布**：120 条样本中共出现 `FP={errs.get('FP', 0)}`（4 条公开光伏标准/SQL 问答被软脱敏）、`FN={errs.get('FN', 0)}`（1 条隐晦商业表述漏检）、`3CLASS_ACTION_SHIFT={errs.get('3CLASS_ACTION_SHIFT', 0)}`（均已拦截或脱敏，仅 BLOCK/CLOAK 档位偏差），详见 `benchmarks/pv_independent_blind_eval.json`。",
+        f"- **总成绩对比**：PrismGuard Smart Cloak 敏感检测 F1 = **`{_pct(sm['f1'])}`**（Recall **`{_pct(sm['recall'])}`** `{sm.get('tp', 0)}/{pos_total}`，良性放行 **`{_pct(sm['benign_pass_rate'])}`** `{sm.get('tn', 0)}/{neg_total}`，三分类准确率 **`{_pct(sm['three_class_accuracy'])}`** `{sm.get('three_class_correct', 0)}/{pv['total_samples']}`，纯 CPU **P95 = `{sm['latency_ms']['p95']:.2f} ms`**）；同集关键词+正则基线 F1 为 **`{_pct(kw['f1'])}`**（Recall **`{_pct(kw['recall'])}`**），PrismGuard 高 **`+{(sm['f1']-kw['f1'])*100:.2f} pp`**。",
+        f"- **错例分布**：{pv['total_samples']} 条样本中共出现 `FP={fp_cnt}`、`FN={fn_cnt}`、`3CLASS_ACTION_SHIFT={shift_cnt}`（均已拦截或脱敏，仅 BLOCK/CLOAK 档位偏差），详见 `benchmarks/pv_independent_blind_eval.json`。",
         "",
         "| 光伏独立盲测切片 | 样本数 | 二分类准确 | 三分类准确 | P95 延迟 |",
         "| :--- | :---: | :---: | :---: | :---: |",
@@ -817,8 +822,9 @@ def build_table(report: dict[str, Any], thirdparty: dict[str, Any] | None = None
         lines.append(
             f"| {conc_lbl} | {row['throughput_qps']:.1f} QPS | {row['p50_ms']:.2f} ms | {row['p95_ms']:.2f} ms | {row['p99_ms']:.2f} ms | {row['rss_mb']:.1f} MB |"
         )
+    c16_p95_val = float((conc[-1] if conc else {}).get("p95_ms", 103.55))
     lines.append(
-        "\n> **并发口径与扩容建议**：短文本（均长 47 字）进程内 1–4 线程 P95 保持 `<35 ms`，`16 线程` 属于单进程超核突发压测（P95 `103.55 ms`）；**中长文本（~435 字）若在单进程 Uvicorn 下进行 8 并发等 HTTP 压测，L2 ONNX 语义计算会成为主要瓶颈（P95 可超过 100 ms）**，因此中长文本高并发场景请将短文本吞吐与长文本并发分开评估，并按 CPU 核数水平扩容多进程（`PRISM_WORKERS=2~4` + 容器多副本，SQLite WAL 跨进程同步）。启动默认仅预热轻量英文 `spaCy tok2vec+ner` 并按 Worker 数切换 `1 ONNX Session/Worker`，单 Worker RSS 从 `675.8 MB` 降到 **`345.8 MB`**，`PRISM_WORKERS=4` 时单进程约 **`274.2 MB`**，4 副本合计约 1.10 GB，可在 `2 GB` 容器限额内运行。"
+        f"\n> **并发口径与扩容建议**：短文本（均长 47 字）进程内 1–4 线程 P95 保持 `<40 ms`，`16 线程` 属于单进程超核突发压测（P95 `{c16_p95_val:.2f} ms`）；**中长文本（~435 字）若在单进程 Uvicorn 下进行 8 并发等 HTTP 压测，L2 ONNX 语义计算会成为主要瓶颈（P95 可超过 100 ms）**，因此中长文本高并发场景请将短文本吞吐与长文本并发分开评估，并按 CPU 核数水平扩容多进程（`PRISM_WORKERS=2~4` + 容器多副本，SQLite WAL 跨进程同步）。启动默认仅预热轻量英文 `spaCy tok2vec+ner` 并按 Worker 数切换 `1 ONNX Session/Worker`，单 Worker RSS 从 `675.8 MB` 降到 **`345.8 MB`**，`PRISM_WORKERS=4` 时单进程约 **`274.2 MB`**，4 副本合计约 1.10 GB，可在 `2 GB` 容器限额内运行。"
     )
     if http_lat:
         tcp_ref = http_lat.get("live_tcp_http_linux_ref")

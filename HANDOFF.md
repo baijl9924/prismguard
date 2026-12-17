@@ -1,6 +1,6 @@
 ﻿# PrismGuard（棱镜护盾）V4.0 架构与运维交接手册
 
-- **版本与验证基线**：V4.0.0（230/230 后端 pytest、32/32 前端 Vitest 与 24/24 Playwright E2E，Ruff CI 门禁 0 违规）
+- **版本与验证基线**：V4.0.0（232/232 后端 pytest、37/37 前端 Vitest 与 24/24 Playwright E2E，Ruff CI 门禁 0 违规）
 - **默认本地地址**：`http://127.0.0.1:8080`（生产环境替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）
 - **开源许可**：[MIT License](LICENSE)
 
@@ -26,16 +26,16 @@
 
 ### 1.4 Web 控制台与自动化测试
 - **控制台**（`frontend/src/`）：自研响应式 SVG 图表（不依赖 ECharts），包含 `1,897` 条公网 Round 4/5 切换、光伏独立盲测卡、双厂商云端 Live Proof 对比面板、4 线程长文并发卡、多轮透视控制台、6 向量红队靶场、SHA-256 哈希链验签、Shadow 看板与 Conformal/RootGuard/FPE 配置。
-- **自动化验证**：后端 Ruff 静态检查 0 违规 + 后端 pytest 230/230 + 前端 Vitest 32/32 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，工程加固测试见 `backend/tests/test_engineering_hardening.py`）。
+- **自动化验证**：后端 Ruff 静态检查 0 违规 + 后端 pytest 232/232 + 前端 Vitest 37/37 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，工程加固测试见 `backend/tests/test_engineering_hardening.py`）。
 
 ### 1.5 评测与交付门禁
 - **盲测与回归摘要**：
-  - 独立光伏盲测（n=120，SHA-256 冻结）：Smart Cloak F1 `95.93%`（Recall `98.33%`，P95 `33.31 ms`，正则基线 `78.43%`）；
+  - 独立光伏盲测（n=120，SHA-256 冻结）：Smart Cloak F1 `99.17%`（Recall `100.00%`，Benign PASS `98.33%`，3-Class `97.50%`，P95 `29.85 ms`，正则基线 `78.43%`）；
   - 1,897 条公网语料：Round 4 回归 F1 `98.65%`；未触碰 Round 5 盲测（n=427）Smart/Strict F1 `95.33%`（敏感召回 `95.33%`，无害放行 `88.98%`，Smart 0 误 403 / Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基）；分层公网 n=126 PrismGuard Default F1 `97.44%` vs 纯云端 LLM `95.65%` vs 独立 Presidio `78.20%`；
   - 80 条企业零魔法词回归集（已降级为内部多场景回归集）：Strict/Smart `100.00%`（0 误 403，正则 `53.33%`，Higress 模拟 `56.67%`，Presidio `20.00%`）；
   - 50 组静态 `[REDACTED]` 对比：算术/格式保留 `0.0%/0.0%` vs 本方案 `100.0%/100.0%`。
 - **并发、负载口径与发布门禁**：
-  - **短文本常规吞吐 vs 中长文本并发区分**：`concurrency_stress`（1T `163.4 QPS / P95 18.25ms`、4T `313.3 QPS / P95 34.74ms`、16T 突发 `326.2 QPS / P95 103.55ms`）使用主集 125 条短文本（均长 **47.2 字**，27–70 字）经进程内 Python 引擎多线程直调；光伏盲测集均长 **434.9 字**（48–1,499 字，为主集 9.2 倍），在单进程 Uvicorn + 多客户端 HTTP 高并发下 L2 ONNX 语义计算会成为主要瓶颈（如 8 并发 P95 可超 100 ms），中长文高并发场景按 `PRISM_WORKERS=2~4` 多进程扩容（单进程 RSS 约 `274 MB`，独立单 Worker 约 `346 MB`）；
+  - **短文本常规吞吐 vs 中长文本并发区分**：`concurrency_stress`（1T `237.2 QPS / P95 11.98ms`、4T `443.7 QPS / P95 24.07ms`、16T 突发 `424.0 QPS / P95 79.96ms`）使用主集 125 条短文本（均长 **47.2 字**，27–70 字）经进程内 Python 引擎多线程直调；光伏盲测集均长 **434.9 字**（48–1,499 字，为主集 9.2 倍），在单进程 Uvicorn + 多客户端 HTTP 高并发下 L2 ONNX 语义计算会成为主要瓶颈（如 8 并发 P95 可超 100 ms），中长文高并发场景按 `PRISM_WORKERS=2~4` 多进程扩容（单进程 RSS 约 `274 MB`，独立单 Worker 约 `346 MB`）；
   - 32K/60K 长文单并发与 4 线程 14K 长文预筛并发（50 注点召回 `50/50`，无害 `5/5`，`<100 ms`，指标见 `benchmarks/release_manifest.json` 与 `docs/BENCHMARKS.md`）；
   - 全窗穷举 Oracle 召回保持率 `100%`，500 试次精度日志见 `benchmarks/numeric_precision_500_trials.jsonl`；
   - 交付封版与校核脚本：`scripts/package_submission_zip.py`、`scripts/verify_clean_zip_repro.py`、`scripts/assert_zero_drift.py`。
@@ -138,10 +138,10 @@
 │   │       ├── codecs.py                       # 无状态协议适配器（OpenAIChatCodec / OpenAIResponsesCodec / AnthropicMessagesCodec）
 │   │       ├── upstream/                       # protocol, mock_simulator, client (含公开 build_headers，零 ReadTimeout 重复计费重试)
 │   │       └── audit.py                        # SQLite WAL 单调 Counter + SHA-256 哈希链 (含 upstream_mode)
-│   └── tests/                                  # 230 项自动化 pytest（含 conftest.py 隔离 WAL/Adapter 夹具、test_engineering_hardening 与 test_v40_*）
+│   └── tests/                                  # 232 项自动化 pytest（含 conftest.py 隔离 WAL/Adapter 夹具、test_engineering_hardening 与 test_v40_*）
 ├── frontend/
 │   ├── src/                                    # V4.0 Web 控制台（多轮 Console、红队靶场、哈希链验签、V4.0 基准页）
-│   ├── src/__tests__/                          # 5 套件 32 项 Vitest 契约与组件测试
+│   ├── src/__tests__/                          # 5 套件 37 项 Vitest 契约与组件测试
 │   └── dist/                                   # Vite 生产构建产物（BenchmarkPage 118.0 kB，零 ECharts）
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
 ├── benchmarks/                                 # 120 条光伏独立盲测 + 80 条企业零魔法词回归集 + 4 套回归集 + run_eval.py + run_thirdparty_web_eval.py + suites/{baselines,long_doc_audits,boundary_audits,security_audit,v40_audits}.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json + playwright_e2e_latest.json
@@ -212,9 +212,9 @@ PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
 .venv/bin/python scripts/generate_release_manifest.py --pytest-passed 223 --sync-docs
 .venv/bin/python scripts/sync_readme_metrics.py
-.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "230/230" --vitest-summary "32/32" --playwright-summary "24/24"
+.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "232/232" --vitest-summary "37/37" --playwright-summary "24/24"
 
-# 4. 前端类型检查、Vitest 32/32 契约测试与生产构建
+# 4. 前端类型检查、Vitest 37/37 契约测试与生产构建
 cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
 
 # 5. 构建单一冻结竞赛交付 ZIP、执行包外隔离目录同 SHA256 清洁复跑验证并运行自动化零漂移门禁

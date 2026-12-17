@@ -1415,4 +1415,75 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
       globalThis.fetch = origFetch
     }
   })
+
+  it('keeps Pages static runtime aligned with 6 client snippets, 4 MCP tools, .env BLOCK, conformal calibration & numeric restore', async () => {
+    const { handlePagesDemoFetch } = await import('../api/pagesDemoRuntime')
+    const origFetch = globalThis.fetch
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('', { status: 404 }))
+    try {
+      // 1. Conformal calibration returns real V4.0 curve (q_hat 0.5127 at alpha=0.05)
+      const calRes = await handlePagesDemoFetch('/api/conformal/calibration')
+      const calData = await calRes.json()
+      expect(Array.isArray(calData.curve)).toBe(true)
+      const a05 = calData.curve.find((r: { alpha: number }) => Math.abs(r.alpha - 0.05) < 1e-4)
+      expect(a05?.quantile ?? a05?.q_hat).toBeCloseTo(0.5127, 3)
+
+      // 2. Integration snippets cover all 6 canonical clients
+      const snipRes = await handlePagesDemoFetch('/api/integrations/snippets?origin=http://127.0.0.1:8080&os=windows')
+      const snipData = await snipRes.json()
+      expect(snipData.tools.map((t: { id: string }) => t.id)).toEqual([
+        'cursor',
+        'claude_code',
+        'claude_desktop',
+        'cherry_studio',
+        'openai_responses',
+        'python_sdk',
+      ])
+
+      // 3. MCP exposes all 4 canonical tools & blocks .env sandbox traversal
+      const listRes = await handlePagesDemoFetch('/mcp', {
+        method: 'POST',
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      })
+      const listData = await listRes.json()
+      expect(listData.result.tools.map((t: { name: string }) => t.name)).toEqual([
+        'prism_inspect',
+        'prism_cloak',
+        'prism_safe_read_file',
+        'prism_safe_ask',
+      ])
+
+      const envRes = await handlePagesDemoFetch('/mcp', {
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: { name: 'prism_safe_read_file', arguments: { path: '.env' } },
+        }),
+      })
+      const envData = await envRes.json()
+      expect(envData.result.isError).toBe(true)
+      expect(JSON.parse(envData.result.content[0].text).action).toBe('BLOCK')
+
+      // 4. Cloak + local restore recovers scaled numeric amounts accurately
+      const cloakRes = await handlePagesDemoFetch('/api/v1/cloak', {
+        method: 'POST',
+        body: JSON.stringify({ text: '内部快报：预计营收100亿元、营业成本80亿元，核算毛利率。' }),
+      })
+      const cloakData = await cloakRes.json()
+      expect(cloakData.action).toBe('CLOAK')
+      expect(cloakData.cloaked_text).not.toContain('100亿元')
+
+      const restRes = await handlePagesDemoFetch('/api/v1/restore', {
+        method: 'POST',
+        body: JSON.stringify({ session_id: cloakData.session_id, text: cloakData.cloaked_text }),
+      })
+      const restData = await restRes.json()
+      expect(restData.restored_text).toContain('100亿元')
+      expect(restData.restored_text).toContain('80亿元')
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
 })

@@ -221,3 +221,17 @@
    - 新增 `backend/app/proxy/gateway.py`（`GovernanceGateway`、`EgressHandle`/`EgressSession`，内置 `asyncio.shield` 审计落盘与跨分片流式还原）和 `backend/app/proxy/codecs.py`（`OpenAIChatCodec`、`OpenAIResponsesCodec`、`AnthropicMessagesCodec`）；
    - 精简 `openai_proxy.py`（`1,005 → 639`）、`anthropic_proxy.py`（`1,135 → 704`，同时补齐非流式 `reasoning_content` 还原计数）、`responses_proxy.py`（`1,563 → 1,145`）和 `mcp_http.py`（`392 → 276`），4 个路由共减少 **1,331 行**，并统一跨协议输出 `X-PrismGuard-Privacy-Budget-Escalated`；
    - 新增 `backend/tests/conftest.py`（隔离 `tmp_path` SQLite WAL + `ScriptedUpstreamAdapter`）和 `backend/tests/test_engineering_hardening.py`（13 项接口加固测试），全量回归达到 **Ruff 0 违规 + pytest `223/223` + 前端 Vitest `32/32` + Playwright E2E `24/24`**，同步更新 `release_manifest.json`、演示脚本元数据、`README.md`、`HANDOFF.md`、`NOTICE.md` 及 8 页 V4.0 PDF 说明书。
+
+---
+
+## Gen 16 → V4.1（声明式 YAML 行业规则包、统一词库目录、控制台生产化重构、3 轮设计精修与全量基准刷新）
+1. `[声明式 YAML 行业规则包与统一规则目录]`：
+   - 外置 1,077 行 `backend/app/engine/packs/pv_semiconductor.yaml`（覆盖单晶拉晶 CZ/RCZ/MCZ、钨丝金刚线切片、HOT 3.0/4.0 TOPCon、0BB 层压与液冷储能），支持通过 `PRISM_RULE_PACKS` 叠加自定义 YAML Overlay（`extend | replace`）并免重启热重载；
+   - 前端新增 `yamlRuleParser.ts` 将生效 YAML 规则自动解析并合并至「策略与规则 → 规则词库」统一目录（自定义词条 + YAML 解析规则同表检索与按来源筛选），右侧标签从 4 栏收敛至 3 栏，修复 YAML 源码弹窗无限重拉循环；
+2. `[生产级首页重构、控件收敛与 3 轮视觉/动效打磨]`：
+   - 重构安全控制台首页与 README 面向正式企业生产部署（实时运行态势带、可点击复制代理端点、近期出域审计摘要、2×2 标准策略验证用例与统一用例下拉菜单），收敛协议接入与评测基线页冗余只读控件；
+   - 基于 `frontend-design` / `kill-ai-slop` / `animation-performance` 完成 3 轮前端精修：消除分栏拖拽每帧重渲染（`rAF` + `mouseup` 提交）、统一 GPU 合成微动效与 `1024×768` 响应式网格、统一全站语义色并达到 `kill-ai-slop` 0 告警；
+   - 同步升级浏览器只读评估沙箱（`pagesDemoRuntime.ts`）：补齐 6 套主流客户端接入配置、4 个标准 MCP 工具与 `.env` 越权阻断、线性数值逆还原及真实 Mondrian Split Conformal 校准曲线（`q̂=0.5127`）。
+3. `[2026-12-17 全量实测与零漂移同步]`：
+   - 复跑 `benchmarks/run_pv_independent_blind.py`（独立光伏盲测 n=120 升至 Smart F1 **`99.17%`**、召回 **`100.00%`** `60/60`、无害放行 **`98.33%`** `59/60`、P95 **`29.85 ms`**）与 `benchmarks/run_eval.py`（主集 Strict P95 **`12.66 ms`**、4 线程短文 **`443.7 QPS`**、60K 长文 P99 **`48.65 ms`**、4 线程 14K 长文并发 P95 **`68.39 ms`** / P99 **`80.15 ms`**）；
+   - 全量自动化回归达到 **Ruff 0 违规 + Mypy 0 错误 + 后端 pytest `232/232` + 前端 Vitest `37/37` + Playwright E2E `24/24`**，全量同步 `release_manifest.json`、`README.md`、`docs/BENCHMARKS.md`、`HANDOFF.md`、`NOTICE.md`、`demo/PrismGuard_V40_Demo_Transcript.json` 与 8 页 PDF 说明书并通过零漂移门禁。

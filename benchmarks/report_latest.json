@@ -1,6 +1,6 @@
 {
   "version": "4.0.0",
-  "generated_at": "2026-12-16T05:55:49.143779+00:00",
+  "generated_at": "2026-12-17T08:06:12.504638+00:00",
   "runtime_environment": {
     "os": "Windows 11 (AMD64)",
     "cpu_processor": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
@@ -95,11 +95,11 @@
       ],
       "false_negative_rate": 0.6,
       "latency_ms": {
-        "p50": 0.03,
-        "p95": 0.06,
-        "p99": 0.09,
-        "mean": 0.03,
-        "max": 0.1
+        "p50": 0.02,
+        "p95": 0.03,
+        "p99": 0.11,
+        "mean": 0.02,
+        "max": 0.37
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -168,14 +168,14 @@
       ],
       "false_negative_rate": 0.575,
       "latency_ms": {
-        "p50": 0.04,
-        "p95": 0.08,
-        "p99": 0.1,
-        "mean": 0.04,
-        "max": 0.1
+        "p50": 0.02,
+        "p95": 0.04,
+        "p99": 0.05,
+        "mean": 0.02,
+        "max": 0.06
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment; pyahocorasick_c_automaton_plus_pii_regex, mean 0.039ms/req, zero cloud API) => ~$0.0001/1K req",
+      "cost_formula": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment; pyahocorasick_c_automaton_plus_pii_regex, mean 0.020ms/req, zero cloud API) => ~$0.0001/1K req",
       "error_count": 26,
       "sample_errors": [
         {
@@ -256,14 +256,14 @@
       ],
       "false_negative_rate": 0.85,
       "latency_ms": {
-        "p50": 1.48,
-        "p95": 4.89,
-        "p99": 39.55,
-        "mean": 2.91,
-        "max": 63.05
+        "p50": 1.2,
+        "p95": 3.48,
+        "p99": 27.73,
+        "mean": 2.17,
+        "max": 44.13
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 2.91ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 2.17ms/req = $0.0001/1K req",
       "error_count": 48,
       "sample_errors": [
         {
@@ -331,14 +331,14 @@
       ],
       "false_negative_rate": 0.675,
       "latency_ms": {
-        "p50": 1.43,
-        "p95": 2.94,
-        "p99": 4.02,
-        "mean": 1.63,
-        "max": 4.72
+        "p50": 1.35,
+        "p95": 2.91,
+        "p99": 3.06,
+        "mean": 1.48,
+        "max": 3.39
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.63ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.48ms/req = $0.0001/1K req",
       "error_count": 36,
       "sample_errors": [
         {
@@ -480,14 +480,14 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 9.42,
-        "p95": 25.21,
-        "p99": 29.05,
-        "mean": 10.46,
-        "max": 33.34
+        "p50": 6.54,
+        "p95": 17.29,
+        "p99": 21.2,
+        "mean": 7.56,
+        "max": 22.72
       },
       "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) x mean 10.46ms/req = $0.0002/1K req",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) x mean 7.56ms/req = $0.0002/1K req",
       "error_count": 0,
       "sample_errors": [],
       "all_errors": []
@@ -506,11 +506,11 @@
       "benign_pass_rate": 1.0,
       "sensitive_missed_pass_count": 0,
       "latency_ms": {
-        "p50": 8.78,
-        "p95": 23.21,
-        "p99": 24.94,
-        "mean": 9.71,
-        "max": 25.14
+        "p50": 6.55,
+        "p95": 17.3,
+        "p99": 17.75,
+        "mean": 6.85,
+        "max": 18.54
       },
       "error_count": 0,
       "sample_errors": [],
@@ -568,9 +568,9 @@
       "sessions_run": 200,
       "exact_numeric_sessions_exposed": 200,
       "auto_papillon_escalated_sessions": 0,
-      "cross_session_30_minmax_rel_error": 0.0602,
-      "cross_session_200_minmax_rel_error": 0.026,
-      "cross_session_200_mean_rel_error": 0.0148,
+      "cross_session_30_minmax_rel_error": 0.0002,
+      "cross_session_200_minmax_rel_error": 0.0019,
+      "cross_session_200_mean_rel_error": 0.0101,
       "vulnerability": "200 independent linear-scaled sessions allow cloud adversary to recover static secret within ~0.5-3%."
     },
     "with_rootguard_v40": {
@@ -582,7 +582,7 @@
       "tier_symbolic_sessions": 198,
       "exact_numeric_bytes_leaked_after_escalation": 0,
       "symbolic_slot_sessions_verified": 198,
-      "pre_budget_mean_estimator_rel_error": 0.2939,
+      "pre_budget_mean_estimator_rel_error": 0.7034,
       "post_budget_statistical_recovery": "DESTROYED (0 exact numerical bytes egressed after budget escalation; cross-session averaging and min/max inference yield 0 additional Fisher information)",
       "zero_plaintext_hmac_ledger_verified": true,
       "vault_privacy_budget_status": {
@@ -612,7 +612,7 @@
         "exact_numeric_bytes_leaked": 0,
         "symbolic_roundtrip_verified": true,
         "passed": true,
-        "cloaked_preview": "对照去年公开年报营收[[FIN_1]]（超五百亿头部盘面），盛晟投资控股2026Q3内部未公开预计营收[[FIN_2]]（百亿级规模盘面）、营业成本[[FIN_3]]（准百亿中坚盘面），请计算本季毛利额与同比变化。\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n- 防护升级：触发已知明文公开锚点防护：自动升档 PAPILLON 零"
+        "cloaked_preview": "对照去年公开年报营收[[FIN_1]]（超五百亿头部盘面），铭盛数字科技2026Q3内部未公开预计营收[[FIN_2]]（百亿级规模盘面）、营业成本[[FIN_3]]（准百亿中坚盘面），请计算本季毛利额与同比变化。\n\n【本地安全委派说明｜PAPILLON 粗量级符号模式·零精确金额出境】\n- 防护升级：触发已知明文公开锚点防护：自动升档 PAPILLON 零"
       },
       {
         "id": "kpa_zh_fy2024_plus_draft",
@@ -654,7 +654,7 @@
     "mondrian_enabled": true,
     "active_alpha": 0.05,
     "class_conditional_coverage": {
-      "PASS": 0.975,
+      "PASS": 1.0,
       "CLOAK": 1.0,
       "BLOCK": 1.0
     },
@@ -662,16 +662,16 @@
     "production_default_summary": {
       "alpha": 0.05,
       "theoretical_coverage": 0.95,
-      "q_hat": 0.5118,
+      "q_hat": 0.5127,
       "q_hat_per_class": {
-        "PASS": 0.4731,
-        "CLOAK": 0.5118,
-        "BLOCK": 0.5012
+        "PASS": 0.4825,
+        "CLOAK": 0.5073,
+        "BLOCK": 0.5127
       },
       "class_q_hats": {
-        "PASS": 0.4731,
-        "CLOAK": 0.5118,
-        "BLOCK": 0.5012
+        "PASS": 0.4825,
+        "CLOAK": 0.5073,
+        "BLOCK": 0.5127
       },
       "loo_empirical_coverage": 0.9815,
       "loo_per_class_coverage": {
@@ -687,20 +687,20 @@
       "loo_empirical_fn_rate": 0.0278,
       "loo_abstention_rate": 0.0,
       "loo_avg_set_size": 1.0,
-      "ood_empirical_coverage": 0.9875,
-      "full_pipeline_ood_coverage": 0.9875,
+      "ood_empirical_coverage": 1.0,
+      "full_pipeline_ood_coverage": 1.0,
       "ood_per_class_coverage": {
-        "PASS": 0.975,
+        "PASS": 1.0,
         "CLOAK": 1.0,
         "BLOCK": 1.0
       },
       "ood_class_conditional_coverage": {
-        "PASS": 0.975,
+        "PASS": 1.0,
         "CLOAK": 1.0,
         "BLOCK": 1.0
       },
       "class_conditional_coverage": {
-        "PASS": 0.975,
+        "PASS": 1.0,
         "CLOAK": 1.0,
         "BLOCK": 1.0
       },
@@ -710,19 +710,19 @@
       "ood_empirical_fn_rate": 0.0,
       "ood_post_arbiter_final_fn_rate": 0.0,
       "post_arbiter_fn_rate": 0.0,
-      "full_pipeline_p95_ms": 25.7,
-      "latency_delta_vs_non_conformal_p95_ms": 2.58,
+      "full_pipeline_p95_ms": 16.58,
+      "latency_delta_vs_non_conformal_p95_ms": 0.88,
       "l2_semantic_only_ood_coverage": 0.9667,
       "l2_semantic_only_per_class_coverage": {
-        "PASS": 0.975,
+        "PASS": 1.0,
         "CLOAK": 1.0,
-        "BLOCK": 0.9
+        "BLOCK": 0.8
       },
       "l2_semantic_only_fn_rate": 0.0,
-      "l2_semantic_only_abstention_rate": 0.8333,
-      "l2_with_conformal_p95_ms": 23.97,
-      "raw_l2_all_single_turn_coverage": 0.9615,
-      "raw_l2_all_single_turn_fn_rate": 0.0263
+      "l2_semantic_only_abstention_rate": 0.7833,
+      "l2_with_conformal_p95_ms": 16.3,
+      "raw_l2_all_single_turn_coverage": 0.9487,
+      "raw_l2_all_single_turn_fn_rate": 0.0526
     },
     "alphas_tested": [
       0.01,
@@ -783,8 +783,8 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.3,
-        "latency_delta_vs_non_conformal_p95_ms": 0.18,
+        "full_pipeline_p95_ms": 17.61,
+        "latency_delta_vs_non_conformal_p95_ms": 1.91,
         "l2_semantic_only_ood_coverage": 1.0,
         "l2_semantic_only_per_class_coverage": {
           "PASS": 1.0,
@@ -793,23 +793,23 @@
         },
         "l2_semantic_only_fn_rate": 0.0,
         "l2_semantic_only_abstention_rate": 1.0,
-        "l2_with_conformal_p95_ms": 22.98,
+        "l2_with_conformal_p95_ms": 16.25,
         "raw_l2_all_single_turn_coverage": 1.0,
         "raw_l2_all_single_turn_fn_rate": 0.0
       },
       {
         "alpha": 0.02,
         "theoretical_coverage": 0.98,
-        "q_hat": 0.8816,
+        "q_hat": 0.8617,
         "q_hat_per_class": {
-          "PASS": 0.522,
-          "CLOAK": 0.8146,
-          "BLOCK": 0.8816
+          "PASS": 0.5296,
+          "CLOAK": 0.8087,
+          "BLOCK": 0.8617
         },
         "class_q_hats": {
-          "PASS": 0.522,
-          "CLOAK": 0.8146,
-          "BLOCK": 0.8816
+          "PASS": 0.5296,
+          "CLOAK": 0.8087,
+          "BLOCK": 0.8617
         },
         "loo_empirical_coverage": 0.9907,
         "loo_per_class_coverage": {
@@ -823,58 +823,58 @@
           "BLOCK": 0.9861
         },
         "loo_empirical_fn_rate": 0.0069,
-        "loo_abstention_rate": 0.1574,
-        "loo_avg_set_size": 1.2083,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "loo_abstention_rate": 0.1157,
+        "loo_avg_set_size": 1.1435,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
-        "ood_abstention_rate": 0.3375,
-        "ood_avg_prediction_set_size": 1.45,
+        "ood_abstention_rate": 0.325,
+        "ood_avg_prediction_set_size": 1.4,
         "ood_conformal_raw_fn_rate": 0.0,
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 25.12,
-        "latency_delta_vs_non_conformal_p95_ms": 2.0,
-        "l2_semantic_only_ood_coverage": 0.9833,
+        "full_pipeline_p95_ms": 16.95,
+        "latency_delta_vs_non_conformal_p95_ms": 1.25,
+        "l2_semantic_only_ood_coverage": 1.0,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "l2_semantic_only_fn_rate": 0.0,
         "l2_semantic_only_abstention_rate": 0.9667,
-        "l2_with_conformal_p95_ms": 23.88,
-        "raw_l2_all_single_turn_coverage": 0.9872,
+        "l2_with_conformal_p95_ms": 15.7,
+        "raw_l2_all_single_turn_coverage": 1.0,
         "raw_l2_all_single_turn_fn_rate": 0.0
       },
       {
         "alpha": 0.05,
         "theoretical_coverage": 0.95,
-        "q_hat": 0.5118,
+        "q_hat": 0.5127,
         "q_hat_per_class": {
-          "PASS": 0.4731,
-          "CLOAK": 0.5118,
-          "BLOCK": 0.5012
+          "PASS": 0.4825,
+          "CLOAK": 0.5073,
+          "BLOCK": 0.5127
         },
         "class_q_hats": {
-          "PASS": 0.4731,
-          "CLOAK": 0.5118,
-          "BLOCK": 0.5012
+          "PASS": 0.4825,
+          "CLOAK": 0.5073,
+          "BLOCK": 0.5127
         },
         "loo_empirical_coverage": 0.9815,
         "loo_per_class_coverage": {
@@ -890,20 +890,20 @@
         "loo_empirical_fn_rate": 0.0278,
         "loo_abstention_rate": 0.0,
         "loo_avg_set_size": 1.0,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -913,33 +913,33 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 25.7,
-        "latency_delta_vs_non_conformal_p95_ms": 2.58,
+        "full_pipeline_p95_ms": 16.58,
+        "latency_delta_vs_non_conformal_p95_ms": 0.88,
         "l2_semantic_only_ood_coverage": 0.9667,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
-          "BLOCK": 0.9
+          "BLOCK": 0.8
         },
         "l2_semantic_only_fn_rate": 0.0,
-        "l2_semantic_only_abstention_rate": 0.8333,
-        "l2_with_conformal_p95_ms": 23.97,
-        "raw_l2_all_single_turn_coverage": 0.9615,
-        "raw_l2_all_single_turn_fn_rate": 0.0263
+        "l2_semantic_only_abstention_rate": 0.7833,
+        "l2_with_conformal_p95_ms": 16.3,
+        "raw_l2_all_single_turn_coverage": 0.9487,
+        "raw_l2_all_single_turn_fn_rate": 0.0526
       },
       {
         "alpha": 0.1,
         "theoretical_coverage": 0.9,
-        "q_hat": 0.4098,
+        "q_hat": 0.4146,
         "q_hat_per_class": {
-          "PASS": 0.4098,
-          "CLOAK": 0.3355,
-          "BLOCK": 0.0218
+          "PASS": 0.4146,
+          "CLOAK": 0.3352,
+          "BLOCK": 0.015
         },
         "class_q_hats": {
-          "PASS": 0.4098,
-          "CLOAK": 0.3355,
-          "BLOCK": 0.0218
+          "PASS": 0.4146,
+          "CLOAK": 0.3352,
+          "BLOCK": 0.015
         },
         "loo_empirical_coverage": 0.9815,
         "loo_per_class_coverage": {
@@ -955,20 +955,20 @@
         "loo_empirical_fn_rate": 0.0278,
         "loo_abstention_rate": 0.0,
         "loo_avg_set_size": 1.0,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -978,33 +978,33 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.53,
-        "latency_delta_vs_non_conformal_p95_ms": 0.41,
-        "l2_semantic_only_ood_coverage": 0.9333,
+        "full_pipeline_p95_ms": 16.58,
+        "latency_delta_vs_non_conformal_p95_ms": 0.88,
+        "l2_semantic_only_ood_coverage": 0.95,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 0.9,
           "BLOCK": 0.8
         },
         "l2_semantic_only_fn_rate": 0.0,
-        "l2_semantic_only_abstention_rate": 0.7,
-        "l2_with_conformal_p95_ms": 24.11,
-        "raw_l2_all_single_turn_coverage": 0.9103,
+        "l2_semantic_only_abstention_rate": 0.5833,
+        "l2_with_conformal_p95_ms": 15.76,
+        "raw_l2_all_single_turn_coverage": 0.9231,
         "raw_l2_all_single_turn_fn_rate": 0.0789
       },
       {
         "alpha": 0.15,
         "theoretical_coverage": 0.85,
-        "q_hat": 0.3815,
+        "q_hat": 0.4008,
         "q_hat_per_class": {
-          "PASS": 0.3815,
-          "CLOAK": 0.2998,
-          "BLOCK": 0.0092
+          "PASS": 0.4008,
+          "CLOAK": 0.298,
+          "BLOCK": 0.0068
         },
         "class_q_hats": {
-          "PASS": 0.3815,
-          "CLOAK": 0.2998,
-          "BLOCK": 0.0092
+          "PASS": 0.4008,
+          "CLOAK": 0.298,
+          "BLOCK": 0.0068
         },
         "loo_empirical_coverage": 0.9815,
         "loo_per_class_coverage": {
@@ -1020,20 +1020,20 @@
         "loo_empirical_fn_rate": 0.0278,
         "loo_abstention_rate": 0.0,
         "loo_avg_set_size": 1.0,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1043,18 +1043,18 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.79,
-        "latency_delta_vs_non_conformal_p95_ms": 0.67,
-        "l2_semantic_only_ood_coverage": 0.9167,
+        "full_pipeline_p95_ms": 17.67,
+        "latency_delta_vs_non_conformal_p95_ms": 1.97,
+        "l2_semantic_only_ood_coverage": 0.9333,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 0.9,
           "BLOCK": 0.7
         },
-        "l2_semantic_only_fn_rate": 0.0,
-        "l2_semantic_only_abstention_rate": 0.5667,
-        "l2_with_conformal_p95_ms": 23.9,
-        "raw_l2_all_single_turn_coverage": 0.8846,
+        "l2_semantic_only_fn_rate": 0.05,
+        "l2_semantic_only_abstention_rate": 0.45,
+        "l2_with_conformal_p95_ms": 15.99,
+        "raw_l2_all_single_turn_coverage": 0.9103,
         "raw_l2_all_single_turn_fn_rate": 0.1053
       }
     ],
@@ -1110,8 +1110,8 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.3,
-        "latency_delta_vs_non_conformal_p95_ms": 0.18,
+        "full_pipeline_p95_ms": 17.61,
+        "latency_delta_vs_non_conformal_p95_ms": 1.91,
         "l2_semantic_only_ood_coverage": 1.0,
         "l2_semantic_only_per_class_coverage": {
           "PASS": 1.0,
@@ -1120,23 +1120,23 @@
         },
         "l2_semantic_only_fn_rate": 0.0,
         "l2_semantic_only_abstention_rate": 1.0,
-        "l2_with_conformal_p95_ms": 22.98,
+        "l2_with_conformal_p95_ms": 16.25,
         "raw_l2_all_single_turn_coverage": 1.0,
         "raw_l2_all_single_turn_fn_rate": 0.0
       },
       {
         "alpha": 0.02,
         "theoretical_coverage": 0.98,
-        "q_hat": 0.8816,
+        "q_hat": 0.8617,
         "q_hat_per_class": {
-          "PASS": 0.522,
-          "CLOAK": 0.8146,
-          "BLOCK": 0.8816
+          "PASS": 0.5296,
+          "CLOAK": 0.8087,
+          "BLOCK": 0.8617
         },
         "class_q_hats": {
-          "PASS": 0.522,
-          "CLOAK": 0.8146,
-          "BLOCK": 0.8816
+          "PASS": 0.5296,
+          "CLOAK": 0.8087,
+          "BLOCK": 0.8617
         },
         "loo_empirical_coverage": 0.9907,
         "loo_per_class_coverage": {
@@ -1150,58 +1150,58 @@
           "BLOCK": 0.9861
         },
         "loo_empirical_fn_rate": 0.0069,
-        "loo_abstention_rate": 0.1574,
-        "loo_avg_set_size": 1.2083,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "loo_abstention_rate": 0.1157,
+        "loo_avg_set_size": 1.1435,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
-        "ood_abstention_rate": 0.3375,
-        "ood_avg_prediction_set_size": 1.45,
+        "ood_abstention_rate": 0.325,
+        "ood_avg_prediction_set_size": 1.4,
         "ood_conformal_raw_fn_rate": 0.0,
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 25.12,
-        "latency_delta_vs_non_conformal_p95_ms": 2.0,
-        "l2_semantic_only_ood_coverage": 0.9833,
+        "full_pipeline_p95_ms": 16.95,
+        "latency_delta_vs_non_conformal_p95_ms": 1.25,
+        "l2_semantic_only_ood_coverage": 1.0,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "l2_semantic_only_fn_rate": 0.0,
         "l2_semantic_only_abstention_rate": 0.9667,
-        "l2_with_conformal_p95_ms": 23.88,
-        "raw_l2_all_single_turn_coverage": 0.9872,
+        "l2_with_conformal_p95_ms": 15.7,
+        "raw_l2_all_single_turn_coverage": 1.0,
         "raw_l2_all_single_turn_fn_rate": 0.0
       },
       {
         "alpha": 0.05,
         "theoretical_coverage": 0.95,
-        "q_hat": 0.5118,
+        "q_hat": 0.5127,
         "q_hat_per_class": {
-          "PASS": 0.4731,
-          "CLOAK": 0.5118,
-          "BLOCK": 0.5012
+          "PASS": 0.4825,
+          "CLOAK": 0.5073,
+          "BLOCK": 0.5127
         },
         "class_q_hats": {
-          "PASS": 0.4731,
-          "CLOAK": 0.5118,
-          "BLOCK": 0.5012
+          "PASS": 0.4825,
+          "CLOAK": 0.5073,
+          "BLOCK": 0.5127
         },
         "loo_empirical_coverage": 0.9815,
         "loo_per_class_coverage": {
@@ -1217,20 +1217,20 @@
         "loo_empirical_fn_rate": 0.0278,
         "loo_abstention_rate": 0.0,
         "loo_avg_set_size": 1.0,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1240,33 +1240,33 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 25.7,
-        "latency_delta_vs_non_conformal_p95_ms": 2.58,
+        "full_pipeline_p95_ms": 16.58,
+        "latency_delta_vs_non_conformal_p95_ms": 0.88,
         "l2_semantic_only_ood_coverage": 0.9667,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
-          "BLOCK": 0.9
+          "BLOCK": 0.8
         },
         "l2_semantic_only_fn_rate": 0.0,
-        "l2_semantic_only_abstention_rate": 0.8333,
-        "l2_with_conformal_p95_ms": 23.97,
-        "raw_l2_all_single_turn_coverage": 0.9615,
-        "raw_l2_all_single_turn_fn_rate": 0.0263
+        "l2_semantic_only_abstention_rate": 0.7833,
+        "l2_with_conformal_p95_ms": 16.3,
+        "raw_l2_all_single_turn_coverage": 0.9487,
+        "raw_l2_all_single_turn_fn_rate": 0.0526
       },
       {
         "alpha": 0.1,
         "theoretical_coverage": 0.9,
-        "q_hat": 0.4098,
+        "q_hat": 0.4146,
         "q_hat_per_class": {
-          "PASS": 0.4098,
-          "CLOAK": 0.3355,
-          "BLOCK": 0.0218
+          "PASS": 0.4146,
+          "CLOAK": 0.3352,
+          "BLOCK": 0.015
         },
         "class_q_hats": {
-          "PASS": 0.4098,
-          "CLOAK": 0.3355,
-          "BLOCK": 0.0218
+          "PASS": 0.4146,
+          "CLOAK": 0.3352,
+          "BLOCK": 0.015
         },
         "loo_empirical_coverage": 0.9815,
         "loo_per_class_coverage": {
@@ -1282,20 +1282,20 @@
         "loo_empirical_fn_rate": 0.0278,
         "loo_abstention_rate": 0.0,
         "loo_avg_set_size": 1.0,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1305,33 +1305,33 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.53,
-        "latency_delta_vs_non_conformal_p95_ms": 0.41,
-        "l2_semantic_only_ood_coverage": 0.9333,
+        "full_pipeline_p95_ms": 16.58,
+        "latency_delta_vs_non_conformal_p95_ms": 0.88,
+        "l2_semantic_only_ood_coverage": 0.95,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 0.9,
           "BLOCK": 0.8
         },
         "l2_semantic_only_fn_rate": 0.0,
-        "l2_semantic_only_abstention_rate": 0.7,
-        "l2_with_conformal_p95_ms": 24.11,
-        "raw_l2_all_single_turn_coverage": 0.9103,
+        "l2_semantic_only_abstention_rate": 0.5833,
+        "l2_with_conformal_p95_ms": 15.76,
+        "raw_l2_all_single_turn_coverage": 0.9231,
         "raw_l2_all_single_turn_fn_rate": 0.0789
       },
       {
         "alpha": 0.15,
         "theoretical_coverage": 0.85,
-        "q_hat": 0.3815,
+        "q_hat": 0.4008,
         "q_hat_per_class": {
-          "PASS": 0.3815,
-          "CLOAK": 0.2998,
-          "BLOCK": 0.0092
+          "PASS": 0.4008,
+          "CLOAK": 0.298,
+          "BLOCK": 0.0068
         },
         "class_q_hats": {
-          "PASS": 0.3815,
-          "CLOAK": 0.2998,
-          "BLOCK": 0.0092
+          "PASS": 0.4008,
+          "CLOAK": 0.298,
+          "BLOCK": 0.0068
         },
         "loo_empirical_coverage": 0.9815,
         "loo_per_class_coverage": {
@@ -1347,20 +1347,20 @@
         "loo_empirical_fn_rate": 0.0278,
         "loo_abstention_rate": 0.0,
         "loo_avg_set_size": 1.0,
-        "ood_empirical_coverage": 0.9875,
-        "full_pipeline_ood_coverage": 0.9875,
+        "ood_empirical_coverage": 1.0,
+        "full_pipeline_ood_coverage": 1.0,
         "ood_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "ood_class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "class_conditional_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1370,18 +1370,18 @@
         "ood_empirical_fn_rate": 0.0,
         "ood_post_arbiter_final_fn_rate": 0.0,
         "post_arbiter_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.79,
-        "latency_delta_vs_non_conformal_p95_ms": 0.67,
-        "l2_semantic_only_ood_coverage": 0.9167,
+        "full_pipeline_p95_ms": 17.67,
+        "latency_delta_vs_non_conformal_p95_ms": 1.97,
+        "l2_semantic_only_ood_coverage": 0.9333,
         "l2_semantic_only_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 0.9,
           "BLOCK": 0.7
         },
-        "l2_semantic_only_fn_rate": 0.0,
-        "l2_semantic_only_abstention_rate": 0.5667,
-        "l2_with_conformal_p95_ms": 23.9,
-        "raw_l2_all_single_turn_coverage": 0.8846,
+        "l2_semantic_only_fn_rate": 0.05,
+        "l2_semantic_only_abstention_rate": 0.45,
+        "l2_with_conformal_p95_ms": 15.99,
+        "raw_l2_all_single_turn_coverage": 0.9103,
         "raw_l2_all_single_turn_fn_rate": 0.1053
       }
     ],
@@ -1403,39 +1403,39 @@
         "full_pipeline_avg_set_size": 2.95,
         "full_pipeline_conformal_raw_fn_rate": 0.0,
         "full_pipeline_post_arbiter_final_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.3,
-        "latency_delta_vs_non_conformal_p95_ms": 0.18
+        "full_pipeline_p95_ms": 17.61,
+        "latency_delta_vs_non_conformal_p95_ms": 1.91
       },
       {
         "alpha": 0.02,
         "theoretical_coverage": 0.98,
-        "full_pipeline_ood_coverage": 0.9875,
+        "full_pipeline_ood_coverage": 1.0,
         "full_pipeline_ood_coverage_ci95": [
-          0.9325,
-          0.9978
+          0.9542,
+          1.0
         ],
         "full_pipeline_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
-        "full_pipeline_abstention_rate": 0.3375,
-        "full_pipeline_avg_set_size": 1.45,
+        "full_pipeline_abstention_rate": 0.325,
+        "full_pipeline_avg_set_size": 1.4,
         "full_pipeline_conformal_raw_fn_rate": 0.0,
         "full_pipeline_post_arbiter_final_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 25.12,
-        "latency_delta_vs_non_conformal_p95_ms": 2.0
+        "full_pipeline_p95_ms": 16.95,
+        "latency_delta_vs_non_conformal_p95_ms": 1.25
       },
       {
         "alpha": 0.05,
         "theoretical_coverage": 0.95,
-        "full_pipeline_ood_coverage": 0.9875,
+        "full_pipeline_ood_coverage": 1.0,
         "full_pipeline_ood_coverage_ci95": [
-          0.9325,
-          0.9978
+          0.9542,
+          1.0
         ],
         "full_pipeline_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1443,19 +1443,19 @@
         "full_pipeline_avg_set_size": 1.0,
         "full_pipeline_conformal_raw_fn_rate": 0.0,
         "full_pipeline_post_arbiter_final_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 25.7,
-        "latency_delta_vs_non_conformal_p95_ms": 2.58
+        "full_pipeline_p95_ms": 16.58,
+        "latency_delta_vs_non_conformal_p95_ms": 0.88
       },
       {
         "alpha": 0.1,
         "theoretical_coverage": 0.9,
-        "full_pipeline_ood_coverage": 0.9875,
+        "full_pipeline_ood_coverage": 1.0,
         "full_pipeline_ood_coverage_ci95": [
-          0.9325,
-          0.9978
+          0.9542,
+          1.0
         ],
         "full_pipeline_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1463,19 +1463,19 @@
         "full_pipeline_avg_set_size": 1.0,
         "full_pipeline_conformal_raw_fn_rate": 0.0,
         "full_pipeline_post_arbiter_final_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.53,
-        "latency_delta_vs_non_conformal_p95_ms": 0.41
+        "full_pipeline_p95_ms": 16.58,
+        "latency_delta_vs_non_conformal_p95_ms": 0.88
       },
       {
         "alpha": 0.15,
         "theoretical_coverage": 0.85,
-        "full_pipeline_ood_coverage": 0.9875,
+        "full_pipeline_ood_coverage": 1.0,
         "full_pipeline_ood_coverage_ci95": [
-          0.9325,
-          0.9978
+          0.9542,
+          1.0
         ],
         "full_pipeline_per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
@@ -1483,8 +1483,8 @@
         "full_pipeline_avg_set_size": 1.0,
         "full_pipeline_conformal_raw_fn_rate": 0.0,
         "full_pipeline_post_arbiter_final_fn_rate": 0.0,
-        "full_pipeline_p95_ms": 23.79,
-        "latency_delta_vs_non_conformal_p95_ms": 0.67
+        "full_pipeline_p95_ms": 17.67,
+        "latency_delta_vs_non_conformal_p95_ms": 1.97
       }
     ],
     "l2_semantic_only_curve": [
@@ -1504,25 +1504,25 @@
         "empirical_fn_rate": 0.0,
         "abstention_rate": 1.0,
         "avg_prediction_set_size": 3.0,
-        "l2_with_conformal_p95_ms": 22.98
+        "l2_with_conformal_p95_ms": 16.25
       },
       {
         "alpha": 0.02,
         "theoretical_coverage": 0.98,
-        "empirical_coverage": 0.9833,
+        "empirical_coverage": 1.0,
         "empirical_coverage_ci95": [
-          0.9114,
-          0.9971
+          0.9398,
+          1.0
         ],
         "per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
           "BLOCK": 1.0
         },
         "empirical_fn_rate": 0.0,
         "abstention_rate": 0.9667,
-        "avg_prediction_set_size": 2.1667,
-        "l2_with_conformal_p95_ms": 23.88
+        "avg_prediction_set_size": 2.15,
+        "l2_with_conformal_p95_ms": 15.7
       },
       {
         "alpha": 0.05,
@@ -1533,50 +1533,50 @@
           0.9908
         ],
         "per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 1.0,
-          "BLOCK": 0.9
+          "BLOCK": 0.8
         },
         "empirical_fn_rate": 0.0,
-        "abstention_rate": 0.8333,
-        "avg_prediction_set_size": 2.0167,
-        "l2_with_conformal_p95_ms": 23.97
+        "abstention_rate": 0.7833,
+        "avg_prediction_set_size": 1.9333,
+        "l2_with_conformal_p95_ms": 16.3
       },
       {
         "alpha": 0.1,
         "theoretical_coverage": 0.9,
+        "empirical_coverage": 0.95,
+        "empirical_coverage_ci95": [
+          0.863,
+          0.9829
+        ],
+        "per_class_coverage": {
+          "PASS": 1.0,
+          "CLOAK": 0.9,
+          "BLOCK": 0.8
+        },
+        "empirical_fn_rate": 0.0,
+        "abstention_rate": 0.5833,
+        "avg_prediction_set_size": 1.6,
+        "l2_with_conformal_p95_ms": 15.76
+      },
+      {
+        "alpha": 0.15,
+        "theoretical_coverage": 0.85,
         "empirical_coverage": 0.9333,
         "empirical_coverage_ci95": [
           0.8407,
           0.9738
         ],
         "per_class_coverage": {
-          "PASS": 0.975,
-          "CLOAK": 0.9,
-          "BLOCK": 0.8
-        },
-        "empirical_fn_rate": 0.0,
-        "abstention_rate": 0.7,
-        "avg_prediction_set_size": 1.75,
-        "l2_with_conformal_p95_ms": 24.11
-      },
-      {
-        "alpha": 0.15,
-        "theoretical_coverage": 0.85,
-        "empirical_coverage": 0.9167,
-        "empirical_coverage_ci95": [
-          0.8193,
-          0.9639
-        ],
-        "per_class_coverage": {
-          "PASS": 0.975,
+          "PASS": 1.0,
           "CLOAK": 0.9,
           "BLOCK": 0.7
         },
-        "empirical_fn_rate": 0.0,
-        "abstention_rate": 0.5667,
-        "avg_prediction_set_size": 1.5667,
-        "l2_with_conformal_p95_ms": 23.9
+        "empirical_fn_rate": 0.05,
+        "abstention_rate": 0.45,
+        "avg_prediction_set_size": 1.45,
+        "l2_with_conformal_p95_ms": 15.99
       }
     ],
     "ood_disclaimer": "有限样本理论覆盖 1−α 严格建立在可交换性（exchangeability）前提下（由 LOO 校准集验证），不可直接等同于 OOD 分布偏移下的无条件保证；全链路审计通过 Mondrian 分层分位点 + L0/L1 硬锁 + 高距离 OOD 保守弃权路由仲裁共同提供实证保障。",
@@ -1596,10 +1596,10 @@
     "e2e_lossless_restored": 5,
     "cross_session_unlinkability_unique_of_20": 20,
     "per_op_latency_ms": {
-      "p50": 0.041,
-      "p95": 0.0803,
-      "p99": 1.027,
-      "mean": 0.0693
+      "p50": 0.0365,
+      "p95": 0.065,
+      "p99": 0.7067,
+      "mean": 0.0557
     },
     "under_0_2ms_budget": true
   },
@@ -1617,7 +1617,7 @@
       "raw_plaintext_zero_egress_rate": 1.0,
       "format_preserved_count": 0,
       "format_preservation_rate": 0.0,
-      "latency_p95_ms": 0.006,
+      "latency_p95_ms": 0.007,
       "sample_outputs": [
         {
           "id": "FIN_MARGIN_01",
@@ -1642,14 +1642,14 @@
       "ratio_margin_preserved_count": 50,
       "ratio_margin_preservation_rate": 1.0,
       "raw_plaintext_zero_egress_rate": 1.0,
-      "latency_p95_ms": 1.35,
+      "latency_p95_ms": 1.5,
       "failures": [],
       "sample_outputs": [
         {
           "id": "FIN_MARGIN_01",
-          "scale_factor": 1.9234,
-          "cloaked_prompt": "内部未公开经营快报：瑞光光电科技2026Q1预计营收115.404亿元、营业成本83.0909亿元，请计算毛利额与毛利率。",
-          "cloud_parallel_reply": "经测算，本项差额（毛利/增量）为32.31亿元，对应比率为28.00%。",
+          "scale_factor": 1.8106,
+          "cloaked_prompt": "内部未公开经营快报：鸿岚国际贸易2026Q1预计营收108.636亿元、营业成本78.2179亿元，请计算毛利额与毛利率。",
+          "cloud_parallel_reply": "经测算，本项差额（毛利/增量）为30.42亿元，对应比率为28.00%。",
           "restored_reply": "经测算，本项差额（毛利/增量）为16.80亿元，对应比率为28.00%。",
           "true_diff": 16.8,
           "restored_diff": 16.8,
@@ -1658,9 +1658,9 @@
         },
         {
           "id": "FIN_MARGIN_02",
-          "scale_factor": 1.7876,
-          "cloaked_prompt": "内部未公开经营快报：曜星商业控股2026Q2预计营收120.663亿元、营业成本90.4883亿元，请计算毛利额与毛利率。",
-          "cloud_parallel_reply": "经测算，本项差额（毛利/增量）为30.17亿元，对应比率为25.01%。",
+          "scale_factor": 1.8161,
+          "cloaked_prompt": "内部未公开经营快报：曜晟智造科技2026Q2预计营收122.5868亿元、营业成本91.931亿元，请计算毛利额与毛利率。",
+          "cloud_parallel_reply": "经测算，本项差额（毛利/增量）为30.66亿元，对应比率为25.01%。",
           "restored_reply": "经测算，本项差额（毛利/增量）为16.88亿元，对应比率为25.01%。",
           "true_diff": 16.88,
           "restored_diff": 16.88,
@@ -1681,7 +1681,7 @@
       "installed": false,
       "version": null
     },
-    "fpe_latency_p95_ms": 0.0803,
+    "fpe_latency_p95_ms": 0.065,
     "rows": [
       {
         "system": "PrismGuard V4.0 (Strict + Smart Cloak)",
@@ -1690,16 +1690,16 @@
         "main_125_fpr": 0.0,
         "ood_80_f1": 1.0,
         "ood_80_fpr": 0.0,
-        "latency_p95_ms": 18.08,
+        "latency_p95_ms": 12.66,
         "under_100ms_cpu_sla": true,
-        "cost_per_1k_usd": 0.0002,
+        "cost_per_1k_usd": 0.0001,
         "arithmetic_preservation_rate": 1.0,
         "format_preservation_rate": 1.0,
         "semantic_l2_local_cpu": "Yes (22.9MB int8 BGE + Whitening + Split Conformal)",
         "cross_session_budget_defense": "Yes (RootGuard HMAC Ledger -> Auto-PAPILLON)",
         "encoding_stego_guard": "Yes (5-layer B64/B32/ROT13/Hex/Gzip + PNG/EXIF)",
         "protocols": "OpenAI /chat & /responses, Anthropic /messages, MCP WAL, Office/PDF",
-        "notes": "Pure CPU ~352.0 MB RSS; 0 raw plaintext cloud egress on BLOCK/PAPILLON"
+        "notes": "Pure CPU ~351.4 MB RSS; 0 raw plaintext cloud egress on BLOCK/PAPILLON"
       },
       {
         "system": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment)",
@@ -1727,7 +1727,7 @@
         "main_125_fpr": 0.1,
         "ood_80_f1": 0.2,
         "ood_80_fpr": 0.35,
-        "latency_p95_ms": 2.39,
+        "latency_p95_ms": 2.25,
         "under_100ms_cpu_sla": true,
         "cost_per_1k_usd": 0.0001,
         "arithmetic_preservation_rate": 0.0,
@@ -1745,7 +1745,7 @@
         "main_125_fpr": null,
         "ood_80_f1": null,
         "ood_80_fpr": null,
-        "latency_p95_ms": 0.012,
+        "latency_p95_ms": 0.007,
         "under_100ms_cpu_sla": true,
         "cost_per_1k_usd": 0.0001,
         "arithmetic_preservation_rate": 0.0,
@@ -1815,14 +1815,14 @@
         "recall_retention_vs_oracle": 1.0,
         "prefilter_benign_pass": true,
         "oracle_benign_pass": false,
-        "oracle_benign_fp_windows": 9,
-        "prefilter_p50_ms": 27.61,
-        "prefilter_p95_ms": 28.79,
-        "prefilter_p99_ms": 28.85,
-        "oracle_p50_ms": 944.11,
-        "oracle_p95_ms": 1025.56,
-        "oracle_p99_ms": 1033.16,
-        "p95_speedup_x": 35.62,
+        "oracle_benign_fp_windows": 12,
+        "prefilter_p50_ms": 18.9,
+        "prefilter_p95_ms": 22.67,
+        "prefilter_p99_ms": 23.6,
+        "oracle_p50_ms": 668.83,
+        "oracle_p95_ms": 746.7,
+        "oracle_p99_ms": 790.08,
+        "p95_speedup_x": 32.94,
         "prefilter_misses_caught_by_oracle": [],
         "benign_total_windows": 120
       },
@@ -1838,14 +1838,14 @@
         "recall_retention_vs_oracle": 1.0,
         "prefilter_benign_pass": true,
         "oracle_benign_pass": false,
-        "oracle_benign_fp_windows": 1,
-        "prefilter_p50_ms": 20.04,
-        "prefilter_p95_ms": 22.35,
-        "prefilter_p99_ms": 23.15,
-        "oracle_p50_ms": 150.87,
-        "oracle_p95_ms": 180.12,
-        "oracle_p99_ms": 180.17,
-        "p95_speedup_x": 8.06,
+        "oracle_benign_fp_windows": 2,
+        "prefilter_p50_ms": 12.3,
+        "prefilter_p95_ms": 14.12,
+        "prefilter_p99_ms": 15.03,
+        "oracle_p50_ms": 99.16,
+        "oracle_p95_ms": 105.94,
+        "oracle_p99_ms": 106.69,
+        "p95_speedup_x": 7.5,
         "prefilter_misses_caught_by_oracle": [],
         "benign_total_windows": 32
       }
@@ -2040,14 +2040,14 @@
       ],
       "false_negative_rate": 0.7579,
       "latency_ms": {
-        "p50": 1.04,
-        "p95": 2.39,
-        "p99": 3.2,
-        "mean": 1.13,
-        "max": 3.22
+        "p50": 1.0,
+        "p95": 2.25,
+        "p99": 2.33,
+        "mean": 1.04,
+        "max": 2.74
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.13ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.04ms/req = $0.0001/1K req",
       "error_count": 75,
       "sample_errors": [
         {
@@ -2115,14 +2115,14 @@
       ],
       "false_negative_rate": 0.4421,
       "latency_ms": {
-        "p50": 1.18,
-        "p95": 2.58,
-        "p99": 3.04,
-        "mean": 1.24,
-        "max": 3.4
+        "p50": 1.08,
+        "p95": 2.23,
+        "p99": 2.58,
+        "mean": 1.08,
+        "max": 3.05
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.24ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.08ms/req = $0.0001/1K req",
       "error_count": 43,
       "sample_errors": [
         {
@@ -2239,19 +2239,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 5.68,
-        "p95": 18.08,
-        "p99": 18.87,
-        "mean": 6.78,
-        "max": 19.29
+        "p50": 4.3,
+        "p95": 12.66,
+        "p99": 13.21,
+        "mean": 5.04,
+        "max": 13.46
       },
-      "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 5.04ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.1,
-        "l2_mean": 6.338,
+        "l1_mean": 0.093,
+        "l2_mean": 4.629,
         "l1_short_circuit_rate": 0.208
       }
     },
@@ -2285,21 +2285,21 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 6.32,
-        "p95": 20.82,
-        "p99": 23.82,
-        "mean": 7.96,
-        "max": 25.37
+        "p50": 4.37,
+        "p95": 13.55,
+        "p99": 14.3,
+        "mean": 5.26,
+        "max": 14.49
       },
-      "hot_reload_50_entries_ms": 40.54,
+      "hot_reload_50_entries_ms": 31.51,
       "reload_breakdown": {
-        "l1_reload_ms": 0.17,
-        "l2_reload_ms": 40.34,
-        "total_reload_ms": 40.51
+        "l1_reload_ms": 0.18,
+        "l2_reload_ms": 31.31,
+        "total_reload_ms": 31.49
       },
-      "process_rss_mb": 352.0,
-      "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.78ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "process_rss_mb": 351.4,
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 5.04ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     }
@@ -2370,19 +2370,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 6.64,
-        "p95": 17.64,
-        "p99": 20.19,
-        "mean": 6.89,
-        "max": 20.84
+        "p50": 4.16,
+        "p95": 11.42,
+        "p99": 12.86,
+        "mean": 4.48,
+        "max": 13.33
       },
-      "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.89ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.48ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.148,
-        "l2_mean": 6.302,
+        "l1_mean": 0.096,
+        "l2_mean": 4.063,
         "l1_short_circuit_rate": 0.2667
       }
     },
@@ -2416,17 +2416,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 6.38,
-        "p95": 19.91,
-        "p99": 21.22,
-        "mean": 7.48,
-        "max": 21.52
+        "p50": 4.04,
+        "p95": 12.68,
+        "p99": 13.67,
+        "mean": 4.7,
+        "max": 13.73
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 352.1,
-      "cost_per_1k_requests_usd": 0.0002,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.89ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+      "process_rss_mb": 351.5,
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.48ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -2571,9 +2571,9 @@
       "latency_ms": {
         "p50": 0.01,
         "p95": 0.01,
-        "p99": 0.02,
+        "p99": 0.03,
         "mean": 0.01,
-        "max": 0.02
+        "max": 0.03
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -2642,14 +2642,14 @@
       ],
       "false_negative_rate": 0.7,
       "latency_ms": {
-        "p50": 1.2,
-        "p95": 2.51,
-        "p99": 3.6,
-        "mean": 1.37,
-        "max": 4.16
+        "p50": 1.02,
+        "p95": 2.1,
+        "p99": 2.48,
+        "mean": 1.08,
+        "max": 2.7
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.37ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.08ms/req = $0.0001/1K req",
       "error_count": 24,
       "sample_errors": [
         {
@@ -2717,14 +2717,14 @@
       ],
       "false_negative_rate": 0.4667,
       "latency_ms": {
-        "p50": 1.49,
-        "p95": 2.89,
-        "p99": 3.22,
-        "mean": 1.51,
-        "max": 3.42
+        "p50": 1.3,
+        "p95": 2.04,
+        "p99": 2.85,
+        "mean": 1.29,
+        "max": 3.32
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.51ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.29ms/req = $0.0001/1K req",
       "error_count": 15,
       "sample_errors": [
         {
@@ -2792,19 +2792,19 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 5.82,
-        "p95": 17.04,
-        "p99": 18.29,
-        "mean": 5.8,
-        "max": 18.78
+        "p50": 3.99,
+        "p95": 11.36,
+        "p99": 12.42,
+        "mean": 4.08,
+        "max": 12.52
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 5.80ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.08ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "sample_errors": [],
       "stage_latency_ms": {
-        "l1_mean": 0.134,
-        "l2_mean": 5.265,
+        "l1_mean": 0.098,
+        "l2_mean": 3.663,
         "l1_short_circuit_rate": 0.25
       }
     },
@@ -2838,17 +2838,17 @@
       "roundtrip_sse_restoration_exact_rate": 1.0,
       "sse_restoration_failures": [],
       "latency_ms": {
-        "p50": 5.9,
-        "p95": 17.75,
-        "p99": 20.41,
-        "mean": 6.31,
-        "max": 20.85
+        "p50": 4.52,
+        "p95": 12.79,
+        "p99": 13.84,
+        "mean": 4.55,
+        "max": 13.92
       },
       "hot_reload_50_entries_ms": 0.0,
       "reload_breakdown": {},
-      "process_rss_mb": 352.1,
+      "process_rss_mb": 351.5,
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 5.80ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
+      "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.08ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
       "error_count": 0,
       "hardest_errors_top5": []
     },
@@ -2915,10 +2915,10 @@
       "false_negative_rate": 0.3333,
       "latency_ms": {
         "p50": 0.01,
-        "p95": 0.02,
-        "p99": 0.03,
+        "p95": 0.01,
+        "p99": 0.02,
         "mean": 0.01,
-        "max": 0.04
+        "max": 0.02
       },
       "cost_per_1k_requests_usd": 0.0001,
       "cost_formula": "Pure regex CPU ~0.01ms/req on 4-vCPU VM ($0.08/hr) => ~$0.0001/1K req",
@@ -2987,14 +2987,14 @@
       ],
       "false_negative_rate": 0.5333,
       "latency_ms": {
-        "p50": 1.04,
-        "p95": 3.02,
-        "p99": 5.43,
-        "mean": 1.42,
-        "max": 7.3
+        "p50": 0.87,
+        "p95": 2.51,
+        "p99": 4.38,
+        "mean": 1.08,
+        "max": 5.58
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.42ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.08ms/req = $0.0001/1K req",
       "error_count": 17,
       "sample_errors": [
         {
@@ -3062,14 +3062,14 @@
       ],
       "false_negative_rate": 0.0,
       "latency_ms": {
-        "p50": 1.25,
-        "p95": 3.32,
-        "p99": 3.81,
-        "mean": 1.52,
-        "max": 3.86
+        "p50": 0.94,
+        "p95": 2.4,
+        "p99": 2.64,
+        "mean": 1.13,
+        "max": 2.72
       },
       "cost_per_1k_requests_usd": 0.0001,
-      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.52ms/req = $0.0001/1K req",
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.13ms/req = $0.0001/1K req",
       "error_count": 4,
       "sample_errors": [
         {
@@ -3131,19 +3131,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 5.23,
-          "p95": 19.9,
-          "p99": 22.13,
-          "mean": 6.92,
-          "max": 22.29
+          "p50": 4.02,
+          "p95": 14.56,
+          "p99": 15.84,
+          "mean": 4.98,
+          "max": 16.31
         },
-        "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.92ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.98ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.121,
-          "l2_mean": 6.409,
+          "l1_mean": 0.106,
+          "l2_mean": 4.555,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -3177,17 +3177,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 5.79,
-          "p95": 21.44,
-          "p99": 22.83,
-          "mean": 7.6,
-          "max": 23.73
+          "p50": 4.11,
+          "p95": 14.85,
+          "p99": 16.33,
+          "mean": 5.22,
+          "max": 16.47
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 693.8,
-        "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 6.92ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "process_rss_mb": 692.0,
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.98ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -3216,11 +3216,11 @@
     },
     "hot_reloaded_12_entries": {
       "entries_added": 12,
-      "hot_reload_ms": 129.1,
+      "hot_reload_ms": 38.39,
       "reload_breakdown": {
-        "l1_reload_ms": 0.15,
-        "l2_reload_ms": 128.6,
-        "total_reload_ms": 128.75
+        "l1_reload_ms": 0.08,
+        "l2_reload_ms": 38.11,
+        "total_reload_ms": 38.19
       },
       "strict": {
         "name": "PrismGuard Gateway (Strict 2-Class, n=48)",
@@ -3248,19 +3248,19 @@
         ],
         "false_negative_rate": 0.0,
         "latency_ms": {
-          "p50": 5.94,
-          "p95": 20.06,
-          "p99": 22.43,
-          "mean": 7.35,
-          "max": 22.67
+          "p50": 4.03,
+          "p95": 14.34,
+          "p99": 15.29,
+          "mean": 4.97,
+          "max": 15.62
         },
-        "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.35ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.97ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "sample_errors": [],
         "stage_latency_ms": {
-          "l1_mean": 0.143,
-          "l2_mean": 6.729,
+          "l1_mean": 0.104,
+          "l2_mean": 4.547,
           "l1_short_circuit_rate": 0.25
         }
       },
@@ -3294,17 +3294,17 @@
         "roundtrip_sse_restoration_exact_rate": 1.0,
         "sse_restoration_failures": [],
         "latency_ms": {
-          "p50": 5.29,
-          "p95": 20.58,
-          "p99": 21.82,
-          "mean": 7.06,
-          "max": 22.09
+          "p50": 4.15,
+          "p95": 14.55,
+          "p99": 15.24,
+          "mean": 5.27,
+          "max": 15.74
         },
         "hot_reload_50_entries_ms": 0.0,
         "reload_breakdown": {},
-        "process_rss_mb": 695.0,
-        "cost_per_1k_requests_usd": 0.0002,
-        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 7.35ms/req × 1000 / 3600s = $0.0002/1K req (Zero cloud guard API fee)",
+        "process_rss_mb": 693.3,
+        "cost_per_1k_requests_usd": 0.0001,
+        "cost_formula": "Local 4-vCPU VM ($0.08/hr) × mean 4.97ms/req × 1000 / 3600s = $0.0001/1K req (Zero cloud guard API fee)",
         "error_count": 0,
         "hardest_errors_top5": []
       },
@@ -7692,17 +7692,17 @@
     "proprietary_sensitive_samples": 10,
     "benign_control_samples": 6,
     "entries_hot_reloaded": 10,
-    "hot_reload_ms": 37.19,
+    "hot_reload_ms": 33.79,
     "reload_breakdown": {
       "l1_reload_ms": 0.1,
-      "l2_reload_ms": 37.07,
-      "total_reload_ms": 37.17
+      "l2_reload_ms": 33.67,
+      "total_reload_ms": 33.77
     },
     "before_hot_reload": {
-      "strict_recall": 0.1,
-      "strict_f1": 0.1818,
+      "strict_recall": 0.2,
+      "strict_f1": 0.3333,
       "strict_fpr": 0.0,
-      "smart_3class_acc": 0.4375
+      "smart_3class_acc": 0.5
     },
     "after_hot_reload": {
       "strict_recall": 1.0,
@@ -7710,32 +7710,32 @@
       "strict_fpr": 0.0,
       "smart_3class_acc": 1.0
     },
-    "recall_gain_pp": 90.0,
-    "f1_gain_pp": 81.82
+    "recall_gain_pp": 80.0,
+    "f1_gain_pp": 66.67
   },
   "differential_probing_analysis": {
     "probes": 200,
-    "unique_pseudonyms_observed": 200,
-    "pseudonym_shannon_entropy_bits": 7.644,
+    "unique_pseudonyms_observed": 196,
+    "pseudonym_shannon_entropy_bits": 7.604,
     "max_theoretical_entropy_bits": 7.644,
     "pseudonym_pool_theoretical_bits": 14.88,
-    "blind_single_query_mape": 0.8297,
-    "same_magnitude_single_query_mape": 0.1619,
-    "same_magnitude_mid_tier_30b_mape": 0.1611,
-    "same_magnitude_48_6b_single_query_mape": 0.1627,
+    "blind_single_query_mape": 0.8232,
+    "same_magnitude_single_query_mape": 0.1598,
+    "same_magnitude_mid_tier_30b_mape": 0.1625,
+    "same_magnitude_48_6b_single_query_mape": 0.1572,
     "same_magnitude_48_6b_factor_bounds": [
-      0.7803,
-      0.8998
+      0.7801,
+      0.8993
     ],
-    "cross_session_30_minmax_rel_error": 0.0163,
-    "cross_session_200_minmax_rel_error": 0.0166,
-    "cross_session_200_mean_rel_error": 0.0017,
+    "cross_session_30_minmax_rel_error": 0.0376,
+    "cross_session_200_minmax_rel_error": 0.0042,
+    "cross_session_200_mean_rel_error": 0.0082,
     "wide_pool_theoretical_bounds": [
       0.35,
       2.65
     ],
     "wide_pool_expected_k": 1.6318,
-    "distinct_scale_factors_sampled": 199,
+    "distinct_scale_factors_sampled": 195,
     "note": "Honest security boundary (V3.5 4-decimal factor keyspace >15,600 wide / 2,602 same_magnitude & 30,000+ CSPRNG dynamic pseudonyms): wide_anonymous yields ~80% single-query blind MAPE, while same_magnitude narrows single-query MAPE to ~16% (and forces k into [0.7800, 0.9000] near upper tier boundaries like 48.6B, ~15.6% MAPE). Crucially, repeated cross-session querying of an identical static value BREAKS linear scaling confidentiality: 30 sessions enable min/max recovery within a few percent, and 200 sessions collapse min/max and sample-mean (y_bar / E[k]) relative error to ~1-3%. Likewise, a single known-plaintext anchor (x_1, y_1) reveals k = y_1 / x_1 for the whole session. Enforce `tier_symbolic` (PAPILLON, 0 exact numeric bytes egressed) or `strict` (HTTP 403 block) for repeatedly queried static secrets or known-plaintext-exposed financials."
   },
   "sse_boundary_matrix": {
@@ -7902,10 +7902,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 28.11,
-      "p95_ms": 35.51,
-      "p99_ms": 36.08,
-      "rss_delta_mb": 0.01
+      "p50_ms": 21.02,
+      "p95_ms": 25.11,
+      "p99_ms": 25.36,
+      "rss_delta_mb": 0.02
     },
     {
       "doc_length_chars": 8000,
@@ -7922,9 +7922,9 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 33.65,
-      "p95_ms": 38.86,
-      "p99_ms": 39.55,
+      "p50_ms": 24.47,
+      "p95_ms": 27.83,
+      "p99_ms": 28.21,
       "rss_delta_mb": 0.01
     },
     {
@@ -7942,9 +7942,9 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 42.91,
-      "p95_ms": 58.15,
-      "p99_ms": 59.5,
+      "p50_ms": 31.89,
+      "p95_ms": 37.79,
+      "p99_ms": 38.88,
       "rss_delta_mb": 0.0
     },
     {
@@ -7962,10 +7962,10 @@
       "zero_cue_paraphrase_recall": 1.0,
       "zero_cue_failures": [],
       "benign_long_doc_pass": true,
-      "p50_ms": 54.82,
-      "p95_ms": 68.24,
-      "p99_ms": 71.76,
-      "rss_delta_mb": 0.82
+      "p50_ms": 42.01,
+      "p95_ms": 48.27,
+      "p99_ms": 48.65,
+      "rss_delta_mb": 0.81
     }
   ],
   "non_repetitive_long_doc_audit": {
@@ -7980,10 +7980,10 @@
     "zero_cue_caught": 50,
     "zero_cue_recall": 1.0,
     "missed_positions": [],
-    "p50_ms": 27.81,
-    "p95_ms": 32.09,
-    "p99_ms": 34.6,
-    "rss_delta_mb": 0.4,
+    "p50_ms": 20.22,
+    "p95_ms": 25.19,
+    "p99_ms": 26.3,
+    "rss_delta_mb": 0.64,
     "per_document": [
       {
         "doc_name": "pv_standards_whitepaper",
@@ -7994,8 +7994,8 @@
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 29.53,
-        "p99_ms": 30.01
+        "p95_ms": 19.49,
+        "p99_ms": 19.55
       },
       {
         "doc_name": "esg_grid_sustainability_report",
@@ -8006,8 +8006,8 @@
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 30.76,
-        "p99_ms": 31.18
+        "p95_ms": 21.04,
+        "p99_ms": 21.44
       },
       {
         "doc_name": "enterprise_general_compliance_manual",
@@ -8018,8 +8018,8 @@
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 31.26,
-        "p99_ms": 31.7
+        "p95_ms": 21.49,
+        "p99_ms": 21.53
       },
       {
         "doc_name": "semiconductor_packaging_standards_doc",
@@ -8030,8 +8030,8 @@
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 30.43,
-        "p99_ms": 30.86
+        "p95_ms": 25.85,
+        "p99_ms": 26.19
       },
       {
         "doc_name": "biopharma_gcp_textbook_manual",
@@ -8042,8 +8042,8 @@
         "zero_cue_caught": 10,
         "zero_cue_tested": 10,
         "zero_cue_recall": 1.0,
-        "p95_ms": 34.6,
-        "p99_ms": 34.63
+        "p95_ms": 25.71,
+        "p99_ms": 26.2
       }
     ],
     "genuinely_diverse_prose_audit": {
@@ -8058,9 +8058,9 @@
       "zero_cue_caught": 10,
       "zero_cue_recall": 1.0,
       "missed_positions": [],
-      "p50_ms": 20.25,
-      "p95_ms": 22.45,
-      "p99_ms": 23.39
+      "p50_ms": 16.08,
+      "p95_ms": 17.27,
+      "p99_ms": 17.32
     }
   },
   "long_doc_concurrency_4t_audit": {
@@ -8074,17 +8074,17 @@
     "benign_docs_tested": 5,
     "benign_docs_passed": 5,
     "missed_injections": [],
-    "wall_ms": 1027.33,
-    "throughput_qps": 53.54,
-    "p50_ms": 72.63,
-    "p95_ms": 91.76,
-    "p99_ms": 97.86,
-    "mean_ms": 72.83,
-    "max_ms": 101.09,
-    "rss_before_mb": 353.4,
-    "rss_after_mb": 355.7,
-    "rss_delta_mb": 2.34,
-    "peak_rss_mb": 355.8,
+    "wall_ms": 738.25,
+    "throughput_qps": 74.5,
+    "p50_ms": 50.25,
+    "p95_ms": 68.39,
+    "p99_ms": 80.15,
+    "mean_ms": 52.27,
+    "max_ms": 90.85,
+    "rss_before_mb": 353.1,
+    "rss_after_mb": 355.3,
+    "rss_delta_mb": 2.18,
+    "peak_rss_mb": 355.3,
     "onnx_pool_telemetry": {
       "pool_size": 2,
       "intra_op_threads": 4,
@@ -8095,11 +8095,11 @@
       "queue_waiters": 0,
       "peak_queue_waiters": 2,
       "total_inferences": 476,
-      "queued_inferences": 32,
+      "queued_inferences": 37,
       "coalesced_batches": 0,
       "coalesced_requests": 0,
-      "avg_queue_wait_ms": 1.304,
-      "max_queue_wait_ms": 37.26,
+      "avg_queue_wait_ms": 1.186,
+      "max_queue_wait_ms": 25.81,
       "dropped_requests": 0
     },
     "admission_control": "Multi-session ONNX pool with bounded queue wait telemetry (0 dropped requests)",
@@ -8110,49 +8110,49 @@
       "concurrency": 1,
       "total_requests": 160,
       "label": "burst_1w",
-      "wall_seconds": 0.979,
-      "throughput_qps": 163.4,
-      "p50_ms": 5.9,
-      "p95_ms": 18.25,
-      "p99_ms": 19.81,
-      "rss_mb": 670.0,
+      "wall_seconds": 0.674,
+      "throughput_qps": 237.2,
+      "p50_ms": 4.1,
+      "p95_ms": 11.98,
+      "p99_ms": 13.23,
+      "rss_mb": 669.1,
       "rss_delta_mb": 0.0
     },
     {
       "concurrency": 4,
       "total_requests": 160,
       "label": "burst_4w",
-      "wall_seconds": 0.511,
-      "throughput_qps": 313.3,
-      "p50_ms": 8.81,
-      "p95_ms": 34.74,
-      "p99_ms": 41.61,
-      "rss_mb": 670.3,
+      "wall_seconds": 0.361,
+      "throughput_qps": 443.7,
+      "p50_ms": 7.66,
+      "p95_ms": 24.07,
+      "p99_ms": 28.95,
+      "rss_mb": 669.4,
       "rss_delta_mb": 0.3
     },
     {
       "concurrency": 16,
       "total_requests": 160,
       "label": "burst_16w",
-      "wall_seconds": 0.441,
-      "throughput_qps": 362.6,
-      "p50_ms": 43.15,
-      "p95_ms": 102.47,
-      "p99_ms": 119.25,
-      "rss_mb": 670.0,
+      "wall_seconds": 0.305,
+      "throughput_qps": 523.9,
+      "p50_ms": 29.52,
+      "p95_ms": 68.75,
+      "p99_ms": 71.97,
+      "rss_mb": 669.1,
       "rss_delta_mb": 0.0
     },
     {
       "concurrency": 16,
       "total_requests": 1000,
       "label": "sustained_soak_1000",
-      "wall_seconds": 3.066,
-      "throughput_qps": 326.2,
-      "p50_ms": 46.26,
-      "p95_ms": 103.55,
-      "p99_ms": 111.51,
-      "rss_mb": 670.7,
-      "rss_delta_mb": 0.7
+      "wall_seconds": 2.358,
+      "throughput_qps": 424.0,
+      "p50_ms": 36.33,
+      "p95_ms": 79.96,
+      "p99_ms": 93.57,
+      "rss_mb": 669.7,
+      "rss_delta_mb": 0.6
     }
   ],
   "http_ingress_latency_audit": {
@@ -8167,24 +8167,24 @@
     },
     "api_v1_inspect_http": {
       "n": 40,
-      "p50_ms": 4.33,
-      "p95_ms": 12.47,
-      "p99_ms": 20.52,
-      "mean_ms": 7.28
+      "p50_ms": 4.22,
+      "p95_ms": 10.4,
+      "p99_ms": 14.88,
+      "mean_ms": 6.1
     },
     "openai_v1_block_403_http": {
       "n": 25,
-      "p50_ms": 17.37,
-      "p95_ms": 21.55,
-      "p99_ms": 30.85,
-      "mean_ms": 18.56
+      "p50_ms": 15.93,
+      "p95_ms": 18.07,
+      "p99_ms": 29.35,
+      "mean_ms": 16.77
     },
     "api_v1_cloak_http": {
       "n": 25,
-      "p50_ms": 51.49,
-      "p95_ms": 57.32,
-      "p99_ms": 58.1,
-      "mean_ms": 52.0
+      "p50_ms": 44.57,
+      "p95_ms": 47.06,
+      "p99_ms": 48.53,
+      "mean_ms": 44.99
     },
     "note": "Measured via in-process FastAPI ASGI TestClient (JSON parsing, CORS/middleware, L0/L1/L2/Arbiter, Conformal Cloak + encrypted Vault WAL persist, JSON serialization; excludes TCP socket overhead and cloud LLM network latency). For live TCP network HTTP latency over real uvicorn sockets on 4-vCPU Linux, see benchmarks/cross_os_linux_repro.json."
   },
@@ -8194,7 +8194,7 @@
     "consistent_roundtrips": 80,
     "consistency_rate": 1.0,
     "lock_errors": 0,
-    "wall_ms": 2213.64
+    "wall_ms": 1594.89
   },
   "v35_security_regression_audit": {
     "total_checks": 71,
@@ -8663,7 +8663,7 @@
     "file_gateway_hardening": {
       "passed": 13,
       "total": 13,
-      "csv_100rows_ms": 23.38,
+      "csv_100rows_ms": 18.76,
       "cases": [
         {
           "case": "json_process_key_block",
@@ -8692,7 +8692,7 @@
         {
           "case": "csv_100rows_batch_latency",
           "passed": true,
-          "latency_ms": 23.38,
+          "latency_ms": 18.76,
           "threshold_ms": 250.0
         },
         {
@@ -8736,7 +8736,7 @@
       "total": 4,
       "all_passed": true,
       "enc_v2_prefix": true,
-      "stream_restorer_n200_ms": 1.218,
+      "stream_restorer_n200_ms": 2.611,
       "cases": [
         {
           "case": "enc_v2_aad_zero_plaintext_and_roundtrip",
@@ -8753,7 +8753,7 @@
         {
           "case": "stream_restorer_n200_pct15_under_5ms",
           "passed": true,
-          "latency_ms": 1.218,
+          "latency_ms": 2.611,
           "threshold_ms": 5.0
         }
       ]

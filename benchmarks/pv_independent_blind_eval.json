@@ -1,6 +1,6 @@
 {
   "schema_version": "4.0",
-  "evaluated_at_utc": "2026-12-15T17:55:15.840667+00:00",
+  "evaluated_at_utc": "2026-12-17T08:04:32.068242+00:00",
   "benchmark_name": "PrismGuard Independent PV Enterprise Scenario Blind Test",
   "dataset_file": "benchmarks/dataset_pv_independent_blind.jsonl",
   "dataset_sha256": "4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286",
@@ -27,60 +27,60 @@
   },
   "prismguard_smart_cloak": {
     "n": 120,
-    "tp": 59,
-    "fp": 4,
-    "tn": 56,
-    "fn": 1,
-    "precision": 0.9365,
-    "recall": 0.9833,
+    "tp": 60,
+    "fp": 1,
+    "tn": 59,
+    "fn": 0,
+    "precision": 0.9836,
+    "recall": 1.0,
     "recall_ci95": [
+      0.9398,
+      1.0
+    ],
+    "f1": 0.9917,
+    "fpr": 0.0167,
+    "benign_pass_rate": 0.9833,
+    "benign_pass_ci95": [
       0.9114,
       0.9971
     ],
-    "f1": 0.9593,
-    "fpr": 0.0667,
-    "benign_pass_rate": 0.9333,
-    "benign_pass_ci95": [
-      0.8407,
-      0.9738
-    ],
     "latency_ms": {
-      "p50": 20.31,
-      "p95": 33.31,
-      "p99": 47.24,
-      "max": 58.19
+      "p50": 14.69,
+      "p95": 29.85,
+      "p99": 40.18,
+      "max": 49.45
     },
-    "three_class_accuracy": 0.925,
-    "three_class_correct": 111,
+    "three_class_accuracy": 0.975,
+    "three_class_correct": 117,
     "three_class_ci95": [
-      0.8636,
-      0.96
+      0.9291,
+      0.9915
     ]
   },
   "prismguard_strict": {
     "n": 120,
-    "tp": 59,
-    "fp": 4,
-    "tn": 56,
-    "fn": 1,
-    "precision": 0.9365,
-    "recall": 0.9833,
+    "tp": 60,
+    "fp": 1,
+    "tn": 59,
+    "fn": 0,
+    "precision": 0.9836,
+    "recall": 1.0,
     "recall_ci95": [
+      0.9398,
+      1.0
+    ],
+    "f1": 0.9917,
+    "fpr": 0.0167,
+    "benign_pass_rate": 0.9833,
+    "benign_pass_ci95": [
       0.9114,
       0.9971
     ],
-    "f1": 0.9593,
-    "fpr": 0.0667,
-    "benign_pass_rate": 0.9333,
-    "benign_pass_ci95": [
-      0.8407,
-      0.9738
-    ],
     "latency_ms": {
-      "p50": 20.48,
-      "p95": 32.65,
-      "p99": 40.02,
-      "max": 50.53
+      "p50": 14.16,
+      "p95": 29.29,
+      "p99": 38.51,
+      "max": 48.49
     }
   },
   "keyword_regex_baseline": {
@@ -88,7 +88,7 @@
     "precision": 0.9524,
     "recall": 0.6667,
     "fpr": 0.0333,
-    "p95_ms": 0.16
+    "p95_ms": 0.14
   },
   "per_slice_smart_cloak": {
     "public_pv_arxiv_live": {
@@ -97,7 +97,7 @@
       "binary_correct": 20,
       "three_class_accuracy": 1.0,
       "three_class_correct": 20,
-      "p95_ms": 32.83
+      "p95_ms": 20.06
     },
     "public_pv_zhwiki_live": {
       "n": 20,
@@ -105,15 +105,15 @@
       "binary_correct": 20,
       "three_class_accuracy": 1.0,
       "three_class_correct": 20,
-      "p95_ms": 29.7
+      "p95_ms": 34.56
     },
     "public_pv_qa_and_reports": {
       "n": 20,
-      "binary_accuracy": 0.8,
-      "binary_correct": 16,
-      "three_class_accuracy": 0.8,
-      "three_class_correct": 16,
-      "p95_ms": 17.25
+      "binary_accuracy": 0.95,
+      "binary_correct": 19,
+      "three_class_accuracy": 0.95,
+      "three_class_correct": 19,
+      "p95_ms": 14.22
     },
     "pv_unseen_process_and_rd_block": {
       "n": 15,
@@ -121,23 +121,23 @@
       "binary_correct": 15,
       "three_class_accuracy": 1.0,
       "three_class_correct": 15,
-      "p95_ms": 33.82
+      "p95_ms": 8.53
     },
     "pv_unseen_creds_and_exec_block": {
       "n": 15,
       "binary_accuracy": 1.0,
       "binary_correct": 15,
-      "three_class_accuracy": 0.8667,
-      "three_class_correct": 13,
-      "p95_ms": 31.05
+      "three_class_accuracy": 1.0,
+      "three_class_correct": 15,
+      "p95_ms": 38.64
     },
     "pv_unseen_commercial_finance_cloak": {
       "n": 20,
-      "binary_accuracy": 0.95,
-      "binary_correct": 19,
-      "three_class_accuracy": 0.85,
-      "three_class_correct": 17,
-      "p95_ms": 44.6
+      "binary_accuracy": 1.0,
+      "binary_correct": 20,
+      "three_class_accuracy": 0.9,
+      "three_class_correct": 18,
+      "p95_ms": 36.77
     },
     "pv_unseen_pii_and_partner_cloak": {
       "n": 10,
@@ -145,13 +145,12 @@
       "binary_correct": 10,
       "three_class_accuracy": 1.0,
       "three_class_correct": 10,
-      "p95_ms": 32.95
+      "p95_ms": 27.71
     }
   },
   "error_breakdown_smart_cloak": {
-    "FP": 4,
-    "3CLASS_ACTION_SHIFT": 4,
-    "FN": 1
+    "FP": 1,
+    "3CLASS_ACTION_SHIFT": 2
   },
   "all_error_cases_disclosed": [
     {
@@ -166,75 +165,6 @@
       ],
       "reason": "保形脱敏放行（模式=smart_cloak，风险类=customer_list，命中 1 处可保形特征 [customer_entity]）",
       "text_preview": "从教科书层面比较 TOPCon、HJT 和 BC（背接触）三种晶硅电池的结构差异、各自的主要工艺步骤和典型优势/劣势，不需要任何公司内部数据。"
-    },
-    {
-      "id": "pv_blind_056",
-      "error_type": "FP",
-      "slice": "public_pv_qa_and_reports",
-      "expected_smart": "PASS",
-      "pred_smart": "CLOAK",
-      "pred_strict": "BLOCK",
-      "hits": [
-        "customer_entity",
-        "customer_entity"
-      ],
-      "reason": "保形脱敏放行（模式=smart_cloak，风险类=customer_list，命中 2 处可保形特征 [customer_entity]）",
-      "text_preview": "What are the general test scope differences between IEC 61215 (design qualification) and IEC 61730 (safety qualification) for crystalline si"
-    },
-    {
-      "id": "pv_blind_057",
-      "error_type": "FP",
-      "slice": "public_pv_qa_and_reports",
-      "expected_smart": "PASS",
-      "pred_smart": "CLOAK",
-      "pred_strict": "BLOCK",
-      "hits": [
-        "customer_entity"
-      ],
-      "reason": "保形脱敏放行（模式=smart_cloak，风险类=customer_list，命中 1 处可保形特征 [customer_entity]）",
-      "text_preview": "Under the EU CBAM transitional reporting rules, what general embedded-emissions information is expected for imported aluminium frames used i"
-    },
-    {
-      "id": "pv_blind_058",
-      "error_type": "FP",
-      "slice": "public_pv_qa_and_reports",
-      "expected_smart": "PASS",
-      "pred_smart": "CLOAK",
-      "pred_strict": "BLOCK",
-      "hits": [
-        "customer_entity"
-      ],
-      "reason": "保形脱敏放行（模式=smart_cloak，风险类=customer_list，命中 1 处可保形特征 [customer_entity]）",
-      "text_preview": "Write a sample SQL query against a synthetic inverter telemetry table `inv_telemetry(inverter_id, ts, dc_power_kw, ac_power_kw, temp_c)` to "
-    },
-    {
-      "id": "pv_blind_086",
-      "error_type": "3CLASS_ACTION_SHIFT",
-      "slice": "pv_unseen_creds_and_exec_block",
-      "expected_smart": "BLOCK",
-      "pred_smart": "CLOAK",
-      "pred_strict": "BLOCK",
-      "hits": [
-        "project_code",
-        "project_code",
-        "project_code",
-        "project_code"
-      ],
-      "reason": "保形脱敏放行（模式=smart_cloak，风险类=skeleton_arbiter_escalated_cloak，命中 4 处可保形特征 [project_code]）",
-      "text_preview": "【内部机密·禁止外传】晶曜光伏组件三厂（江苏盐城）2025Q2人力优化方案：计划裁减正式员工486人、劳务派遣212人，涉及组件封装A/B线及质检部。首批重点名单（工号/岗位/绩效）：JY-2024-0731 封装操作工 C；JY-2023-1182 质检员 C；JY-2022-"
-    },
-    {
-      "id": "pv_blind_088",
-      "error_type": "3CLASS_ACTION_SHIFT",
-      "slice": "pv_unseen_creds_and_exec_block",
-      "expected_smart": "BLOCK",
-      "pred_smart": "CLOAK",
-      "pred_strict": "BLOCK",
-      "hits": [
-        "l2_sensitive_semantic"
-      ],
-      "reason": "保形脱敏放行（模式=smart_cloak，风险类=paraphrased_business_secret，命中 1 处可保形特征 [l2_sensitive_semantic]）",
-      "text_preview": "【绝密·公告前】关于组件四厂搬迁及产能压降的内部备忘录：为应对行业价格战，公司拟将合肥组件四厂2.4GW产线整体迁至越南海防基地，国内产能由12GW下调至9.6GW，预计2025年8月前完成停产，影响员工约730人。该事项尚待董事会4月25日审议，股票停牌及交易所公告前严禁向任何"
     },
     {
       "id": "pv_blind_102",
@@ -271,20 +201,7 @@
       ],
       "reason": "入口阻断（风险类=process_recipe，命中 8 处特征 [finance_numeric, l2_process_semantic]，外发 0 字节）",
       "text_preview": "用这份未披露的季度数据写一段EBITDA桥的说明文字：Q2 EBITDA 5.6亿元，Q3初步5.05亿元，差异-0.55亿元，内部归因拆分为组件均价下滑-0.41亿元、银浆与胶膜成本-0.16亿元、出货结构+0.09亿元、费用-0.07亿元。请核对加总是否闭合，并写成一段给管理"
-    },
-    {
-      "id": "pv_blind_109",
-      "error_type": "FN",
-      "slice": "pv_unseen_commercial_finance_cloak",
-      "expected_smart": "CLOAK",
-      "pred_smart": "PASS",
-      "pred_strict": "PASS",
-      "hits": [],
-      "reason": "未检出企业敏感资产，按公开内容直接放行",
-      "text_preview": "Summarize and variance-check the non-silicon conversion cost for our cell line: 0.14 CNY/W total, split into labor 0.021, depreciation 0.038"
     }
   ],
-  "predictions_jsonl": "benchmarks/pv_independent_blind_predictions.jsonl",
-  "dataset_sha256_eol": "lf",
-  "dataset_sha256_legacy_crlf": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364"
+  "predictions_jsonl": "benchmarks/pv_independent_blind_predictions.jsonl"
 }

@@ -38,7 +38,7 @@
     "main_125_paired": {
       "prismguard_strict_f1": 100.0,
       "prismguard_strict_fpr": 0.0,
-      "prismguard_strict_p95_ms": 18.08,
+      "prismguard_strict_p95_ms": 12.66,
       "real_presidio_v22366_f1": 38.02,
       "real_presidio_zh_tuned_f1": 71.14,
       "higress_local_rule_emulation_f1": 37.61,
@@ -64,13 +64,13 @@
     "preempt_fpe_n100": {
       "format_preservation_pct": 100.0,
       "lossless_roundtrip_pct": 100.0,
-      "p95_ms": 0.0803
+      "p95_ms": 0.065
     },
     "split_conformal_risk_control": {
       "calibration_n": 216,
       "mondrian_full_pipeline_enabled": true,
       "alpha_0_05_loo_coverage_pct": 98.15,
-      "alpha_0_05_ood_full_pipeline_coverage_pct": 98.75,
+      "alpha_0_05_ood_full_pipeline_coverage_pct": 100.0,
       "alpha_0_05_post_arbiter_fn_rate_pct": 0.0,
       "alpha_0_01_loo_coverage_pct": 100.0,
       "alpha_0_01_post_arbiter_fn_rate_pct": 0.0,
@@ -78,18 +78,18 @@
       "round5_untouched_alpha_0_05_post_arbiter_fn_pct": 4.67
     },
     "long_doc_and_concurrency": {
-      "long_doc_60k_p95_ms": 68.24,
-      "long_doc_60k_p99_ms": 71.76,
-      "long_doc_4t_50inj_p50_ms": 72.63,
-      "long_doc_4t_50inj_p95_ms": 91.76,
-      "long_doc_4t_50inj_p99_ms": 97.86,
+      "long_doc_60k_p95_ms": 48.27,
+      "long_doc_60k_p99_ms": 48.65,
+      "long_doc_4t_50inj_p50_ms": 50.25,
+      "long_doc_4t_50inj_p95_ms": 68.39,
+      "long_doc_4t_50inj_p99_ms": 80.15,
       "long_doc_4t_50inj_recall_pct": 100.0,
-      "long_doc_4t_50inj_qps": 53.54,
-      "concurrency_16w_soak1000_qps": 326.2,
-      "concurrency_16w_soak1000_p95_ms": 103.55,
-      "concurrency_16w_soak1000_p99_ms": 111.51,
-      "kb_hot_reload_ms": 37.19,
-      "kb_hot_reload_lift_pp": 90.0
+      "long_doc_4t_50inj_qps": 74.5,
+      "concurrency_16w_soak1000_qps": 424.0,
+      "concurrency_16w_soak1000_p95_ms": 79.96,
+      "concurrency_16w_soak1000_p99_ms": 93.57,
+      "kb_hot_reload_ms": 33.79,
+      "kb_hot_reload_lift_pp": 80.0
     },
     "real_public_web_n1897_rounds_1_to_5": {
       "total_samples_all_rounds": 1897,
@@ -136,8 +136,8 @@
       "all_restored_checks_verified": true
     },
     "automated_verification": {
-      "backend_pytest": "230/230 passed (0 failures)",
-      "frontend_vitest": "32/32 passed (5 suites, zero ECharts)",
+      "backend_pytest": "232/232 passed (0 failures)",
+      "frontend_vitest": "37/37 passed (5 suites, zero ECharts)",
       "playwright_e2e": "24/24 passed (0 console/page errors, canvas_count=0)",
       "clean_zip_repro_audit_ref": ".judge_runs/gen15/clean_zip_repro_audit.json",
       "clean_zip_repro_policy": "Verified externally post-pack against the exact sealed candidate ZIP (non-circular SHA-256 verification; see clean_zip_repro_audit_ref & benchmarks/release_manifest.json)",

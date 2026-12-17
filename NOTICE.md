@@ -30,9 +30,9 @@
 
 | 组件 / 语料 | 用途 | 许可证 | 来源 |
 | :--- | :--- | :--- | :--- |
-| `pytest` / `pytest-asyncio` | **230 项**后端单元测试，覆盖 `GovernanceGateway`、`/v1/responses`、Anthropic Extended Thinking、MCP WAL、V4.0 隐私代数、工程加固与红队安全回归 | MIT / Apache-2.0 | pytest-dev |
+| `pytest` / `pytest-asyncio` | **232 项**后端单元测试，覆盖 `GovernanceGateway`、`/v1/responses`、Anthropic Extended Thinking、MCP WAL、V4.0 隐私代数、工程加固与红队安全回归 | MIT / Apache-2.0 | pytest-dev |
 | `Ruff` | 后端 Python 静态检查（`E9 / F / B904`），接入 `backend/pyproject.toml` 与 GitHub Actions CI | MIT | Astral (`astral-sh/ruff`) |
-| `Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom` | 前端 5 套件 32 项自动化单元与防漂移真实 JSON 契约测试 | MIT | Vitest & Testing Library Contributors |
+| `Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom` | 前端 5 套件 37 项自动化单元与防漂移真实 JSON 契约测试 | MIT | Vitest & Testing Library Contributors |
 | `Playwright` | V4.0 24/24 真实浏览器全链路自动化 E2E 回归与 1440×900 视觉检查 | Apache-2.0 | Microsoft (`microsoft/playwright-python`) |
 | `psutil` | 评测脚本 CPU/内存 RSS 采集与硬件环境记录 | BSD-3-Clause | Giampaolo Rodola (`giampaolo/psutil`) |
 | Microsoft Presidio Analyzer (`presidio-analyzer==2.2.366`) & spaCy (`en_core_web_sm`) | 评测脚本真实开源 DLP 对照基线与可选语境感知 NER 插件 | MIT | Microsoft / Explosion AI |
@@ -61,7 +61,7 @@
 ## 三、AI 工具辅助范围与真实性声明
 
 1. **AI 工具辅助范围**：系统架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE、RootGuard 量化暴露账本、Split Conformal、两阶段误差界）、安全不变量定义与盲测方法由参赛者主导；编码重构、红队测试扩写、前端实现与文档排版过程中合理使用了 AI 编程助手。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均来自本地自动化测试（后端 `pytest` 230/230 + 前端 Vitest 32/32 + Playwright E2E 24/24）和评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均来自本地自动化测试（后端 `pytest` 232/232 + 前端 Vitest 37/37 + Playwright E2E 24/24）和评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
 3. **可核查留痕**：测试套件（`backend/tests/`、`frontend/src/__tests__/`）、逐样本配对预测（`paired_predictions_125.jsonl`、`paired_predictions_ood80.jsonl`、`paired_predictions_real_web_126.jsonl`、`thirdparty_predictions_r3_r4_r5.jsonl`）、500 试次精度日志（`numeric_precision_500_trials.jsonl`）、Round 4/5 冻结盲测清单（`round4_blind_split_manifest.json`、`round5_blind_split_manifest.json`）、版本化发布清单（`release_manifest.json`）、零漂移校验脚本（`scripts/assert_zero_drift.py`）、隔离复跑脚本（`scripts/verify_clean_zip_repro.py`）与迭代记录（`EVOLUTION_LOG.md`）均保留在仓库中供复核。
 4. **基线口径说明**：`Higress OSS Local-Rule Paradigm` 明确标为本地 Regex/AC 规则范式模拟，不是真实 Envoy Wasm 部署；`verify_clean_zip_repro.py` 为本机隔离临时目录解包复跑（产物写于包外以保证候选 ZIP SHA-256 一致），尚未包含外部第三方独立机器复测。
 
@@ -83,4 +83,4 @@
    - 支持 SQLite WAL 跨 Worker 限流、OpenAI `/v1/responses`、Anthropic `thinking`/`redacted_thinking` 流式块管理、MCP SQLite WAL 多 Worker 会话（默认不返回 `restore_token`）、租户隔离 `/api/v1/restore`、`/api/console/stream` 鉴权与多轮 `history`、HTTP 413 限体、`/readyz` 探活及 8 项 V4.0 可观测接口。
 4. **评测体系与 Web 控制台（`benchmarks/`、`frontend/src/`）**：
    - 构建 120 条光伏独立零调参盲测、80 条企业零魔法词多场景回归集、RootGuard 200 会话攻防实验、Mondrian Split Conformal α 曲线、Prϵϵmpt FPE 审计、全窗 Oracle 对比、500 试次误差界 JSONL 日志、4 线程长文并发压测，以及 1,897 条真实公网（含评测前冻结 SHA256 的全新未触碰 Round 5 盲测 n=427）+ 分层公网/OOD 纯 LLM 同集实测；
-   - 前端实现多轮控制台、红队靶场、SHA-256 哈希链验签、Shadow 看板与自研响应式 SVG 图表（Vitest 32/32 + Playwright 24/24）。
+   - 前端实现多轮控制台、红队靶场、SHA-256 哈希链验签、Shadow 看板与自研响应式 SVG 图表（Vitest 37/37 + Playwright 24/24）。

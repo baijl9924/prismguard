@@ -547,7 +547,7 @@ export default function App() {
                   setShowDemoModal(true)
                 }}
                 className="w-8 h-8 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#E4E7EC] text-[#667085] hover:text-[#111827] transition-colors inline-flex items-center justify-center shrink-0"
-                title="查看 PrismGuard V4.0 运行录像"
+                title={`查看 PrismGuard ${appVersionLabel} 运行录像`}
               >
                 <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                   <polygon points="2.5,1.5 10.5,6 2.5,10.5" />

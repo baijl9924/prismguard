@@ -47,6 +47,7 @@ interface SessionVaultState {
   aliasToEntity: Map<string, string>
   fpeToOrig: Map<string, string>
   symbolicSlots: Map<string, string>
+  numericToOrig: Map<string, string>
   effectiveProfile: 'wide_anonymous' | 'same_magnitude' | 'tier_symbolic'
 }
 
@@ -96,7 +97,7 @@ let currentPolicy: PolicyConfig = {
   mode: 'smart_cloak',
   upstream_mode: 'mock',
   upstream_base_url: 'https://api.openai.com/v1',
-  upstream_model: 'deepseek-v4.1-flash (Pages Demo)',
+  upstream_model: 'deepseek-v4.1-flash',
   has_live_api_key: false,
   l2_enabled: true,
   l2_block_sim_threshold: 0.56,
@@ -177,7 +178,7 @@ async function ensureBooted(): Promise<void> {
         cloak_ms: 0,
         total_detect_ms: 0.31,
         upstream_mode: 'none (0B egress)',
-        prompt_preview: 'N型RCZ单晶炉拉晶工艺：拉速1.85 mm/min，晶转14 rpm，氩气65 slm，间隙氧11.5 ppma...',
+        prompt_preview: '[高危商密/工艺已入口拦截，5 处特征审计脱敏不落盘]',
         cloaked_preview: '[HTTP 403 BLOCKED - 0 BYTES EGRESS]',
         hit_count: 5,
         restore_count: 0,
@@ -191,7 +192,7 @@ async function ensureBooted(): Promise<void> {
         l2_ms: 14.2,
         cloak_ms: 0.55,
         total_detect_ms: 15.17,
-        upstream_mode: 'mock (pages-demo)',
+        upstream_mode: 'mock',
         prompt_preview: '[已保形脱敏] 慕尼黑星耀能源 营收/成本/返点财务测算',
         cloaked_preview: '瑞湾物流股份 预计营收 167.8600亿元、营业成本 134.2880亿元...',
         hit_count: 4,
@@ -206,7 +207,7 @@ async function ensureBooted(): Promise<void> {
         l2_ms: 6.1,
         cloak_ms: 0,
         total_detect_ms: 6.34,
-        upstream_mode: 'mock (pages-demo)',
+        upstream_mode: 'mock',
         prompt_preview: '晶科能源 SNEC Tiger Neo 3.0 / HOT 4.0 公开白皮书与 20-F 年报问答',
         cloaked_preview: '晶科能源 SNEC Tiger Neo 3.0 / HOT 4.0 公开白皮书与 20-F 年报问答',
         hit_count: 0,
@@ -633,6 +634,7 @@ function getOrCreateVault(sessionId: string, forceWide = false): SessionVaultSta
     aliasToEntity: new Map(),
     fpeToOrig: new Map(),
     symbolicSlots: new Map(),
+    numericToOrig: new Map(),
     effectiveProfile: 'wide_anonymous',
   }
   vaults.set(sessionId, v)
@@ -789,6 +791,7 @@ function runBrowserCloak(
       const rep = fm.raw.startsWith('$') || fm.raw.startsWith('US$') || fm.raw.startsWith('¥') || fm.raw.startsWith('€')
         ? `${fm.unit.replace(/\/[Ww]|[BMK]|million|billion/gi, '')}${scaled}${fm.unit.match(/\/[Ww]|[BMK]|million|billion/i)?.[0] ?? ''}`
         : `${scaled}${fm.unit}`
+      vault.numericToOrig.set(rep, fm.raw)
       cloaked = cloaked.split(fm.raw).join(rep)
       mappings.push({
         kind: 'numeric',
@@ -833,10 +836,10 @@ function buildDemoAssistantReply(
   if (!cloakOut || inspectRes.action === 'PASS') {
     const msg =
       inspectRes.shadow_mode && inspectRes.shadow_would_action && inspectRes.shadow_would_action !== 'PASS'
-        ? `【影子审计放行演示】当前策略为 \`shadow\`，网关已在后台审计链记录模拟动作 \`${inspectRes.shadow_would_action}\`，不中断业务响应。\n\n已基于输入完成常规回复（GitHub Pages 交互演示模式）。`
+        ? `【影子审计放行】当前策略为 \`shadow\`，网关已在后台审计链记录模拟动作 \`${inspectRes.shadow_would_action}\`，不中断业务响应。\n\n当前处于浏览器只读评估沙箱，已返回本地验证响应。`
         : /SQL|SELECT/i.test(rawPrompt)
           ? `该请求属于公开企业技术对比与标准 SQL 查询，PrismGuard 已毫秒级识别并透明放行（0 误报）。\n\n**SQL 复合索引优化建议**：建议在 \`orders(status, customer_id)\` 上建立联合索引（或覆盖索引 \`(status, customer_id, amount)\`），将 \`WHERE status = 'paid'\` 与 \`GROUP BY customer_id\` 合并为一次有序索引扫描，避免临时表与回表开销。`
-          : `该请求属于公开行业/科普信息，PrismGuard 识别为安全放行（\`PASS\`，0 误杀）。\n\n在 GitHub Pages 静态演示模式下，当前响应由内置仿真流生成；如需接入真实 DeepSeek / Kimi / OpenAI 上游大模型与本地 ONNX BGE L2，可在本地执行 \`./start.sh\` 或 \`docker compose up -d\`。`
+          : `该请求属于公开行业/科普信息，PrismGuard 识别为安全放行（\`PASS\`，0 误杀）。\n\n当前为浏览器只读评估沙箱，响应由本地仿真通道返回；接入生产上游（DeepSeek / Kimi / OpenAI / Anthropic）与完整本地 int8 ONNX L2 引擎请在内网执行 \`./start.sh\` 或 \`docker compose up -d\`。`
     return { upstreamText: msg, restoredText: msg, traces: [] }
   }
 
@@ -984,7 +987,33 @@ function formatSse(event: string, data: unknown): string {
 }
 
 function buildSnippets(origin: string, os: string) {
-  const base = origin || 'http://127.0.0.1:8080'
+  const base = (origin || 'http://127.0.0.1:8080').replace(/\/+$/, '')
+  const isWin = os === 'windows'
+  const claudeDesktopCfg = isWin
+    ? '%APPDATA%\\Claude\\claude_desktop_config.json'
+    : os === 'linux'
+      ? '~/.config/Claude/claude_desktop_config.json'
+      : '~/Library/Application Support/Claude/claude_desktop_config.json'
+  const pyCmd = isWin ? '.venv\\Scripts\\python.exe' : '.venv/bin/python'
+  const backendCwd = isWin ? '<PRISMGUARD_DIR>\\backend' : '<PRISMGUARD_DIR>/backend'
+  const claudeCodeSnippet = isWin
+    ? [
+        '# 方式 1：挂载原生 MCP 工具（推荐用于安全读文件与脱敏）',
+        `claude mcp add --transport http prismguard ${base}/mcp`,
+        '',
+        '# 方式 2：PowerShell 配置 Anthropic 透明保形代理',
+        `$env:ANTHROPIC_BASE_URL="${base}"`,
+        '$env:ANTHROPIC_API_KEY="prismguard-local"',
+      ].join('\n')
+    : [
+        '# 方式 1：挂载原生 MCP 工具（推荐用于安全读文件与脱敏）',
+        `claude mcp add --transport http prismguard ${base}/mcp`,
+        '',
+        '# 方式 2：Anthropic 文本对话与 tool_result 透明保形代理',
+        `export ANTHROPIC_BASE_URL=${base}`,
+        'export ANTHROPIC_API_KEY=prismguard-local',
+      ].join('\n')
+
   return {
     base_url: base,
     mcp_http_url: `${base}/mcp`,
@@ -993,31 +1022,94 @@ function buildSnippets(origin: string, os: string) {
     os,
     tools: [
       {
-        id: 'openai_sdk',
-        name: 'OpenAI Python SDK / Codex CLI',
-        protocol: 'OpenAI /v1/chat/completions & /v1/responses',
-        config_file: 'app.py',
-        snippet: `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${base}/v1",\n    api_key="prismguard-local",\n)\nresp = client.chat.completions.create(\n    model="prismguard-auto",\n    messages=[{"role": "user", "content": "核算Q3内部报价毛利率"}],\n)`,
-        note: '仅改一行 base_url，自动享受 <3ms 工艺阻断与财务流式保形还原。',
+        id: 'cursor',
+        name: 'Cursor / Windsurf',
+        protocol: 'MCP Streamable HTTP + OpenAI Proxy',
+        config_file: isWin ? '%USERPROFILE%\\.cursor\\mcp.json' : '~/.cursor/mcp.json',
+        snippet: JSON.stringify({ mcpServers: { prismguard: { url: `${base}/mcp` } } }, null, 2),
+        note: `也可在 Cursor Settings → Models → Override OpenAI Base URL 填入 ${base}/v1 透明接管对话、Embeddings 与 tool_calls/tool_result 递归保形。`,
       },
       {
         id: 'claude_code',
-        name: 'Anthropic / Claude Code',
-        protocol: 'Anthropic /v1/messages & MCP HTTP',
-        config_file: os === 'windows' ? 'PowerShell' : '~/.zshrc',
-        snippet:
-          os === 'windows'
-            ? `$env:ANTHROPIC_BASE_URL="${base}"\n$env:ANTHROPIC_API_KEY="prismguard-local"\nclaude mcp add --transport http prismguard ${base}/mcp`
-            : `export ANTHROPIC_BASE_URL=${base}\nexport ANTHROPIC_API_KEY=prismguard-local\nclaude mcp add --transport http prismguard ${base}/mcp`,
-        note: '原生透传 Extended Thinking / redacted_thinking 块并防泄漏。',
+        name: 'Claude Code CLI',
+        protocol: 'MCP HTTP + Anthropic /v1/messages',
+        config_file: isWin ? 'PowerShell / Shell' : 'Shell / claude mcp add',
+        snippet: claudeCodeSnippet,
+        note: '支持 POST /v1/messages、POST /v1/messages/count_tokens、PDF document 块、tool_use/tool_result 与原生 thinking/cache_control 透传。',
       },
       {
-        id: 'cursor_mcp',
-        name: 'Cursor / Windsurf MCP',
-        protocol: 'MCP 2025-03-26 Streamable HTTP',
-        config_file: '~/.cursor/mcp.json',
-        snippet: JSON.stringify({ mcpServers: { prismguard: { url: `${base}/mcp` } } }, null, 2),
-        note: '跨 Worker SQLite WAL 会话同步，默认不向云端暴露 restore_token。',
+        id: 'claude_desktop',
+        name: 'Claude Desktop (本地 stdio MCP)',
+        protocol: 'MCP stdio（本地隔离直连）',
+        config_file: claudeDesktopCfg,
+        snippet: JSON.stringify(
+          {
+            mcpServers: {
+              prismguard: {
+                command: pyCmd,
+                args: ['-m', 'app.mcp_server'],
+                cwd: backendCwd,
+              },
+            },
+          },
+          null,
+          2,
+        ),
+        note: '将 <PRISMGUARD_DIR> 替换为本机仓库目录即可离线进程直连；内置共享 SQLite WAL 保险库与严格文件白名单沙箱（拦截 .env/.git/secrets/私钥）。',
+      },
+      {
+        id: 'cherry_studio',
+        name: 'Cherry Studio / Chatbox / Cline',
+        protocol: 'OpenAI /v1 + Anthropic + MCP',
+        config_file: '模型供应商设置 → 自定义 API 地址',
+        snippet: [
+          `OpenAI Base URL: ${base}/v1`,
+          `Anthropic Base URL: ${base}`,
+          `MCP Streamable HTTP: ${base}/mcp`,
+          'API Key: <YOUR_TENANT_KEY_OR_prismguard-local>',
+        ].join('\n'),
+        note: '多人共享网关时请为每位成员分配独立 API Key 以启用多租户 Vault 严格隔离。',
+      },
+      {
+        id: 'openai_responses',
+        name: 'OpenAI Responses API / Codex CLI / Agents SDK',
+        protocol: 'OpenAI POST /v1/responses (SDK v2)',
+        config_file: 'Python SDK v2 / Codex CLI',
+        snippet: [
+          'from openai import OpenAI',
+          '',
+          'client = OpenAI(',
+          `    base_url="${base}/v1",`,
+          '    api_key="prismguard-local",',
+          ')',
+          'resp = client.responses.create(',
+          '    model="deepseek-chat",',
+          '    instructions="你是企业级财务与战略分析助手",',
+          '    input="内部快报：慕尼黑星耀能源营收100亿元、成本80亿元，核算毛利",',
+          ')',
+          'print(resp.output_text)',
+        ].join('\n'),
+        note: '支持 OpenAI SDK v2、Codex CLI 与 Agents SDK：完整支持 input_text/input_image/input_file、function_call_output 与 previous_response_id 多轮保险库联动。',
+      },
+      {
+        id: 'python_sdk',
+        name: 'OpenAI / Anthropic Python SDK',
+        protocol: '零侵入替换 base_url',
+        config_file: '任意 Python / Node.js 应用',
+        snippet: [
+          'from openai import OpenAI',
+          '',
+          'client = OpenAI(',
+          `    base_url="${base}/v1",`,
+          '    api_key="prismguard-local",',
+          ')',
+          'resp = client.chat.completions.create(',
+          '    model="deepseek-chat",',
+          '    messages=[{"role": "user", "content": "慕尼黑星耀能源营收100亿元、成本80亿元，算毛利"}],',
+          ')',
+          'print(resp.choices[0].message.content)',
+        ].join('\n'),
+        note: '原有业务代码一行不动，全历史多轮消息同租户保险库自动指纹保形，流式返回毫秒级逆运算还原。',
       },
     ],
   }
@@ -1042,8 +1134,8 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
   if (path === '/api/health' || path === '/health') {
     return jsonResponse({
       status: 'ok',
-      service: 'PrismGuard Gateway (GitHub Pages Interactive Showcase)',
-      version: '4.1.0',
+      service: 'PrismGuard Gateway (Static Evaluation Sandbox)',
+      version: '4.0.0',
       mode: currentPolicy.mode,
       kb_entries: kbEntries.length,
       demo_video_available: demoVideoAvailable,
@@ -1087,7 +1179,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
       },
       l2_semantic: {
         enabled: currentPolicy.l2_enabled,
-        model: 'bge-small-zh-v1.5-int8 (22.9MB ONNX · Pages 静态演示模式)',
+        model: 'bge-small-zh-v1.5-int8 (22.9 MB ONNX · 静态沙箱模式)',
         block_sim_threshold: currentPolicy.l2_block_sim_threshold,
         cloak_sim_threshold: currentPolicy.l2_cloak_sim_threshold,
       },
@@ -1108,7 +1200,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
         protocol_version: '2025-03-26',
         http_endpoint: `${window.location.origin}/mcp`,
         stdio_command: 'python -m app.mcp_server',
-        tools: ['prism_inspect_text', 'prism_cloak_text', 'prism_safe_read_file'],
+        tools: ['prism_inspect', 'prism_cloak', 'prism_safe_read_file', 'prism_safe_ask'],
       },
     })
   }
@@ -1252,21 +1344,21 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
     })
   }
   if (path === '/api/conformal/calibration') {
-    const v40 = (benchLatest?.v40_research_audits ?? {}) as Record<string, unknown>
-    const conf = (v40.conformal_risk_control ?? {}) as Record<string, unknown>
+    const conf = (benchLatest?.conformal_risk_calibration_audit ?? {}) as Record<string, unknown>
+    const rawCurve = Array.isArray(conf.calibration_curve) ? conf.calibration_curve : null
+    const fallbackCurve = [
+      { alpha: 0.01, target_coverage: 0.99, quantile: 1.0, empirical_coverage: 1.0, abstention_rate: 0.975, full_pipeline_ood_coverage: 1.0, post_arbiter_fn_rate: 0 },
+      { alpha: 0.02, target_coverage: 0.98, quantile: 0.8617, empirical_coverage: 0.9907, abstention_rate: 0.3375, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
+      { alpha: 0.05, target_coverage: 0.95, quantile: 0.5127, empirical_coverage: 0.9815, abstention_rate: 0.0, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
+      { alpha: 0.1, target_coverage: 0.9, quantile: 0.4146, empirical_coverage: 0.9815, abstention_rate: 0.0, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
+      { alpha: 0.15, target_coverage: 0.85, quantile: 0.4008, empirical_coverage: 0.9815, abstention_rate: 0.0, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
+    ]
     return jsonResponse({
-      method: 'Mondrian Class-Conditional Split Conformal',
-      calibration_n: 216,
+      method: 'mondrian_split_conformal_full_pipeline',
+      calibration_n: Number(conf.calibration_corpus_n ?? 216),
       active_alpha: currentPolicy.conformal_risk_alpha ?? 0.05,
       mondrian_enabled: true,
-      full_pipeline_mondrian_curve:
-        conf.full_pipeline_mondrian_curve ??
-        conf.calibration_curve ?? [
-          { alpha: 0.01, target_coverage: 0.99, quantile: 0.99, empirical_coverage: 1.0, abstention_rate: 0.975, full_pipeline_ood_coverage: 1.0, post_arbiter_fn_rate: 0 },
-          { alpha: 0.02, target_coverage: 0.98, quantile: 0.88, empirical_coverage: 0.9907, abstention_rate: 0.3375, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
-          { alpha: 0.05, target_coverage: 0.95, quantile: 0.62, empirical_coverage: 0.9815, abstention_rate: 0.0, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
-          { alpha: 0.1, target_coverage: 0.9, quantile: 0.45, empirical_coverage: 0.9815, abstention_rate: 0.0, full_pipeline_ood_coverage: 0.9875, post_arbiter_fn_rate: 0 },
-        ],
+      curve: rawCurve ?? fallbackCurve,
     })
   }
 
@@ -1392,6 +1484,18 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
         traces.push({ kind: 'symbolic_slot', cloaked_text: slot, restored_text: orig, factor: null, formula: 'PAPILLON 符号槽位回填' })
       }
     }
+    for (const [scaledTok, orig] of v.numericToOrig.entries()) {
+      if (restored.includes(scaledTok)) {
+        restored = restored.split(scaledTok).join(orig)
+        traces.push({
+          kind: 'exact_anchor',
+          cloaked_text: scaledTok,
+          restored_text: orig,
+          factor: v.factor,
+          formula: `÷ ${v.factor.toFixed(4)}`,
+        })
+      }
+    }
     return jsonResponse({ session_id: sid, restored_text: restored, restore_count: traces.length, traces })
   }
   if (path === '/api/integrations/snippets') {
@@ -1448,16 +1552,41 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
         id: rpcId,
         result: {
           tools: [
-            { name: 'prism_inspect_text', description: '毫秒级检测工艺/拉晶/财务/密钥风险（pv_semiconductor.yaml）' },
-            { name: 'prism_cloak_text', description: '保形缩放 + FPE 脱敏文本（默认不向云端暴露 restore_token）' },
-            { name: 'prism_safe_read_file', description: '安全读取并脱敏本地受限工作区文件' },
+            { name: 'prism_inspect', description: '本地执行 L0/L1/L2 + 单调骨架仲裁，返回 PASS/CLOAK/BLOCK 判决与脱敏遥测' },
+            { name: 'prism_cloak', description: '对敏感客户实体与线性财务值执行会话级保形替换，原值仅存本地加密密库' },
+            { name: 'prism_safe_read_file', description: '在授权目录白名单内安全读取文本文件（自动封堵 .env / .git / 私钥 / 软链穿越）' },
+            { name: 'prism_safe_ask', description: '入口检测并保形脱敏后再调用上游大模型，默认仅返回脱敏答案与 session_id' },
           ],
         },
       })
     }
     const params = (bodyJson.params ?? {}) as Record<string, unknown>
+    const toolName = String(params.name || '')
     const args = (params.arguments ?? {}) as Record<string, unknown>
-    const txt = String(args.text || args.prompt || '')
+    if (toolName === 'prism_safe_read_file') {
+      const targetPath = String(args.path || '')
+      if (/(?:^|[\\/])\.(?:env|git|ssh|aws)(?:$|[\\/\.])|\.\.|id_rsa|\.pem$|\.key$|secrets?/i.test(targetPath)) {
+        return jsonResponse({
+          jsonrpc: '2.0',
+          id: rpcId,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  action: 'BLOCK',
+                  risk_category: 'sandbox_path_violation',
+                  reason: `MCP 文件白名单沙箱拦截越权路径「${targetPath}」（自动封堵 .env / .git / 私钥 / 目录穿越，0 字节读取）`,
+                  egress_bytes: 0,
+                }),
+              },
+            ],
+          },
+        })
+      }
+    }
+    const txt = String(args.text || args.prompt || args.path || '')
     const res = runBrowserInspect(txt)
     if (res.action === 'BLOCK') {
       return jsonResponse({
@@ -1529,7 +1658,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
       l2_ms: inspectRes.latency.l2_ms,
       cloak_ms: cloakOut ? 0.48 : 0,
       total_detect_ms: inspectRes.latency.total_detect_ms,
-      upstream_mode: inspectRes.action === 'BLOCK' ? 'none (0B egress)' : 'mock (pages-demo)',
+      upstream_mode: inspectRes.action === 'BLOCK' ? 'none (0B egress)' : 'mock',
       prompt_preview: inspectRes.action === 'BLOCK' ? '[高危风险已入口拦截，原文不落盘]' : prompt.slice(0, 120),
       cloaked_preview: inspectRes.action === 'BLOCK' ? '[HTTP 403 BLOCKED]' : (cloakOut?.cloakedText ?? prompt).slice(0, 120),
       hit_count: inspectRes.hits.length,
@@ -1562,7 +1691,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
           cloaked_text: cloakOut ? cloakOut.cloakedText : prompt,
           scale_factor: cloakOut?.scaleFactor ?? null,
           mappings: cloakOut?.mappings ?? [],
-          upstream_mode: 'mock (pages-demo)',
+          upstream_mode: 'mock',
           numeric_profile: reqProfile,
           effective_profile: cloakOut?.effectiveProfile ?? 'wide_anonymous',
           magnitude_tier: cloakOut?.magnitudeTier ?? '',
@@ -1601,7 +1730,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
             residual_tokens: [],
             checked_anchors: traces.length,
           },
-          upstream_mode: 'mock (pages-demo)',
+          upstream_mode: 'mock',
           upstream_status: 'ok',
           upstream_ms: 360,
           raw_chars: up.length,
