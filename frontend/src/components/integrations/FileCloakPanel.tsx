@@ -487,13 +487,13 @@ export function FileCloakPanel() {
                     )}
                   </div>
 
-                  <div className="border border-[#1E293B] rounded-[6px] overflow-hidden flex flex-col bg-[#0B101B]">
-                    <div className="h-8 px-3 bg-[#141D2E] border-b border-[#1E293B] flex items-center justify-between text-[12px] text-[#7DD3FC]">
-                      <span className="font-medium">可外发脱敏副本（全表同会话一致）</span>
-                      <span className="font-mono text-[#2DD4BF]">{docResult.cloak_ms ?? 0} ms</span>
+                  <div className="border border-[#BFDBFE] rounded-[6px] overflow-hidden flex flex-col bg-white">
+                    <div className="h-8 px-3 bg-[#EFF6FF] border-b border-[#DBEAFE] flex items-center justify-between text-[12px] text-[#1D4ED8]">
+                      <span className="font-semibold">可外发脱敏副本（全表同会话一致）</span>
+                      <span className="font-mono text-[#0D9488] font-medium">{docResult.cloak_ms ?? 0} ms</span>
                     </div>
                     {docResult.file_format === 'csv' && docResult.preview_cloaked ? (
-                      <div className="overflow-x-auto max-h-[200px] bg-[#0B101B] scroll-wiretap">
+                      <div className="overflow-x-auto max-h-[200px] bg-white">
                         <table className="w-full text-left text-[12px] border-collapse">
                           <tbody>
                             {parseCsvRows(docResult.preview_cloaked, 6).map((cells, rIdx) => (
@@ -501,8 +501,8 @@ export function FileCloakPanel() {
                                 key={rIdx}
                                 className={
                                   rIdx === 0
-                                    ? 'bg-[#111827] font-semibold text-[#7DD3FC] border-b border-[#1E293B]'
-                                    : 'border-b border-[#1E293B]/70 text-[#EDF2FA]'
+                                    ? 'bg-[#F8FAFC] font-semibold text-[#1D4ED8] border-b border-[#E2E8F0]'
+                                    : 'border-b border-[#F1F5F9] text-[#0F172A]'
                                 }
                               >
                                 {cells.map((cell, cIdx) => (
@@ -523,7 +523,7 @@ export function FileCloakPanel() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#EDF2FA] bg-[#0B101B] whitespace-pre-wrap break-all max-h-[190px] overflow-auto scroll-wiretap">
+                      <pre className="p-3 text-[12px] font-mono leading-relaxed text-[#0F172A] bg-white whitespace-pre-wrap break-all max-h-[190px] overflow-auto">
                         {docResult.preview_cloaked}
                       </pre>
                     )}

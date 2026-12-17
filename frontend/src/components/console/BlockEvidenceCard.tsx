@@ -268,50 +268,50 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
 
   return (
     <div className="space-y-4">
-      {/* Obsidian Zero-Egress Lock Seal Header */}
-      <div className="bg-[#1A0D12] border border-[#F87171]/40 rounded-[8px] p-4">
+      {/* Zero-Egress Lock Seal Card */}
+      <div className="bg-white border border-[#FECACA] rounded-[8px] p-4 elevation-card">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Lock className="w-4 h-4 text-[#F87171] shrink-0" />
-            <h2 className="text-[14px] font-semibold text-white truncate">
+            <Lock className="w-4 h-4 text-[#DC2626] shrink-0" />
+            <h2 className="text-[14px] font-semibold text-[#0F172A] truncate">
               公网零字节外发（0 字节外发，HTTP 403）
             </h2>
           </div>
-          <span className="px-2 py-0.5 rounded-[4px] bg-[#450A0A] border border-[#F87171]/45 font-mono text-[11px] font-semibold text-[#FCA5A5] shrink-0">
+          <span className="px-2 py-0.5 rounded-[4px] bg-[#FEF2F2] border border-[#FECACA] font-mono text-[11px] font-semibold text-[#DC2626] shrink-0">
             EGRESS: 0 B
           </span>
         </div>
-        <p className="text-[12.5px] text-[#FCA5A5]/90 leading-[1.65] mt-1.5">
+        <p className="text-[12.5px] text-[#475569] leading-[1.65] mt-1.5">
           出域连接已物理切断，本次请求未触发任何公网大模型调用。
         </p>
       </div>
 
       {/* 3-Metric Zero-Egress Technical Forensics Strip */}
-      <div className="bg-[#111827] border border-[#1E293B] rounded-[8px] overflow-hidden">
-        <div className="px-4 py-2 bg-[#141D2E] border-b border-[#1E293B] text-[12px] font-medium text-[#A7B5CA]">
+      <div className="bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden elevation-card">
+        <div className="px-4 py-2 bg-[#FAFBFD] border-b border-[#EEF2F6] text-[12px] font-semibold text-[#334155]">
           零外发技术存证摘要
         </div>
-        <div className="grid grid-cols-3 divide-x divide-[#1E293B]">
+        <div className="grid grid-cols-3 divide-x divide-[#EEF2F6]">
           <div className="px-3.5 py-2.5">
-            <div className="text-[11.5px] text-[#7B8BA3]">公网出站流量</div>
-            <div className="font-mono text-[13.5px] font-semibold text-[#F87171] tabular-nums mt-1">
+            <div className="text-[11.5px] text-[#64748B]">公网出站流量</div>
+            <div className="font-mono text-[13.5px] font-semibold text-[#DC2626] tabular-nums mt-1">
               0 B
             </div>
           </div>
           <div className="px-3.5 py-2.5">
-            <div className="text-[11.5px] text-[#7B8BA3]">上游 TCP/TLS</div>
-            <div className="text-[13px] font-medium text-[#EDF2FA] mt-1">未建立</div>
+            <div className="text-[11.5px] text-[#64748B]">上游 TCP/TLS</div>
+            <div className="text-[13px] font-semibold text-[#0F172A] mt-1">未建立</div>
           </div>
           <div className="px-3.5 py-2.5">
-            <div className="text-[11.5px] text-[#7B8BA3]">本地审计留痕</div>
-            <div className="text-[13px] font-medium text-[#2DD4BF] mt-1">SQLite WAL</div>
+            <div className="text-[11.5px] text-[#64748B]">本地审计留痕</div>
+            <div className="text-[13px] font-semibold text-[#0D9488] mt-1">SQLite WAL</div>
           </div>
         </div>
       </div>
 
       {/* 4-Step Vertical Interception Timeline */}
-      <div className="bg-[#111827] border border-[#1E293B] rounded-[8px] overflow-hidden">
-        <div className="px-4 py-2.5 bg-[#141D2E] border-b border-[#1E293B] text-[12px] font-semibold text-[#EDF2FA]">
+      <div className="bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden elevation-card">
+        <div className="px-4 py-2.5 bg-[#FAFBFD] border-b border-[#EEF2F6] text-[12px] font-semibold text-[#0F172A]">
           入口熔断链路追踪
         </div>
         <ol className="p-4 space-y-3">
@@ -320,24 +320,24 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
               <span
                 className={`mt-0.5 w-5 h-5 rounded-[4px] text-[11.5px] font-mono font-semibold flex items-center justify-center shrink-0 tabular-nums border ${
                   st.critical
-                    ? 'bg-[#450A0A] border-[#F87171]/50 text-[#FCA5A5]'
-                    : 'bg-[#162033] border-[#27354C] text-[#94A3B8]'
+                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]'
+                    : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#475569]'
                 }`}
               >
                 {st.num}
               </span>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-medium text-[#EDF2FA]">{st.title}</span>
+                  <span className="text-[13px] font-semibold text-[#0F172A]">{st.title}</span>
                   <span
                     className={`font-mono text-[11.5px] tabular-nums shrink-0 ${
-                      st.critical ? 'text-[#F87171] font-semibold' : 'text-[#8B9BB4]'
+                      st.critical ? 'text-[#DC2626] font-semibold' : 'text-[#64748B]'
                     }`}
                   >
                     {st.meta}
                   </span>
                 </div>
-                <p className="text-[12px] text-[#8B9BB4] leading-[1.55] mt-0.5">{st.desc}</p>
+                <p className="text-[12px] text-[#475569] leading-[1.55] mt-0.5">{st.desc}</p>
               </div>
             </li>
           ))}
@@ -345,10 +345,10 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
       </div>
 
       {/* Triggered Rule Hits Table */}
-      <div className="bg-[#111827] border border-[#1E293B] rounded-[8px] overflow-hidden">
-        <div className="px-4 py-2.5 bg-[#141D2E] border-b border-[#1E293B] flex items-center justify-between gap-2">
-          <div className="text-[12px] font-semibold text-[#EDF2FA]">触发规则明细表</div>
-          <span className="font-mono text-[11.5px] text-[#8B9BB4] tabular-nums">
+      <div className="bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden elevation-card">
+        <div className="px-4 py-2.5 bg-[#FAFBFD] border-b border-[#EEF2F6] flex items-center justify-between gap-2">
+          <div className="text-[12px] font-semibold text-[#0F172A]">触发规则明细表</div>
+          <span className="font-mono text-[11.5px] text-[#64748B] tabular-nums">
             {inspect?.hits.length ?? 0} 项命中
           </span>
         </div>
@@ -356,22 +356,22 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[12px]">
               <thead>
-                <tr className="border-b border-[#1E293B] bg-[#0D1320] text-[#8B9BB4]">
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]">
                   <th className="py-2 px-3 font-medium">命中参数 / 特征</th>
                   <th className="py-2 px-2.5 font-medium">分类</th>
                   <th className="py-2 px-2.5 font-medium">规则来源</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1E293B]">
+              <tbody className="divide-y divide-[#EEF2F6]">
                 {inspect.hits.map((h, i) => (
-                  <tr key={`${h.text}-${h.start}-${i}`} className="hover:bg-[#141D2E]">
-                    <td className="py-2 px-3 font-mono font-medium text-[#FCA5A5] whitespace-nowrap">
+                  <tr key={`${h.text}-${h.start}-${i}`} className="hover:bg-[#F8FAFC]">
+                    <td className="py-2 px-3 font-mono font-medium text-[#DC2626] whitespace-nowrap">
                       {h.text}
                     </td>
-                    <td className="py-2 px-2.5 font-mono text-[#94A3B8] whitespace-nowrap">
+                    <td className="py-2 px-2.5 font-mono text-[#64748B] whitespace-nowrap">
                       {h.category}
                     </td>
-                    <td className="py-2 px-2.5 font-mono text-[#EDF2FA] whitespace-nowrap">
+                    <td className="py-2 px-2.5 font-mono text-[#0F172A] whitespace-nowrap">
                       {h.source}
                     </td>
                   </tr>
@@ -380,7 +380,7 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
             </table>
           </div>
         ) : (
-          <div className="px-4 py-3 text-[12px] text-[#8B9BB4]">
+          <div className="px-4 py-3 text-[12px] text-[#64748B]">
             由语义阈值策略触发入口熔断
           </div>
         )}

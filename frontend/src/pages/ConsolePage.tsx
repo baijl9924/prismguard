@@ -768,7 +768,7 @@ export function ConsolePage({
     <div
       ref={splitContainerRef}
       style={{ '--console-left-w': `${leftPanePct}%` } as CSSProperties}
-      className="flex flex-col lg:flex-row lg:h-[calc(100vh-54px)] min-h-[calc(100vh-54px)] w-full bg-[#F6F8FB] lg:overflow-hidden"
+      className="flex flex-col lg:flex-row lg:h-[calc(100vh-54px)] min-h-[calc(100vh-54px)] w-full bg-white lg:overflow-hidden"
     >
       {/* LEFT PANE (Resizable 32%–72%, default 56%): Cleanroom Intranet Multi-Turn Employee Workspace */}
       <ConsoleLeftStreamPane
@@ -801,24 +801,78 @@ export function ConsolePage({
         onOpenUpstreamConfig={onOpenUpstreamConfig}
       />
 
-      {/* CENTER VERTICAL BOUNDARY — DRAGGABLE PRISM REFRACTION SEAM (desktop split view) */}
-      <div className="hidden lg:flex">
-        <PrismSeamIndicator
-          inspect={inspect}
-          cloaked={cloaked}
-          running={Boolean(selectedTurn?.running ?? running)}
-          beamSeq={beamSeq}
-          resizing={isResizingSplit}
-          splitPct={leftPanePct}
-          onStartResize={() => setIsResizingSplit(true)}
-          onResetSplit={handleResetSplit}
-          onStepSplit={handleStepSplit}
-        />
+      {/* CENTER 1PX ARCHITECTURAL DRAGGABLE HAIRLINE (Zero gap, zero scrollbar overlap) */}
+      <div className="hidden lg:flex relative w-px shrink-0 bg-[#E2E8F0] z-20 group">
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="左右拖动调整内网区与公网抓包区宽度（双击恢复默认比例）"
+          aria-valuenow={Math.round(leftPanePct)}
+          aria-valuemin={32}
+          aria-valuemax={72}
+          tabIndex={0}
+          data-testid="console-split-resizer"
+          title="左右拖动调整双栏宽度，双击恢复默认比例"
+          onMouseDown={(ev) => {
+            ev.preventDefault()
+            setIsResizingSplit(true)
+          }}
+          onDoubleClick={handleResetSplit}
+          onKeyDown={(ev) => {
+            if (ev.key === 'ArrowLeft') {
+              ev.preventDefault()
+              handleStepSplit(-3)
+            } else if (ev.key === 'ArrowRight') {
+              ev.preventDefault()
+              handleStepSplit(3)
+            } else if (ev.key === 'Home') {
+              ev.preventDefault()
+              handleStepSplit(-100)
+            } else if (ev.key === 'End') {
+              ev.preventDefault()
+              handleStepSplit(100)
+            }
+          }}
+          className="absolute inset-y-0 -left-[5px] w-[11px] cursor-col-resize select-none flex items-center justify-center focus:outline-none"
+        >
+          <span
+            aria-hidden="true"
+            className={`h-full w-[2px] transition-colors duration-150 ${
+              isResizingSplit
+                ? 'bg-[#1D4ED8]'
+                : 'bg-transparent group-hover:bg-[#1D4ED8]/55'
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`absolute top-1/2 -translate-y-1/2 h-8 w-[3px] rounded-full transition-colors ${
+              isResizingSplit
+                ? 'bg-[#1D4ED8]'
+                : 'bg-[#CBD5E1] opacity-0 group-hover:opacity-100 group-hover:bg-[#1D4ED8]'
+            }`}
+          />
+        </div>
+
+        {/* Subtle 260ms optical scanline pulse along the 1px hairline when a request fires */}
+        {beamSeq > 0 && (
+          <div className="pointer-events-none absolute inset-y-0 -left-[1px] w-[3px] overflow-hidden">
+            <div
+              key={beamSeq}
+              className={`w-full h-24 rounded-full animate-prism-beam ${
+                inspect?.action === 'BLOCK'
+                  ? 'bg-[#DC2626]/80'
+                  : inspect?.action === 'PASS'
+                    ? 'bg-[#0D9488]/80'
+                    : 'bg-[#1D4ED8]/80'
+              }`}
+            />
+          </div>
+        )}
       </div>
 
-      {/* RIGHT PANE: Obsidian Dark Public Wiretap & Telemetry Instrument */}
-      <aside className="w-full lg:flex-1 min-w-0 flex flex-col wiretap-surface-bg text-[#EDF2FA] min-h-[440px] lg:min-h-0 border-t lg:border-t-0 border-[#1E293B]">
-        <div className="h-12 bg-[#0D1320] border-b border-[#1E293B] px-5 xl:px-6 flex items-center justify-between gap-3 shrink-0">
+      {/* RIGHT PANE: Calm Cool-Slate Wiretap & Telemetry Inspector */}
+      <aside className="w-full lg:flex-1 min-w-0 flex flex-col bg-[#F1F5F9] text-[#0F172A] min-h-[440px] lg:min-h-0 border-t lg:border-t-0 border-[#E2E8F0]">
+        <div className="h-12 bg-[#F8FAFC] border-b border-[#E2E8F0] px-5 flex items-center justify-between gap-3 shrink-0">
           <div
             ref={tabContainerRef}
             className="relative flex items-center gap-5 h-full min-w-0"
@@ -840,13 +894,13 @@ export function ConsolePage({
                 onClick={() => setInspectorTab(t.id)}
                 className={`h-full flex items-center gap-1.5 text-[13px] transition-colors whitespace-nowrap ${
                   inspectorTab === t.id
-                    ? 'text-white font-semibold'
-                    : 'text-[#8B9BB4] font-medium hover:text-[#DCE5F2]'
+                    ? 'text-[#0F172A] font-semibold'
+                    : 'text-[#64748B] font-medium hover:text-[#0F172A]'
                 }`}
               >
                 <span>{t.label}</span>
                 {t.id === 'logs' && (
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[#162033] font-mono text-[11px] text-[#A7B5CA] tabular-nums leading-none">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[#E2E8F0]/80 font-mono text-[11px] text-[#475569] tabular-nums leading-none">
                     {logsAuthRequired ? <Lock className="w-3 h-3" aria-label="需鉴权" /> : logs.length}
                   </span>
                 )}
@@ -856,7 +910,7 @@ export function ConsolePage({
             {tabIndicator.ready && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 bottom-0 h-[2px] w-px origin-left bg-[#38BDF8] transition-transform duration-200 ease-out"
+                className="pointer-events-none absolute left-0 bottom-0 h-[2px] w-px origin-left bg-[#1D4ED8] transition-transform duration-200 ease-out"
                 style={{
                   transform: `translateX(${tabIndicator.left}px) scaleX(${tabIndicator.width})`,
                 }}
@@ -866,25 +920,33 @@ export function ConsolePage({
 
           <span
             title="入口检测延迟（仅含本地 L0/L1/L2 扫描与保形，不含外部大模型网络往返）"
-            className={`font-mono text-[11.5px] tabular-nums px-2.5 py-1 rounded-[5px] bg-[#111827] border border-[#27354C] whitespace-nowrap shrink-0 ${
+            className={`font-mono text-[11.5px] tabular-nums px-2 py-0.5 rounded-[4px] bg-white border border-[#E2E8F0] whitespace-nowrap shrink-0 ${
               inspect && totalMs >= 100
-                ? 'text-[#F87171] font-medium'
+                ? 'text-[#DC2626] font-medium'
                 : inspect
-                  ? 'text-[#2DD4BF] font-medium'
-                  : 'text-[#94A3B8]'
+                  ? 'text-[#0D9488] font-medium'
+                  : 'text-[#64748B]'
             }`}
           >
             {inspect ? `入口检测 ${totalMs.toFixed(1)} ms / 100 ms` : 'SLA <100 ms'}
           </span>
         </div>
 
+        {/* Integrated Horizontal Optical Prism Verdict Strip */}
+        <PrismSeamIndicator
+          inspect={inspect}
+          cloaked={cloaked}
+          running={Boolean(selectedTurn?.running ?? running)}
+          beamSeq={beamSeq}
+        />
+
         {selectedTurn && (
-          <div className="min-h-9 py-1.5 bg-[#0F1726] border-b border-[#1E293B] px-5 xl:px-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
+          <div className="min-h-8 py-1.5 bg-[#F1F5F9] border-b border-[#E2E8F0] px-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[12.5px] font-semibold text-[#EDF2FA] whitespace-nowrap">
+              <span className="text-[12px] font-semibold text-[#334155] whitespace-nowrap">
                 公网抓包域
               </span>
-              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#162033] border border-[#27354C] font-mono text-[11px] text-[#7DD3FC] tabular-nums whitespace-nowrap">
+              <span className="px-1.5 py-0.5 rounded-[4px] bg-white border border-[#E2E8F0] font-mono text-[11px] text-[#1D4ED8] tabular-nums whitespace-nowrap">
                 同步第 #{selectedTurn.turnNumber} 轮
               </span>
             </div>
@@ -892,21 +954,21 @@ export function ConsolePage({
               <span
                 data-testid="console-cost-savings-badge"
                 title="按 4-vCPU 边缘节点 $0.08/h 与本请求实际入口检测耗时动态折算，对比纯云端 LLM 安全审查（$0.0652/千次）"
-                className="inline-flex items-center px-2 py-0.5 rounded-[4px] bg-[#0D9488]/15 border border-[#2DD4BF]/35 font-mono text-[11px] font-medium text-[#5EEAD4] tabular-nums whitespace-nowrap"
+                className="inline-flex items-center px-2 py-0.5 rounded-[4px] bg-[#F0FDFA] border border-[#99F6E4] font-mono text-[11px] font-medium text-[#0D9488] tabular-nums whitespace-nowrap"
               >
                 网关成本 {formatCostPer1kUsd(costComparison.gateway_cost_per_1k_usd)}/千次 vs 纯LLM $
                 {costComparison.llm_guard_cost_per_1k_usd.toFixed(4)} · 降本{' '}
                 {formatSavingsPct(costComparison.savings_pct, costComparison.gateway_cost_per_1k_usd)}
               </span>
             ) : (
-              <span className="text-[12px] text-[#8B9BB4] truncate">
+              <span className="text-[12px] text-[#64748B] truncate">
                 敏感实体与财务值已替换 · 公开参数透传
               </span>
             )}
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto min-h-0 px-5 xl:px-6 py-4 scroll-wiretap">
+        <div className="flex-1 overflow-y-auto min-h-0 px-5 py-4">
           {inspectorTab === 'wiretap' ? (
             <WiretapTabPanel
               inspect={inspect}

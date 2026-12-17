@@ -96,20 +96,20 @@ function PrismEmblem({ size = 22 }: { size?: number }) {
     >
       {/* Left daylight facet */}
       <polygon points="12,3 12,20 3.2,20" fill="#FFFFFF" />
-      {/* Right refracted obsidian facet */}
-      <polygon points="12,3 20.8,20 12,20" fill="#0B1220" />
+      {/* Right refracted optical cobalt facet */}
+      <polygon points="12,3 20.8,20 12,20" fill="#DBEAFE" />
       {/* Subtle optical cobalt inner edge */}
       <line x1="12" y1="3.4" x2="12" y2="19.6" stroke="#1D4ED8" strokeWidth="1.6" />
       {/* Outer precision triangular frame */}
       <polygon
         points="12,3 20.8,20 3.2,20"
-        stroke="#0B1220"
+        stroke="#0F172A"
         strokeWidth="1.6"
         strokeLinejoin="miter"
         fill="none"
       />
-      {/* Outbound cyan refraction micro-ray */}
-      <line x1="16.4" y1="11.8" x2="21.2" y2="10.4" stroke="#38BDF8" strokeWidth="1.3" strokeLinecap="round" />
+      {/* Outbound cobalt refraction micro-ray */}
+      <line x1="16.4" y1="11.8" x2="21.2" y2="10.4" stroke="#1D4ED8" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   )
 }
@@ -146,7 +146,7 @@ const MODE_OPTIONS: ReadonlyArray<{
     label: '智能保形',
     shortLabel: '保形',
     testId: 'mode-smart',
-    activeClass: 'bg-[#0B1220] text-white border border-[#0B1220] shadow-xs',
+    activeClass: 'bg-[#1D4ED8] text-white border border-[#1D4ED8] shadow-xs',
     title: '智能保形模式：商密/财务自动等比缩放与符号委派，核心工艺与密钥 403 硬阻断',
   },
   {

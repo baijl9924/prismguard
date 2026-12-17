@@ -302,9 +302,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   const renderComposerCard = (isHero: boolean) => (
     <div
       data-testid={isHero ? 'hero-composer-card' : 'docked-composer-card'}
-      className={`rounded-[10px] border border-[#CBD5E1] hover:border-[#94A3B8] focus-within:border-[#1D4ED8] focus-within:ring-[3px] focus-within:ring-[#1D4ED8]/12 bg-white transition-colors overflow-hidden ${
-        isHero ? 'elevation-composer' : 'elevation-card'
-      }`}
+      className="rounded-[12px] border border-[#CBD5E1] hover:border-[#94A3B8] focus-within:border-[#1D4ED8] focus-within:ring-[3px] focus-within:ring-[#1D4ED8]/10 bg-white transition-colors overflow-hidden elevation-composer"
     >
       <textarea
         value={composerText}
@@ -323,12 +321,10 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
             ? '继续在同一会话内追问（自动携带多轮 history 与持久 4 位缩放因子 k，Enter 发送）'
             : '输入包含客户名称、财务预测、工艺配方或公开代码/名企知识的提问，网关将实时执行检测与保形还原（Enter 发送，Shift+Enter 换行）'
         }
-        className={`w-full px-4 bg-transparent text-[#0B1220] placeholder-[#64748B] leading-[1.65] focus:outline-none resize-none ${
-          isHero ? 'pt-3.5 pb-1.5 text-[14.5px]' : 'pt-2.5 pb-1 text-[14px]'
-        }`}
+        className="w-full px-4 pt-3 pb-1.5 bg-transparent text-[#0F172A] placeholder-[#64748B] text-[14px] leading-[1.65] focus:outline-none resize-none"
       />
 
-      <div className="px-4 pb-3 pt-1.5 border-t border-[#F1F5F9] bg-[#FAFBFD]/65 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 pb-2.5 pt-1.5 border-t border-[#F1F5F9] bg-[#FAFBFD]/80 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0 text-[12px]">
           {turns.length > 0 ? (
             <button
@@ -336,7 +332,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               data-testid="btn-new-session"
               onClick={onResetSession}
               disabled={running}
-              className="h-7 px-2 -ml-1 rounded-[5px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#425066] hover:text-[#0B1220] hover:bg-[#EEF2F7] transition-colors disabled:opacity-40 shrink-0"
+              className="h-7 px-2 -ml-1 rounded-[5px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#EEF2F6] transition-colors disabled:opacity-40 shrink-0"
               title="清空当前多轮对话并生成新的独立会话映射因子"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -350,13 +346,13 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 <button
                   type="button"
                   onClick={onOpenUpstreamConfig}
-                  className="inline-flex items-center gap-1.5 text-[#425066] hover:text-[#1D4ED8] transition-colors truncate"
+                  className="inline-flex items-center gap-1.5 text-[#475569] hover:text-[#1D4ED8] transition-colors truncate"
                 >
                   {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
                     <>
                       <span className="w-1.5 h-1.5 rounded-full bg-[#0D9488] shrink-0" />
                       <span>实时通道</span>
-                      <span className="font-mono text-[#0B1220]">{policy.upstream_model}</span>
+                      <span className="font-mono text-[#0F172A]">{policy.upstream_model}</span>
                     </>
                   ) : (
                     <>
@@ -382,7 +378,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               type="button"
               data-testid="btn-stop-stream"
               onClick={onStopStream}
-              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-[6px] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#DC2626] text-[12.5px] font-medium transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-[7px] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#DC2626] text-[12.5px] font-medium transition-colors"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>停止生成</span>
@@ -393,7 +389,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               data-testid="btn-send-inspect"
               onClick={() => onRunInspection()}
               disabled={!composerText.trim()}
-              className="h-8 inline-flex items-center gap-1.5 px-4 rounded-[6px] bg-[#0B1220] hover:bg-[#1D4ED8] disabled:bg-[#94A3B8]/55 disabled:cursor-not-allowed text-white text-[12.5px] font-medium transition-colors"
+              className="h-8 inline-flex items-center gap-1.5 px-4 rounded-[7px] bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-[#CBD5E1] disabled:text-white/90 disabled:cursor-not-allowed text-white text-[12.5px] font-medium transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{turns.length > 0 ? '继续追问' : '发送并检测'}</span>
@@ -407,7 +403,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   return (
     <section
       data-testid="console-left-pane"
-      className="w-full lg:w-[calc(var(--console-left-w,56%)-52px)] lg:basis-[calc(var(--console-left-w,56%)-52px)] lg:grow-0 lg:shrink-0 min-w-0 flex flex-col bg-[#F6F8FB] min-h-0 flex-1"
+      className="w-full lg:w-[var(--console-left-w,56%)] lg:basis-[var(--console-left-w,56%)] lg:grow-0 lg:shrink-0 min-w-0 flex flex-col bg-white min-h-0 flex-1"
     >
       {/* Left Intranet Domain Header */}
       <div className="h-12 bg-white border-b border-[#E2E7EE] px-5 xl:px-7 flex items-center justify-between gap-3 shrink-0">
@@ -516,28 +512,25 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       </div>
 
       {/* Main Scrollable Intranet Canvas */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0 px-5 xl:px-7 py-5">
-        <div className="max-w-[740px] mx-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0 px-5 xl:px-8 py-5">
+        <div className={`max-w-[740px] mx-auto ${turns.length === 0 ? 'min-h-full flex flex-col justify-center' : ''}`}>
           {turns.length === 0 ? (
-            <div className="space-y-5">
-              {/* Sharp Operational Heading */}
+            <div className="space-y-6 py-2">
+              {/* Calm Centered AI Chat Welcome */}
               <div>
-                <h1 className="text-[22px] xl:text-[24px] font-semibold text-[#0B1220] tracking-[-0.025em] leading-[1.25]">
-                  出域策略验证与流量透视
+                <h1 className="text-[22px] xl:text-[24px] font-semibold text-[#0F172A] tracking-[-0.025em] leading-[1.3]">
+                  出域策略验证与安全对话台
                 </h1>
-                <p className="text-[13px] text-[#425066] leading-[1.6] mt-1.5">
-                  左侧输入员工明文提问，经中央棱镜实时执行 L0/L1/L2 判决与保形脱敏，右侧同步镜像公网出域密文。
+                <p className="text-[13.5px] text-[#475569] leading-[1.65] mt-1.5">
+                  在下方直接输入业务提问，或任选一个验证场景发起测试；敏感数据仅在本地完成 403 阻断或保形脱敏，右侧实时镜像出域报文。
                 </p>
               </div>
 
-              {/* Hero Prompt Composer */}
-              {renderComposerCard(true)}
-
-              {/* Standard Policy Verification Suite */}
+              {/* Suggested Starter Scenarios (2x2 clean cards above bottom composer) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-[#0B1220]">
-                    一键验证场景
+                  <span className="text-[12.5px] font-semibold text-[#334155]">
+                    快速验证场景
                   </span>
                   <button
                     type="button"
@@ -545,7 +538,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                     aria-expanded={moreMenuOpen}
                     disabled={running}
                     onClick={() => setMoreMenuOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#425066] hover:text-[#1D4ED8] transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#475569] hover:text-[#1D4ED8] transition-colors disabled:opacity-50"
                   >
                     <span>
                       {moreMenuOpen
@@ -564,7 +557,6 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                   {PRIMARY_PRESET_SCENARIOS.map((sc) => renderScenarioCard(sc))}
                 </div>
 
-                {/* Inline Expandable Extra Scenarios — never obscures primary cards */}
                 {moreMenuOpen && (
                   <div
                     data-testid="more-presets-menu"
@@ -575,19 +567,19 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 )}
               </div>
 
-              {/* Unified Compact Operational Posture + Proxy Endpoints Card */}
-              <div className="bg-white border border-[#E2E7EE] rounded-[8px] overflow-hidden elevation-card">
+              {/* Quiet Operational Posture + Proxy Endpoints Strip */}
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[8px] overflow-hidden">
                 <div
                   data-testid="console-gateway-posture"
-                  className="grid grid-cols-2 xl:grid-cols-4 divide-y xl:divide-y-0 xl:divide-x divide-[#EEF2F7]"
+                  className="grid grid-cols-2 xl:grid-cols-4 divide-y xl:divide-y-0 xl:divide-x divide-[#E2E8F0]"
                 >
-                  <div className="px-3.5 py-2.5 min-w-0 border-r xl:border-r-0 border-[#EEF2F7]">
+                  <div className="px-3.5 py-2.5 min-w-0 border-r xl:border-r-0 border-[#E2E8F0]">
                     <div className="text-[11.5px] text-[#64748B]">防护模式</div>
-                    <div className="mt-0.5 text-[13px] font-semibold text-[#0B1220]">
+                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A]">
                       {activeModeLabel}
                     </div>
                     <div
-                      className="mt-0.5 font-mono text-[11px] text-[#526075] truncate"
+                      className="mt-0.5 font-mono text-[11px] text-[#475569] truncate"
                       title={activePackLabel}
                     >
                       {activePackLabel}
@@ -596,26 +588,26 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
 
                   <div className="px-3.5 py-2.5 min-w-0">
                     <div className="text-[11.5px] text-[#64748B]">审计流量</div>
-                    <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#0B1220] tabular-nums">
+                    <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#0F172A] tabular-nums">
                       {auditMetrics
                         ? `${auditMetrics.total_requests} 次`
                         : recentLogCount > 0
                           ? `${recentLogCount} 条`
                           : '0 次'}
                     </div>
-                    <div className="mt-0.5 text-[11.5px] text-[#526075] tabular-nums truncate">
+                    <div className="mt-0.5 text-[11.5px] text-[#475569] tabular-nums truncate">
                       {auditMetrics && auditMetrics.total_requests > 0
                         ? `拦 ${auditMetrics.block_count} · 脱 ${auditMetrics.cloak_count} · 放 ${auditMetrics.pass_count}`
                         : 'SHA-256 链就绪'}
                     </div>
                   </div>
 
-                  <div className="px-3.5 py-2.5 min-w-0 border-r xl:border-r-0 border-[#EEF2F7]">
+                  <div className="px-3.5 py-2.5 min-w-0 border-r xl:border-r-0 border-[#E2E8F0]">
                     <div className="text-[11.5px] text-[#64748B]">共形与预算</div>
-                    <div className="mt-0.5 text-[13px] font-semibold text-[#0B1220] truncate">
+                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A] truncate">
                       {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE · RootGuard'}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#526075] tabular-nums truncate">
+                    <div className="mt-0.5 font-mono text-[11px] text-[#475569] tabular-nums truncate">
                       α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)} · 限{' '}
                       {policy?.cross_session_budget_limit ?? 3}
                     </div>
@@ -623,7 +615,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
 
                   <div className="px-3.5 py-2.5 min-w-0">
                     <div className="text-[11.5px] text-[#64748B]">推理通道</div>
-                    <div className="mt-0.5 text-[13px] font-semibold text-[#0B1220] truncate">
+                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A] truncate">
                       {policy?.upstream_mode === 'live'
                         ? policy.upstream_model || '生产上游'
                         : '离线验证'}
@@ -637,7 +629,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 </div>
 
                 {/* Integrated Proxy Endpoints Strip */}
-                <div className="px-3.5 py-2 bg-[#FAFBFD] border-t border-[#EEF2F7] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="px-3.5 py-2 bg-white border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
                   <div className="flex flex-wrap items-center gap-1 min-w-0">
                     <span className="text-[#64748B] font-medium mr-1">代理端点</span>
                     {['/v1/chat/completions', '/v1/responses', '/v1/messages', '/mcp'].map((ep) => {
@@ -648,7 +640,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                           type="button"
                           onClick={() => void handleCopyEndpoint(ep)}
                           title={`点击复制 ${ep}`}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] font-mono text-[11px] text-[#425066] hover:text-[#1D4ED8] hover:bg-white border border-transparent hover:border-[#E2E7EE] transition-colors"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] font-mono text-[11px] text-[#475569] hover:text-[#1D4ED8] hover:bg-[#F8FAFC] border border-transparent hover:border-[#E2E8F0] transition-colors"
                         >
                           <span>{ep}</span>
                           {isCopied && <Check className="w-3 h-3 text-[#0D9488] shrink-0" />}
@@ -661,7 +653,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                       <button
                         type="button"
                         onClick={onOpenPolicy}
-                        className="text-[12px] font-medium text-[#425066] hover:text-[#1D4ED8] inline-flex items-center gap-0.5 transition-colors"
+                        className="text-[12px] font-medium text-[#475569] hover:text-[#1D4ED8] inline-flex items-center gap-0.5 transition-colors"
                       >
                         <span>规则词库</span>
                         <ArrowUpRight className="w-3 h-3" />
@@ -1140,12 +1132,10 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         </div>
       </div>
 
-      {/* Bottom Pinned Multi-Turn Composer */}
-      {turns.length > 0 && (
-        <div className="border-t border-[#E2E7EE] bg-white px-5 xl:px-7 py-3 shrink-0">
-          <div className="max-w-[740px] mx-auto">{renderComposerCard(false)}</div>
-        </div>
-      )}
+      {/* ALWAYS Bottom-Docked Ergonomic Chat Composer (Consistent position in empty & active states) */}
+      <div className="border-t border-[#E2E8F0] bg-[#FAFBFD] px-5 xl:px-8 py-3.5 shrink-0">
+        <div className="max-w-[740px] mx-auto">{renderComposerCard(turns.length === 0)}</div>
+      </div>
     </section>
   )
 })

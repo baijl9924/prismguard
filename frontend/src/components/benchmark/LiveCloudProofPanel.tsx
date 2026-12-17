@@ -152,30 +152,30 @@ export function LiveCloudProofPanel({ data }: Props) {
           )}
         </div>
 
-        {/* Col 2: Cloud Wiretap (Obsidian Public Wiretap Instrument!) */}
-        <div className="p-4 flex flex-col gap-3 bg-[#0B101B] text-[#EDF2FA]">
-          <div className="text-[12.5px] font-semibold text-white flex items-center justify-between gap-2">
+        {/* Col 2: Cloud Wiretap (Harmonious Cool-Slate Recessed Wiretap Surface) */}
+        <div className="p-4 flex flex-col gap-3 bg-[#F1F5F9]/85 border-t-[2px] lg:border-t-0 border-[#CBD5E1] text-[#0F172A]">
+          <div className="text-[12.5px] font-semibold text-[#0F172A] flex items-center justify-between gap-2">
             <span className="truncate">② 云端抓包（{sc.upstream_model ?? '未调用云端'} 实际所见）</span>
-            <span className="font-mono text-[11.5px] font-medium text-[#2DD4BF] shrink-0">
+            <span className="font-mono text-[11.5px] font-medium text-[#1D4ED8] bg-white border border-[#DBEAFE] px-1.5 py-0.5 rounded-[4px] shrink-0">
               {isBlock ? '0 Bytes' : `${sc.egress_bytes} Bytes`}
             </span>
           </div>
-          <div className="p-3 rounded-[6px] bg-[#111827] border border-[#1E293B] text-[12px] leading-relaxed text-[#CBD5E1] whitespace-pre-wrap max-h-[168px] overflow-y-auto scroll-wiretap">
+          <div className="p-3 rounded-[6px] bg-white border border-[#DCE3EC] text-[12px] leading-relaxed text-[#334155] whitespace-pre-wrap max-h-[168px] overflow-y-auto">
             {sc.cloud_wiretap_prompt}
           </div>
-          <div className="text-[11.5px] font-medium text-[#8B9BB4]">
+          <div className="text-[11.5px] font-medium text-[#475569]">
             云端大模型基于脱敏数据算出的原始回复（未还原）
           </div>
           <div
             data-testid="live-proof-cloud-response"
-            className="p-3 rounded-[6px] bg-[#111827] border border-[#1E293B] text-[12px] leading-relaxed text-[#DCE5F2] max-h-[250px] overflow-y-auto scroll-wiretap"
+            className="p-3 rounded-[6px] bg-white border border-[#DCE3EC] text-[12px] leading-relaxed text-[#334155] max-h-[250px] overflow-y-auto"
           >
             {isBlock ? (
-              <span className="font-mono text-[12px] text-[#FCA5A5]">
+              <span className="font-mono text-[12px] text-[#DC2626]">
                 {sc.cloud_raw_response}
               </span>
             ) : (
-              <RichTraceMarkdown text={sc.cloud_raw_response} variant="cloud" theme="dark" />
+              <RichTraceMarkdown text={sc.cloud_raw_response} variant="cloud" theme="light" />
             )}
           </div>
         </div>

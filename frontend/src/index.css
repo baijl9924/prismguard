@@ -3,60 +3,47 @@
 @tailwind utilities;
 
 :root {
-  /* Light Domain — Trusted Intranet Cleanroom */
-  --surface-cleanroom: #f6f8fb;
+  /* Unified Precision Optical Light System */
   --surface-paper: #ffffff;
-  --surface-subtle: #eef2f7;
-  --ink-primary: #0b1220;
-  --ink-secondary: #425066;
+  --surface-cleanroom: #f8fafc;
+  --surface-wiretap: #f1f5f9;
+  --surface-subtle: #eef2f6;
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
   --ink-muted: #64748b;
-  --rule-hairline: #e2e7ee;
+  --rule-hairline: #e2e8f0;
   --rule-control: #cbd5e1;
-
-  /* Dark Domain — Untrusted Public Wiretap Instrument */
-  --wire-bg: #0a0f1a;
-  --wire-surface: #111827;
-  --wire-elevated: #162033;
-  --wire-ink: #edf2fa;
-  --wire-secondary: #a7b5ca;
-  --wire-muted: #7b8ba3;
-  --wire-border: #1e293b;
-  --wire-border-strong: #314159;
 
   /* Optical Prism Signals */
   --accent-prism: #1d4ed8;
   --accent-prism-hover: #1e40af;
-  --accent-refract: #38bdf8;
   --signal-block: #dc2626;
-  --signal-block-wire: #f87171;
   --signal-ok: #0d9488;
-  --signal-ok-wire: #2dd4bf;
   --signal-warn: #d97706;
-  --signal-warn-wire: #fbbf24;
 }
 
 .elevation-card {
   box-shadow:
-    0 1px 2px rgba(11, 18, 32, 0.04),
-    0 0 0 1px rgba(11, 18, 32, 0.02);
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 0 0 1px rgba(15, 23, 42, 0.02);
 }
 
 .elevation-composer {
   box-shadow:
-    0 10px 26px -12px rgba(11, 18, 32, 0.14),
-    0 2px 6px -2px rgba(11, 18, 32, 0.05);
+    0 8px 24px -10px rgba(15, 23, 42, 0.1),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
 }
 
 .elevation-popover {
   box-shadow:
-    0 12px 28px -8px rgba(11, 18, 32, 0.14),
-    0 3px 8px -2px rgba(11, 18, 32, 0.06);
+    0 12px 28px -8px rgba(15, 23, 42, 0.12),
+    0 3px 8px -2px rgba(15, 23, 42, 0.05);
 }
 
 .elevation-modal {
   box-shadow:
-    0 24px 48px -12px rgba(11, 18, 32, 0.24),
-    0 6px 16px -4px rgba(11, 18, 32, 0.08);
+    0 24px 48px -12px rgba(15, 23, 42, 0.2),
+    0 6px 16px -4px rgba(15, 23, 42, 0.07);
 }
 
 @layer base {
@@ -73,27 +60,9 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid rgba(29, 78, 216, 0.45);
+    outline: 2px solid rgba(29, 78, 216, 0.4);
     outline-offset: 1px;
   }
-}
-
-/* Precision instrument optical coordinate backdrop for dark wiretap monitor */
-.wiretap-surface-bg {
-  background-color: var(--wire-bg);
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-
-/* Razor-sharp 50/50 dual-domain optical plane bridging daylight intranet and obsidian wiretap */
-.prism-seam-bridge {
-  background: linear-gradient(90deg, #f6f8fb 0%, #f6f8fb 50%, #0a0f1a 50%, #0a0f1a 100%);
-}
-
-.prism-seam-header-bridge {
-  background: linear-gradient(90deg, #ffffff 0%, #ffffff 50%, #0d1320 50%, #0d1320 100%);
 }
 
 .cv-auto {
@@ -111,7 +80,7 @@
   overflow-wrap: break-word;
 }
 
-/* Refined light scrollbars */
+/* Clean light scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -130,26 +99,17 @@
   background: #94a3b8;
 }
 
-/* Dark wiretap pane scrollbar */
-.scroll-wiretap::-webkit-scrollbar-thumb {
-  background: #27354c;
-}
-
-.scroll-wiretap::-webkit-scrollbar-thumb:hover {
-  background: #3d5171;
-}
-
-/* GPU-composited optical refraction scanline along the central Prism rail */
+/* GPU-composited optical refraction scanline along the 1px Prism hairline */
 @keyframes prism-beam {
   0% {
     transform: translateY(-100%);
     opacity: 0;
   }
-  18% {
+  20% {
     opacity: 1;
   }
-  82% {
-    opacity: 0.92;
+  80% {
+    opacity: 0.9;
   }
   100% {
     transform: translateY(700%);
@@ -157,7 +117,6 @@
   }
 }
 
-/* Subtle opacity-only highlight when restored spans arrive */
 @keyframes restore-flash {
   0% {
     opacity: 0.35;
@@ -167,7 +126,6 @@
   }
 }
 
-/* Crisp GPU-composited surface entrance for popovers, modals, and toasts */
 @keyframes surface-in {
   0% {
     opacity: 0;

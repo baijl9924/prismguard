@@ -168,19 +168,19 @@ export function ByokUpstreamModal({
 
         <div className="p-4 space-y-4">
           {/* Built-in Zero-Config Alibaba Bailian Managed Edge Proxy */}
-          <div className="p-4 rounded-[6px] bg-[#0B101B] border border-[#1E293B] space-y-2.5 text-[#EDF2FA]">
+          <div className="p-4 rounded-[6px] bg-[#F0FDFA] border border-[#99F6E4] space-y-2.5 text-[#0F172A]">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
-                <ShieldCheck className="w-4 h-4 text-[#2DD4BF] shrink-0" />
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#115E59]">
+                <ShieldCheck className="w-4 h-4 text-[#0D9488] shrink-0" />
                 <span>内置阿里云百炼通道（免配置开箱直连）</span>
               </div>
               {!hasActiveKey && policy?.upstream_mode === 'live' && (
-                <span className="px-2 py-0.5 rounded-[4px] bg-[#0D9488]/20 border border-[#2DD4BF]/40 text-[11px] font-medium text-[#2DD4BF]">
+                <span className="px-2 py-0.5 rounded-[4px] bg-white border border-[#99F6E4] text-[11px] font-medium text-[#0D9488]">
                   当前生效
                 </span>
               )}
             </div>
-            <p className="text-[12px] text-[#A7B5CA] leading-relaxed">
+            <p className="text-[12px] text-[#115E59]/85 leading-relaxed">
               API 密钥托管于 Cloudflare 边缘加密凭据（零明文入库），无需填写 Key 即可直接流式对话与保形还原。点选下方模型立即切换：
             </p>
             <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -201,8 +201,8 @@ export function ByokUpstreamModal({
                     }}
                     className={`h-7 px-2.5 rounded-[5px] border font-mono text-[12px] font-medium transition-colors ${
                       isSelected
-                        ? 'bg-[#2DD4BF] border-[#2DD4BF] text-[#0A0F1A] font-semibold'
-                        : 'bg-[#111827] border-[#314159] text-[#EDF2FA] hover:border-[#38BDF8] hover:text-[#38BDF8]'
+                        ? 'bg-[#0D9488] border-[#0D9488] text-white font-semibold'
+                        : 'bg-white border-[#99F6E4] text-[#115E59] hover:border-[#0D9488]'
                     }`}
                   >
                     {m}
