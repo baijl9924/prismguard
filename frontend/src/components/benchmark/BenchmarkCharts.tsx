@@ -251,7 +251,7 @@ export function BenchmarkCharts({ report, pairedCommon }: Props) {
         <div className="relative">
           <svg
             role="img"
-            aria-label="入口检测 P95 延迟对数刻度对比柱状图，包含 100ms 命题红线"
+            aria-label="入口检测 P95 延迟对数刻度对比柱状图，包含 100ms 入口延迟红线"
             data-testid="svg-latency-chart"
             viewBox={`0 0 ${latW} ${latH}`}
             className="w-full h-auto max-h-[268px] select-none"

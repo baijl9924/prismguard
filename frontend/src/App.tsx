@@ -364,7 +364,7 @@ export default function App() {
               void handleHeaderPolicyPatch({ upstream_mode: 'mock' })
             }
           }}
-          title="切换为本地确定性仿真上游（零外部费用，适合离线演练）"
+          title="离线验证模式：在本地校验判决与脱敏链路，不发起外部云端请求"
           className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
             policy.upstream_mode === 'mock'
               ? 'bg-white text-[#92400E] border border-[#FDE68A] shadow-sm'
@@ -376,7 +376,7 @@ export default function App() {
               policy.upstream_mode === 'mock' ? 'bg-[#D97706]' : 'bg-[#98A2B3]'
             }`}
           />
-          <span>{compact ? 'Mock' : '本地仿真'}</span>
+          <span>{compact ? '离线' : '离线验证'}</span>
         </button>
         <button
           type="button"
@@ -389,8 +389,8 @@ export default function App() {
           }}
           title={
             policy.has_live_api_key
-              ? `一键切换直连云端大模型：${policy.upstream_model}`
-              : '未配置云端 UPSTREAM_API_KEY，请在服务端 .env 配置后启用云端 Live 通道'
+              ? `切换直连生产上游大模型：${policy.upstream_model}`
+              : '未配置 UPSTREAM_API_KEY，请在服务端 .env 配置后启用生产上游通道'
           }
           className={`h-7 px-2 rounded-[4px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
             policy.upstream_mode === 'live'
@@ -410,11 +410,11 @@ export default function App() {
           <span>
             {policy.upstream_mode === 'live'
               ? compact
-                ? 'Live'
-                : `云端 Live · ${policy.upstream_model}`
+                ? '上游'
+                : `生产上游 · ${policy.upstream_model}`
               : compact
-                ? 'Live'
-                : '云端 Live'}
+                ? '上游'
+                : '生产上游'}
           </span>
         </button>
       </div>
@@ -457,7 +457,7 @@ export default function App() {
                 tab === 'console' ? 'text-[#111827]' : 'text-[#475467] hover:text-[#111827]'
               }`}
             >
-              实时透视台
+              安全控制台
               {tab === 'console' && (
                 <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
               )}
@@ -473,7 +473,7 @@ export default function App() {
                 tab === 'policy' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
               }`}
             >
-              词库与策略
+              策略与规则
               {tab === 'policy' && (
                 <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
               )}
@@ -489,7 +489,7 @@ export default function App() {
                 tab === 'benchmark' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
               }`}
             >
-              实测基准
+              评测基线
               {tab === 'benchmark' && (
                 <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
               )}
@@ -505,7 +505,7 @@ export default function App() {
                 tab === 'integrations' ? 'text-[#0F172A]' : 'text-[#475467] hover:text-[#0F172A]'
               }`}
             >
-              工具接入
+              协议接入
               {tab === 'integrations' && (
                 <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#1B4FD8]" />
               )}
@@ -516,25 +516,6 @@ export default function App() {
         {/* Right Controls: Desktop Inline (>= 1280px) + Compact Overflow Drawer (< 1280px) */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden xl:flex items-center gap-2">
-            {demoAvailable && (
-              <button
-                type="button"
-                data-testid="btn-demo-video"
-                onClick={() => {
-                  const base = import.meta.env.BASE_URL || '/'
-                  setDemoVideoSrc(`${base.endsWith('/') ? base : `${base}/`}demo/prismguard-v40-demo.mp4`)
-                  setShowDemoModal(true)
-                }}
-                className="h-8 px-2.5 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#E4E7EC] text-[#344054] hover:text-[#111827] text-[12px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                title="播放 PrismGuard V4.0 官方实拍演示片"
-              >
-                <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" className="text-[#1B4FD8]" aria-hidden="true">
-                  <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
-                </svg>
-                <span>产品演示片</span>
-              </button>
-            )}
-
             {policy ? (
               <>
                 {renderPolicyModeGroup(false)}
@@ -548,11 +529,30 @@ export default function App() {
               <span
                 data-testid="pages-demo-status"
                 className="inline-flex items-center gap-1.5 pl-1 text-[12px] text-[#475467] whitespace-nowrap select-none"
-                title="当前运行在 GitHub Pages 浏览器交互演示模式：实时加载 pv_semiconductor.yaml 规则与仓库实测基准；云端 Live 直连与完整 ONNX 引擎请本地或 Docker 启动"
+                title="当前为纯浏览器只读评估沙箱：已加载声明式 YAML 规则与仓库实测基准；生产接入与完整 ONNX 引擎请部署至企业内网"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
-                <span>演示环境</span>
+                <span>静态沙箱</span>
               </span>
+            )}
+
+            {demoAvailable && (
+              <button
+                type="button"
+                data-testid="btn-demo-video"
+                aria-label="查看系统运行录像"
+                onClick={() => {
+                  const base = import.meta.env.BASE_URL || '/'
+                  setDemoVideoSrc(`${base.endsWith('/') ? base : `${base}/`}demo/prismguard-v40-demo.mp4`)
+                  setShowDemoModal(true)
+                }}
+                className="w-8 h-8 rounded-md bg-white hover:bg-[#F6F8FA] border border-[#E4E7EC] text-[#667085] hover:text-[#111827] transition-colors inline-flex items-center justify-center shrink-0"
+                title="查看 PrismGuard V4.0 运行录像"
+              >
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                  <polygon points="2.5,1.5 10.5,6 2.5,10.5" />
+                </svg>
+              </button>
             )}
           </div>
 
@@ -815,6 +815,8 @@ export default function App() {
             policy={policy}
             authEpoch={authEpoch}
             onOpenLiveProof={() => navigateTab('benchmark')}
+            onOpenPolicy={() => navigateTab('policy')}
+            onOpenIntegrations={() => navigateTab('integrations')}
           />
         </div>
 

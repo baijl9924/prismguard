@@ -1,7 +1,14 @@
 import { CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Lock } from 'lucide-react'
-import { ApiError, fetchAuditLogs, openConsoleStream } from '../api/client'
 import {
+  ApiError,
+  fetchAuditLogs,
+  fetchAuditMetrics,
+  fetchRulePacks,
+  openConsoleStream,
+} from '../api/client'
+import {
+  AuditMetrics,
   AuditRecord,
   CloakedRequestPayload,
   ConsoleDonePayload,
@@ -23,6 +30,8 @@ interface Props {
   policy: PolicyConfig | null
   authEpoch?: number
   onOpenLiveProof?: () => void
+  onOpenPolicy?: () => void
+  onOpenIntegrations?: () => void
 }
 
 function makeSessionId(prefix = 'ui'): string {
@@ -62,7 +71,13 @@ function formatSavingsPct(pct: number, gwCost: number): string {
   return `${pct.toFixed(1)}%`
 }
 
-export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
+export function ConsolePage({
+  policy,
+  authEpoch = 0,
+  onOpenLiveProof,
+  onOpenPolicy,
+  onOpenIntegrations,
+}: Props) {
   const [composerText, setComposerText] = useState('')
   const [turns, setTurns] = useState<ConsoleTurn[]>([])
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null)
@@ -76,6 +91,8 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
   const [beamSeq, setBeamSeq] = useState(0)
 
   const [logs, setLogs] = useState<AuditRecord[]>([])
+  const [auditMetrics, setAuditMetrics] = useState<AuditMetrics | null>(null)
+  const [activePackLabel, setActivePackLabel] = useState<string>('pv_semiconductor')
   const [logsAuthRequired, setLogsAuthRequired] = useState(false)
   const [logSearchQuery, setLogSearchQuery] = useState('')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('wiretap')
@@ -187,6 +204,25 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
         })
         setLogs(items)
         setLogsAuthRequired(false)
+        if (!(qOverride ?? logSearchQuery)) {
+          void Promise.allSettled([fetchAuditMetrics(), fetchRulePacks()]).then(
+            ([mRes, rpRes]) => {
+              if (
+                mRes.status === 'fulfilled' &&
+                typeof mRes.value?.total_requests === 'number'
+              ) {
+                setAuditMetrics(mRes.value)
+              }
+              if (
+                rpRes.status === 'fulfilled' &&
+                Array.isArray(rpRes.value?.pack_ids) &&
+                rpRes.value.pack_ids.length > 0
+              ) {
+                setActivePackLabel(rpRes.value.pack_ids.join(' + '))
+              }
+            },
+          )
+        }
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setLogsAuthRequired(true)
@@ -707,6 +743,10 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
     >
       {/* LEFT PANE (Resizable 32%–72%, default 56%): Cleanroom Intranet Multi-Turn Employee Workspace */}
       <ConsoleLeftStreamPane
+        policy={policy}
+        auditMetrics={auditMetrics}
+        activePackLabel={activePackLabel}
+        recentLogCount={logs.length}
         turns={turns}
         selectedTurnId={selectedTurn?.id ?? null}
         activePresetId={activePresetId}
@@ -727,6 +767,8 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
         onHoverOriginal={handleHoverOriginal}
         onToggleOriginal={handleToggleOriginal}
         onOpenLiveProof={onOpenLiveProof}
+        onOpenPolicy={onOpenPolicy}
+        onOpenIntegrations={onOpenIntegrations}
       />
 
       {/* CENTER VERTICAL BOUNDARY — DRAGGABLE PRISM REFRACTION SEAM (desktop split view) */}
@@ -840,6 +882,7 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
               blockedReason={blockedReason}
               upstreamReply={upstreamReply}
               running={Boolean(selectedTurn?.running ?? running)}
+              recentLogs={logs}
               activeMappingKey={activeMappingKey}
               activeCloaked={activeMapping?.cloaked ?? null}
               activeIndex={activeMappingIndex}
@@ -848,6 +891,8 @@ export function ConsolePage({ policy, authEpoch = 0, onOpenLiveProof }: Props) {
               onSelectMappingKey={setSelectedMappingKey}
               onHoverCloaked={handleHoverCloaked}
               onToggleCloaked={handleToggleCloaked}
+              onOpenAuditTab={() => setInspectorTab('logs')}
+              onLoadPromptFromLog={handleLoadPromptFromLog}
             />
           ) : inspectorTab === 'telemetry' ? (
             <TelemetryTabPanel inspect={inspect} />

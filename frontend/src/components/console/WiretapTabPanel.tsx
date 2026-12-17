@@ -1,10 +1,10 @@
 import React from 'react'
-import { CloakedRequestPayload, InspectResult } from '../../types'
+import { AuditRecord, CloakedRequestPayload, InspectResult } from '../../types'
 import { RichTraceMarkdown } from '../RichTraceMarkdown'
 import { BlockWiretapTimeline } from './BlockEvidenceCard'
 import { MappingTable } from './MappingTable'
 import { CloakedPayloadText } from './PromptHighlights'
-import { renderNumericUnitsInline } from './presets'
+import { formatAuditTime, renderNumericUnitsInline } from './presets'
 
 export const WiretapTabPanel = React.memo(function WiretapTabPanel({
   inspect,
@@ -12,6 +12,7 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
   blockedReason,
   upstreamReply,
   running,
+  recentLogs = [],
   activeMappingKey,
   activeCloaked,
   activeIndex,
@@ -20,12 +21,15 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
   onSelectMappingKey,
   onHoverCloaked,
   onToggleCloaked,
+  onOpenAuditTab,
+  onLoadPromptFromLog,
 }: {
   inspect: InspectResult | null
   cloaked: CloakedRequestPayload | null
   blockedReason: string | null
   upstreamReply: string
   running: boolean
+  recentLogs?: AuditRecord[]
   activeMappingKey: string | null
   activeCloaked: string | null
   activeIndex: number | null
@@ -34,33 +38,36 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
   onSelectMappingKey: (key: string | null) => void
   onHoverCloaked: (cloaked: string | null) => void
   onToggleCloaked: (cloaked: string) => void
+  onOpenAuditTab?: () => void
+  onLoadPromptFromLog?: (prompt: string) => void
 }) {
   if (!inspect && !running) {
+    const latestLogs = recentLogs.slice(0, 4)
     return (
-      <div className="py-4 text-left">
+      <div className="py-2 space-y-3 text-left">
         <div className="bg-white border border-[#E2E8F0] rounded-[5px] divide-y divide-[#E2E8F0]">
           <div className="p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
-                <p className="text-[13.5px] font-semibold text-[#0F172A]">公网抓包探针就绪</p>
+                <p className="text-[13.5px] font-semibold text-[#0F172A]">出域报文探针就绪</p>
               </div>
-              <span className="text-[11.5px] font-medium text-[#0F766E]">实时出域镜像</span>
+              <span className="text-[11.5px] font-mono text-[#0F766E]">WIRE-MIRROR</span>
             </div>
-            <p className="text-[12.5px] text-[#475467] leading-[1.65] mt-2">
-              发送任意提问后，此处实时镜像展示实际出域报文、会话保形映射表与云端原始流，便于逐字核对敏感信息是否离境。
+            <p className="text-[12.5px] text-[#475467] leading-[1.6] mt-1.5">
+              发起任意业务检测后，此处同步镜像实际出域请求体、会话保形映射表与云端原始流，便于逐字段核验明文零出境。
             </p>
           </div>
 
           <div className="p-4">
-            <div className="text-[12px] font-semibold text-[#344054]">入站检测流水线</div>
-            <ol className="mt-3 space-y-2.5 text-[12.5px] text-[#475467]">
+            <div className="text-[12px] font-semibold text-[#344054]">入站检测与逆还原流水线</div>
+            <ol className="mt-2.5 space-y-2 text-[12.5px] text-[#475467]">
               <li className="grid grid-cols-[68px_1fr] gap-2 items-baseline">
                 <span className="font-mono text-[11.5px] font-semibold text-[#0F172A] whitespace-nowrap">
                   1 · L0/L1
                 </span>
                 <span className="leading-[1.55]">
-                  Unicode 规范化、5 层编码防偷渡、高熵凭据与 AC 自动机工艺/客户硬检测（&lt;3 ms）
+                  Unicode 规范化、5 层解码、高熵密钥与 AC/YAML 硬检测（&lt;3 ms）
                 </span>
               </li>
               <li className="grid grid-cols-[68px_1fr] gap-2 items-baseline">
@@ -68,7 +75,7 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
                   2 · L2
                 </span>
                 <span className="leading-[1.55]">
-                  本地 22.9 MB int8 ONNX 中文语义双库边距判决 + 公开实体白名单防误杀
+                  本地 22.9 MB int8 ONNX 语义边距判决 + Split Conformal 风险校准与公开白名单
                 </span>
               </li>
               <li className="grid grid-cols-[68px_1fr] gap-2 items-baseline">
@@ -76,11 +83,88 @@ export const WiretapTabPanel = React.memo(function WiretapTabPanel({
                   3 · SSE
                 </span>
                 <span className="leading-[1.55]">
-                  AES-256-GCM 隔离密库保形转发，流式逆运算还原并执行 0 残留锚点自检
+                  AES-256-GCM 密库保形转发，流式逆运算还原并执行 0 残留锚点核验
                 </span>
               </li>
             </ol>
           </div>
+        </div>
+
+        {/* Recent Gateway Audit Activity or Security Guarantees */}
+        <div className="bg-white border border-[#E2E8F0] rounded-[5px] overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold text-[#0F172A]">
+              {latestLogs.length > 0 ? '近期出域审计摘要' : '出域安全基线'}
+            </span>
+            {latestLogs.length > 0 && onOpenAuditTab ? (
+              <button
+                type="button"
+                onClick={onOpenAuditTab}
+                className="text-[11.5px] font-medium text-[#1B4FD8] hover:underline"
+              >
+                查看全部审计
+              </button>
+            ) : (
+              <span className="font-mono text-[11px] text-[#667085]">SQLite WAL · SHA-256</span>
+            )}
+          </div>
+
+          {latestLogs.length > 0 ? (
+            <ul className="divide-y divide-[#EAECF0]">
+              {latestLogs.map((rec) => {
+                const actCls =
+                  rec.action === 'BLOCK'
+                    ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
+                    : rec.action === 'CLOAK'
+                      ? 'text-[#1B4FD8] bg-[#EFF4FF] border-[#BFDBFE]'
+                      : 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
+                return (
+                  <li key={rec.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-[12px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-[11px] text-[#667085] tabular-nums shrink-0">
+                        {formatAuditTime(rec.timestamp)}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[10.5px] font-semibold leading-none shrink-0 ${actCls}`}
+                      >
+                        {rec.action}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (rec.prompt_preview && onLoadPromptFromLog) {
+                            onLoadPromptFromLog(rec.prompt_preview)
+                          }
+                        }}
+                        title="点击载入输入框重新验证"
+                        className="text-left text-[#344054] hover:text-[#1B4FD8] truncate min-w-0"
+                      >
+                        {rec.prompt_preview || rec.risk_category}
+                      </button>
+                    </div>
+                    <span className="font-mono text-[11px] text-[#667085] tabular-nums shrink-0">
+                      {rec.total_detect_ms.toFixed(1)} ms
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <dl className="divide-y divide-[#EAECF0] text-[12px]">
+              <div className="px-4 py-2 flex items-center justify-between gap-3">
+                <dt className="text-[#667085]">高危工艺与密钥出站</dt>
+                <dd className="font-mono text-[#0F172A]">HTTP 403 · 0 Bytes</dd>
+              </div>
+              <div className="px-4 py-2 flex items-center justify-between gap-3">
+                <dt className="text-[#667085]">密库与跨进程一致性</dt>
+                <dd className="font-mono text-[#0F172A]">AES-256-GCM · WAL</dd>
+              </div>
+              <div className="px-4 py-2 flex items-center justify-between gap-3">
+                <dt className="text-[#667085]">审计防篡改校验</dt>
+                <dd className="font-mono text-[#0F766E]">SHA-256 Hash Chain</dd>
+              </div>
+            </dl>
+          )}
         </div>
       </div>
     )

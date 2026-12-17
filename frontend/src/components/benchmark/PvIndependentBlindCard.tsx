@@ -41,7 +41,7 @@ export function PvIndependentBlindCard({ data }: Props) {
             </span>
           </div>
           <p className="mt-1 text-[12px] text-[#475467]">
-            针对命题 07 光伏制造场景独立构建：{data.composition.real_public_web_verbatim_pv} 条实时公网原文抓取（arXiv 光伏论文 + 中文维基光伏词条，与 R1–R5 零重叠）+ {data.composition.independent_blind_external_llm} 条独立外部盲写光伏研发工艺/MES凭据/报价底价/PII 样本；评测后未对规则或阈值做任何微调，全部错例完整披露。
+            面向光伏与高端制造真实业务场景独立构建：{data.composition.real_public_web_verbatim_pv} 条实时公网原文抓取（arXiv 光伏论文 + 中文维基光伏词条，与 R1–R5 零重叠）+ {data.composition.independent_blind_external_llm} 条独立外部盲写光伏研发工艺/MES凭据/报价底价/PII 样本；评测后未对规则或阈值做任何微调，全部错例完整披露。
           </p>
         </div>
         <span

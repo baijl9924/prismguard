@@ -8,7 +8,6 @@ import {
   Eye,
   KeyRound,
   Layers,
-  Play,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -16,10 +15,12 @@ import {
   XCircle,
 } from 'lucide-react'
 import {
+  AuditMetrics,
   CloakedRequestPayload,
   ConsoleDonePayload,
   InspectResult,
   NumericCloakProfile,
+  PolicyConfig,
   RestoreTrace,
 } from '../../types'
 import { RichTraceMarkdown } from '../RichTraceMarkdown'
@@ -51,6 +52,10 @@ export interface ConsoleTurn {
 }
 
 interface Props {
+  policy?: PolicyConfig | null
+  auditMetrics?: AuditMetrics | null
+  activePackLabel?: string
+  recentLogCount?: number
   turns: ConsoleTurn[]
   selectedTurnId: string | null
   activePresetId: string | null
@@ -71,6 +76,8 @@ interface Props {
   onHoverOriginal: (orig: string | null) => void
   onToggleOriginal: (orig: string) => void
   onOpenLiveProof?: () => void
+  onOpenPolicy?: () => void
+  onOpenIntegrations?: () => void
 }
 
 function TurnFormulaTable({ traces }: { traces: RestoreTrace[] }) {
@@ -155,6 +162,10 @@ function TurnFormulaTable({ traces }: { traces: RestoreTrace[] }) {
 }
 
 export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
+  policy,
+  auditMetrics,
+  activePackLabel = 'pv_semiconductor',
+  recentLogCount = 0,
   turns,
   selectedTurnId,
   activePresetId,
@@ -172,6 +183,8 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   onHoverOriginal,
   onToggleOriginal,
   onOpenLiveProof,
+  onOpenPolicy,
+  onOpenIntegrations,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const prevTurnCountRef = useRef(0)
@@ -242,7 +255,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                 : 'bg-transparent border-transparent hover:bg-white hover:border-[#E4E7EC] text-[#475467] hover:text-[#111827]'
             }`}
           >
-            <span>{activeMoreScenario ? activeMoreScenario.label : '更多场景'}</span>
+            <span>{activeMoreScenario ? activeMoreScenario.label : '更多用例'}</span>
             <ChevronDown className="w-3.5 h-3.5 text-[#667085]" />
           </button>
 
@@ -284,7 +297,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       {/* Left Domain Subheader */}
       <div className="h-9 bg-white border-b border-[#E4E7EC] px-4 lg:px-5 xl:px-8 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[13px] font-semibold text-[#111827]">内网真实域</span>
+          <span className="text-[13px] font-semibold text-[#111827]">内网业务域</span>
           {turns.length > 0 && (
             <span
               data-testid="console-turn-count-badge"
@@ -297,8 +310,8 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[12px] text-[#475467] truncate">
             {sequenceProgress
-              ? `自动演练进行中：${sequenceProgress.label}（${sequenceProgress.current}/${sequenceProgress.total}）`
-              : '员工真实输入与流式逆还原结果（点击任意轮次同步右侧抓包）'}
+              ? `用例执行中：${sequenceProgress.label}（${sequenceProgress.current}/${sequenceProgress.total}）`
+              : '原始业务输入与流式逆还原结果（点击任意轮次联动右侧抓包）'}
           </span>
           {onOpenLiveProof && turns.length > 0 && (
             <button
@@ -306,7 +319,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               onClick={onOpenLiveProof}
               className="shrink-0 px-2 py-0.5 rounded-[3px] border border-[#A7F3D0] bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[11.5px] font-medium text-[#065F46] inline-flex items-center gap-1 transition-colors"
             >
-              <span>真实云端实录</span>
+              <span>云端抓包基线</span>
               <ArrowUpRight className="w-3 h-3" />
             </button>
           )}
@@ -320,76 +333,170 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       >
         <div className="max-w-[760px]">
           {turns.length === 0 ? (
-            <div className="pt-6 pb-8">
-              <h1 className="text-[26px] xl:text-[29px] font-semibold text-[#0F172A] tracking-[-0.025em] leading-[1.24]">
-                原始敏感数据不出内网，云端大模型照常可用
-              </h1>
-              <p className="text-[14px] text-[#475467] leading-[1.7] mt-3 max-w-[58ch]">
-                员工照常使用 DeepSeek / GPT / Claude，客户名、底价与财务金额自动等比脱敏后直连云端算账并毫秒级无损还原；研发工艺卡与高熵密钥在本地纯 CPU 秒级硬阻断，改一行 Base URL 即可接管全公司 AI 工具。
-              </p>
+            <div className="pt-3 pb-6 space-y-5">
+              {/* Operational Workspace Heading */}
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h1 className="text-[20px] xl:text-[22px] font-semibold text-[#0F172A] tracking-[-0.02em] leading-snug">
+                    出域策略验证与流量透视工作台
+                  </h1>
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-mono text-[#0F766E]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E]" />
+                    <span>网关运行中 · Fail-Closed</span>
+                  </span>
+                </div>
+                <p className="text-[13px] text-[#475467] leading-[1.65] mt-1.5">
+                  校验 L0/L1/L2 判决、保形脱敏映射与流式逆还原链路；支持自定义报文、多轮上下文及跨会话隐私预算核验。
+                </p>
+              </div>
 
-              {/* Architectural 3-Column Hairline Spec Band (replaces generic floating SaaS cards) */}
-              <div className="mt-7 border-y border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]">
-                <div className="py-4 sm:pr-5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#C81E1E] shrink-0" />
-                      <span>入口熔断</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-[#C81E1E]">BLOCK</span>
+              {/* 4-Column Live Gateway Runtime Posture Band */}
+              <div
+                data-testid="console-gateway-posture"
+                className="border-y border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]"
+              >
+                <div className="py-3 sm:pr-4">
+                  <div className="text-[11.5px] text-[#667085]">当前防护策略</div>
+                  <div className="mt-1 text-[13.5px] font-semibold text-[#0F172A]">
+                    {policy?.mode === 'strict'
+                      ? '严格阻断'
+                      : policy?.mode === 'shadow'
+                        ? '影子审计'
+                        : '智能保形'}
                   </div>
-                  <p className="mt-2 text-[12.5px] text-[#475467] leading-[1.6]">
-                    单晶拉晶与工艺配方、跨 3 轮分片拼接及高熵密钥在入口 HTTP 403 硬阻断，上游 0 字节外发。
-                  </p>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] truncate" title={activePackLabel}>
+                    规则包 {activePackLabel}
+                  </div>
                 </div>
-                <div className="py-4 sm:px-5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#1B4FD8] shrink-0" />
-                      <span>保形脱敏</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-[#1B4FD8]">CLOAK</span>
+
+                <div className="py-3 sm:px-4">
+                  <div className="text-[11.5px] text-[#667085]">累计审计流量</div>
+                  <div className="mt-1 font-mono text-[13.5px] font-semibold text-[#0F172A] tabular-nums">
+                    {auditMetrics
+                      ? `${auditMetrics.total_requests} 次`
+                      : recentLogCount > 0
+                        ? `${recentLogCount} 条近期`
+                        : '0 次'}
                   </div>
-                  <p className="mt-2 text-[12.5px] text-[#475467] leading-[1.6]">
-                    4 位精度等比缩放与格式保持加密，高频探测自动升档 0 精确金额 PAPILLON，流式无损还原。
-                  </p>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                    {auditMetrics && auditMetrics.total_requests > 0
+                      ? `拦 ${auditMetrics.block_count} · 脱 ${auditMetrics.cloak_count} · 放 ${auditMetrics.pass_count}`
+                      : 'SHA-256 审计链就绪'}
+                  </div>
                 </div>
-                <div className="py-4 sm:pl-5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
-                      <span>公开透传</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-[#0F766E]">PASS</span>
+
+                <div className="py-3 sm:px-4">
+                  <div className="text-[11.5px] text-[#667085]">加密与共形风控</div>
+                  <div className="mt-1 text-[13.5px] font-semibold text-[#0F172A]">
+                    {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE · RootGuard'}
                   </div>
-                  <p className="mt-2 text-[12.5px] text-[#475467] leading-[1.6]">
-                    公开名企财报问答、开发者 SQL/Python 代码与学术文献直接放行，杜绝一刀切误杀。
-                  </p>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                    α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)} · 预算阈值{' '}
+                    {policy?.cross_session_budget_limit ?? 3}
+                  </div>
+                </div>
+
+                <div className="py-3 sm:pl-4">
+                  <div className="text-[11.5px] text-[#667085]">上游推理路由</div>
+                  <div className="mt-1 text-[13.5px] font-semibold text-[#0F172A] truncate">
+                    {policy?.upstream_mode === 'live'
+                      ? policy.upstream_model || '生产上游'
+                      : '离线验证通道'}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums">
+                    {auditMetrics && auditMetrics.p95_detect_ms > 0
+                      ? `P95 ${auditMetrics.p95_detect_ms.toFixed(1)} ms`
+                      : '入口 SLO <100 ms'}
+                  </div>
                 </div>
               </div>
 
-              {/* Single Primary CTA + Quiet Text Link */}
-              <div className="mt-6 flex flex-wrap items-center gap-5">
-                <button
-                  type="button"
-                  data-testid="btn-run-default-demo"
-                  onClick={() => onRunPreset(PRIMARY_PRESET_SCENARIOS[0])}
-                  className="h-9 px-4 rounded-[5px] bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>一键运行单晶拉晶阻断演练</span>
-                </button>
-                {onOpenLiveProof && (
-                  <button
-                    type="button"
-                    data-testid="btn-jump-live-proof"
-                    onClick={onOpenLiveProof}
-                    className="h-9 px-1 text-[13px] font-medium text-[#475467] hover:text-[#1B4FD8] inline-flex items-center gap-1 transition-colors"
-                  >
-                    <span>查看真实云端联调实录</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              {/* Production Protocol Endpoints Quick-Access Bar */}
+              <div className="px-3.5 py-2.5 rounded-[5px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 text-[#475467]">
+                  <span className="font-semibold text-[#0F172A]">代理端点</span>
+                  <code className="font-mono text-[11.5px] text-[#344054]">/v1/chat/completions</code>
+                  <code className="font-mono text-[11.5px] text-[#344054]">/v1/responses</code>
+                  <code className="font-mono text-[11.5px] text-[#344054]">/v1/messages</code>
+                  <code className="font-mono text-[11.5px] text-[#344054]">/mcp</code>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  {onOpenPolicy && (
+                    <button
+                      type="button"
+                      onClick={onOpenPolicy}
+                      className="text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] inline-flex items-center gap-0.5 transition-colors"
+                    >
+                      <span>规则与词库</span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onOpenIntegrations && (
+                    <button
+                      type="button"
+                      onClick={onOpenIntegrations}
+                      className="text-[12px] font-medium text-[#1B4FD8] hover:text-[#1641B3] inline-flex items-center gap-0.5 transition-colors"
+                    >
+                      <span>接入配置</span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Standardized Policy Regression Verification Suite (2x2 Hairline Grid) */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-[12.5px] font-semibold text-[#0F172A]">
+                    标准策略验证用例
+                  </span>
+                  {onOpenLiveProof && (
+                    <button
+                      type="button"
+                      data-testid="btn-jump-live-proof"
+                      onClick={onOpenLiveProof}
+                      className="text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span>查看云端联调实录与基准</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {PRIMARY_PRESET_SCENARIOS.map((sc, idx) => {
+                    const tagCls =
+                      sc.actionTag === 'BLOCK'
+                        ? 'text-[#C81E1E] bg-[#FEF2F2] border-[#FECACA]'
+                        : sc.actionTag === 'CLOAK'
+                          ? 'text-[#1B4FD8] bg-[#EFF4FF] border-[#BFDBFE]'
+                          : 'text-[#0F766E] bg-[#F0FDF4] border-[#BBF7D0]'
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        data-testid={idx === 0 ? 'btn-run-default-demo' : `starter-case-${sc.id}`}
+                        disabled={running}
+                        onClick={() => onRunPreset(sc)}
+                        className="group text-left p-3.5 rounded-[5px] bg-white hover:bg-[#FAFBFD] border border-[#E2E8F0] hover:border-[#CBD5E1] transition-colors disabled:opacity-50"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-semibold text-[#0F172A] group-hover:text-[#1B4FD8] transition-colors">
+                            {sc.label}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[10.5px] font-semibold leading-none ${tagCls}`}
+                          >
+                            {sc.actionTag}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[12px] text-[#475467] leading-[1.55] line-clamp-2">
+                          {sc.summary}
+                        </p>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             </div>
           ) : (

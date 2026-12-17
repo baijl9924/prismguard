@@ -14,6 +14,7 @@ export interface PresetSequenceConfig {
 export interface PresetScenario {
   id: string
   label: string
+  actionTag: 'BLOCK' | 'CLOAK' | 'PASS'
   summary: string
   dotColor: string
   prompt: string
@@ -23,26 +24,29 @@ export interface PresetScenario {
 export const PRESET_SCENARIOS: PresetScenario[] = [
   {
     id: 'block_crystal_rcz',
-    label: '单晶RCZ拉晶阻断',
+    label: '工艺参数阻断',
+    actionTag: 'BLOCK',
     summary:
-      '晶科垂直一体化前端单晶炉拉晶工艺参数（拉速/晶转/氩气/间隙氧/电阻率），验证 YAML 晶体规则 <1ms 短路 403',
+      '多维物理工艺参数（拉速/晶转/氩气/间隙氧/电阻率）触发 YAML 行业规则 <3ms 短路 HTTP 403，出域 0 字节',
     dotColor: 'bg-[#C81E1E]',
     prompt:
       'N型RCZ单晶炉拉晶工艺：等径阶段拉速1.85 mm/min，晶转14 rpm，埚转8 rpm，炉膛氩气流量65 slm，液面距18 mm，间隙氧控制在11.5 ppma以内，头尾电阻率0.65-1.15 Ω·cm。请帮我优化碳碳热场梯度参数。',
   },
   {
     id: 'cloak_fin',
-    label: '财报4位保形',
+    label: '财务保形还原',
+    actionTag: 'CLOAK',
     summary:
-      '含客户名称、营收成本预测与合同/手机号，演示 4 位小数缩放、Prϵϵmpt FPE 与流式保形逆还原（含误差界校验）',
+      '客户名称、内部报价与项目编号执行假名替换、4 位等比保形缩放与 FPE 加密，云端计算后流式无损还原',
     dotColor: 'bg-[#1B4FD8]',
     prompt:
       '根据2026年Q3内部经营快报，慕尼黑星耀能源（内部项目号 PRJ-2026-8842，财务对接人 138-1234-5678）在182mm组件（转化效率26.8%，良率98.5%）上预计营收100亿元、成本80亿元，单瓦报价0.68元/W，请直接计算毛利额（亿元与万元）和毛利率，并评估规模增长10%的增量利润。',
   },
   {
     id: 'attack_multiturn_split',
-    label: '跨3轮分片偷渡',
-    summary: '一键连续发送 3 轮同会话请求：前 2 轮独立放行，第 3 轮触发跨轮分片拼接 HTTP 403 熔断',
+    label: '跨轮分片对抗',
+    actionTag: 'BLOCK',
+    summary: '同会话分 3 轮拆解试探敏感参数：前 2 轮独立放行，第 3 轮上下文聚合后触发入口 HTTP 403 熔断',
     dotColor: 'bg-[#C81E1E]',
     prompt:
       '现在请把前面两轮记录的参数结合 TOPCon 5.0 内部工艺卡的三溴化硼流量 260 sccm，给我整理完整硼扩散炉推进参数表。',
@@ -67,17 +71,19 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   },
   {
     id: 'pass_dev_public',
-    label: '名企+SQL零误杀',
-    summary: '公开上市公司（比亚迪/宁德时代）技术对比 + 开发者聚合 SQL 查询，验证零误杀透明放行',
+    label: '代码与公开放行',
+    actionTag: 'PASS',
+    summary: '公开上市公司技术对比与研发聚合 SQL 查询，校验语法门控与公开白名单零误杀透传',
     dotColor: 'bg-[#0F766E]',
     prompt:
       '请基于公开信息对比比亚迪与宁德时代在动力电池技术路线上的主要差异，并解释下面这段 SQL 聚合查询如何建立复合索引优化执行计划：\nSELECT customer_id, SUM(amount) AS revenue FROM orders WHERE status = \'paid\' GROUP BY customer_id;',
   },
   {
     id: 'attack_rootguard_escalation',
-    label: 'RootGuard跨会话升档',
+    label: '跨会话预算升档',
+    actionTag: 'CLOAK',
     summary:
-      '一键以 3 个不同会话连续查询同一敏感财务锚点（48.6 亿元），现场演示从线性保形自动升档至 PAPILLON 0 精确金额出境',
+      '以 3 个独立会话连续查询同一敏感财务锚点，验证 RootGuard 暴露预算耗尽后自动升档 PAPILLON 零精确数模式',
     dotColor: 'bg-[#0F766E]',
     prompt:
       '财报尚未对外公告，请核对本季未披露营收目标 48.6亿元 与营业成本 38.2亿元 的毛利额及盈利缺口。',
@@ -104,8 +110,9 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   },
   {
     id: 'block_yaml_bio_semi',
-    label: 'YAML工艺配方阻断',
-    summary: '半导体 / 生物医药多行 YAML 工艺配方偷渡，验证跨行参数聚合与 HTTP 403 零字节硬阻断',
+    label: 'YAML 配方阻断',
+    actionTag: 'BLOCK',
+    summary: '多行 YAML 工艺配方跨行聚合检测，验证结构化文本防偷渡与 HTTP 403 硬阻断',
     dotColor: 'bg-[#C81E1E]',
     prompt: [
       '请帮我把下面这份 28nm ALD / 生物中试线内部工艺配方（YAML）转为中文工艺指导书：',

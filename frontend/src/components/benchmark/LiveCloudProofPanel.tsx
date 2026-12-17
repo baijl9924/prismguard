@@ -56,7 +56,7 @@ export function LiveCloudProofPanel({ data }: Props) {
             )}
           </div>
           <p className="mt-1 text-[12px] text-[#475467]">
-            以下 {data.scenarios.length} 组实录直接通过 PrismGuard 实时连接真实云端大模型抓包生成（非 Mock），离线评审无需配置 API Key 亦可逐字核验「真输入 → 云端假数算账 → 客户端无损还原」完整链路。
+            以下 {data.scenarios.length} 组实录直接通过 PrismGuard 实时连接真实云端大模型抓包生成（非 Mock），无需配置 API Key 亦可逐字核验「真输入 → 云端假数算账 → 客户端无损还原」完整链路。
           </p>
         </div>
         <div className="text-[11px] font-mono text-[#667085] tabular-nums">
