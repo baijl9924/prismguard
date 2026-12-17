@@ -538,6 +538,7 @@ def get_rule_pack_snapshot() -> dict[str, Any]:
             "internal_finance_en_terms": list(pack.internal_finance_en_terms),
             "fin_cn": list(pack.doc_cn_tags.get("fin_cn", ())),
             "pub_rep": list(pack.doc_cn_tags.get("pub_rep", ())),
+            "pub_fin": list(pack.doc_cn_tags.get("pub_fin", ())),
             "lexical_risk_cues": list(pack.lexical_risk_cues),
         },
         "sample_overlay_yaml": SAMPLE_OVERLAY_YAML,

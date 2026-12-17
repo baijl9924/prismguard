@@ -35,7 +35,7 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
   const [subTab, setSubTab] = useState<'inspect' | 'editor'>('inspect')
   const [searchTerm, setSearchTerm] = useState('')
   const [yamlDraft, setYamlDraft] = useState('')
-  const [filenameDraft, setFilenameDraft] = useState('jinko_crystal_custom.yaml')
+  const [filenameDraft, setFilenameDraft] = useState('custom_rules_overlay.yaml')
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
 
@@ -448,13 +448,13 @@ export function RulePackPanel({ headerExtra, authEpoch = 0, onChanged }: RulePac
                 onClick={() => {
                   if (snapshot?.sample_overlay_yaml) {
                     setYamlDraft(snapshot.sample_overlay_yaml)
-                    setFilenameDraft('jinko_crystal_custom.yaml')
+                    setFilenameDraft('custom_rules_overlay.yaml')
                   }
                 }}
                 className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[#344054] text-[12px] inline-flex items-center gap-1"
               >
                 <Zap className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                <span>填入晶科晶体扩展示例</span>
+                <span>填入扩展示例</span>
               </button>
             </div>
 

@@ -21,9 +21,11 @@ import {
   fetchEnginesStatus,
   fetchKbEntries,
   fetchPrivacyBudgetStatus,
+  fetchRulePacks,
   importPolicyConfig,
   resetKb,
   uploadKbFile,
+  uploadRulePackFile,
 } from '../api/client'
 import {
   ConformalCalibrationResponse,
@@ -32,6 +34,7 @@ import {
   KBReloadStats,
   PolicyConfig,
   PrivacyBudgetStatusResponse,
+  RulePackSnapshotResponse,
 } from '../types'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { KbAssetDirectory } from '../components/policy/KbAssetDirectory'
@@ -90,7 +93,10 @@ export function PolicyHubPage({
   const [draft, setDraft] = useState<PolicyDraftState>(() => buildDraftFromPolicy(policy))
   const [isSavingPolicy, setIsSavingPolicy] = useState(false)
   const [leftTab, setLeftTab] = useState<'policy' | 'kb'>('policy')
-  const [rightView, setRightView] = useState<'kb' | 'rule_packs' | 'public_entities' | 'audit'>('kb')
+  const [rightView, setRightView] = useState<'kb' | 'public_entities' | 'audit'>('kb')
+  const [rulePackSnapshot, setRulePackSnapshot] = useState<RulePackSnapshotResponse | null>(null)
+  const [showYamlStudio, setShowYamlStudio] = useState(false)
+  const [isUploadingYaml, setIsUploadingYaml] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return 380
     try {
@@ -210,10 +216,47 @@ export function PolicyHubPage({
         if (!cancelled && data) setBudgetStatus(data)
       })
       .catch(() => {})
+    fetchRulePacks()
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.pack_ids)) setRulePackSnapshot(data)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
   }, [loadEntries, authEpoch])
+
+  useEffect(() => {
+    if (!showYamlStudio) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowYamlStudio(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showYamlStudio])
+
+  const handleQuickUploadYaml = async (file: File) => {
+    setIsUploadingYaml(true)
+    setBanner(null)
+    try {
+      const res = await uploadRulePackFile(file)
+      setRulePackSnapshot(res.snapshot)
+      onKBChanged()
+      setBanner({
+        tone: 'success',
+        title: `已解析并导入 YAML 规则包「${res.overlay?.pack_id || file.name}」`,
+        detail: `L1/L2 热重建 ${formatMs(res.reload_ms)} · 解析后的规则已自动并入下方规则词库目录并生效。`,
+      })
+    } catch (err) {
+      setBanner({
+        tone: 'error',
+        title: `YAML 规则包导入失败（${file.name}）`,
+        detail: err instanceof Error ? err.message : '请检查 YAML 语法后重试。',
+      })
+    } finally {
+      setIsUploadingYaml(false)
+    }
+  }
 
   const isPolicyDirty = useMemo(() => {
     if (!policy) return false
@@ -456,8 +499,7 @@ export function PolicyHubPage({
   }
 
   const rightViewMeta: Record<typeof rightView, string> = {
-    kb: '企业私有清单 · 精确命中黑名单与 L2 语义原型',
-    rule_packs: '行业语法底座 · 工艺语境与量纲组合规则（与左侧词库并行生效）',
+    kb: '统一规则目录 · 自定义词条与 YAML 规则包解析项合并检索、并行生效',
     public_entities: '公开实体白名单 · 0.08ms Trie 防误杀',
     audit: '本地脱敏留痕 · 零商密明文落盘',
   }
@@ -487,55 +529,43 @@ export function PolicyHubPage({
         </button>
 
         <div className="inline-flex items-center bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] p-0.5 text-[12px] shrink-0">
-        <button
-          type="button"
-          data-testid="policy-right-tab-kb"
-          onClick={() => setRightView('kb')}
-          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
-            rightView === 'kb'
-              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
-          }`}
-        >
-          词库目录
-        </button>
-        <button
-          type="button"
-          data-testid="policy-right-tab-rule-packs"
-          onClick={() => setRightView('rule_packs')}
-          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
-            rightView === 'rule_packs'
-              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
-          }`}
-        >
-          YAML 规则包
-        </button>
-        <button
-          type="button"
-          data-testid="policy-right-tab-public"
-          onClick={() => setRightView('public_entities')}
-          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
-            rightView === 'public_entities'
-              ? 'bg-white text-[#0F766E] border border-[#D0D5DD]'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
-          }`}
-        >
-          公开白名单
-        </button>
-        <button
-          type="button"
-          data-testid="policy-right-tab-audit"
-          onClick={() => setRightView('audit')}
-          className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
-            rightView === 'audit'
-              ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
-              : 'text-[#475467] hover:text-[#111827] border border-transparent'
-          }`}
-        >
-          脱敏审计
-        </button>
-      </div>
+          <button
+            type="button"
+            data-testid="policy-right-tab-kb"
+            onClick={() => setRightView('kb')}
+            className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+              rightView === 'kb'
+                ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
+                : 'text-[#475467] hover:text-[#111827] border border-transparent'
+            }`}
+          >
+            规则词库
+          </button>
+          <button
+            type="button"
+            data-testid="policy-right-tab-public"
+            onClick={() => setRightView('public_entities')}
+            className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+              rightView === 'public_entities'
+                ? 'bg-white text-[#0F766E] border border-[#D0D5DD]'
+                : 'text-[#475467] hover:text-[#111827] border border-transparent'
+            }`}
+          >
+            公开白名单
+          </button>
+          <button
+            type="button"
+            data-testid="policy-right-tab-audit"
+            onClick={() => setRightView('audit')}
+            className={`h-6 px-2.5 rounded-[3px] font-medium transition-colors whitespace-nowrap ${
+              rightView === 'audit'
+                ? 'bg-white text-[#1B4FD8] border border-[#D0D5DD]'
+                : 'text-[#475467] hover:text-[#111827] border border-transparent'
+            }`}
+          >
+            脱敏审计
+          </button>
+        </div>
       </div>
       <span className="text-[12px] text-[#667085] truncate">{rightViewMeta[rightView]}</span>
     </div>
@@ -830,13 +860,15 @@ export function PolicyHubPage({
               {rightView === 'kb' ? (
                 <KbAssetDirectory
                   entries={allEntries}
+                  rulePackSnapshot={rulePackSnapshot}
                   isLoading={isLoadingEntries}
                   isMutating={isMutatingKB}
+                  isUploadingYaml={isUploadingYaml}
                   deletingId={deletingId}
                   onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
+                  onOpenYamlStudio={() => setShowYamlStudio(true)}
+                  onQuickUploadYaml={(file) => void handleQuickUploadYaml(file)}
                 />
-              ) : rightView === 'rule_packs' ? (
-                <RulePackPanel authEpoch={authEpoch} />
               ) : rightView === 'public_entities' ? (
                 <PublicEntityAllowlistPanel authEpoch={authEpoch} />
               ) : (
@@ -846,6 +878,52 @@ export function PolicyHubPage({
           </section>
         </div>
       </div>
+
+      {/* Modal: Declarative YAML Rule Pack Source & Overlay Manager */}
+      {showYamlStudio && (
+        <div
+          data-testid="yaml-studio-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="YAML 规则包源码与 Overlay 管理"
+          onClick={() => setShowYamlStudio(false)}
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4 lg:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[980px] h-[min(84vh,760px)] bg-white rounded-[6px] border border-[#D0D5DD] shadow-xl flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 px-4 py-2.5 border-b border-[#E4E7EC] bg-[#F8FAFC] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[13.5px] font-semibold text-[#0F172A]">
+                  YAML 规则包源码与 Overlay 管理
+                </span>
+                <span className="text-[12px] text-[#667085] hidden sm:inline">
+                  修改或上传后自动解析并实时同步到「规则词库」目录
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="btn-close-yaml-studio"
+                onClick={() => setShowYamlStudio(false)}
+                className="h-7 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#344054] inline-flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>关闭 (Esc)</span>
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+              <RulePackPanel
+                authEpoch={authEpoch}
+                onChanged={(nextSnap) => {
+                  setRulePackSnapshot(nextSnap)
+                  onKBChanged()
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirm Modal: Reset KB to defaults (with 1-click JSON backup before reset) */}
       <ConfirmModal

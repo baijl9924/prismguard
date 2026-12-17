@@ -357,6 +357,7 @@ export interface RulePackSnapshotResponse {
     internal_finance_en_terms: string[]
     fin_cn: string[]
     pub_rep: string[]
+    pub_fin?: string[]
     lexical_risk_cues: string[]
   }
   sample_overlay_yaml: string

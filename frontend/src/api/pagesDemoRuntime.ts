@@ -1773,6 +1773,15 @@ function buildPagesRulePackSnapshot() {
       pub_fin: rp?.doc_cn_tags?.pub_fin?.length ?? 0,
       en_ctx_tags: rp?.en_ctx_tags?.length ?? 0,
     },
+    sections: {
+      process_context_cn_regex_terms: [...(rp?.process_context_cn_regex_terms ?? [])],
+      process_context_en_terms: (rp?.process_context_en_terms ?? []).map(([t, b]) => [t, Boolean(b)]),
+      internal_finance_en_terms: [...(rp?.internal_finance_en_terms ?? [])],
+      fin_cn: [...(rp?.doc_cn_tags?.fin_cn ?? [])],
+      pub_rep: [...(rp?.doc_cn_tags?.pub_rep ?? [])],
+      pub_fin: [...(rp?.doc_cn_tags?.pub_fin ?? [])],
+      lexical_risk_cues: [...(rp?.lexical_risk_cues ?? [])],
+    },
     sample_overlay_yaml:
       rp?.sample_overlay_yaml ??
       'pack_id: jinko_crystal_custom\nmode: extend\nprocess_context_cn_regex_terms:\n  - "超导磁场拉晶"\n',

@@ -1299,4 +1299,110 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
       globalThis.fetch = origFetch
     }
   })
+
+  it('merges parsed YAML rule-pack entries into unified PolicyHub rules directory with 3 right-pane tabs and YAML drawer', async () => {
+    const origFetch = globalThis.fetch
+    globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/kb')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              entries: [
+                { id: 'kb_001', category: 'customer_entity', text: '慕尼黑星耀能源', note: '核心大客户' },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+      }
+      if (url.startsWith('/api/rule-packs')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              pack_ids: ['pv_semiconductor', 'custom_lab'],
+              default_pack_file: 'pv_semiconductor.yaml',
+              default_yaml_source: 'pack_id: pv_semiconductor\n',
+              active_overlays: [
+                {
+                  pack_id: 'custom_lab',
+                  filename: 'custom_lab.yaml',
+                  mode: 'extend',
+                  description: 'test',
+                  yaml_text: 'pack_id: custom_lab\nprocess_context_cn_regex_terms:\n  - "超导磁场拉晶"\n',
+                },
+              ],
+              counts: {
+                process_cn: 2,
+                process_en: 1,
+                finance_cn: 1,
+                finance_en: 0,
+                lexical_cues: 0,
+                pub_rep: 0,
+                pub_fin: 1,
+                en_ctx_tags: 0,
+              },
+              sections: {
+                process_context_cn_regex_terms: ['硼扩散炉', '超导磁场拉晶'],
+                process_context_en_terms: [['boron diffusion', true]],
+                internal_finance_en_terms: [],
+                fin_cn: ['未公开底价'],
+                pub_rep: [],
+                pub_fin: ['公开年报'],
+                lexical_risk_cues: [],
+              },
+              sample_overlay_yaml: 'pack_id: sample\n',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      )
+    })
+
+    try {
+      render(
+        <PolicyHubPage
+          policy={BASE_POLICY}
+          onPolicyChange={async () => {}}
+          onKBChanged={() => {}}
+        />,
+      )
+
+      // Only 3 right-pane tabs exist (no separate 4th YAML tab)
+      expect(screen.getByTestId('policy-right-tab-kb')).toHaveTextContent('规则词库')
+      expect(screen.getByTestId('policy-right-tab-public')).toBeInTheDocument()
+      expect(screen.getByTestId('policy-right-tab-audit')).toBeInTheDocument()
+      expect(screen.queryByTestId('policy-right-tab-rule-packs')).not.toBeInTheDocument()
+
+      // Parsed YAML rules & custom overlay rules render directly inside the unified directory
+      await waitFor(() => {
+        expect(screen.getByText('超导磁场拉晶')).toBeInTheDocument()
+      })
+      expect(screen.getByText('慕尼黑星耀能源')).toBeInTheDocument()
+      expect(screen.getByText('硼扩散炉')).toBeInTheDocument()
+      expect(screen.getByText('未公开底价')).toBeInTheDocument()
+      expect(screen.getByText('公开年报')).toBeInTheDocument()
+      expect(screen.getByTestId('kb-unified-count')).toHaveTextContent('6 / 6')
+
+      // Source filter toggles cleanly between KB-only and YAML-only
+      fireEvent.click(screen.getByTestId('source-filter-yaml'))
+      expect(screen.queryByText('慕尼黑星耀能源')).not.toBeInTheDocument()
+      expect(screen.getByText('超导磁场拉晶')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByTestId('source-filter-kb'))
+      expect(screen.getByText('慕尼黑星耀能源')).toBeInTheDocument()
+      expect(screen.queryByText('硼扩散炉')).not.toBeInTheDocument()
+
+      // Clicking YAML 源码 opens and closes the modal cleanly
+      fireEvent.click(screen.getByTestId('btn-open-yaml-studio'))
+      expect(screen.getByTestId('yaml-studio-modal')).toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('btn-close-yaml-studio'))
+      expect(screen.queryByTestId('yaml-studio-modal')).not.toBeInTheDocument()
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
 })
