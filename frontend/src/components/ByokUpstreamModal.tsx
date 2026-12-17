@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Eye, EyeOff, KeyRound, Plug, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, KeyRound, Plug, ShieldCheck, Trash2, X } from 'lucide-react'
 import {
   BYOK_UPSTREAM_PRESETS,
   ByokUpstreamConfig,
@@ -7,19 +7,30 @@ import {
   loadByokUpstream,
   saveByokUpstream,
 } from '../api/byokUpstream'
+import { MANAGED_BAILIAN_MODELS } from '../api/pagesDemoRuntime'
+import { PolicyConfig } from '../types'
 
 interface Props {
   open: boolean
+  policy?: PolicyConfig | null
   onClose: () => void
+  onSelectManagedModel?: (model: string) => void
   onChanged: (cfg: ByokUpstreamConfig) => void
 }
 
-export function ByokUpstreamModal({ open, onClose, onChanged }: Props) {
+export function ByokUpstreamModal({
+  open,
+  policy,
+  onClose,
+  onSelectManagedModel,
+  onChanged,
+}: Props) {
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [providerLabel, setProviderLabel] = useState('阿里云百炼（千问）')
   const [showKey, setShowKey] = useState(false)
+  const [showCustomForm, setShowCustomForm] = useState(false)
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hasActiveKey, setHasActiveKey] = useState(false)
@@ -32,15 +43,15 @@ export function ByokUpstreamModal({ open, onClose, onChanged }: Props) {
     setModel(cur.model)
     setApiKey(cur.apiKey)
     setProviderLabel(cur.providerLabel)
-    setHasActiveKey(Boolean(cur.enabled && cur.apiKey))
+    const active = Boolean(cur.enabled && cur.apiKey)
+    setHasActiveKey(active)
+    setShowCustomForm(active)
     setError(null)
-    const id = window.setTimeout(() => keyInputRef.current?.focus(), 20)
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !testing) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => {
-      window.clearTimeout(id)
       window.removeEventListener('keydown', onKey)
     }
   }, [open, onClose, testing])
@@ -141,7 +152,7 @@ export function ByokUpstreamModal({ open, onClose, onChanged }: Props) {
               id="byok-upstream-title"
               className="text-[14px] font-semibold text-[#0F172A] truncate"
             >
-              接入实时上游模型（百炼 / OpenAI 兼容）
+              上游大模型路由与配置
             </h2>
           </div>
           <button
@@ -155,7 +166,68 @@ export function ByokUpstreamModal({ open, onClose, onChanged }: Props) {
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-4 space-y-3.5">
+        <div className="p-4 space-y-4">
+          {/* Built-in Zero-Config Alibaba Bailian Managed Edge Proxy */}
+          <div className="p-3.5 rounded-[6px] bg-[#F0FDF4] border border-[#BBF7D0] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#065F46]">
+                <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                <span>内置阿里云百炼通道（免配置开箱直连）</span>
+              </div>
+              {!hasActiveKey && policy?.upstream_mode === 'live' && (
+                <span className="px-1.5 py-0.5 rounded bg-white border border-[#BBF7D0] font-mono text-[11px] font-medium text-[#0F766E]">
+                  当前生效
+                </span>
+              )}
+            </div>
+            <p className="text-[12px] text-[#065F46]/90 leading-relaxed">
+              API 密钥托管于 Cloudflare 边缘加密凭据（零明文入库），无需填写 Key 即可直接流式对话与保形还原。点选下方模型立即切换：
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {MANAGED_BAILIAN_MODELS.map((m) => {
+                const isSelected = !hasActiveKey && policy?.upstream_model === m && policy?.upstream_mode === 'live'
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    data-testid={`btn-managed-model-${m}`}
+                    onClick={() => {
+                      if (hasActiveKey) {
+                        clearByokUpstream()
+                        setHasActiveKey(false)
+                      }
+                      onSelectManagedModel?.(m)
+                      onClose()
+                    }}
+                    className={`h-7 px-2.5 rounded-[4px] border font-mono text-[12px] font-medium transition-colors ${
+                      isSelected
+                        ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                        : 'bg-white border-[#BBF7D0] text-[#065F46] hover:border-[#0F766E]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Optional Custom BYOK Override Section */}
+          <div className="border-t border-[#E4E7EC] pt-3">
+            <button
+              type="button"
+              onClick={() => setShowCustomForm((v) => !v)}
+              className="w-full flex items-center justify-between text-[12.5px] font-medium text-[#344054] hover:text-[#1B4FD8] transition-colors"
+            >
+              <span>高级：使用自备 API Key（BYOK · DeepSeek / OpenAI / 私有端点）</span>
+              <span className="text-[11.5px] text-[#667085]">
+                {showCustomForm ? '收起' : '展开配置'}
+              </span>
+            </button>
+          </div>
+
+          {showCustomForm && (
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           {/* Quick Provider Presets */}
           <div>
             <div className="text-[12px] font-medium text-[#344054] mb-1.5">快速选择服务商</div>
@@ -293,10 +365,10 @@ export function ByokUpstreamModal({ open, onClose, onChanged }: Props) {
                 className="h-8 px-3 rounded-[5px] bg-white hover:bg-[#FEF2F2] border border-[#D0D5DD] hover:border-[#FECACA] text-[12px] font-medium text-[#475467] hover:text-[#C81E1E] inline-flex items-center gap-1.5 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>断开并清除密钥</span>
+                <span>切回内置百炼</span>
               </button>
             ) : (
-              <span className="text-[11.5px] text-[#667085]">支持阿里云百炼 CORS 浏览器直连</span>
+              <span className="text-[11.5px] text-[#667085]">仅暂存于当前标签页</span>
             )}
 
             <div className="flex items-center gap-2 ml-auto">
@@ -315,11 +387,13 @@ export function ByokUpstreamModal({ open, onClose, onChanged }: Props) {
                 className="h-8 px-3.5 rounded-[5px] bg-[#1B4FD8] hover:bg-[#1641B3] disabled:opacity-50 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{testing ? '连通校验中...' : '校验并接入上游'}</span>
+                <span>{testing ? '连通校验中...' : '校验并切换自备端点'}</span>
               </button>
             </div>
           </div>
-        </form>
+          </form>
+          )}
+        </div>
       </div>
     </div>
   )

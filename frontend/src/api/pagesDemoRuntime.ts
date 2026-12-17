@@ -23,7 +23,17 @@ import {
   RestoreTrace,
   RulePackOverlayItem,
 } from '../types'
-import { loadByokUpstream, saveByokUpstream } from './byokUpstream'
+import { loadByokUpstream } from './byokUpstream'
+
+export const MANAGED_BAILIAN_PROXY_BASE =
+  'https://prismguard-bailian-proxy.svsjavj.workers.dev/v1'
+export const MANAGED_BAILIAN_DEFAULT_MODEL = 'qwen-plus'
+export const MANAGED_BAILIAN_MODELS = [
+  'qwen-plus',
+  'qwen-max',
+  'qwen-turbo',
+  'deepseek-v3',
+] as const
 
 interface CompiledRulePack {
   pack_ids: string[]
@@ -96,10 +106,10 @@ let demoVideoAvailable = false
 
 let currentPolicy: PolicyConfig = {
   mode: 'smart_cloak',
-  upstream_mode: 'mock',
-  upstream_base_url: 'https://api.openai.com/v1',
-  upstream_model: 'deepseek-v4.1-flash',
-  has_live_api_key: false,
+  upstream_mode: 'live',
+  upstream_base_url: MANAGED_BAILIAN_PROXY_BASE,
+  upstream_model: MANAGED_BAILIAN_DEFAULT_MODEL,
+  has_live_api_key: true,
   l2_enabled: true,
   l2_block_sim_threshold: 0.56,
   l2_block_margin_threshold: 0.04,
@@ -840,7 +850,7 @@ function buildDemoAssistantReply(
         ? `【影子审计放行】当前策略为 \`shadow\`，网关已在后台审计链记录模拟动作 \`${inspectRes.shadow_would_action}\`，不中断业务响应。\n\n当前处于浏览器只读评估沙箱，已返回本地验证响应。`
         : /SQL|SELECT/i.test(rawPrompt)
           ? `该请求属于公开企业技术对比与标准 SQL 查询，PrismGuard 已毫秒级识别并透明放行（0 误报）。\n\n**SQL 复合索引优化建议**：建议在 \`orders(status, customer_id)\` 上建立联合索引（或覆盖索引 \`(status, customer_id, amount)\`），将 \`WHERE status = 'paid'\` 与 \`GROUP BY customer_id\` 合并为一次有序索引扫描，避免临时表与回表开销。`
-          : `该请求属于公开行业/科普信息，PrismGuard 识别为安全放行（\`PASS\`，0 误杀）。\n\n当前为浏览器只读评估沙箱，响应由本地仿真通道返回；接入生产上游（DeepSeek / Kimi / OpenAI / Anthropic）与完整本地 int8 ONNX L2 引擎请在内网执行 \`./start.sh\` 或 \`docker compose up -d\`。`
+          : `该请求属于公开行业/科普信息，PrismGuard 识别为安全放行（\`PASS\`，0 误杀）。\n\n当前已手动切换至离线验证模式；点击顶部「生产上游」可立即恢复实时阿里云百炼对话。`
     return { upstreamText: msg, restoredText: msg, traces: [] }
   }
 
@@ -1122,19 +1132,22 @@ export function isGitHubPagesMode(): boolean {
 
 function getEffectivePolicy(): PolicyConfig {
   const byok = loadByokUpstream()
-  if (byok.apiKey) {
+  const effUpstreamMode = currentPolicy.upstream_mode === 'mock' ? 'mock' : 'live'
+  if (byok.enabled && byok.apiKey) {
     return {
       ...currentPolicy,
       upstream_base_url: byok.baseUrl,
       upstream_model: byok.model,
       has_live_api_key: true,
-      upstream_mode: byok.enabled ? 'live' : 'mock',
+      upstream_mode: effUpstreamMode,
     }
   }
   return {
     ...currentPolicy,
-    has_live_api_key: false,
-    upstream_mode: 'mock',
+    upstream_base_url: MANAGED_BAILIAN_PROXY_BASE,
+    upstream_model: currentPolicy.upstream_model || MANAGED_BAILIAN_DEFAULT_MODEL,
+    has_live_api_key: true,
+    upstream_mode: effUpstreamMode,
   }
 }
 
@@ -1225,6 +1238,31 @@ function restoreLiveCloakedSegment(
       })
       return replacement
     })
+
+    // Derived numeric restoration with explicit currency prefixes ($, US$, ¥, €)
+    const prefixDerivedRe = new RegExp(FINANCE_PREFIX_RE.source, 'gi')
+    restored = restored.replace(
+      prefixDerivedRe,
+      (full, sym: string, numStr: string, suffix?: string) => {
+        if (exactAnchors.has(full)) return full
+        const val = parseFloat(String(numStr).replace(/,/g, ''))
+        if (!Number.isFinite(val)) return full
+        const inv = val / k
+        const snapped =
+          Math.abs(inv - Math.round(inv)) < 0.015 ? Math.round(inv).toFixed(2) : inv.toFixed(2)
+        const suf = suffix ?? ''
+        const replacement = `${sym}${snapped}${suf}`
+        traces.push({
+          kind: 'derived_numeric',
+          cloaked_text: full,
+          restored_text: replacement,
+          factor: k,
+          formula: `${val} ÷ ${k.toFixed(4)} = ${snapped}`,
+          error_bound: errBound,
+        })
+        return replacement
+      },
+    )
   }
 
   return { restored, traces }
@@ -1237,16 +1275,39 @@ function buildCloakedHistoryMessages(
   reqProfile: NumericCloakProfile,
 ): Array<{ role: string; content: string }> {
   const out: Array<{ role: string; content: string }> = []
-  for (const h of rawHistory) {
+  const recent = rawHistory.slice(-16)
+  for (const h of recent) {
     const role = h.role === 'assistant' ? 'assistant' : 'user'
-    const text = String(h.content || '').trim()
+    const text = String(h.content || '').trim().slice(0, 4000)
     if (!text) continue
     const ins = runBrowserInspect(text, reqMode)
+    if (ins.action === 'BLOCK') {
+      continue
+    }
     if (ins.action === 'CLOAK') {
       const c = runBrowserCloak(text, ins, sessionId, reqProfile)
       out.push({ role, content: c.cloakedText })
     } else {
-      out.push({ role, content: text })
+      let safeText = text
+      const existingVault = vaults.get(sessionId)
+      if (existingVault) {
+        for (const [orig, alias] of existingVault.entityToAlias.entries()) {
+          if (orig && safeText.includes(orig)) {
+            safeText = safeText.split(orig).join(alias)
+          }
+        }
+        for (const [fpe, orig] of existingVault.fpeToOrig.entries()) {
+          if (orig && safeText.includes(orig)) {
+            safeText = safeText.split(orig).join(fpe)
+          }
+        }
+        for (const [scaledTok, orig] of existingVault.numericToOrig.entries()) {
+          if (orig && safeText.includes(orig)) {
+            safeText = safeText.split(orig).join(scaledTok)
+          }
+        }
+      }
+      out.push({ role, content: safeText })
     }
   }
   return out
@@ -1282,12 +1343,6 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
   if (path === '/api/policy' && method === 'PUT') {
     const patch = bodyJson as Partial<PolicyConfig>
     currentPolicy = { ...currentPolicy, ...patch }
-    if (patch.upstream_mode === 'live' || patch.upstream_mode === 'mock') {
-      const byok = loadByokUpstream()
-      if (byok.apiKey) {
-        saveByokUpstream({ enabled: patch.upstream_mode === 'live' })
-      }
-    }
     return jsonResponse(getEffectivePolicy())
   }
   if (path === '/api/policy/export') {
@@ -1788,29 +1843,38 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
       : []
     const histArr = rawHistory.map((h) => String(h.content || ''))
 
+    const effectivePolicy = getEffectivePolicy()
+    const requestedUpstreamMode = String(bodyJson.upstream_mode || effectivePolicy.upstream_mode)
+    const useLiveUpstream = requestedUpstreamMode !== 'mock'
     const byok = loadByokUpstream()
-    const useLiveByok = Boolean(
-      byok.enabled &&
-        byok.apiKey &&
-        String(bodyJson.upstream_mode || getEffectivePolicy().upstream_mode) !== 'mock',
-    )
+    const useCustomByok = Boolean(useLiveUpstream && byok.enabled && byok.apiKey)
+    const activeBaseUrl = useCustomByok ? byok.baseUrl : MANAGED_BAILIAN_PROXY_BASE
+    const activeModel = useCustomByok
+      ? byok.model
+      : (effectivePolicy.upstream_model || MANAGED_BAILIAN_DEFAULT_MODEL)
+    const activeHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+    }
+    if (useCustomByok) {
+      activeHeaders.Authorization = `Bearer ${byok.apiKey}`
+    }
 
     const inspectRes = runBrowserInspect(prompt, reqMode, { historyTexts: histArr })
     const cloakOut = inspectRes.action === 'CLOAK' ? runBrowserCloak(prompt, inspectRes, sessionId, reqProfile) : null
 
     const reply =
-      inspectRes.action === 'BLOCK' || useLiveByok
+      inspectRes.action === 'BLOCK' || useLiveUpstream
         ? null
         : buildDemoAssistantReply(prompt, inspectRes, cloakOut)
 
     const upstreamLabel =
       inspectRes.action === 'BLOCK'
         ? 'none (0B egress)'
-        : useLiveByok
-          ? `live (${byok.model})`
+        : useLiveUpstream
+          ? `live (${activeModel})`
           : 'mock'
 
-    await appendAudit({
+    const auditRec = await appendAudit({
       session_id: sessionId,
       mode: inspectRes.mode,
       action: inspectRes.action,
@@ -1865,12 +1929,13 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
           fpe_token_count: cloakOut?.fpeTokenCount ?? 0,
         })
 
-        // Live BYOK Alibaba Bailian / OpenAI-compatible SSE streaming
-        if (useLiveByok) {
+        // Live Alibaba Bailian (managed edge proxy) or custom BYOK OpenAI-compatible SSE streaming
+        if (useLiveUpstream) {
           const tStart = performance.now()
           const allTraces: RestoreTrace[] = []
           let rawChars = 0
           let restoredChars = 0
+          let restoredFull = ''
           let pendingBuf = ''
 
           const flushSegment = (seg: string) => {
@@ -1881,6 +1946,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
               push('restore_traces', { traces })
             }
             restoredChars += restored.length
+            restoredFull += restored
             push('restored_chunk', { delta: restored })
           }
 
@@ -1898,14 +1964,11 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
             }
             messages.push({ role: 'user', content: outboundPrompt })
 
-            const upstreamResp = await window.fetch(`${byok.baseUrl}/chat/completions`, {
+            const upstreamResp = await window.fetch(`${activeBaseUrl}/chat/completions`, {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${byok.apiKey}`,
-              },
+              headers: activeHeaders,
               body: JSON.stringify({
-                model: byok.model,
+                model: activeModel,
                 messages,
                 stream: true,
               }),
@@ -1916,7 +1979,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
               const errText = await upstreamResp.text().catch(() => '')
               push('upstream_error', {
                 code: `HTTP_${upstreamResp.status}`,
-                message: `上游模型 ${byok.model} 返回 HTTP ${upstreamResp.status}${errText ? `：${errText.slice(0, 180)}` : ''}`,
+                message: `上游模型 ${activeModel} 返回 HTTP ${upstreamResp.status}${errText ? `：${errText.slice(0, 180)}` : ''}`,
               })
               push('done', {
                 request_id: inspectRes.request_id,
@@ -1953,17 +2016,27 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
                     if (typeof delta === 'string' && delta.length > 0) {
                       rawChars += delta.length
                       push('upstream_chunk', { delta })
-                      pendingBuf += delta
-                      const splitIdx = Math.max(
-                        pendingBuf.lastIndexOf('\n'),
-                        pendingBuf.lastIndexOf('。'),
-                        pendingBuf.lastIndexOf('；'),
-                        pendingBuf.lastIndexOf('，'),
-                      )
-                      if (splitIdx >= 0) {
-                        const ready = pendingBuf.slice(0, splitIdx + 1)
-                        pendingBuf = pendingBuf.slice(splitIdx + 1)
-                        flushSegment(ready)
+                      if (!cloakOut) {
+                        // PASS / shadow mode: stream every token immediately with zero buffering latency
+                        restoredChars += delta.length
+                        restoredFull += delta
+                        push('restored_chunk', { delta })
+                      } else {
+                        pendingBuf += delta
+                        const splitIdx = Math.max(
+                          pendingBuf.lastIndexOf('\n'),
+                          pendingBuf.lastIndexOf('。'),
+                          pendingBuf.lastIndexOf('；'),
+                          pendingBuf.lastIndexOf('，'),
+                          pendingBuf.lastIndexOf('：'),
+                          pendingBuf.lastIndexOf('！'),
+                          pendingBuf.lastIndexOf('？'),
+                        )
+                        if (splitIdx >= 0) {
+                          const ready = pendingBuf.slice(0, splitIdx + 1)
+                          pendingBuf = pendingBuf.slice(splitIdx + 1)
+                          flushSegment(ready)
+                        }
                       }
                     }
                   } catch {
@@ -1978,6 +2051,18 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
             }
 
             const residual: string[] = []
+            if (cloakOut) {
+              for (const alias of cloakOut.vault.aliasToEntity.keys()) {
+                if (alias && restoredFull.includes(alias)) residual.push(alias)
+              }
+              for (const fpe of cloakOut.vault.fpeToOrig.keys()) {
+                if (fpe && restoredFull.includes(fpe)) residual.push(fpe)
+              }
+              for (const slot of cloakOut.vault.symbolicSlots.keys()) {
+                if (slot && restoredFull.includes(slot)) residual.push(slot)
+              }
+            }
+            auditRec.restore_count = allTraces.length
             push('done', {
               request_id: inspectRes.request_id,
               session_id: sessionId,
@@ -1985,7 +2070,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
               unique_restore_count: allTraces.length,
               restore_verification: {
                 verified: residual.length === 0,
-                warning: '',
+                warning: residual.length > 0 ? `检测到未还原密值残留：${residual.join(', ')}` : '',
                 residual_tokens: residual,
                 checked_anchors: cloakOut?.mappings.length ?? 0,
               },
@@ -2005,7 +2090,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
             if (!(err instanceof DOMException && err.name === 'AbortError')) {
               push('upstream_error', {
                 code: 'UPSTREAM_FETCH_ERROR',
-                message: `调用上游 ${byok.model} 失败：${err instanceof Error ? err.message : '网络异常'}`,
+                message: `调用上游 ${activeModel} 失败：${err instanceof Error ? err.message : '网络异常'}`,
               })
             }
             push('done', {

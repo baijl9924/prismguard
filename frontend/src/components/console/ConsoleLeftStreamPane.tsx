@@ -270,12 +270,13 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
                 <>
                   <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
+                  <span>实时对话 ·</span>
                   <span className="font-mono">{policy.upstream_model}</span>
                 </>
               ) : (
                 <>
                   <Plug className="w-3 h-3 text-[#1B4FD8] shrink-0" />
-                  <span>接入百炼 / 上游 API</span>
+                  <span>切换至实时模型</span>
                 </>
               )}
             </button>
@@ -1061,13 +1062,21 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                             {turn.restoredReply ? (
                               <div>
                                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                                  <span className="text-[12px] font-medium text-[#475467]">
-                                    {turn.inspect?.action === 'CLOAK'
-                                      ? '网关逆还原回复'
-                                      : isShadowBypass
-                                        ? '影子旁路直通回复'
-                                        : '云端直通回复'}
-                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[12px] font-medium text-[#475467]">
+                                      {turn.inspect?.action === 'CLOAK'
+                                        ? '网关逆还原回复'
+                                        : isShadowBypass
+                                          ? '影子旁路直通回复'
+                                          : '云端直通回复'}
+                                    </span>
+                                    {turn.cloaked?.upstream_mode &&
+                                      turn.cloaked.upstream_mode.startsWith('live') && (
+                                        <span className="px-1.5 py-0.5 rounded bg-[#F0FDF4] border border-[#BBF7D0] font-mono text-[11px] text-[#0F766E]">
+                                          {turn.cloaked.upstream_mode}
+                                        </span>
+                                      )}
+                                  </div>
                                   <div className="flex flex-wrap items-center gap-2">
                                     {turn.stoppedByUser && (
                                       <span

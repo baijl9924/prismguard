@@ -522,7 +522,7 @@ export default function App() {
             {policy ? (
               <>
                 {renderPolicyModeGroup(false)}
-                {!isPagesDemo && renderUpstreamGroup(false)}
+                {renderUpstreamGroup(false)}
               </>
             ) : (
               <div className="text-[12px] text-[#667085]">连接网关中...</div>
@@ -533,24 +533,11 @@ export default function App() {
                 type="button"
                 data-testid="btn-byok-upstream"
                 onClick={() => setShowByokModal(true)}
-                className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                  policy?.upstream_mode === 'live' && policy.has_live_api_key
-                    ? 'bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
-                    : 'bg-white hover:bg-[#F8FAFC] border-[#CBD5E1] hover:border-[#1B4FD8] text-[#344054] hover:text-[#1B4FD8]'
-                }`}
-                title="配置阿里云百炼（通义千问）或 OpenAI 兼容 API Key，仅暂存于当前浏览器标签页 sessionStorage"
+                className="h-8 px-2.5 rounded-md border border-[#E4E7EC] bg-white hover:bg-[#F8FAFC] hover:border-[#1B4FD8] text-[12px] font-medium text-[#344054] hover:text-[#1B4FD8] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                title="切换内置阿里云百炼模型（qwen-plus / qwen-max / qwen-turbo / deepseek-v3）或配置自备 API Key"
               >
-                {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
-                  <>
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
-                    <span>实时上游 · {policy.upstream_model}</span>
-                  </>
-                ) : (
-                  <>
-                    <Plug className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
-                    <span>接入百炼 / 上游 API</span>
-                  </>
-                )}
+                <Plug className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+                <span>模型配置</span>
               </button>
             )}
 
@@ -725,12 +712,11 @@ export default function App() {
                   <span className="text-[12px] text-[#475467]">运行模式</span>
                   {renderPolicyModeGroup(true)}
                 </div>
-                {!isPagesDemo ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] text-[#475467]">推理通道</span>
-                    {renderUpstreamGroup(true)}
-                  </div>
-                ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-[#475467]">推理通道</span>
+                  {renderUpstreamGroup(true)}
+                </div>
+                {isPagesDemo && (
                   <button
                     type="button"
                     onClick={() => {
@@ -740,11 +726,7 @@ export default function App() {
                     className="w-full h-8 px-2.5 rounded-md bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#344054] text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
                   >
                     <Plug className="w-3.5 h-3.5 text-[#1B4FD8]" />
-                    <span>
-                      {policy?.upstream_mode === 'live' && policy.has_live_api_key
-                        ? `实时上游 · ${policy.upstream_model}（管理）`
-                        : '接入百炼 / 上游 API'}
-                    </span>
+                    <span>切换模型 / 自备密钥（当前：{policy.upstream_model}）</span>
                   </button>
                 )}
               </div>
@@ -889,16 +871,25 @@ export default function App() {
         onLoggedOut={handleLoggedOut}
       />
 
-      {/* Session-Only Browser BYOK Upstream Config Modal (GitHub Pages Sandbox) */}
+      {/* Upstream Model Selector & Optional BYOK Modal (GitHub Pages Live Mode) */}
       <ByokUpstreamModal
         open={showByokModal}
+        policy={policy}
         onClose={() => setShowByokModal(false)}
+        onSelectManagedModel={(model) => {
+          void handleHeaderPolicyPatch({ upstream_mode: 'live', upstream_model: model }).then(() => {
+            showToast('success', `已切换内置阿里云百炼模型：${model}`)
+          })
+        }}
         onChanged={(cfg) => {
-          void refreshMeta()
           if (cfg.enabled && cfg.apiKey) {
-            showToast('success', `已接入实时上游：${cfg.model}（密钥仅存于当前标签页 sessionStorage）`)
+            void handleHeaderPolicyPatch({ upstream_mode: 'live' }).then(() => {
+              showToast('success', `已切换自备上游：${cfg.model}（密钥仅存于当前标签页 sessionStorage）`)
+            })
           } else {
-            showToast('info', '已断开实时上游并清除当前会话密钥，切回离线验证通道。')
+            void handleHeaderPolicyPatch({ upstream_mode: 'live' }).then(() => {
+              showToast('info', '已清除自备密钥，切回内置阿里云百炼实时通道。')
+            })
           }
         }}
       />

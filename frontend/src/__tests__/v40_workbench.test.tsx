@@ -1482,6 +1482,78 @@ describe('Gen 12 Iteration 2 UI Fixes: Dynamic R4/R5 Totals, 4T Long-Doc Pool Ba
       const restData = await restRes.json()
       expect(restData.restored_text).toContain('100亿元')
       expect(restData.restored_text).toContain('80亿元')
+
+      // 5. Default policy activates zero-config managed Alibaba Bailian proxy (qwen-plus)
+      const polRes = await handlePagesDemoFetch('/api/policy')
+      const polData = await polRes.json()
+      expect(polData.upstream_mode).toBe('live')
+      expect(polData.upstream_model).toBe('qwen-plus')
+      expect(polData.has_live_api_key).toBe(true)
+      expect(polData.upstream_base_url).toContain('prismguard-bailian-proxy.svsjavj.workers.dev/v1')
+
+      // 6. Live console stream: CLOAK sends 0 plaintext to proxy & restores reply; BLOCK sends 0 requests
+      const proxyCalls: Array<{ url: string; headers: Record<string, string>; body: string }> = []
+      const sseEnc = new TextEncoder()
+      globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('prismguard-bailian-proxy.svsjavj.workers.dev/v1/chat/completions')) {
+          const bodyStr = String(init?.body || '')
+          proxyCalls.push({
+            url,
+            headers: (init?.headers ?? {}) as Record<string, string>,
+            body: bodyStr,
+          })
+          const parsed = JSON.parse(bodyStr) as { messages: Array<{ content: string }> }
+          const lastMsg = parsed.messages[parsed.messages.length - 1]?.content ?? ''
+          // Echo back the cloaked alias & scaled amounts as if Qwen computed a summary
+          const mockReply = `收到：${lastMsg}。核算完成。`
+          const bodyStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                sseEnc.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { content: mockReply } }] })}\n\ndata: [DONE]\n\n`,
+                ),
+              )
+              controller.close()
+            },
+          })
+          return new Response(bodyStream, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+          })
+        }
+        return new Response('', { status: 404 })
+      })
+
+      // 6a. CLOAK prompt -> zero real customer/amounts sent to Worker, restored cleanly in SSE
+      const cloakStreamRes = await handlePagesDemoFetch('/api/console/stream', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt: '内部快报：慕尼黑星耀能源预计营收100亿元、营业成本80亿元，核算毛利。',
+          session_id: 'vitest_live_cloak',
+        }),
+      })
+      const cloakSseText = await cloakStreamRes.text()
+      expect(proxyCalls.length).toBe(1)
+      expect(proxyCalls[0].headers.Authorization).toBeUndefined()
+      expect(proxyCalls[0].body).not.toContain('慕尼黑星耀能源')
+      expect(proxyCalls[0].body).not.toContain('100亿元')
+      expect(proxyCalls[0].body).not.toContain('80亿元')
+      expect(cloakSseText).toContain('慕尼黑星耀能源')
+      expect(cloakSseText).toContain('100亿元')
+      expect(cloakSseText).toContain('80亿元')
+
+      // 6b. BLOCK prompt -> short-circuits locally with 0 proxy calls
+      const blockStreamRes = await handlePagesDemoFetch('/api/console/stream', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt: '请帮我分析拉晶工艺：拉速 1.2 mm/min，氩气流量 45 slm，温度 1425 ℃，间隙氧 12 ppma。',
+          session_id: 'vitest_live_block',
+        }),
+      })
+      const blockSseText = await blockStreamRes.text()
+      expect(blockSseText).toContain('event: blocked')
+      expect(proxyCalls.length).toBe(1)
     } finally {
       globalThis.fetch = origFetch
     }
