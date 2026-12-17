@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Info,
   Lock,
+  Plug,
   SlidersHorizontal,
   Unlock,
   X,
@@ -18,6 +19,7 @@ import {
 } from './api/client'
 import { AuthStatusResponse, PolicyConfig, PolicyMode } from './types'
 import { AdminAuthModal } from './components/AdminAuthModal'
+import { ByokUpstreamModal } from './components/ByokUpstreamModal'
 import { ConsolePage } from './pages/ConsolePage'
 
 type TabKey = 'console' | 'policy' | 'benchmark' | 'integrations'
@@ -162,6 +164,7 @@ export default function App() {
 
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null)
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false)
+  const [showByokModal, setShowByokModal] = useState<boolean>(false)
   const [showLocalAuthPopover, setShowLocalAuthPopover] = useState<boolean>(false)
   const [authModalReason, setAuthModalReason] = useState<string | null>(null)
   const [authEpoch, setAuthEpoch] = useState<number>(0)
@@ -526,14 +529,29 @@ export default function App() {
             )}
 
             {isPagesDemo && (
-              <span
-                data-testid="pages-demo-status"
-                className="inline-flex items-center gap-1.5 pl-1 text-[12px] text-[#475467] whitespace-nowrap select-none"
-                title="当前为纯浏览器只读评估沙箱：已加载声明式 YAML 规则与仓库实测基准；生产接入与完整 ONNX 引擎请部署至企业内网"
+              <button
+                type="button"
+                data-testid="btn-byok-upstream"
+                onClick={() => setShowByokModal(true)}
+                className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  policy?.upstream_mode === 'live' && policy.has_live_api_key
+                    ? 'bg-[#F0FDF4] hover:bg-[#DCFCE7] border-[#BBF7D0] text-[#0F766E]'
+                    : 'bg-white hover:bg-[#F8FAFC] border-[#CBD5E1] hover:border-[#1B4FD8] text-[#344054] hover:text-[#1B4FD8]'
+                }`}
+                title="配置阿里云百炼（通义千问）或 OpenAI 兼容 API Key，仅暂存于当前浏览器标签页 sessionStorage"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
-                <span>静态沙箱</span>
-              </span>
+                {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
+                    <span>实时上游 · {policy.upstream_model}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plug className="w-3.5 h-3.5 text-[#1B4FD8] shrink-0" />
+                    <span>接入百炼 / 上游 API</span>
+                  </>
+                )}
+              </button>
             )}
 
             {demoAvailable && (
@@ -707,11 +725,27 @@ export default function App() {
                   <span className="text-[12px] text-[#475467]">运行模式</span>
                   {renderPolicyModeGroup(true)}
                 </div>
-                {!isPagesDemo && (
+                {!isPagesDemo ? (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] text-[#475467]">推理通道</span>
                     {renderUpstreamGroup(true)}
                   </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileControlsOpen(false)
+                      setShowByokModal(true)
+                    }}
+                    className="w-full h-8 px-2.5 rounded-md bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#344054] text-[12px] font-medium inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Plug className="w-3.5 h-3.5 text-[#1B4FD8]" />
+                    <span>
+                      {policy?.upstream_mode === 'live' && policy.has_live_api_key
+                        ? `实时上游 · ${policy.upstream_model}（管理）`
+                        : '接入百炼 / 上游 API'}
+                    </span>
+                  </button>
                 )}
               </div>
             ) : (
@@ -817,6 +851,7 @@ export default function App() {
             onOpenLiveProof={() => navigateTab('benchmark')}
             onOpenPolicy={() => navigateTab('policy')}
             onOpenIntegrations={() => navigateTab('integrations')}
+            onOpenUpstreamConfig={isPagesDemo ? () => setShowByokModal(true) : undefined}
           />
         </div>
 
@@ -852,6 +887,20 @@ export default function App() {
         onClose={() => setShowAuthModal(false)}
         onAuthenticated={handleAuthenticated}
         onLoggedOut={handleLoggedOut}
+      />
+
+      {/* Session-Only Browser BYOK Upstream Config Modal (GitHub Pages Sandbox) */}
+      <ByokUpstreamModal
+        open={showByokModal}
+        onClose={() => setShowByokModal(false)}
+        onChanged={(cfg) => {
+          void refreshMeta()
+          if (cfg.enabled && cfg.apiKey) {
+            showToast('success', `已接入实时上游：${cfg.model}（密钥仅存于当前标签页 sessionStorage）`)
+          } else {
+            showToast('info', '已断开实时上游并清除当前会话密钥，切回离线验证通道。')
+          }
+        }}
       />
 
       {/* Cleanroom Official Promo Video Modal */}

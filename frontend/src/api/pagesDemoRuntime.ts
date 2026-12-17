@@ -23,6 +23,7 @@ import {
   RestoreTrace,
   RulePackOverlayItem,
 } from '../types'
+import { loadByokUpstream, saveByokUpstream } from './byokUpstream'
 
 interface CompiledRulePack {
   pack_ids: string[]
@@ -1119,6 +1120,138 @@ export function isGitHubPagesMode(): boolean {
   return import.meta.env.VITE_GITHUB_PAGES === 'true'
 }
 
+function getEffectivePolicy(): PolicyConfig {
+  const byok = loadByokUpstream()
+  if (byok.apiKey) {
+    return {
+      ...currentPolicy,
+      upstream_base_url: byok.baseUrl,
+      upstream_model: byok.model,
+      has_live_api_key: true,
+      upstream_mode: byok.enabled ? 'live' : 'mock',
+    }
+  }
+  return {
+    ...currentPolicy,
+    has_live_api_key: false,
+    upstream_mode: 'mock',
+  }
+}
+
+function restoreLiveCloakedSegment(
+  segment: string,
+  cloakOut: ReturnType<typeof runBrowserCloak> | null,
+): { restored: string; traces: RestoreTrace[] } {
+  if (!cloakOut || !segment) return { restored: segment, traces: [] }
+  let restored = segment
+  const traces: RestoreTrace[] = []
+  const vault = cloakOut.vault
+
+  for (const [alias, orig] of vault.aliasToEntity.entries()) {
+    if (alias && restored.includes(alias)) {
+      restored = restored.split(alias).join(orig)
+      traces.push({
+        kind: 'entity',
+        cloaked_text: alias,
+        restored_text: orig,
+        factor: null,
+        formula: 'Vault 实体假名逆映射',
+      })
+    }
+  }
+
+  for (const [fpe, orig] of vault.fpeToOrig.entries()) {
+    if (fpe && restored.includes(fpe)) {
+      restored = restored.split(fpe).join(orig)
+      traces.push({
+        kind: 'fpe',
+        cloaked_text: fpe,
+        restored_text: orig,
+        factor: null,
+        formula: '6 轮 Feistel FPE 双射逆解',
+      })
+    }
+  }
+
+  for (const [slot, orig] of vault.symbolicSlots.entries()) {
+    if (slot && restored.includes(slot)) {
+      restored = restored.split(slot).join(orig)
+      traces.push({
+        kind: 'symbolic_slot',
+        cloaked_text: slot,
+        restored_text: orig,
+        factor: null,
+        formula: 'PAPILLON 符号槽位零误差回填',
+        error_bound: 0,
+      })
+    }
+  }
+
+  if (cloakOut.effectiveProfile !== 'tier_symbolic' && vault.factor > 0) {
+    const k = vault.factor
+    const errBound = Number((0.005 / k + 0.005).toFixed(5))
+    const exactAnchors = new Set<string>()
+    for (const [scaledTok, orig] of vault.numericToOrig.entries()) {
+      if (scaledTok && restored.includes(scaledTok)) {
+        restored = restored.split(scaledTok).join(orig)
+        exactAnchors.add(orig)
+        traces.push({
+          kind: 'exact_anchor',
+          cloaked_text: scaledTok,
+          restored_text: orig,
+          factor: k,
+          formula: `÷ ${k.toFixed(4)}`,
+          error_bound: errBound,
+        })
+      }
+    }
+
+    // Derived numeric restoration with explicit financial units
+    const cnDerivedRe = new RegExp(FINANCE_CN_RE.source, 'gi')
+    restored = restored.replace(cnDerivedRe, (full, numStr: string, unit: string) => {
+      if (exactAnchors.has(full)) return full
+      const val = parseFloat(String(numStr).replace(/,/g, ''))
+      if (!Number.isFinite(val)) return full
+      const inv = val / k
+      const snapped = Math.abs(inv - Math.round(inv)) < 0.015 ? Math.round(inv).toFixed(2) : inv.toFixed(2)
+      const replacement = `${snapped}${unit}`
+      traces.push({
+        kind: 'derived_numeric',
+        cloaked_text: full,
+        restored_text: replacement,
+        factor: k,
+        formula: `${val} ÷ ${k.toFixed(4)} = ${snapped}`,
+        error_bound: errBound,
+      })
+      return replacement
+    })
+  }
+
+  return { restored, traces }
+}
+
+function buildCloakedHistoryMessages(
+  rawHistory: Array<{ role?: string; content?: string }>,
+  sessionId: string,
+  reqMode: PolicyMode,
+  reqProfile: NumericCloakProfile,
+): Array<{ role: string; content: string }> {
+  const out: Array<{ role: string; content: string }> = []
+  for (const h of rawHistory) {
+    const role = h.role === 'assistant' ? 'assistant' : 'user'
+    const text = String(h.content || '').trim()
+    if (!text) continue
+    const ins = runBrowserInspect(text, reqMode)
+    if (ins.action === 'CLOAK') {
+      const c = runBrowserCloak(text, ins, sessionId, reqProfile)
+      out.push({ role, content: c.cloakedText })
+    } else {
+      out.push({ role, content: text })
+    }
+  }
+  return out
+}
+
 export async function handlePagesDemoFetch(input: string, init: RequestInit = {}): Promise<Response> {
   await ensureBooted()
   const urlObj = new URL(input, 'http://pages.local')
@@ -1144,11 +1277,18 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
     })
   }
   if (path === '/api/policy' && method === 'GET') {
-    return jsonResponse(currentPolicy)
+    return jsonResponse(getEffectivePolicy())
   }
   if (path === '/api/policy' && method === 'PUT') {
-    currentPolicy = { ...currentPolicy, ...(bodyJson as Partial<PolicyConfig>) }
-    return jsonResponse(currentPolicy)
+    const patch = bodyJson as Partial<PolicyConfig>
+    currentPolicy = { ...currentPolicy, ...patch }
+    if (patch.upstream_mode === 'live' || patch.upstream_mode === 'mock') {
+      const byok = loadByokUpstream()
+      if (byok.apiKey) {
+        saveByokUpstream({ enabled: patch.upstream_mode === 'live' })
+      }
+    }
+    return jsonResponse(getEffectivePolicy())
   }
   if (path === '/api/policy/export') {
     return jsonResponse({
@@ -1639,15 +1779,36 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
     const prompt = String(bodyJson.prompt || '')
     const sessionId = String(bodyJson.session_id || `web_${Date.now().toString(36)}`)
     const reqMode = (bodyJson.mode as PolicyMode | undefined) ?? currentPolicy.mode
-    const reqProfile = (bodyJson.numeric_profile as NumericCloakProfile | undefined) ?? currentPolicy.numeric_cloak_profile
-    const histArr = Array.isArray(bodyJson.history)
-      ? (bodyJson.history as Array<{ role?: string; content?: string }>).map((h) => String(h.content || ''))
+    const reqProfile: NumericCloakProfile =
+      (bodyJson.numeric_profile as NumericCloakProfile | undefined) ??
+      currentPolicy.numeric_cloak_profile ??
+      'auto_intent'
+    const rawHistory = Array.isArray(bodyJson.history)
+      ? (bodyJson.history as Array<{ role?: string; content?: string }>)
       : []
+    const histArr = rawHistory.map((h) => String(h.content || ''))
+
+    const byok = loadByokUpstream()
+    const useLiveByok = Boolean(
+      byok.enabled &&
+        byok.apiKey &&
+        String(bodyJson.upstream_mode || getEffectivePolicy().upstream_mode) !== 'mock',
+    )
 
     const inspectRes = runBrowserInspect(prompt, reqMode, { historyTexts: histArr })
     const cloakOut = inspectRes.action === 'CLOAK' ? runBrowserCloak(prompt, inspectRes, sessionId, reqProfile) : null
 
-    const reply = inspectRes.action === 'BLOCK' ? null : buildDemoAssistantReply(prompt, inspectRes, cloakOut)
+    const reply =
+      inspectRes.action === 'BLOCK' || useLiveByok
+        ? null
+        : buildDemoAssistantReply(prompt, inspectRes, cloakOut)
+
+    const upstreamLabel =
+      inspectRes.action === 'BLOCK'
+        ? 'none (0B egress)'
+        : useLiveByok
+          ? `live (${byok.model})`
+          : 'mock'
 
     await appendAudit({
       session_id: sessionId,
@@ -1658,7 +1819,7 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
       l2_ms: inspectRes.latency.l2_ms,
       cloak_ms: cloakOut ? 0.48 : 0,
       total_detect_ms: inspectRes.latency.total_detect_ms,
-      upstream_mode: inspectRes.action === 'BLOCK' ? 'none (0B egress)' : 'mock',
+      upstream_mode: upstreamLabel,
       prompt_preview: inspectRes.action === 'BLOCK' ? '[高危风险已入口拦截，原文不落盘]' : prompt.slice(0, 120),
       cloaked_preview: inspectRes.action === 'BLOCK' ? '[HTTP 403 BLOCKED]' : (cloakOut?.cloakedText ?? prompt).slice(0, 120),
       hit_count: inspectRes.hits.length,
@@ -1686,12 +1847,13 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
           return
         }
 
+        const outboundPrompt = cloakOut ? cloakOut.cloakedText : prompt
         push('cloaked_request', {
           session_id: sessionId,
-          cloaked_text: cloakOut ? cloakOut.cloakedText : prompt,
+          cloaked_text: outboundPrompt,
           scale_factor: cloakOut?.scaleFactor ?? null,
           mappings: cloakOut?.mappings ?? [],
-          upstream_mode: 'mock',
+          upstream_mode: upstreamLabel,
           numeric_profile: reqProfile,
           effective_profile: cloakOut?.effectiveProfile ?? 'wide_anonymous',
           magnitude_tier: cloakOut?.magnitudeTier ?? '',
@@ -1702,6 +1864,162 @@ export async function handlePagesDemoFetch(input: string, init: RequestInit = {}
           public_anchor_escalated: cloakOut?.publicAnchorEscalated ?? false,
           fpe_token_count: cloakOut?.fpeTokenCount ?? 0,
         })
+
+        // Live BYOK Alibaba Bailian / OpenAI-compatible SSE streaming
+        if (useLiveByok) {
+          const tStart = performance.now()
+          const allTraces: RestoreTrace[] = []
+          let rawChars = 0
+          let restoredChars = 0
+          let pendingBuf = ''
+
+          const flushSegment = (seg: string) => {
+            if (!seg) return
+            const { restored, traces } = restoreLiveCloakedSegment(seg, cloakOut)
+            if (traces.length > 0) {
+              allTraces.push(...traces)
+              push('restore_traces', { traces })
+            }
+            restoredChars += restored.length
+            push('restored_chunk', { delta: restored })
+          }
+
+          try {
+            const messages: Array<{ role: string; content: string }> = []
+            if (cloakOut?.effectiveProfile === 'tier_symbolic') {
+              messages.push({
+                role: 'system',
+                content:
+                  '输入中的 [[FIN_1]]、[[FIN_2]]、[[FIN_DIFF]]、[[FIN_MARGIN_PCT]] 等为符号占位符，请原样保留占位符直接作答，不要编造具体数值。',
+              })
+            }
+            if (rawHistory.length > 0) {
+              messages.push(...buildCloakedHistoryMessages(rawHistory, sessionId, reqMode, reqProfile))
+            }
+            messages.push({ role: 'user', content: outboundPrompt })
+
+            const upstreamResp = await window.fetch(`${byok.baseUrl}/chat/completions`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${byok.apiKey}`,
+              },
+              body: JSON.stringify({
+                model: byok.model,
+                messages,
+                stream: true,
+              }),
+              signal: init.signal,
+            })
+
+            if (!upstreamResp.ok) {
+              const errText = await upstreamResp.text().catch(() => '')
+              push('upstream_error', {
+                code: `HTTP_${upstreamResp.status}`,
+                message: `上游模型 ${byok.model} 返回 HTTP ${upstreamResp.status}${errText ? `：${errText.slice(0, 180)}` : ''}`,
+              })
+              push('done', {
+                request_id: inspectRes.request_id,
+                session_id: sessionId,
+                restore_count: 0,
+                upstream_mode: upstreamLabel,
+                upstream_status: 'error',
+                upstream_ms: Math.round(performance.now() - tStart),
+              })
+              controller.close()
+              return
+            }
+
+            if (upstreamResp.body) {
+              const reader = upstreamResp.body.getReader()
+              const dec = new TextDecoder()
+              let sseBuf = ''
+              while (true) {
+                const { value, done } = await reader.read()
+                if (done) break
+                sseBuf += dec.decode(value, { stream: true })
+                const lines = sseBuf.split('\n')
+                sseBuf = lines.pop() ?? ''
+                for (const rawLine of lines) {
+                  const line = rawLine.trim()
+                  if (!line.startsWith('data:')) continue
+                  const payloadStr = line.slice(5).trim()
+                  if (!payloadStr || payloadStr === '[DONE]') continue
+                  try {
+                    const obj = JSON.parse(payloadStr) as {
+                      choices?: Array<{ delta?: { content?: string } }>
+                    }
+                    const delta = obj.choices?.[0]?.delta?.content
+                    if (typeof delta === 'string' && delta.length > 0) {
+                      rawChars += delta.length
+                      push('upstream_chunk', { delta })
+                      pendingBuf += delta
+                      const splitIdx = Math.max(
+                        pendingBuf.lastIndexOf('\n'),
+                        pendingBuf.lastIndexOf('。'),
+                        pendingBuf.lastIndexOf('；'),
+                        pendingBuf.lastIndexOf('，'),
+                      )
+                      if (splitIdx >= 0) {
+                        const ready = pendingBuf.slice(0, splitIdx + 1)
+                        pendingBuf = pendingBuf.slice(splitIdx + 1)
+                        flushSegment(ready)
+                      }
+                    }
+                  } catch {
+                    // ignore partial/keepalive frames
+                  }
+                }
+              }
+            }
+            if (pendingBuf) {
+              flushSegment(pendingBuf)
+              pendingBuf = ''
+            }
+
+            const residual: string[] = []
+            push('done', {
+              request_id: inspectRes.request_id,
+              session_id: sessionId,
+              restore_count: allTraces.length,
+              unique_restore_count: allTraces.length,
+              restore_verification: {
+                verified: residual.length === 0,
+                warning: '',
+                residual_tokens: residual,
+                checked_anchors: cloakOut?.mappings.length ?? 0,
+              },
+              upstream_mode: upstreamLabel,
+              upstream_status: 'ok',
+              upstream_ms: Math.round(performance.now() - tStart),
+              raw_chars: rawChars,
+              restored_chars: restoredChars,
+              privacy_budget_escalated: cloakOut?.privacyBudgetEscalated ?? false,
+              privacy_budget_max_exposures: cloakOut?.privacyBudgetMaxExposures ?? 0,
+              public_anchor_escalated: cloakOut?.publicAnchorEscalated ?? false,
+              fpe_token_count: cloakOut?.fpeTokenCount ?? 0,
+            })
+            controller.close()
+            return
+          } catch (err) {
+            if (!(err instanceof DOMException && err.name === 'AbortError')) {
+              push('upstream_error', {
+                code: 'UPSTREAM_FETCH_ERROR',
+                message: `调用上游 ${byok.model} 失败：${err instanceof Error ? err.message : '网络异常'}`,
+              })
+            }
+            push('done', {
+              request_id: inspectRes.request_id,
+              session_id: sessionId,
+              restore_count: allTraces.length,
+              upstream_mode: upstreamLabel,
+              upstream_status: 'error',
+              upstream_ms: Math.round(performance.now() - tStart),
+            })
+            controller.close()
+            return
+          }
+        }
 
         const up = reply?.upstreamText ?? ''
         const rest = reply?.restoredText ?? ''

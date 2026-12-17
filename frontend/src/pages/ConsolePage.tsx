@@ -32,6 +32,7 @@ interface Props {
   onOpenLiveProof?: () => void
   onOpenPolicy?: () => void
   onOpenIntegrations?: () => void
+  onOpenUpstreamConfig?: () => void
 }
 
 function makeSessionId(prefix = 'ui'): string {
@@ -77,6 +78,7 @@ export function ConsolePage({
   onOpenLiveProof,
   onOpenPolicy,
   onOpenIntegrations,
+  onOpenUpstreamConfig,
 }: Props) {
   const [composerText, setComposerText] = useState('')
   const [turns, setTurns] = useState<ConsoleTurn[]>([])
@@ -796,6 +798,7 @@ export function ConsolePage({
         onOpenLiveProof={onOpenLiveProof}
         onOpenPolicy={onOpenPolicy}
         onOpenIntegrations={onOpenIntegrations}
+        onOpenUpstreamConfig={onOpenUpstreamConfig}
       />
 
       {/* CENTER VERTICAL BOUNDARY — DRAGGABLE PRISM REFRACTION SEAM (desktop split view) */}

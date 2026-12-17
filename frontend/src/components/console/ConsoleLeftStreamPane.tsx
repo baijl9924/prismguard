@@ -9,6 +9,7 @@ import {
   Eye,
   KeyRound,
   Layers,
+  Plug,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -81,6 +82,7 @@ interface Props {
   onOpenLiveProof?: () => void
   onOpenPolicy?: () => void
   onOpenIntegrations?: () => void
+  onOpenUpstreamConfig?: () => void
 }
 
 function TurnFormulaTable({ traces }: { traces: RestoreTrace[] }) {
@@ -190,6 +192,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   onOpenLiveProof,
   onOpenPolicy,
   onOpenIntegrations,
+  onOpenUpstreamConfig,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const prevTurnCountRef = useRef(0)
@@ -224,6 +227,145 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   }, [moreMenuOpen])
 
   const activeScenario = PRESET_SCENARIOS.find((sc) => sc.id === activePresetId)
+  const activeModeLabel =
+    policy?.mode === 'strict'
+      ? '严格阻断'
+      : policy?.mode === 'shadow'
+        ? '影子审计'
+        : '智能保形'
+  const activeModeBadgeCls =
+    policy?.mode === 'strict'
+      ? 'bg-[#FEF2F2] text-[#C81E1E] border-[#FECACA]'
+      : policy?.mode === 'shadow'
+        ? 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]'
+        : 'bg-[#EFF4FF] text-[#1B4FD8] border-[#BFDBFE]'
+
+  const renderComposerCard = (isHero: boolean) => (
+    <div
+      data-testid={isHero ? 'hero-composer-card' : 'docked-composer-card'}
+      className={`rounded-[8px] border-[1.5px] border-[#94A3B8] hover:border-[#64748B] focus-within:border-[#1B4FD8] focus-within:ring-[3px] focus-within:ring-[#1B4FD8]/15 bg-white transition-colors overflow-hidden ${
+        isHero ? 'elevation-popover' : ''
+      }`}
+    >
+      {isHero && (
+        <div className="px-3.5 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-semibold text-[#0F172A]">输入待检测与对话内容</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-[3px] border text-[11px] font-medium leading-none ${activeModeBadgeCls}`}
+            >
+              {activeModeLabel}
+            </span>
+          </div>
+          {onOpenUpstreamConfig ? (
+            <button
+              type="button"
+              onClick={onOpenUpstreamConfig}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border text-[11.5px] font-medium transition-colors ${
+                policy?.upstream_mode === 'live' && policy.has_live_api_key
+                  ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0F766E] hover:bg-[#DCFCE7]'
+                  : 'bg-white border-[#CBD5E1] text-[#344054] hover:border-[#1B4FD8] hover:text-[#1B4FD8]'
+              }`}
+            >
+              {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E] shrink-0" />
+                  <span className="font-mono">{policy.upstream_model}</span>
+                </>
+              ) : (
+                <>
+                  <Plug className="w-3 h-3 text-[#1B4FD8] shrink-0" />
+                  <span>接入百炼 / 上游 API</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-[#475467]">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  policy?.upstream_mode === 'live' ? 'bg-[#0F766E]' : 'bg-[#94A3B8]'
+                }`}
+              />
+              <span>
+                {policy?.upstream_mode === 'live'
+                  ? `生产上游 · ${policy.upstream_model || 'Live'}`
+                  : '离线验证通道'}
+              </span>
+            </span>
+          )}
+        </div>
+      )}
+
+      <textarea
+        value={composerText}
+        onChange={(e) => onComposerChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            if (!running) {
+              onRunInspection()
+            }
+          }
+        }}
+        rows={isHero ? 4 : 2}
+        placeholder={
+          turns.length > 0
+            ? '继续在同一会话内追问（自动携带多轮 history 与持久 4 位缩放因子 k，Enter 发送）'
+            : '输入包含客户名称、财务预测、工艺配方或公开代码/名企知识的提问，网关将实时执行检测与保形还原（Enter 发送，Shift+Enter 换行）'
+        }
+        className={`w-full px-3.5 bg-transparent text-[#0F172A] placeholder-[#64748B] leading-[1.65] focus:outline-none resize-none ${
+          isHero ? 'pt-3 pb-1.5 text-[14.5px]' : 'pt-2.5 pb-1 text-[14px]'
+        }`}
+      />
+
+      <div className="px-3.5 pb-2.5 pt-1 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {turns.length > 0 ? (
+            <button
+              type="button"
+              data-testid="btn-new-session"
+              onClick={onResetSession}
+              disabled={running}
+              className="h-8 px-2 -ml-1 rounded inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#475467] hover:text-[#111827] hover:bg-[#F6F8FA] transition-colors disabled:opacity-40 shrink-0"
+              title="清空当前多轮对话并生成新的独立会话映射因子"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>开启新会话</span>
+            </button>
+          ) : (
+            <span className="text-[12px] text-[#64748B] truncate">
+              Enter 发送 · Shift+Enter 换行 · 敏感原值 0 字节外发
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {running ? (
+            <button
+              type="button"
+              data-testid="btn-stop-stream"
+              onClick={onStopStream}
+              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#C81E1E] text-[13px] font-medium transition-colors"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              <span>停止生成</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="btn-send-inspect"
+              onClick={() => onRunInspection()}
+              disabled={!composerText.trim()}
+              className="h-8 inline-flex items-center gap-1.5 px-4 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] disabled:bg-[#1B4FD8]/45 disabled:cursor-not-allowed text-white text-[13px] font-medium transition-colors"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{turns.length > 0 ? '继续追问' : '发送并检测'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
 
   return (
     <section
@@ -348,7 +490,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       >
         <div className="max-w-[760px]">
           {turns.length === 0 ? (
-            <div className="pt-2 xl:pt-3 pb-5 space-y-4 xl:space-y-5">
+            <div className="pt-2 xl:pt-3 pb-6 space-y-5">
               {/* Operational Workspace Heading */}
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -360,115 +502,13 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                     <span>网关运行中 · Fail-Closed</span>
                   </span>
                 </div>
-                <p className="text-[13px] text-[#475467] leading-[1.6] mt-1.5">
-                  校验 L0/L1/L2 判决、保形脱敏映射与流式逆还原链路；支持自定义报文、多轮上下文及跨会话隐私预算核验。
+                <p className="text-[13px] text-[#475467] leading-[1.6] mt-1">
+                  实时校验 L0/L1/L2 判决、保形脱敏映射与流式逆还原链路；支持自定义提问、多轮上下文及跨会话隐私预算核验。
                 </p>
               </div>
 
-              {/* 4-Column Live Gateway Runtime Posture Band (2x2 on 1024px, 4-across on >=1280px) */}
-              <div
-                data-testid="console-gateway-posture"
-                className="border-y border-[#E2E8F0] grid grid-cols-2 xl:grid-cols-4"
-              >
-                <div className="py-2.5 xl:py-3 pr-3 xl:pr-4 border-b xl:border-b-0 border-r border-[#E2E8F0]">
-                  <div className="text-[11.5px] text-[#667085]">当前防护策略</div>
-                  <div className="mt-0.5 text-[13.5px] font-semibold text-[#0F172A]">
-                    {policy?.mode === 'strict'
-                      ? '严格阻断'
-                      : policy?.mode === 'shadow'
-                        ? '影子审计'
-                        : '智能保形'}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] truncate" title={activePackLabel}>
-                    规则包 {activePackLabel}
-                  </div>
-                </div>
-
-                <div className="py-2.5 xl:py-3 pl-3 xl:px-4 border-b xl:border-b-0 xl:border-r border-[#E2E8F0]">
-                  <div className="text-[11.5px] text-[#667085]">累计审计流量</div>
-                  <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-[#0F172A] tabular-nums">
-                    {auditMetrics
-                      ? `${auditMetrics.total_requests} 次`
-                      : recentLogCount > 0
-                        ? `${recentLogCount} 条近期`
-                        : '0 次'}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
-                    {auditMetrics && auditMetrics.total_requests > 0
-                      ? `拦 ${auditMetrics.block_count} · 脱 ${auditMetrics.cloak_count} · 放 ${auditMetrics.pass_count}`
-                      : 'SHA-256 审计链就绪'}
-                  </div>
-                </div>
-
-                <div className="py-2.5 xl:py-3 pr-3 xl:px-4 border-r border-[#E2E8F0]">
-                  <div className="text-[11.5px] text-[#667085]">加密与共形风控</div>
-                  <div className="mt-0.5 text-[13.5px] font-semibold text-[#0F172A] whitespace-nowrap">
-                    {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE · RootGuard'}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
-                    α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)} · 预算阈值{' '}
-                    {policy?.cross_session_budget_limit ?? 3}
-                  </div>
-                </div>
-
-                <div className="py-2.5 xl:py-3 pl-3 xl:pl-4">
-                  <div className="text-[11.5px] text-[#667085]">上游推理路由</div>
-                  <div className="mt-0.5 text-[13.5px] font-semibold text-[#0F172A] truncate">
-                    {policy?.upstream_mode === 'live'
-                      ? policy.upstream_model || '生产上游'
-                      : '离线验证通道'}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
-                    {auditMetrics && auditMetrics.p95_detect_ms > 0
-                      ? `P95 ${auditMetrics.p95_detect_ms.toFixed(1)} ms`
-                      : '入口 SLO <100 ms'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Production Protocol Endpoints Quick-Access Bar */}
-              <div className="px-3.5 py-2 rounded-[5px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-[#475467]">
-                  <span className="font-semibold text-[#0F172A] mr-1">代理端点</span>
-                  {['/v1/chat/completions', '/v1/responses', '/v1/messages', '/mcp'].map((ep) => {
-                    const isCopied = copiedEndpoint === ep
-                    return (
-                      <button
-                        key={ep}
-                        type="button"
-                        onClick={() => void handleCopyEndpoint(ep)}
-                        title={`点击复制 ${ep}`}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] font-mono text-[11.5px] text-[#344054] hover:text-[#1B4FD8] hover:bg-white border border-transparent hover:border-[#E2E8F0] transition-colors"
-                      >
-                        <span>{ep}</span>
-                        {isCopied && <Check className="w-3 h-3 text-[#0F766E] shrink-0" />}
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  {onOpenPolicy && (
-                    <button
-                      type="button"
-                      onClick={onOpenPolicy}
-                      className="text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] inline-flex items-center gap-0.5 transition-colors"
-                    >
-                      <span>规则与词库</span>
-                      <ArrowUpRight className="w-3 h-3" />
-                    </button>
-                  )}
-                  {onOpenIntegrations && (
-                    <button
-                      type="button"
-                      onClick={onOpenIntegrations}
-                      className="text-[12px] font-medium text-[#1B4FD8] hover:text-[#1641B3] inline-flex items-center gap-0.5 transition-colors"
-                    >
-                      <span>接入配置</span>
-                      <ArrowUpRight className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
+              {/* HERO CENTERPIECE: Prominent High-Contrast Prompt & Dialog Composer */}
+              {renderComposerCard(true)}
 
               {/* Standardized Policy Regression Verification Suite (2x2 Hairline Grid + 2 Extra Cases) */}
               <div>
@@ -558,7 +598,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                         data-testid={`preset-${sc.id}`}
                         disabled={running}
                         onClick={() => onRunPreset(sc)}
-                        className="group text-left p-3 xl:p-3.5 rounded-[5px] bg-white hover:bg-[#FAFBFD] border border-[#E2E8F0] hover:border-[#93C5FD] transition-colors disabled:opacity-50"
+                        className="group text-left p-3 rounded-[5px] bg-white hover:bg-[#FAFBFD] border border-[#E2E8F0] hover:border-[#93C5FD] transition-colors disabled:opacity-50"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#0F172A] group-hover:text-[#1B4FD8] transition-colors">
@@ -571,12 +611,115 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
                             {sc.actionTag}
                           </span>
                         </div>
-                        <p className="mt-1.5 text-[12px] text-[#475467] leading-[1.55] line-clamp-2">
+                        <p className="mt-1 text-[12px] text-[#475467] leading-[1.5] line-clamp-2">
                           {sc.summary}
                         </p>
                       </button>
                     )
                   })}
+                </div>
+              </div>
+
+              {/* Supportive Operational Telemetry: Live Posture Band + Proxy Endpoints */}
+              <div className="space-y-2.5 pt-1">
+                <div
+                  data-testid="console-gateway-posture"
+                  className="border-y border-[#E2E8F0] grid grid-cols-2 xl:grid-cols-4"
+                >
+                  <div className="py-2.5 pr-3 xl:pr-4 border-b xl:border-b-0 border-r border-[#E2E8F0]">
+                    <div className="text-[11.5px] text-[#667085]">当前防护策略</div>
+                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A]">
+                      {activeModeLabel}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#475467] truncate" title={activePackLabel}>
+                      规则包 {activePackLabel}
+                    </div>
+                  </div>
+
+                  <div className="py-2.5 pl-3 xl:px-4 border-b xl:border-b-0 xl:border-r border-[#E2E8F0]">
+                    <div className="text-[11.5px] text-[#667085]">累计审计流量</div>
+                    <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#0F172A] tabular-nums">
+                      {auditMetrics
+                        ? `${auditMetrics.total_requests} 次`
+                        : recentLogCount > 0
+                          ? `${recentLogCount} 条近期`
+                          : '0 次'}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
+                      {auditMetrics && auditMetrics.total_requests > 0
+                        ? `拦 ${auditMetrics.block_count} · 脱 ${auditMetrics.cloak_count} · 放 ${auditMetrics.pass_count}`
+                        : 'SHA-256 审计链就绪'}
+                    </div>
+                  </div>
+
+                  <div className="py-2.5 pr-3 xl:px-4 border-r border-[#E2E8F0]">
+                    <div className="text-[11.5px] text-[#667085]">加密与共形风控</div>
+                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A] whitespace-nowrap">
+                      {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE · RootGuard'}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
+                      α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)} · 预算阈值{' '}
+                      {policy?.cross_session_budget_limit ?? 3}
+                    </div>
+                  </div>
+
+                  <div className="py-2.5 pl-3 xl:pl-4">
+                    <div className="text-[11.5px] text-[#667085]">上游推理路由</div>
+                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A] truncate">
+                      {policy?.upstream_mode === 'live'
+                        ? policy.upstream_model || '生产上游'
+                        : '离线验证通道'}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#475467] tabular-nums whitespace-nowrap">
+                      {auditMetrics && auditMetrics.p95_detect_ms > 0
+                        ? `P95 ${auditMetrics.p95_detect_ms.toFixed(1)} ms`
+                        : '入口 SLO <100 ms'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Production Protocol Endpoints Quick-Access Bar */}
+                <div className="px-3.5 py-2 rounded-[5px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-[#475467]">
+                    <span className="font-semibold text-[#0F172A] mr-1">代理端点</span>
+                    {['/v1/chat/completions', '/v1/responses', '/v1/messages', '/mcp'].map((ep) => {
+                      const isCopied = copiedEndpoint === ep
+                      return (
+                        <button
+                          key={ep}
+                          type="button"
+                          onClick={() => void handleCopyEndpoint(ep)}
+                          title={`点击复制 ${ep}`}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] font-mono text-[11.5px] text-[#344054] hover:text-[#1B4FD8] hover:bg-white border border-transparent hover:border-[#E2E8F0] transition-colors"
+                        >
+                          <span>{ep}</span>
+                          {isCopied && <Check className="w-3 h-3 text-[#0F766E] shrink-0" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {onOpenPolicy && (
+                      <button
+                        type="button"
+                        onClick={onOpenPolicy}
+                        className="text-[12px] font-medium text-[#475467] hover:text-[#1B4FD8] inline-flex items-center gap-0.5 transition-colors"
+                      >
+                        <span>规则与词库</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    )}
+                    {onOpenIntegrations && (
+                      <button
+                        type="button"
+                        onClick={onOpenIntegrations}
+                        className="text-[12px] font-medium text-[#1B4FD8] hover:text-[#1641B3] inline-flex items-center gap-0.5 transition-colors"
+                      >
+                        <span>接入配置</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1030,78 +1173,12 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         </div>
       </div>
 
-      {/* Bottom Pinned Multi-Turn Composer */}
-      <div className="border-t border-[#E4E7EC] bg-white px-4 lg:pl-5 lg:pr-[86px] xl:pl-8 xl:pr-[96px] py-2 shrink-0">
-        <div className="max-w-[760px]">
-          <div className="border border-[#D0D5DD] focus-within:border-[#1B4FD8] rounded-lg bg-white transition-colors">
-            <textarea
-              value={composerText}
-              onChange={(e) => onComposerChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  if (!running) {
-                    onRunInspection()
-                  }
-                }
-              }}
-              rows={2}
-              placeholder={
-                turns.length > 0
-                  ? '继续在同一会话内追问（自动携带多轮 history 与持久 4 位缩放因子 k，Enter 发送）'
-                  : '输入包含客户名称、财务预测、工艺配方或公开代码/名企知识的提问（Enter 发送，Shift+Enter 换行）'
-              }
-              className="w-full px-3.5 pt-2.5 pb-1 bg-transparent text-[14px] text-[#111827] placeholder-[#667085] leading-[1.6] focus:outline-none resize-none"
-            />
-            <div className="px-3 pb-2 pt-1 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                {turns.length > 0 ? (
-                  <button
-                    type="button"
-                    data-testid="btn-new-session"
-                    onClick={onResetSession}
-                    disabled={running}
-                    className="h-8 px-2 -ml-1 rounded inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#475467] hover:text-[#111827] hover:bg-[#F6F8FA] transition-colors disabled:opacity-40 shrink-0"
-                    title="清空当前多轮对话并生成新的独立会话映射因子"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>开启新会话</span>
-                  </button>
-                ) : (
-                  <span className="text-[12px] text-[#667085] truncate">
-                    Enter 发送 · Shift+Enter 换行
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {running ? (
-                  <button
-                    type="button"
-                    data-testid="btn-stop-stream"
-                    onClick={onStopStream}
-                    className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#C81E1E] text-[13px] font-medium transition-colors"
-                  >
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>停止生成</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="btn-send-inspect"
-                    onClick={() => onRunInspection()}
-                    disabled={!composerText.trim()}
-                    className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#1B4FD8] hover:bg-[#1641B3] disabled:bg-[#E4E7EC] disabled:text-[#475467] text-white text-[13px] font-medium transition-colors"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{turns.length > 0 ? '继续追问' : '发送并检测'}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+      {/* Bottom Pinned Multi-Turn Composer (shown once conversation starts; homepage renders hero composer inline) */}
+      {turns.length > 0 && (
+        <div className="border-t border-[#E4E7EC] bg-[#FAFBFD] px-4 lg:pl-5 lg:pr-[86px] xl:pl-8 xl:pr-[96px] py-2.5 shrink-0">
+          <div className="max-w-[760px]">{renderComposerCard(false)}</div>
         </div>
-      </div>
+      )}
     </section>
   )
 })
