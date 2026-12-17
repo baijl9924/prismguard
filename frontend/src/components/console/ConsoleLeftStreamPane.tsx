@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Eye,
+  FlaskConical,
   KeyRound,
   Layers,
   Plug,
@@ -16,7 +16,6 @@ import {
   Square,
   XCircle,
 } from 'lucide-react'
-import { copyToClipboard } from '../../utils/clipboard'
 import {
   AuditMetrics,
   CloakedRequestPayload,
@@ -30,7 +29,6 @@ import { RichTraceMarkdown } from '../RichTraceMarkdown'
 import { BlockIncidentCard } from './BlockEvidenceCard'
 import { PromptWithInlineHighlights } from './PromptHighlights'
 import {
-  MORE_PRESET_SCENARIOS,
   PRESET_SCENARIOS,
   PRIMARY_PRESET_SCENARIOS,
   PresetScenario,
@@ -181,7 +179,6 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   policy,
   auditMetrics,
   activePackLabel = 'pv_semiconductor',
-  recentLogCount = 0,
   turns,
   selectedTurnId,
   activePresetId,
@@ -199,23 +196,12 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   onHoverOriginal,
   onToggleOriginal,
   onOpenLiveProof,
-  onOpenPolicy,
-  onOpenIntegrations,
   onOpenUpstreamConfig,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const prevTurnCountRef = useRef(0)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
-  const [copiedEndpoint, setCopiedEndpoint] = useState<string | null>(null)
-  const headerMoreMenuRef = useRef<HTMLDivElement | null>(null)
-
-  const handleCopyEndpoint = async (path: string) => {
-    const ok = await copyToClipboard(path)
-    if (ok) {
-      setCopiedEndpoint(path)
-      window.setTimeout(() => setCopiedEndpoint((prev) => (prev === path ? null : prev)), 1500)
-    }
-  }
+  const presetMenuRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (turns.length > prevTurnCountRef.current && scrollRef.current) {
@@ -225,17 +211,25 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   }, [turns.length, selectedTurnId])
 
   useEffect(() => {
-    if (!moreMenuOpen || turns.length === 0) return
+    if (!moreMenuOpen) return
     const handlePointerDown = (ev: MouseEvent) => {
-      if (headerMoreMenuRef.current && !headerMoreMenuRef.current.contains(ev.target as Node)) {
+      if (presetMenuRef.current && !presetMenuRef.current.contains(ev.target as Node)) {
+        setMoreMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
         setMoreMenuOpen(false)
       }
     }
     document.addEventListener('mousedown', handlePointerDown)
-    return () => document.removeEventListener('mousedown', handlePointerDown)
-  }, [moreMenuOpen, turns.length])
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [moreMenuOpen])
 
-  const activeScenario = PRESET_SCENARIOS.find((sc) => sc.id === activePresetId)
   const activeModeLabel =
     policy?.mode === 'strict'
       ? '严格阻断'
@@ -249,19 +243,15 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         ? 'text-[#B45309]'
         : 'text-[#1D4ED8]'
 
-  const renderScenarioCard = (sc: PresetScenario, compact = false) => {
-    const accentStripe =
+  const primaryIds = useMemo(() => new Set(PRIMARY_PRESET_SCENARIOS.map((s) => s.id)), [])
+
+  const renderQuickChip = (sc: PresetScenario) => {
+    const dotCls =
       sc.actionTag === 'BLOCK'
         ? 'bg-[#DC2626]'
         : sc.actionTag === 'CLOAK'
           ? 'bg-[#1D4ED8]'
           : 'bg-[#0D9488]'
-    const tagText =
-      sc.actionTag === 'BLOCK'
-        ? 'text-[#DC2626]'
-        : sc.actionTag === 'CLOAK'
-          ? 'text-[#1D4ED8]'
-          : 'text-[#0D9488]'
 
     return (
       <button
@@ -269,32 +259,15 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         type="button"
         data-testid={`preset-${sc.id}`}
         disabled={running}
+        title={`${sc.actionTag} · ${CONCISE_CARD_SUMMARY[sc.id] ?? sc.summary}`}
         onClick={() => {
           setMoreMenuOpen(false)
           onRunPreset(sc)
         }}
-        className={`group relative text-left bg-white hover:bg-[#FAFBFD] border border-[#E2E7EE] hover:border-[#94A3B8] rounded-[8px] transition-colors disabled:opacity-50 overflow-hidden elevation-card ${
-          compact ? 'px-3.5 py-2.5' : 'px-3.5 py-3'
-        }`}
+        className="group h-8 px-3 rounded-[7px] bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#94A3B8] text-[12.5px] font-medium text-[#334155] hover:text-[#0F172A] inline-flex items-center gap-2 transition-colors disabled:opacity-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
-        <span
-          aria-hidden="true"
-          className={`absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-r-full ${accentStripe} opacity-75 group-hover:opacity-100 transition-opacity`}
-        />
-        <div className="pl-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#0B1220] group-hover:text-[#1D4ED8] transition-colors">
-              <span>{sc.label}</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0" />
-            </span>
-            <span className={`font-mono text-[11px] font-semibold tracking-[0.04em] shrink-0 ${tagText}`}>
-              {sc.actionTag}
-            </span>
-          </div>
-          <p className="mt-1 text-[12px] text-[#425066] leading-[1.5]">
-            {CONCISE_CARD_SUMMARY[sc.id] ?? sc.summary}
-          </p>
-        </div>
+        <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />
+        <span className="whitespace-nowrap">{sc.label}</span>
       </button>
     )
   }
@@ -302,7 +275,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
   const renderComposerCard = (isHero: boolean) => (
     <div
       data-testid={isHero ? 'hero-composer-card' : 'docked-composer-card'}
-      className="rounded-[12px] border border-[#CBD5E1] hover:border-[#94A3B8] focus-within:border-[#1D4ED8] focus-within:ring-[3px] focus-within:ring-[#1D4ED8]/10 bg-white transition-colors overflow-hidden elevation-composer"
+      className="relative rounded-[12px] border border-[#CBD5E1] hover:border-[#94A3B8] focus-within:border-[#1D4ED8] focus-within:ring-[3px] focus-within:ring-[#1D4ED8]/10 bg-white transition-colors elevation-composer"
     >
       <textarea
         value={composerText}
@@ -318,58 +291,139 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         rows={isHero ? 3 : 2}
         placeholder={
           turns.length > 0
-            ? '继续在同一会话内追问（自动携带多轮 history 与持久 4 位缩放因子 k，Enter 发送）'
-            : '输入包含客户名称、财务预测、工艺配方或公开代码/名企知识的提问，网关将实时执行检测与保形还原（Enter 发送，Shift+Enter 换行）'
+            ? '继续在同一会话内追问（自动携带多轮上下文与持久缩放因子，Enter 发送）'
+            : '输入包含客户名称、财务预测、工艺配方或公开知识的提问，网关实时执行检测与保形还原（Enter 发送，Shift+Enter 换行）'
         }
-        className="w-full px-4 pt-3 pb-1.5 bg-transparent text-[#0F172A] placeholder-[#64748B] text-[14px] leading-[1.65] focus:outline-none resize-none"
+        className="w-full px-4 pt-3 pb-1.5 bg-transparent text-[#0F172A] placeholder-[#64748B] text-[14px] leading-[1.65] focus:outline-none resize-none rounded-t-[12px]"
       />
 
-      <div className="px-4 pb-2.5 pt-1.5 border-t border-[#F1F5F9] bg-[#FAFBFD]/80 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0 text-[12px]">
+      <div className="px-3 pb-2.5 pt-2 border-t border-[#F1F5F9] bg-[#FAFBFD]/70 rounded-b-[12px] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 text-[12px]">
+          {/* Permanent Preset Library Popover Trigger (works in both empty & multi-turn states) */}
+          <div ref={presetMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              data-testid="btn-more-presets"
+              aria-expanded={moreMenuOpen}
+              aria-haspopup="menu"
+              disabled={running}
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`h-7 px-2.5 rounded-[6px] border inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                moreMenuOpen
+                  ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8]'
+                  : 'bg-white border-[#E2E8F0] hover:border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] hover:text-[#0F172A]'
+              }`}
+            >
+              <FlaskConical className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+              <span>{turns.length > 0 ? '切换用例' : '示例用例'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#64748B] transition-transform duration-150 ${
+                  moreMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {moreMenuOpen && (
+              <div
+                data-testid="more-presets-menu"
+                role="menu"
+                className="absolute left-0 bottom-[36px] z-30 w-[560px] max-w-[calc(100vw-3rem)] bg-white border border-[#CBD5E1] rounded-[10px] elevation-popover overflow-hidden animate-surface-in"
+              >
+                <div className="px-3.5 py-2 border-b border-[#F1F5F9] bg-[#F8FAFC] flex items-center justify-between text-[11.5px]">
+                  <span className="font-semibold text-[#334155]">
+                    测试场景库（{PRESET_SCENARIOS.length}）
+                  </span>
+                  <span className="text-[#64748B]">点击即触发本地检测</span>
+                </div>
+                <div className="p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[380px] overflow-y-auto">
+                  {PRESET_SCENARIOS.map((sc) => {
+                    const tagCls =
+                      sc.actionTag === 'BLOCK'
+                        ? 'text-[#DC2626] bg-[#FEF2F2]'
+                        : sc.actionTag === 'CLOAK'
+                          ? 'text-[#1D4ED8] bg-[#EFF6FF]'
+                          : 'text-[#0D9488] bg-[#F0FDFA]'
+                    const itemTestId =
+                      turns.length === 0 && primaryIds.has(sc.id)
+                        ? `menu-preset-${sc.id}`
+                        : `preset-${sc.id}`
+                    const isCurrent = activePresetId === sc.id && turns.length > 0
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        role="menuitem"
+                        data-testid={itemTestId}
+                        disabled={running}
+                        onClick={() => {
+                          setMoreMenuOpen(false)
+                          onRunPreset(sc)
+                        }}
+                        className={`w-full px-3 py-2 rounded-[7px] border text-left transition-colors flex flex-col gap-1 ${
+                          isCurrent
+                            ? 'bg-[#EFF6FF]/60 border-[#BFDBFE]'
+                            : 'bg-white border-[#F1F5F9] hover:border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-[12.5px] font-semibold text-[#0F172A] flex items-center gap-1.5 min-w-0 truncate">
+                            <span className="truncate">{sc.label}</span>
+                            {sc.sequence && (
+                              <span className="text-[10.5px] font-normal text-[#64748B] shrink-0">
+                                {sc.sequence.turns.length}轮
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-[4px] font-mono text-[10px] font-semibold shrink-0 leading-none ${tagCls}`}
+                          >
+                            {sc.actionTag}
+                          </span>
+                        </span>
+                        <span className="text-[11.5px] text-[#64748B] leading-[1.45] line-clamp-2">
+                          {CONCISE_CARD_SUMMARY[sc.id] ?? sc.summary}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {turns.length > 0 ? (
             <button
               type="button"
               data-testid="btn-new-session"
               onClick={onResetSession}
               disabled={running}
-              className="h-7 px-2 -ml-1 rounded-[5px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#EEF2F6] transition-colors disabled:opacity-40 shrink-0"
+              className="h-7 px-2 rounded-[6px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#EEF2F6] transition-colors disabled:opacity-40 shrink-0"
               title="清空当前多轮对话并生成新的独立会话映射因子"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>开启新会话</span>
             </button>
-          ) : (
-            <>
-              <span className={`font-medium shrink-0 ${activeModeAccent}`}>{activeModeLabel}</span>
-              <span className="h-3 w-px bg-[#DCE3EC] shrink-0" aria-hidden="true" />
-              {onOpenUpstreamConfig ? (
-                <button
-                  type="button"
-                  onClick={onOpenUpstreamConfig}
-                  className="inline-flex items-center gap-1.5 text-[#475569] hover:text-[#1D4ED8] transition-colors truncate"
-                >
-                  {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
-                    <>
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#0D9488] shrink-0" />
-                      <span>实时通道</span>
-                      <span className="font-mono text-[#0F172A]">{policy.upstream_model}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plug className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-                      <span>切换至实时模型</span>
-                    </>
-                  )}
-                </button>
+          ) : onOpenUpstreamConfig ? (
+            <button
+              type="button"
+              onClick={onOpenUpstreamConfig}
+              className="h-7 px-2 rounded-[6px] inline-flex items-center gap-1.5 text-[#475569] hover:text-[#1D4ED8] hover:bg-[#EEF2F6]/70 transition-colors truncate"
+            >
+              {policy?.upstream_mode === 'live' && policy.has_live_api_key ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#0D9488] shrink-0" />
+                  <span className="font-mono text-[11.5px] text-[#334155] truncate">
+                    {policy.upstream_model}
+                  </span>
+                </>
               ) : (
-                <span className="text-[#64748B] truncate">
-                  {policy?.upstream_mode === 'live'
-                    ? `生产上游 · ${policy.upstream_model || 'Live'}`
-                    : '敏感原值 0 字节外发'}
-                </span>
+                <>
+                  <Plug className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                  <span>切换至实时模型</span>
+                </>
               )}
-            </>
-          )}
+            </button>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -430,73 +484,6 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {turns.length > 0 && (
-            <div ref={headerMoreMenuRef} className="relative shrink-0">
-              <button
-                type="button"
-                data-testid="btn-more-presets"
-                aria-expanded={moreMenuOpen}
-                disabled={running}
-                onClick={() => setMoreMenuOpen((v) => !v)}
-                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-[6px] border text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-                  activeScenario || moreMenuOpen
-                    ? 'bg-[#F6F8FB] border-[#1D4ED8] text-[#0B1220]'
-                    : 'bg-white border-[#E2E7EE] hover:border-[#CBD5E1] text-[#425066] hover:text-[#0B1220]'
-                }`}
-              >
-                <span>{activeScenario ? activeScenario.label : '切换用例'}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#64748B] transition-transform duration-150 ${
-                    moreMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {moreMenuOpen && (
-                <div
-                  data-testid="more-presets-menu"
-                  role="menu"
-                  className="absolute right-0 top-[38px] z-30 w-[316px] bg-white border border-[#CBD5E1] rounded-[8px] elevation-popover py-1.5 animate-surface-in"
-                >
-                  {PRESET_SCENARIOS.map((sc) => {
-                    const tagCls =
-                      sc.actionTag === 'BLOCK'
-                        ? 'text-[#DC2626]'
-                        : sc.actionTag === 'CLOAK'
-                          ? 'text-[#1D4ED8]'
-                          : 'text-[#0D9488]'
-                    return (
-                      <button
-                        key={sc.id}
-                        type="button"
-                        role="menuitem"
-                        data-testid={`preset-${sc.id}`}
-                        disabled={running}
-                        onClick={() => {
-                          setMoreMenuOpen(false)
-                          onRunPreset(sc)
-                        }}
-                        className="w-full px-3.5 py-2 text-left hover:bg-[#F6F8FB] transition-colors flex flex-col gap-0.5"
-                      >
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="text-[12.5px] font-semibold text-[#0B1220]">
-                            {sc.label}
-                          </span>
-                          <span className={`font-mono text-[10.5px] font-semibold shrink-0 ${tagCls}`}>
-                            {sc.actionTag}
-                          </span>
-                        </span>
-                        <span className="text-[11.5px] text-[#64748B] leading-snug">
-                          {CONCISE_CARD_SUMMARY[sc.id] ?? sc.summary}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
           {onOpenLiveProof && (
             <button
               type="button"
@@ -515,163 +502,32 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
       <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0 px-5 xl:px-8 py-5">
         <div className={`max-w-[740px] mx-auto ${turns.length === 0 ? 'min-h-full flex flex-col justify-center' : ''}`}>
           {turns.length === 0 ? (
-            <div className="space-y-6 py-2">
-              {/* Calm Centered AI Chat Welcome */}
-              <div>
-                <h1 className="text-[22px] xl:text-[24px] font-semibold text-[#0F172A] tracking-[-0.025em] leading-[1.3]">
-                  出域策略验证与安全对话台
-                </h1>
-                <p className="text-[13.5px] text-[#475569] leading-[1.65] mt-1.5">
-                  在下方直接输入业务提问，或任选一个验证场景发起测试；敏感数据仅在本地完成 403 阻断或保形脱敏，右侧实时镜像出域报文。
-                </p>
+            <div className="flex flex-col items-center text-center py-8 px-2">
+              <div
+                aria-hidden="true"
+                className="w-10 h-10 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-center mb-4"
+              >
+                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
+                  <path
+                    d="M12 3.2L20.4 18.8H3.6L12 3.2Z"
+                    stroke="#0F172A"
+                    strokeWidth="1.7"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M12 3.2L15.6 18.8H20.4L12 3.2Z"
+                    fill="#1D4ED8"
+                    fillOpacity="0.18"
+                  />
+                  <path d="M12 3.2L15.6 18.8" stroke="#1D4ED8" strokeWidth="1.3" />
+                </svg>
               </div>
-
-              {/* Suggested Starter Scenarios (2x2 clean cards above bottom composer) */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-semibold text-[#334155]">
-                    快速验证场景
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="btn-more-presets"
-                    aria-expanded={moreMenuOpen}
-                    disabled={running}
-                    onClick={() => setMoreMenuOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#475569] hover:text-[#1D4ED8] transition-colors disabled:opacity-50"
-                  >
-                    <span>
-                      {moreMenuOpen
-                        ? '收起专项用例'
-                        : `展开更多专项用例 (${MORE_PRESET_SCENARIOS.length})`}
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                        moreMenuOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {PRIMARY_PRESET_SCENARIOS.map((sc) => renderScenarioCard(sc))}
-                </div>
-
-                {moreMenuOpen && (
-                  <div
-                    data-testid="more-presets-menu"
-                    className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5 animate-surface-in"
-                  >
-                    {MORE_PRESET_SCENARIOS.map((sc) => renderScenarioCard(sc, true))}
-                  </div>
-                )}
-              </div>
-
-              {/* Quiet Operational Posture + Proxy Endpoints Strip */}
-              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[8px] overflow-hidden">
-                <div
-                  data-testid="console-gateway-posture"
-                  className="grid grid-cols-2 xl:grid-cols-4 divide-y xl:divide-y-0 xl:divide-x divide-[#E2E8F0]"
-                >
-                  <div className="px-3.5 py-2.5 min-w-0 border-r xl:border-r-0 border-[#E2E8F0]">
-                    <div className="text-[11.5px] text-[#64748B]">防护模式</div>
-                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A]">
-                      {activeModeLabel}
-                    </div>
-                    <div
-                      className="mt-0.5 font-mono text-[11px] text-[#475569] truncate"
-                      title={activePackLabel}
-                    >
-                      {activePackLabel}
-                    </div>
-                  </div>
-
-                  <div className="px-3.5 py-2.5 min-w-0">
-                    <div className="text-[11.5px] text-[#64748B]">审计流量</div>
-                    <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#0F172A] tabular-nums">
-                      {auditMetrics
-                        ? `${auditMetrics.total_requests} 次`
-                        : recentLogCount > 0
-                          ? `${recentLogCount} 条`
-                          : '0 次'}
-                    </div>
-                    <div className="mt-0.5 text-[11.5px] text-[#475569] tabular-nums truncate">
-                      {auditMetrics && auditMetrics.total_requests > 0
-                        ? `拦 ${auditMetrics.block_count} · 脱 ${auditMetrics.cloak_count} · 放 ${auditMetrics.pass_count}`
-                        : 'SHA-256 链就绪'}
-                    </div>
-                  </div>
-
-                  <div className="px-3.5 py-2.5 min-w-0 border-r xl:border-r-0 border-[#E2E8F0]">
-                    <div className="text-[11.5px] text-[#64748B]">共形与预算</div>
-                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A] truncate">
-                      {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE · RootGuard'}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#475569] tabular-nums truncate">
-                      α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)} · 限{' '}
-                      {policy?.cross_session_budget_limit ?? 3}
-                    </div>
-                  </div>
-
-                  <div className="px-3.5 py-2.5 min-w-0">
-                    <div className="text-[11.5px] text-[#64748B]">推理通道</div>
-                    <div className="mt-0.5 text-[13px] font-semibold text-[#0F172A] truncate">
-                      {policy?.upstream_mode === 'live'
-                        ? policy.upstream_model || '生产上游'
-                        : '离线验证'}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#0D9488] tabular-nums truncate">
-                      {auditMetrics && auditMetrics.p95_detect_ms > 0
-                        ? `P95 ${auditMetrics.p95_detect_ms.toFixed(1)} ms`
-                        : 'SLO <100 ms'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Integrated Proxy Endpoints Strip */}
-                <div className="px-3.5 py-2 bg-white border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                  <div className="flex flex-wrap items-center gap-1 min-w-0">
-                    <span className="text-[#64748B] font-medium mr-1">代理端点</span>
-                    {['/v1/chat/completions', '/v1/responses', '/v1/messages', '/mcp'].map((ep) => {
-                      const isCopied = copiedEndpoint === ep
-                      return (
-                        <button
-                          key={ep}
-                          type="button"
-                          onClick={() => void handleCopyEndpoint(ep)}
-                          title={`点击复制 ${ep}`}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] font-mono text-[11px] text-[#475569] hover:text-[#1D4ED8] hover:bg-[#F8FAFC] border border-transparent hover:border-[#E2E8F0] transition-colors"
-                        >
-                          <span>{ep}</span>
-                          {isCopied && <Check className="w-3 h-3 text-[#0D9488] shrink-0" />}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    {onOpenPolicy && (
-                      <button
-                        type="button"
-                        onClick={onOpenPolicy}
-                        className="text-[12px] font-medium text-[#475569] hover:text-[#1D4ED8] inline-flex items-center gap-0.5 transition-colors"
-                      >
-                        <span>规则词库</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
-                    )}
-                    {onOpenIntegrations && (
-                      <button
-                        type="button"
-                        onClick={onOpenIntegrations}
-                        className="text-[12px] font-medium text-[#1D4ED8] hover:text-[#1E40AF] inline-flex items-center gap-0.5 transition-colors"
-                      >
-                        <span>接入配置</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <h1 className="text-[22px] xl:text-[24px] font-semibold text-[#0F172A] tracking-[-0.025em] leading-[1.3]">
+                出域策略验证与安全对话
+              </h1>
+              <p className="text-[13.5px] text-[#64748B] leading-[1.65] mt-2 max-w-[480px]">
+                输入任意业务提问或点选下方快捷场景；敏感内容仅在本地完成 403 阻断或保形脱敏，右侧实时镜像出域报文。
+              </p>
             </div>
           ) : (
             <div className="space-y-3.5 pb-4">
@@ -1132,9 +988,49 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         </div>
       </div>
 
-      {/* ALWAYS Bottom-Docked Ergonomic Chat Composer (Consistent position in empty & active states) */}
-      <div className="border-t border-[#E2E8F0] bg-[#FAFBFD] px-5 xl:px-8 py-3.5 shrink-0">
-        <div className="max-w-[740px] mx-auto">{renderComposerCard(turns.length === 0)}</div>
+      {/* ALWAYS Bottom-Docked Composer + Empty-State Quick Chips + Whisper Status Line */}
+      <div
+        className={`px-5 xl:px-8 pb-3.5 shrink-0 bg-white ${
+          turns.length > 0 ? 'pt-3 border-t border-[#E2E8F0]' : 'pt-1'
+        }`}
+      >
+        <div className="max-w-[740px] mx-auto">
+          {turns.length === 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 mb-3">
+              {PRIMARY_PRESET_SCENARIOS.map((sc) => renderQuickChip(sc))}
+            </div>
+          )}
+
+          {renderComposerCard(turns.length === 0)}
+
+          <div
+            data-testid="console-status-line"
+            className="mt-2 px-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11.5px] text-[#64748B]"
+          >
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <span className={`font-medium ${activeModeAccent}`}>{activeModeLabel}</span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+              <span className="font-mono text-[11px] truncate max-w-[160px]" title={activePackLabel}>
+                {activePackLabel}
+              </span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+              <span className="font-mono text-[11px] tabular-nums">
+                {policy?.fpe_enabled === false ? 'RootGuard' : 'FPE'} · α={(policy?.conformal_risk_alpha ?? 0.05).toFixed(2)}
+              </span>
+              {auditMetrics && auditMetrics.p95_detect_ms > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+                  <span className="font-mono text-[11px] text-[#0D9488] tabular-nums">
+                    P95 {auditMetrics.p95_detect_ms.toFixed(1)} ms
+                  </span>
+                </>
+              )}
+            </div>
+            <span className="hidden sm:inline text-[11px] text-[#94A3B8] shrink-0">
+              敏感原值 0 字节外发
+            </span>
+          </div>
+        </div>
       </div>
     </section>
   )
