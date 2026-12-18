@@ -420,7 +420,7 @@ def _scale_single_candidate(
     else:
         scaled_num_str = format_scaled_number(scaled_val, cand.orig_decimals, cand.use_commas)
         replacement = f"{scaled_num_str}{cand.sep}{cand.unit}"
-        anchor_unit = cand.unit
+        anchor_unit = cand.inherited_unit or cand.unit
 
     vault.record_numeric_anchor(
         family=cand.family,
@@ -432,6 +432,7 @@ def _scale_single_candidate(
         scaled_display=scaled_val,
         unit=anchor_unit,
         from_external_cue=cand.from_external_cue,
+        unit_inherited=bool(cand.inherited_unit),
     )
     return _ReplacementSpan(
         start=cand.start,

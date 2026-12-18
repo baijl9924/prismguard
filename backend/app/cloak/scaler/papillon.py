@@ -67,13 +67,13 @@ def allocate_papillon_slots(
             cloaked_tok = f"-{slot}"
             allocated_slots.append((cand, cloaked_tok))
             tier_label = f"亏损/负值{cand.short_tier}"
-            replacement = f"{cloaked_tok}（{tier_label}）"
+            replacement = cloaked_tok if cand.inherited_unit else f"{cloaked_tok}（{tier_label}）"
         else:
             slot = vault.allocate_symbolic_slot(cand.raw_surface)
             cloaked_tok = slot
             allocated_slots.append((cand, slot))
             tier_label = cand.short_tier
-            replacement = f"{slot}（{tier_label}）"
+            replacement = slot if cand.inherited_unit else f"{slot}（{tier_label}）"
 
         spans.append(
             _ReplacementSpan(
@@ -85,7 +85,7 @@ def allocate_papillon_slots(
                     kind="symbolic",
                     original=cand.raw_surface,
                     cloaked=cloaked_tok,
-                    unit=cand.unit,
+                    unit=cand.inherited_unit or cand.unit,
                     factor=None,
                     category=cand.family,
                     tier_label=tier_label,
@@ -573,8 +573,11 @@ def build_papillon_brief(
         )
 
     # NEVER fabricate an additive [[FIN_SUM]] across incompatible P&L lines (e.g. revenue + cost + R&D expense,
-    # or any multi-anchor group containing a profit anchor)!
-    if has_profit or has_rev_and_cost:
+    # any multi-anchor group containing a profit anchor, or a parent total mixed with its own breakdown items)!
+    has_parent_and_breakdown = any(c.inherited_unit for c in primary_group) and any(
+        not c.inherited_unit for c in primary_group
+    )
+    if has_profit or has_rev_and_cost or has_parent_and_breakdown:
         return _build_pnl_multi_brief(
             primary_group=primary_group,
             anchor_ref=anchor_ref,

@@ -69,7 +69,16 @@ def _formula_tail_holdback(text: str) -> int:
 
 def _build_anchor_surface_candidates(sd: float) -> list[str]:
     cand_nums: list[str] = []
+    extra_small_fmts = (
+        (
+            f"{sd:.6f}".rstrip("0").rstrip("."),
+            f"{sd:.5f}".rstrip("0").rstrip("."),
+        )
+        if 0.0 < abs(sd) < 0.1
+        else ()
+    )
     for fmt in (
+        *extra_small_fmts,
         f"{sd:.4f}".rstrip("0").rstrip("."),
         f"{sd:.3f}".rstrip("0").rstrip("."),
         f"{sd:.2f}",

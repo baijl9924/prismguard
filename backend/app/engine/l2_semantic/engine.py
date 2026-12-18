@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -109,6 +110,66 @@ def _parse_positive_int_env(name: str, default: int, *, low: int, high: int) -> 
     return max(low, min(high, val))
 
 
+# Adaptive ONNX micro-batch split thresholds:
+# Even for small batches (n <= micro_batch_size, e.g. [12, 16, 20, 150] or [28, 40, 44, 96]),
+# padding short sequences up to a long tail wastes O(B * L^2) self-attention and GEMM compute.
+_ADAPTIVE_SPAN_THRESHOLD = 28
+_ADAPTIVE_SMALL_STEP_GAP = 32
+_ADAPTIVE_MIN_SAVED_PAD_TOKENS = 96
+
+
+def partition_adaptive_length_batches(
+    lengths: Sequence[int],
+    micro_batch_size: int = 8,
+    *,
+    span_threshold: int = _ADAPTIVE_SPAN_THRESHOLD,
+    small_step_gap: int = _ADAPTIVE_SMALL_STEP_GAP,
+    min_saved_pad_tokens: int = _ADAPTIVE_MIN_SAVED_PAD_TOKENS,
+) -> list[list[int]]:
+    """Partition encoded sequence indices into length-sorted ONNX micro-batches."""
+    n = len(lengths)
+    if n == 0:
+        return []
+    if n == 1:
+        return [[0]]
+
+    mb = max(1, int(micro_batch_size))
+    if n <= mb and (max(lengths) - min(lengths)) < span_threshold:
+        return [list(range(n))]
+
+    order = sorted(range(n), key=lengths.__getitem__)
+    chunks: list[list[int]] = []
+    cur_chunk: list[int] = []
+    chunk_min_l = 0
+    prev_l = 0
+    for orig_idx in order:
+        l_cur = lengths[orig_idx]
+        if not cur_chunk:
+            cur_chunk = [orig_idx]
+            chunk_min_l = l_cur
+            prev_l = l_cur
+            continue
+
+        step_gap = l_cur - prev_l
+        saved_pad_tokens = len(cur_chunk) * step_gap
+        should_split = (
+            len(cur_chunk) >= mb
+            or (len(cur_chunk) >= 4 and (l_cur - chunk_min_l) >= span_threshold)
+            or (step_gap >= small_step_gap and saved_pad_tokens >= min_saved_pad_tokens)
+        )
+        if should_split:
+            chunks.append(cur_chunk)
+            cur_chunk = [orig_idx]
+            chunk_min_l = l_cur
+        else:
+            cur_chunk.append(orig_idx)
+        prev_l = l_cur
+
+    if cur_chunk:
+        chunks.append(cur_chunk)
+    return chunks
+
+
 # Process-wide shared ONNX Runtime session pools (prevents duplicate ORT thread pools & 300MB RAM bloat across instances!)
 _SHARED_ONNX_POOL_LOCK = threading.Lock()
 _SHARED_ONNX_POOLS: dict[
@@ -164,6 +225,7 @@ class L2SemanticEngine:
         self._queued_inferences: int = 0
         self._coalesced_batches: int = 0
         self._coalesced_requests: int = 0
+        self._adaptive_batch_splits: int = 0
         self._total_queue_wait_ms: float = 0.0
         self._max_queue_wait_ms: float = 0.0
 
@@ -243,6 +305,7 @@ class L2SemanticEngine:
                 "queued_inferences": self._queued_inferences,
                 "coalesced_batches": self._coalesced_batches,
                 "coalesced_requests": self._coalesced_requests,
+                "adaptive_batch_splits": self._adaptive_batch_splits,
                 "avg_queue_wait_ms": round(avg_wait, 3),
                 "max_queue_wait_ms": round(self._max_queue_wait_ms, 3),
             }
@@ -281,30 +344,12 @@ class L2SemanticEngine:
             return self._run_encoded_chunk(slot, encoded)
 
         lengths = [len(e.ids) for e in encoded]
-        mb = self._micro_batch_size
-        if n <= mb and (max(lengths) - min(lengths)) < 28:
-            return self._run_encoded_chunk(slot, encoded)
-
-        order = sorted(range(n), key=lengths.__getitem__)
-        chunks: list[list[int]] = []
-        cur_chunk: list[int] = []
-        chunk_min_l = 0
-        for orig_idx in order:
-            l_cur = lengths[orig_idx]
-            if not cur_chunk:
-                cur_chunk = [orig_idx]
-                chunk_min_l = l_cur
-            elif len(cur_chunk) >= mb or (len(cur_chunk) >= 4 and (l_cur - chunk_min_l) >= 28):
-                chunks.append(cur_chunk)
-                cur_chunk = [orig_idx]
-                chunk_min_l = l_cur
-            else:
-                cur_chunk.append(orig_idx)
-        if cur_chunk:
-            chunks.append(cur_chunk)
-
+        chunks = partition_adaptive_length_batches(lengths, self._micro_batch_size)
         if len(chunks) == 1:
             return self._run_encoded_chunk(slot, encoded)
+
+        with self._telemetry_lock:
+            self._adaptive_batch_splits += 1
 
         out_vecs: np.ndarray | None = None
         for ch_idxs in chunks:

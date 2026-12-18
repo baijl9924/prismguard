@@ -61,6 +61,21 @@ _AFTER_PAIR_OP_RE = re.compile(r"^\s*(?:[÷/+\-−]|\\div\b)")
 _AFTER_DIV_OP_RE = re.compile(r"^\s*(?:[÷/]|\\div\b)")
 _AFTER_PAIR_RHS_RE = re.compile(r"^\s*(?:[÷/+\-−]|\\div\b)\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)")
 _ONLY_WS_RE = re.compile(r"^\s*$")
+_BREAKDOWN_RESTORE_BEFORE_OK_RE = re.compile(
+    r"(?:[\u4e00-\u9fffA-Za-z][：:=\s为约达\*_`~]{0,4}|[、，,:：]\s*)$"
+)
+_BREAKDOWN_RESTORE_BEFORE_DENY_RE = re.compile(
+    r"(?:第|共|占比|比例|约占|同比|环比|增长|下降|提升|编号|版本|型号|批次|(?i:\bv\b|\bq\b))[：:=\s为约\*_`~]{0,4}$"
+)
+_BREAKDOWN_RESTORE_AFTER_UNIT_RE = re.compile(
+    r"^\s*(?:[%％‰/]|个百分点|百分点|倍|亿元|万元|千元|美元|欧元|港元|人民币|元|块|亿|万|年|月|日|人|台|件|套|个|项|次|片)"
+)
+_BREAKDOWN_BARE_NUM_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])"
+    r"(?P<sign>-?)"
+    r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?![A-Za-z0-9_%‰亿万元块美欧港千百倍年月日℃°nm]|\.\d)"
+)
 
 
 def _append_shifted_protected(
@@ -913,6 +928,73 @@ class _NumericRestorationMixin:
 
         return "".join(out_lines), updated_protected
 
+    def _restore_single_breakdown_bare(
+        self,
+        match: re.Match[str],
+        src: str,
+        k: float,
+        traces: list[RestoreTrace],
+    ) -> tuple[str, bool]:
+        s_idx, e_idx = match.start(), match.end()
+        after = src[e_idx : min(len(src), e_idx + 16)]
+        if IMMUNE_AFTER_RE.match(after) or _BREAKDOWN_RESTORE_AFTER_UNIT_RE.match(after):
+            return match.group(0), False
+
+        before_full = (self._recent_context + src[:s_idx])[-48:]
+        line_prefix_full = before_full[before_full.rfind("\n") + 1 :]
+        raw_num = match.group("num")
+        clean_num = raw_num.replace(",", "")
+        decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+        if decimals == 0 and _ONLY_WS_RE.match(line_prefix_full) and after.startswith((".", "、", ")", "）")):
+            return match.group(0), False
+        if _BREAKDOWN_RESTORE_BEFORE_DENY_RE.search(before_full) or not _BREAKDOWN_RESTORE_BEFORE_OK_RE.search(
+            before_full
+        ):
+            return match.group(0), False
+
+        sign = match.group("sign") or ""
+        try:
+            val = float(f"{sign}{clean_num}")
+        except ValueError:
+            return match.group(0), False
+
+        anc = self.vault.match_scaled_surface(val, tolerance=0.005, inherited_only=True)
+        if anc is None or (decimals == 0 and anc.orig_decimals > 0 and abs(val) <= 10.0):
+            return match.group(0), False
+
+        orig_disp_signed = math.copysign(abs(anc.orig_display), val) if val != 0 else 0.0
+        use_commas = ("," in raw_num) or (anc.orig_use_commas and abs(orig_disp_signed) >= 1000.0)
+        restored = _format_clean(orig_disp_signed, anc.orig_decimals, use_commas)
+        traces.append(
+            RestoreTrace(
+                kind="exact_anchor",
+                cloaked_text=match.group(0),
+                restored_text=restored,
+                factor=k,
+                formula=f"分项单位继承回填({anc.unit}) {match.group(0)} ÷ {k:.4g} → {restored}",
+            )
+        )
+        return restored, True
+
+    def _restore_breakdown_unitless(
+        self,
+        text: str,
+        traces: list[RestoreTrace],
+        protected: list[tuple[int, int]],
+    ) -> tuple[str, list[tuple[int, int]]]:
+        """Pass 3b: restore bare unit-inherited breakdown numbers echoed without a unit."""
+        if not any(anc.unit_inherited for anc in self.vault.numeric_anchors):
+            return text, protected
+
+        k = self.vault.scale_factor
+        src = text
+        return _sub_guarded(
+            text,
+            _BREAKDOWN_BARE_NUM_RE,
+            lambda m: self._restore_single_breakdown_bare(m, src, k, traces),
+            protected,
+        )
+
     def _restore_plain_segment(self, segment: str) -> tuple[str, list[RestoreTrace]]:
         traces: list[RestoreTrace] = []
         if not segment:
@@ -1154,6 +1236,9 @@ class _NumericRestorationMixin:
 
             # Pass 3: Unit-less operands inside arithmetic & LaTeX formulas
             result, protected = self._restore_formula_unitless(result, traces, protected)
+
+            # Pass 3b: Unit-less breakdown sub-items with inherited financial units
+            result, protected = self._restore_breakdown_unitless(result, traces, protected)
 
         # Pass 4 (V3.1/V4.0): PAPILLON Symbolic Slots (run AFTER linear passes, skipping protected alias spans)
         if self._sym_re is not None:

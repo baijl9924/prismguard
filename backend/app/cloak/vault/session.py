@@ -28,7 +28,7 @@ _ITEM0 = operator.itemgetter(0)
 
 _PII_TEMPLATE_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("email",), "contact{idx}@example-partner.invalid"),
-    (("bank_card", "credit_card"), "622202000000{idx:04d}"),
+    (("bank_card", "credit_card", "bank_account"), "622202000000{idx:04d}"),
     (("ipv6",), "2001:db8:0:0:0:0:0:{idx:04x}"),
     (("id_cn",), "11010119900101{idx:04d}"),
     (("passport",), "E0000{idx:04d}"),
@@ -52,6 +52,7 @@ class NumericAnchor:
     unit: str = ""
     orig_use_commas: bool = False
     from_external_cue: bool = False
+    unit_inherited: bool = False
 
 
 @dataclass
@@ -283,6 +284,7 @@ class SessionVault:
         scaled_display: float = 0.0,
         unit: str = "",
         from_external_cue: bool = False,
+        unit_inherited: bool = False,
     ) -> None:
         with self._lock:
             self.touch()
@@ -296,6 +298,9 @@ class SessionVault:
                 ):
                     if from_external_cue and not existing.from_external_cue:
                         existing.from_external_cue = True
+                        self._dirty = True
+                    if unit_inherited and not existing.unit_inherited:
+                        existing.unit_inherited = True
                         self._dirty = True
                     # Refresh LRU recency
                     if idx != len(self.numeric_anchors) - 1:
@@ -315,6 +320,7 @@ class SessionVault:
                     unit=unit,
                     orig_use_commas="," in orig_text,
                     from_external_cue=from_external_cue,
+                    unit_inherited=unit_inherited,
                 )
             )
             self._anchor_epoch += 1
@@ -326,14 +332,19 @@ class SessionVault:
         candidate_val: float,
         tolerance: float = 0.005,
         family: str | None = None,
+        *,
+        inherited_only: bool = False,
     ) -> NumericAnchor | None:
         """Match a unit-less scaled number in a formula (e.g. '256' in '256 - 204.80 = 51.20亿元')
-        back to its original display-unit anchor ('100'), optionally restricted to `family`.
+        back to its original display-unit anchor ('100'), optionally restricted to `family`
+        or unit-inherited breakdown anchors (`inherited_only=True`).
         """
         with self._lock:
             best: NumericAnchor | None = None
             best_rel = tolerance
             for anc in self.numeric_anchors:
+                if inherited_only and not anc.unit_inherited:
+                    continue
                 if family is not None and anc.family != family:
                     continue
                 if anc.scaled_display == 0.0:
@@ -349,6 +360,8 @@ class SessionVault:
             abs_cand = abs(candidate_val)
             best_rel = tolerance
             for anc in self.numeric_anchors:
+                if inherited_only and not anc.unit_inherited:
+                    continue
                 if family is not None and anc.family != family:
                     continue
                 if anc.scaled_display == 0.0:

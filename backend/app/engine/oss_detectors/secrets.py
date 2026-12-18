@@ -120,6 +120,45 @@ def _is_real_high_entropy_secret(val: str, after_char: str) -> tuple[bool, float
 BANK_CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ -]?){14,18}\d(?!\d)")
 BANK_CARD_CONTEXT_RE = re.compile(r"(卡号|银行卡|信用卡|账户|账号|收款|付款|对公|支付|card|visa|mastercard|unionpay|amex)", re.IGNORECASE)
 BANK_CARD_EXPLICIT_PREFIX_RE = re.compile(r"(?:卡号|银行卡号?|信用卡号?)[：:\s]{0,3}$")
+CN_BANK_ACCOUNT_LABELED_RE = re.compile(
+    r"(?:银行账号|银行账户|对公账号|对公账户|公司账号|公司账户|企业账号|企业账户|"
+    r"收款账号|收款账户|付款账号|付款账户|打款账号|打款账户|回款账号|回款账户|汇款账号|汇款账户|"
+    r"结算账号|结算账户|开户账号|开户账户|基本户账号?|基本存款账户|一般户账号?|专户账号?|专用账户|"
+    r"银行卡号?|借记卡号?|储蓄卡号?)"
+    r"(?:[：:是为\s]|号码?为?){0,6}"
+    r"(?P<acct>(?:\d[ \-]?){9,23}\d)(?!\d)"
+)
+CN_BANK_ACCOUNT_GENERIC_RE = re.compile(
+    r"(?:账号|账户)(?:[：:是为\s]|号码?为?){0,5}"
+    r"(?P<acct>(?:\d[ \-]?){9,23}\d)(?!\d)"
+)
+CN_BANK_CONTEXT_NEAR_RE = re.compile(
+    r"(?:开户行|支行|分行|营业部|联行号|公户|对公|打款|汇款|转账|收款|付款|结算|"
+    r"工商银行|农业银行|中国银行|建设银行|交通银行|招商银行|中信银行|浦发银行|民生银行|"
+    r"兴业银行|光大银行|平安银行|广发银行|华夏银行|邮储银行|农商行|城商行|工行|农行|中行|建行|招行)"
+)
+EN_BANK_ACCOUNT_LABELED_RE = re.compile(
+    r"(?i)\b(?:bank\s+account|corporate\s+account|settlement\s+account|beneficiary\s+account)"
+    r"(?:\s+(?:number|no\.?|#))?"
+    r"\s*(?:[:=#]|is\s+)?\s*"
+    r"(?P<acct>(?:\d[ \-]?){9,23}\d)(?!\d)"
+)
+_ISO_DATE_LIKE_RE = re.compile(r"^(?:19|20)\d{2}-\d{2}-\d{2}(?:\s+\d{2})?$")
+
+
+def _is_plausible_bank_account_digits(raw: str) -> bool:
+    """Validate explicit-context bank/corporate account digits while excluding phones, CN IDs, dates & placeholders."""
+    if _ISO_DATE_LIKE_RE.fullmatch(raw.strip()):
+        return False
+    digits = re.sub(r"[ \-]", "", raw)
+    n = len(digits)
+    if not (10 <= n <= 24) or len(set(digits)) <= 2:
+        return False
+    if n == 11 and digits[0] == "1" and "3" <= digits[1] <= "9":
+        return False
+    if n == 18 and verify_cn_resident_id(digits):
+        return False
+    return True
 CN_ID_CANDIDATE_RE = re.compile(
     r"(?<!\d)([1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx])(?!\d)"
 )
@@ -396,6 +435,9 @@ for _stag, _swords in (
     ("ip_ctx", ("registered", "accessed", "logged", "login", "connect", "server", "client", "host", "device", "network", "router", "gateway", "endpoint", "session", "patient", "user", "account", "address", "traffic", "over ", "call ")),
     ("ssn_kw", ("ssn", "social security", "taxpayer", "tax id", "reference", "ref:", "ref ", "patient", "employee", "member", "applicant", "insured", "client", "record")),
     ("card_en", ("card", "mastercard", "visa", "maestro", "amex", "discover", "security code", "sensitive data", "payment", "to pay", "pay for", "please protect")),
+    ("bank_acct_cn", ("银行账号", "银行账户", "对公账号", "对公账户", "公司账号", "公司账户", "企业账号", "企业账户", "收款账号", "收款账户", "付款账号", "付款账户", "打款账号", "打款账户", "回款账号", "回款账户", "汇款账号", "汇款账户", "结算账号", "结算账户", "开户账号", "开户账户", "基本户", "基本存款账户", "一般户", "专户", "专用账户", "银行卡", "借记卡", "储蓄卡")),
+    ("bank_acct_ctx", ("开户行", "支行", "分行", "营业部", "联行号", "公户", "对公", "打款", "汇款", "转账", "收款", "付款", "结算", "银行")),
+    ("bank_acct_en", ("bank account", "corporate account", "settlement account", "beneficiary account")),
     ("en_id_kw", ("cvv", "cvc", "security code", "imei", "medical record", "patient", "customer", "policy", "biometric", "vehicle", "vin ", "vin:", "license", "licence", "passport", "driver", "routing", "account")),
     ("bic_kw", ("bic", "swift")),
     ("mac_kw", ("mac ", "mac:", "mac-", "hardware address", "eth0", "wlan", "interface", "router", "device", "network")),
@@ -584,6 +626,33 @@ def _scan_cn_id_and_bank_cards(ctx: _StructuredScanCtx) -> None:
                     locked=True,
                 )
             )
+
+
+def _scan_explicit_bank_accounts(ctx: _StructuredScanCtx) -> None:
+    """Step 4A: Explicit-context corporate & bank account numbers (supports non-Luhn 10-24 digit accounts)."""
+    scan_text = ctx.scan_text
+    fast_tags = ctx.fast_tags
+    if "bank_acct_cn" in fast_tags:
+        for m in CN_BANK_ACCOUNT_LABELED_RE.finditer(scan_text):
+            if _is_plausible_bank_account_digits(m.group("acct")):
+                ctx.add_hit(
+                    ctx.out.pii_hits, m.start("acct"), m.end("acct"), "pii_bank_account", "显式标注银行/对公账号(L0硬锁)"
+                )
+    if "bank_acct_ctx" in fast_tags and ("账号" in scan_text or "账户" in scan_text):
+        for m in CN_BANK_ACCOUNT_GENERIC_RE.finditer(scan_text):
+            if not _is_plausible_bank_account_digits(m.group("acct")):
+                continue
+            line_s = scan_text.rfind("\n", 0, m.start()) + 1
+            if CN_BANK_CONTEXT_NEAR_RE.search(scan_text[max(line_s, m.start() - 72) : m.start()]):
+                ctx.add_hit(
+                    ctx.out.pii_hits, m.start("acct"), m.end("acct"), "pii_bank_account", "开户行上下文银行/对公账号(L0硬锁)"
+                )
+    if "bank_acct_en" in fast_tags and not ctx.is_dev_code():
+        for m in EN_BANK_ACCOUNT_LABELED_RE.finditer(scan_text):
+            if _is_plausible_bank_account_digits(m.group("acct")):
+                ctx.add_hit(
+                    ctx.out.pii_hits, m.start("acct"), m.end("acct"), "pii_bank_account", "英文显式标注银行/结算账号(L0硬锁)"
+                )
 
 
 def _scan_cn_passport_plate_addr(ctx: _StructuredScanCtx, has_long_digits: bool) -> None:
@@ -872,6 +941,7 @@ def scan_structured_secrets(
         has_long_digits = bool(_LONG_DIGIT_OR_CARD_RUN_RE.search(scan_text))
         if has_long_digits:
             _scan_cn_id_and_bank_cards(ctx)
+        _scan_explicit_bank_accounts(ctx)
         _scan_cn_passport_plate_addr(ctx, has_long_digits)
         _scan_ssn_iban_bic(ctx)
         _scan_phone_ip_mac(ctx)

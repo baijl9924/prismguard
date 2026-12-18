@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from app.engine.l2_semantic.engine import (
     L2SemanticEngine,
+    partition_adaptive_length_batches,
 )
 from app.engine.l2_semantic.engine import _CoalescedRequest as _CoalescedRequest
 from app.engine.l2_semantic.engine import _OnnxSessionSlot as _OnnxSessionSlot
@@ -45,4 +46,5 @@ __all__ = [
     "PREFILTER_ONNX_WINDOWS",
     "SENT_SPLIT_RE",
     "apply_rule_pack",
+    "partition_adaptive_length_batches",
 ]

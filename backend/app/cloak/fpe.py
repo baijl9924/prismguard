@@ -32,6 +32,7 @@ _ASCII_ALNUM_ID_RE = re.compile(r"^[A-Za-z0-9._/\-\s()+]+$")
 _FPE_CATEGORIES = (
     "phone",
     "bank_card",
+    "bank_account",
     "credit_card",
     "id_cn",
     "ssn",
@@ -405,7 +406,7 @@ def fpe_encrypt_token(
     """Encrypt a format-dependent identifier with Prϵϵmpt 6-round Feistel FPE (strictly bijective)."""
     cat = (category or "").lower()
     tw = _normalize_tweak(tweak, tweak_extra)
-    if "bank_card" in cat or "credit_card" in cat:
+    if "bank_card" in cat or "credit_card" in cat or "bank_account" in cat:
         return _fpe_card(plaintext, key, tw, decrypt=False)
     if "phone" in cat:
         return _fpe_phone(plaintext, key, tw, decrypt=False)
@@ -429,7 +430,7 @@ def fpe_decrypt_token(
     """Exact local inverse of `fpe_encrypt_token` with zero lookup table needed."""
     cat = (category or "").lower()
     tw = _normalize_tweak(tweak, tweak_extra)
-    if "bank_card" in cat or "credit_card" in cat:
+    if "bank_card" in cat or "credit_card" in cat or "bank_account" in cat:
         return _fpe_card(ciphertext, key, tw, decrypt=True)
     if "phone" in cat:
         return _fpe_phone(ciphertext, key, tw, decrypt=True)
