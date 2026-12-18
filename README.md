@@ -240,6 +240,15 @@ flowchart LR
 2. **财务拆分上下文单位继承与无损还原（`scaler/candidates.py`、`sse_restorer/numeric.py`）**：识别 `合计成本 0.14 元/W，其中人工 0.021、折旧 0.038、水电 0.024、辅材 0.031、其他 0.026` 类裸分项数字并继承主单位参与同一因子 `k` 缩放；对 `<0.1` 的高精度小额单瓦分项自适应保留 5–6 位小数并在流式响应中无损还原。
 3. **显式上下文对公/银行账号检测与 Prϵϵmpt FPE（`oss_detectors/secrets.py`、`cloak/fpe.py`）**：在「对公账号 / 银行账户 / 收款账号 / 回款账号 / bank account」等显式上下文下精准检出 10–24 位非 Luhn 对公银行账号并执行 6 轮 HMAC-Feistel 双射脱敏与无损还原，同时隔离 `ORDER_ID`、`INVOICE_ID` 与裸时间戳避免误报。
 
+### V4.3 生产级可靠性加固与真实 TCP HTTP 并发压测
+
+针对真实企业多 Worker 与生产网关接入场景，V4.3 完成以下可靠性修复与架构升级（详见 [`backend/tests/test_v43_production_hardening.py`](backend/tests/test_v43_production_hardening.py) 与 [`benchmarks/run_http_e2e_bench.py`](benchmarks/run_http_e2e_bench.py)）：
+
+- **Fail-Closed 策略持久化与多 Worker 一致性（参考 Envoy xDS / OPA Decision Logs）**：`PUT /api/policy` 在 SQLite 持久化失败时严格 Fail-Closed 返回 `HTTP 503` 且绝不修改内存态，避免多 Worker 脑裂；`.env` 覆盖项在持久化卷重启后可准确生效（除非管理员显式锁定），所有网关响应附带 `X-PrismGuard-Policy-Version` 头，`/api/v1/inspect` 与 `/api/v1/cloak` 输出结构化 `protection_receipt`（含检出槽位、替换数、零明文残留核验与覆盖边界诚实声明）。
+- **严格 `/readyz` 真实写探针与 `/v1/responses` 防重计费**：`/readyz` 对策略库、密库、审计库执行真实 `BEGIN IMMEDIATE` 写探针，只读或损坏 DB 严格返回 `HTTP 503`；`/v1/responses` 仅在明确 `404/405/501` 时降级 `/v1/chat/completions`（超时返回 `504`、非法 JSON 返回 `502`，杜绝上游重复计费），并在降级路径下通过 AES-256-GCM 加密的脱敏历史自动回放 `previous_response_id` 多轮上下文；单配 `UPSTREAM_ANTHROPIC_API_KEY` 自动进入原生 Anthropic `live` 模式。
+- **纯 CPU 并发性能与通用 PII 召回加固**：启动阶段固定 OpenBLAS/OpenMP 单线程以消除与 ONNX Runtime 线程池争用，全量 SQLite WAL 连接下沉 `PRAGMA synchronous=NORMAL` 消除逐条 `fsync`；新增零明文加盐 `blake2b` L2 分段向量 LRU 缓存（参考 vLLM Prefix Caching）及 NIST SP 800-122 / GDPR 通用 USPS ZIP+4、Browser User-Agent 指纹与国际 E.164 电话识别（零特定数据集过拟合）。
+- **单 Worker 真实回环 TCP HTTP/1.1 实测（`benchmarks/http_e2e_bench_latest.json`）**：短文本 `/api/v1/inspect` 1T `64.0 QPS` (P95 `24.05 ms`) / 4T `138.2 QPS` (P95 `34.90 ms`) / 8T `153.1 QPS` (P95 `58.55 ms`，RSS `365.4 MB`)；中长光伏文本（均长 `871.8` 字）4T `104.8 QPS` (P95 `53.96 ms`)；端到端 `/v1/chat/completions` 含本地回环 TCP 上游 1T `31.6 QPS` (P50 `24.17 ms` / P95 `87.24 ms`) / 4T `60.6 QPS` (P50 `51.81 ms` / P95 `149.55 ms`)。
+
 ### 安全边界与生产调优建议
 
 | 边界项 | 现状与机制 | 生产建议配置 |

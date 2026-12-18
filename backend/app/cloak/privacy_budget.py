@@ -271,6 +271,7 @@ class PrivacyBudgetAccountant:
                         sqlite3.connect(str(self._db_path), timeout=10.0, isolation_level=None)
                     ) as conn:
                         conn.execute("PRAGMA busy_timeout=10000;")
+                        conn.execute("PRAGMA synchronous=NORMAL;")
                         conn.execute("BEGIN IMMEDIATE")
                         try:
                             existing_map: dict[str, tuple[int, float, int, list[str]]] = {}

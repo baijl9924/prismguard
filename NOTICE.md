@@ -30,7 +30,7 @@
 
 | 组件 / 语料 | 用途 | 许可证 | 来源 |
 | :--- | :--- | :--- | :--- |
-| `pytest` / `pytest-asyncio` | **251 项**后端单元测试，覆盖 `GovernanceGateway`、`/v1/responses`、Anthropic Extended Thinking、MCP WAL、V4.0 隐私代数、V4.2 自适应微批/单位继承/对公账号 FPE 与红队安全回归 | MIT / Apache-2.0 | pytest-dev |
+| `pytest` / `pytest-asyncio` | **260 项**后端单元测试，覆盖 `GovernanceGateway`、`/v1/responses`、Anthropic Extended Thinking、MCP WAL、V4.0 隐私代数、V4.2 自适应微批/单位继承/对公账号 FPE 与红队安全回归 | MIT / Apache-2.0 | pytest-dev |
 | `Ruff` / `Mypy` | 后端 Python 静态检查（`E9 / F / B904 / C901 <= 25` 零忽略项 + 93 文件类型检查），接入 `backend/pyproject.toml` 与 GitHub Actions CI | MIT | Astral (`astral-sh/ruff`) / Mypy |
 | `Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom` | 前端 5 套件 37 项自动化单元与防漂移真实 JSON 契约测试 | MIT | Vitest & Testing Library Contributors |
 | `Playwright` | V4.0 24/24 真实浏览器全链路自动化 E2E 回归与 1440×900 视觉检查 | Apache-2.0 | Microsoft (`microsoft/playwright-python`) |
@@ -61,7 +61,7 @@
 ## 三、AI 工具辅助范围与真实性声明
 
 1. **AI 工具辅助范围**：系统架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE、RootGuard 量化暴露账本、Split Conformal、两阶段误差界）、安全不变量定义与盲测方法由参赛者主导；编码重构、红队测试扩写、前端实现与文档排版过程中合理使用了 AI 编程助手。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均来自本地自动化测试（后端 `pytest` 251/251 + 前端 Vitest 37/37 + Playwright E2E 24/24）和评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均来自本地自动化测试（后端 `pytest` 260/260 + 前端 Vitest 37/37 + Playwright E2E 24/24）和评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
 3. **可核查留痕**：测试套件（`backend/tests/`、`frontend/src/__tests__/`）、逐样本配对预测（`paired_predictions_125.jsonl`、`paired_predictions_ood80.jsonl`、`paired_predictions_real_web_126.jsonl`、`thirdparty_predictions_r3_r4_r5.jsonl`）、500 试次精度日志（`numeric_precision_500_trials.jsonl`）、Round 4/5 冻结盲测清单（`round4_blind_split_manifest.json`、`round5_blind_split_manifest.json`）、版本化发布清单（`release_manifest.json`）、零漂移校验脚本（`scripts/assert_zero_drift.py`）、隔离复跑脚本（`scripts/verify_clean_zip_repro.py`）与迭代记录（`EVOLUTION_LOG.md`）均保留在仓库中供复核。
 4. **基线口径说明**：`Higress OSS Local-Rule Paradigm` 明确标为本地 Regex/AC 规则范式模拟，不是真实 Envoy Wasm 部署；`verify_clean_zip_repro.py` 为本机隔离临时目录解包复跑（产物写于包外以保证候选 ZIP SHA-256 一致），尚未包含外部第三方独立机器复测。
 

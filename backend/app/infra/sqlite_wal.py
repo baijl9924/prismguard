@@ -82,6 +82,7 @@ class SqliteWalStore:
             isolation_level=isolation_level,  # type: ignore[arg-type]
         )
         conn.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms};")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         return conn
 
     def _backoff_seconds(self, attempt: int) -> float:

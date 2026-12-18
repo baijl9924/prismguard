@@ -182,10 +182,36 @@ def _extract_console_sse(raw_sse: str) -> tuple[dict, str]:
     return cloaked_ev, "".join(restored_parts)
 
 
-def test_300b_vs_30b_qualitative_commentary_differentiation_e2e():
+def test_300b_vs_30b_qualitative_commentary_differentiation_e2e(tmp_path):
     """End-to-end /api/console/stream verification for 300亿 +10% vs 30亿 +10% under tier_symbolic & same_magnitude."""
+    from app.main import create_app
+    from app.proxy.audit import AuditStore
+    from app.runtime import GatewayConfig, GatewayRuntime, get_runtime
+
+    base = get_runtime()
+    vault_db = tmp_path / "v31_e2e_vaults.db"
+    audit_db = tmp_path / "v31_e2e_audit.db"
+    iso_rt = GatewayRuntime(
+        config=GatewayConfig(
+            kb_db_path=None,
+            vault_db_path=vault_db,
+            audit_db_path=audit_db,
+            eager_ner_warmup=False,
+        ),
+        kb=base.kb,
+        l1=base.l1,
+        l2=base.l2,
+        oss_ner=base.oss_ner,
+        arbiter=base.arbiter,
+        decision=base.decision,
+        vaults=VaultManager(shared_db_path=vault_db),
+        audit=AuditStore(db_path=audit_db),
+        upstream=base.upstream,
+    )
+    iso_client = TestClient(create_app(runtime_override=iso_rt))
+
     for profile in ("tier_symbolic", "same_magnitude"):
-        r_big = client.post(
+        r_big = iso_client.post(
             "/api/console/stream",
             json={
                 "prompt": "财报还没对外发公告，华东光储事业部本年预计营收300亿元、成本240亿元，同比增长10%，给大区总准备汇报评价要点。",
@@ -195,7 +221,7 @@ def test_300b_vs_30b_qualitative_commentary_differentiation_e2e():
                 "numeric_profile": profile,
             },
         )
-        r_small = client.post(
+        r_small = iso_client.post(
             "/api/console/stream",
             json={
                 "prompt": "财报还没对外发公告，华东光储事业部本年预计营收30亿元、成本24亿元，同比增长10%，给大区总准备汇报评价要点。",

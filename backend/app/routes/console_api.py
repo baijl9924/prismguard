@@ -79,7 +79,7 @@ async def api_v1_inspect(
     request: Request,
     rt: GatewayRuntime = Depends(require_runtime),
 ) -> dict[str, Any]:
-    pol = settings.get_policy_snapshot()
+    pol = rt.settings.get_policy_snapshot()
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     res, _ = await rt.decision.inspect_async(
         req.text,
@@ -91,6 +91,14 @@ async def api_v1_inspect(
     )
     res, _ = apply_shadow_mode(res, eff_mode)
     data = res.model_dump()
+    data["policy_version"] = int(getattr(rt.settings, "_policy_version", 0))
+    data["protection_receipt"] = {
+        "decision": res.action,
+        "detected_spans": len(res.hits),
+        "conformal_abstained": bool(getattr(res.l2_scores, "conformal_abstained", False)),
+        "detect_ms": res.latency.total_detect_ms,
+        "coverage_scope": "Measures detected-field coverage under active policy; unknown novel entities remain subject to L2/conformal risk bounds.",
+    }
     # P0 Information Disclosure defense: strip confidential internal KB prototype text for non-admin callers
     if not is_valid_admin_token(request):
         l2_obj = data.get("l2_scores")
@@ -179,8 +187,14 @@ async def api_v1_cloak(
             },
         )
     await asyncio.to_thread(rt.vaults.persist, vault)
+    residual_hits = [
+        m.original
+        for m in cloak_res.mappings
+        if m.original and m.original != m.cloaked and len(m.original) >= 3 and m.original in cloak_res.cloaked_text
+    ]
     resp_out: dict[str, Any] = {
         "action": "CLOAK",
+        "policy_version": int(getattr(rt.settings, "_policy_version", 0)),
         "session_id": session_id,
         "cloaked_text": cloak_res.cloaked_text,
         "scale_factor": cloak_res.scale_factor,
@@ -196,6 +210,16 @@ async def api_v1_cloak(
         "mappings": [m.model_dump() for m in cloak_res.mappings],
         "latency": res.latency.model_dump(),
         "arbiter": res.arbiter.model_dump(),
+        "protection_receipt": {
+            "decision": "CLOAK",
+            "detected_spans": len(res.hits),
+            "replaced_mappings": len(cloak_res.mappings),
+            "residual_plaintext_check_passed": len(residual_hits) == 0,
+            "residual_plaintext_count": len(residual_hits),
+            "conformal_abstained": bool(getattr(res.l2_scores, "conformal_abstained", False)),
+            "detect_ms": res.latency.total_detect_ms,
+            "coverage_scope": "Verifies zero residual plaintext across detected/replaced fields; unknown novel entities remain subject to L2/conformal bounds.",
+        },
     }
     # Emit restore_token ONLY on newly created Vault!
     if is_new:

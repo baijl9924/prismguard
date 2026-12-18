@@ -27,7 +27,8 @@
     "source_of_truth": [
       "benchmarks/release_manifest.json",
       "benchmarks/report_latest.json (V4.0.0)",
-      "benchmarks/real_web_thirdparty_eval.json (1,897 real web samples incl. Round 5 untouched blind split n=427)"
+      "benchmarks/real_web_thirdparty_eval.json (1,897 real web samples incl. Round 5 untouched blind split n=427 & R5 Mondrian Conformal)",
+      "benchmarks/round5_blind_split_manifest.json"
     ],
     "compute_cost_per_1k_usd": {
       "prismguard_v40": 0.0001,
@@ -38,7 +39,6 @@
       "prismguard_strict_f1": 100.0,
       "prismguard_strict_fpr": 0.0,
       "prismguard_strict_p95_ms": 12.66,
-      "prismguard_smart_p95_ms": 13.55,
       "real_presidio_v22366_f1": 38.02,
       "real_presidio_zh_tuned_f1": 71.14,
       "higress_local_rule_emulation_f1": 37.61,
@@ -48,8 +48,6 @@
       "strict_f1_pct": 100.0,
       "strict_recall_pct": 100.0,
       "strict_fpr_pct": 0.0,
-      "smart_accuracy_pct": 100.0,
-      "strict_p95_ms": 17.29,
       "regex_f1_pct": 53.33,
       "real_presidio_f1_pct": 20.0,
       "higress_local_rule_emulation_f1_pct": 56.67,
@@ -61,7 +59,7 @@
       "auto_papillon_escalated_sessions": 198,
       "exact_numeric_bytes_leaked_after_escalation": 0,
       "zero_plaintext_hmac_verified": true,
-      "public_anchor_escalation_verified": true
+      "public_anchor_auto_papillon_verified": true
     },
     "preempt_fpe_n100": {
       "format_preservation_pct": 100.0,
@@ -77,8 +75,7 @@
       "alpha_0_01_loo_coverage_pct": 100.0,
       "alpha_0_01_post_arbiter_fn_rate_pct": 0.0,
       "round5_untouched_alpha_0_05_coverage_pct": 91.8,
-      "round5_untouched_alpha_0_05_post_arbiter_fn_pct": 4.67,
-      "round5_untouched_alpha_0_05_p95_ms": 23.92
+      "round5_untouched_alpha_0_05_post_arbiter_fn_pct": 4.67
     },
     "long_doc_and_concurrency": {
       "long_doc_60k_p95_ms": 48.27,
@@ -88,7 +85,6 @@
       "long_doc_4t_50inj_p99_ms": 80.15,
       "long_doc_4t_50inj_recall_pct": 100.0,
       "long_doc_4t_50inj_qps": 74.5,
-      "long_doc_4t_50inj_peak_rss_mb": 355.3,
       "concurrency_16w_soak1000_qps": 424.0,
       "concurrency_16w_soak1000_p95_ms": 79.96,
       "concurrency_16w_soak1000_p99_ms": 93.57,
@@ -97,17 +93,14 @@
     },
     "real_public_web_n1897_rounds_1_to_5": {
       "total_samples_all_rounds": 1897,
-      "round4_regression_total": 427,
-      "round4_regression_sha256": "120c118cef25ca961afd311fcefef60bab69c949ae3570d57a0a22806c9761d3",
+      "round3_wan9yu_builtin_pct": 100.0,
       "round4_regression_f1_pct": 98.65,
       "round5_untouched_blind_total": 427,
       "round5_untouched_blind_sha256": "b4b21c6eedd1875ac3b6541bac84aaa136a70601136375ecf706a9d5558db9ac",
       "round5_builtin_smart_f1_pct": 95.33,
       "round5_builtin_smart_recall_pct": 95.33,
       "round5_builtin_smart_benign_pass_pct": 88.98,
-      "round5_builtin_smart_p95_ms": 24.17,
       "round5_builtin_strict_f1_pct": 95.33,
-      "round5_builtin_strict_p95_ms": 24.19,
       "round5_wan9yu_builtin_pct": 100.0,
       "round5_ai4privacy_builtin_pct": 89.0,
       "round5_nemotron_builtin_pct": 97.0,
@@ -117,10 +110,11 @@
       "round5_arxiv_builtin_pct": 100.0,
       "round5_arxiv_presidio_pct": 100.0,
       "round5_arxiv_presidio_p95_ms": 19.98,
+      "round5_strict_wan9yu_pct": 100.0,
       "stratified_web_126_prismguard_f1_pct": 97.44,
-      "stratified_web_126_presidio_f1_pct": 78.2,
       "stratified_web_126_pure_llm_f1_pct": 95.65,
-      "stratified_web_126_pure_llm_p95_ms": 5505.09
+      "stratified_web_126_pure_llm_p95_ms": 5505.09,
+      "stratified_web_126_presidio_f1_pct": 78.2
     },
     "pv_independent_blind_n120": {
       "total_samples": 120,
@@ -142,10 +136,12 @@
       "all_restored_checks_verified": true
     },
     "automated_verification": {
-      "backend_pytest": "251/251 passed (0 failures)",
+      "backend_pytest": "260/260 passed (0 failures)",
       "frontend_vitest": "37/37 passed (5 suites, zero ECharts)",
       "playwright_e2e": "24/24 passed (0 console/page errors, canvas_count=0)",
-      "clean_zip_repro_audit_ref": ".judge_runs/gen14/clean_zip_repro_audit.json"
+      "clean_zip_repro_audit_ref": ".judge_runs/gen16/clean_zip_repro_audit.json",
+      "clean_zip_repro_policy": "Verified externally post-pack against the exact sealed candidate ZIP (non-circular SHA-256 verification; see clean_zip_repro_audit_ref & benchmarks/release_manifest.json)",
+      "zero_drift_verified": true
     }
   },
   "media_metadata": {

@@ -309,7 +309,11 @@ def build_responses_upstream_error_json(
     code: str,
     message: str,
 ) -> JSONResponse:
-    http_status = status_code if (status_code is not None and 400 <= status_code < 500) else 502
+    http_status = (
+        status_code
+        if (status_code is not None and (400 <= status_code < 500 or status_code == 504))
+        else 502
+    )
     return JSONResponse(
         status_code=http_status,
         headers=base_headers,
@@ -606,8 +610,11 @@ class _TranslatedResponsesSseBuilder:
         self.input_char_count = input_char_count
         self.text_started = False
         self.text_parts: list[str] = []
+        self.raw_text_parts: list[str] = []
         self.tool_items: dict[int, dict[str, Any]] = {}
         self.tool_arg_bufs: dict[int, list[str]] = {}
+        self.raw_tool_items: dict[int, dict[str, Any]] = {}
+        self.raw_tool_arg_bufs: dict[int, list[str]] = {}
         self.upstream_usage: dict[str, Any] | None = None
 
     def initial_events(self) -> list[str]:
@@ -680,7 +687,8 @@ class _TranslatedResponsesSseBuilder:
         if tc_idx not in self.tool_items:
             call_id = str(tc.get("id") or f"call_{uuid.uuid4().hex[:12]}")
             item_id = f"fc_{call_id}"
-            r_name = egress.restore_tool_name(str(fn.get("name") or ""))
+            raw_name = str(fn.get("name") or "")
+            r_name = egress.restore_tool_name(raw_name)
             out_idx = (1 if self.text_started else 0) + len(self.tool_items)
             self.tool_items[tc_idx] = {
                 "id": item_id,
@@ -692,6 +700,12 @@ class _TranslatedResponsesSseBuilder:
                 "_output_index": out_idx,
             }
             self.tool_arg_bufs[tc_idx] = []
+            self.raw_tool_items[tc_idx] = {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": raw_name, "arguments": ""},
+            }
+            self.raw_tool_arg_bufs[tc_idx] = []
             evs.append(
                 _sse_event(
                     "response.output_item.added",
@@ -711,6 +725,7 @@ class _TranslatedResponsesSseBuilder:
             )
         raw_arg = fn.get("arguments")
         if isinstance(raw_arg, str) and raw_arg:
+            self.raw_tool_arg_bufs[tc_idx].append(raw_arg)
             r_arg = egress.feed_tool_args(tc_idx, raw_arg)
             if r_arg:
                 self.tool_arg_bufs[tc_idx].append(r_arg)
@@ -730,6 +745,7 @@ class _TranslatedResponsesSseBuilder:
 
     def handle_event(self, ev: UpstreamStreamEvent, egress: Any) -> list[str]:
         if ev.type == "content_delta" and ev.text:
+            self.raw_text_parts.append(ev.text)
             out_txt = egress.feed_text(ev.text)
             return self._emit_text_chunk(out_txt) if out_txt else []
         if ev.type == "tool_call_delta" and ev.tool_call is not None:
@@ -737,6 +753,16 @@ class _TranslatedResponsesSseBuilder:
         if ev.type == "usage" and ev.usage is not None:
             self.upstream_usage = ev.usage
         return []
+
+    def raw_assistant_turn(self) -> tuple[str, list[dict[str, Any]]]:
+        raw_tcs: list[dict[str, Any]] = []
+        for idx in sorted(self.raw_tool_items):
+            item = dict(self.raw_tool_items[idx])
+            fn = dict(item["function"])
+            fn["arguments"] = "".join(self.raw_tool_arg_bufs.get(idx, []))
+            item["function"] = fn
+            raw_tcs.append(item)
+        return "".join(self.raw_text_parts), raw_tcs
 
     def finalize_events(self, egress: Any) -> list[str]:
         evs: list[str] = []
@@ -874,6 +900,7 @@ async def stream_translated_responses_sse(
     temperature: float | None,
     max_tokens: int | None,
     chat_extra: dict[str, Any],
+    save_history_fn: Callable[[str, list[dict[str, Any]]], Awaitable[None]] | None = None,
 ) -> AsyncIterator[str]:
     builder = _TranslatedResponsesSseBuilder(
         response_id=response_id,
@@ -915,6 +942,10 @@ async def stream_translated_responses_sse(
             )
             return
 
+        if save_history_fn is not None:
+            raw_text, raw_tcs = builder.raw_assistant_turn()
+            await save_history_fn(raw_text, raw_tcs)
+
         for fin_ev in builder.finalize_events(egress):
             yield fin_ev
 
@@ -932,6 +963,7 @@ async def complete_translated_responses(
     temperature: float | None,
     max_tokens: int | None,
     chat_extra: dict[str, Any],
+    save_history_fn: Callable[[str, list[dict[str, Any]]], Awaitable[None]] | None = None,
 ) -> JSONResponse:
     inspect_res = outcome.inspect_result
     base_headers = outcome.headers
@@ -954,6 +986,9 @@ async def complete_translated_responses(
             code=uerr.reason_code,
             message=str(uerr),
         )
+
+    if save_history_fn is not None:
+        await save_history_fn(comp.content, comp.tool_calls)
 
     async with outcome.egress.open() as egress:
         final_reply = egress.restore_text(comp.content)

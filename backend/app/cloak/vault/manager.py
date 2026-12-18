@@ -454,6 +454,7 @@ class VaultManager:
                         sqlite3.connect(str(self._shared_db), timeout=10.0, isolation_level=None)
                     ) as conn:
                         conn.execute("PRAGMA busy_timeout=10000;")
+                        conn.execute("PRAGMA synchronous=NORMAL;")
                         conn.execute("BEGIN IMMEDIATE")
                         try:
                             row = conn.execute(
@@ -519,6 +520,7 @@ class VaultManager:
                         sqlite3.connect(str(self._shared_db), timeout=10.0, isolation_level=None)
                     ) as conn:
                         conn.execute("PRAGMA busy_timeout=10000;")
+                        conn.execute("PRAGMA synchronous=NORMAL;")
                         conn.execute("BEGIN IMMEDIATE")
                         try:
                             row = conn.execute(
@@ -582,6 +584,7 @@ class VaultManager:
         try:
             with closing(sqlite3.connect(str(self._shared_db), timeout=5.0)) as conn:
                 conn.execute("PRAGMA busy_timeout=5000;")
+                conn.execute("PRAGMA synchronous=NORMAL;")
                 conn.execute(
                     "UPDATE shared_vaults SET expires_at = ? WHERE session_id = ? AND expires_at >= ?",
                     (now + self._ttl, session_id, now),

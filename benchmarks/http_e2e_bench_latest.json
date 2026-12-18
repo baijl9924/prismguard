@@ -1,0 +1,119 @@
+{
+  "generated_at_utc": "2026-12-18T11:21:21.488969+00:00",
+  "environment": {
+    "os": "Windows 11 (AMD64)",
+    "python": "3.12.6",
+    "cpu_logical_cores": 16,
+    "uvicorn_workers": 1
+  },
+  "disclosure": "Measured over real loopback TCP HTTP/1.1 sockets against a live Uvicorn worker and a local zero-latency mock upstream server (isolating true HTTP/ASGI/JSON/gateway overhead from internet RTT).",
+  "results": [
+    {
+      "endpoint": "/api/v1/inspect",
+      "concurrency": 1,
+      "total_requests": 60,
+      "throughput_qps": 64.04,
+      "p50_ms": 14.85,
+      "p95_ms": 24.05,
+      "p99_ms": 26.97,
+      "mean_ms": 15.58,
+      "status_counts": {
+        "200": 60
+      },
+      "workload": "short_inspect_avg_51.2ch",
+      "worker_rss_mb": 360.2
+    },
+    {
+      "endpoint": "/api/v1/inspect",
+      "concurrency": 4,
+      "total_requests": 120,
+      "throughput_qps": 138.17,
+      "p50_ms": 27.08,
+      "p95_ms": 34.9,
+      "p99_ms": 41.9,
+      "mean_ms": 27.76,
+      "status_counts": {
+        "200": 120
+      },
+      "workload": "short_inspect_avg_51.2ch",
+      "worker_rss_mb": 363.8
+    },
+    {
+      "endpoint": "/api/v1/inspect",
+      "concurrency": 8,
+      "total_requests": 160,
+      "throughput_qps": 153.08,
+      "p50_ms": 48.25,
+      "p95_ms": 58.55,
+      "p99_ms": 70.4,
+      "mean_ms": 48.9,
+      "status_counts": {
+        "200": 160
+      },
+      "workload": "short_inspect_avg_51.2ch",
+      "worker_rss_mb": 365.4
+    },
+    {
+      "endpoint": "/api/v1/inspect",
+      "concurrency": 1,
+      "total_requests": 40,
+      "throughput_qps": 36.19,
+      "p50_ms": 26.91,
+      "p95_ms": 40.06,
+      "p99_ms": 52.54,
+      "mean_ms": 27.6,
+      "status_counts": {
+        "200": 40
+      },
+      "workload": "medium_pv_inspect_avg_871.8ch",
+      "worker_rss_mb": 366.8
+    },
+    {
+      "endpoint": "/api/v1/inspect",
+      "concurrency": 4,
+      "total_requests": 80,
+      "throughput_qps": 104.77,
+      "p50_ms": 34.24,
+      "p95_ms": 53.96,
+      "p99_ms": 58.87,
+      "mean_ms": 36.92,
+      "status_counts": {
+        "200": 80
+      },
+      "workload": "medium_pv_inspect_avg_871.8ch",
+      "worker_rss_mb": 368.2
+    },
+    {
+      "endpoint": "/v1/chat/completions",
+      "concurrency": 1,
+      "total_requests": 40,
+      "throughput_qps": 31.58,
+      "p50_ms": 24.17,
+      "p95_ms": 87.24,
+      "p99_ms": 88.08,
+      "mean_ms": 31.64,
+      "status_counts": {
+        "403": 35,
+        "200": 5
+      },
+      "workload": "e2e_chat_proxy_local_tcp_upstream",
+      "worker_rss_mb": 368.3
+    },
+    {
+      "endpoint": "/v1/chat/completions",
+      "concurrency": 4,
+      "total_requests": 80,
+      "throughput_qps": 60.63,
+      "p50_ms": 51.81,
+      "p95_ms": 149.55,
+      "p99_ms": 166.54,
+      "mean_ms": 64.77,
+      "status_counts": {
+        "403": 70,
+        "200": 10
+      },
+      "workload": "e2e_chat_proxy_local_tcp_upstream",
+      "worker_rss_mb": 368.4
+    }
+  ]
+}

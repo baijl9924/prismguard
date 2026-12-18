@@ -236,6 +236,20 @@ EN_SUITE_HOUSE_RE = re.compile(
 EN_POSTAL_LABELED_RE = re.compile(
     r"(?i)(?:zip(?:\s+code)?|postal\s+code|postcode)\s*(?:is|:)?\s*([A-Z0-9][A-Z0-9 \-]{3,9}[A-Z0-9])(?![A-Za-z0-9])"
 )
+US_ZIP_PLUS4_RE = re.compile(r"(?<![0-9A-Za-z\-])(\d{5}-\d{4})(?![0-9A-Za-z\-])")
+_ZIP4_NON_POSTAL_PREFIX_RE = re.compile(
+    r"(?i)(?:iso|iec|ieee|gb/t|rfc|astm|part|sku|item|order|invoice|ticket|model|serial|version|id|code|ref|case)[\s:\-#]{0,3}$"
+)
+_ZIP4_LOC_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:live\s+in|lives?\s+at|residing|resident|address|postal|zip|mail|ship|deliver|located|"
+    r"customer|client|patient|intern|employee|applicant|member|clinic|hospital|icu|office|branch|street|ave|road|apt|suite)\b"
+)
+USER_AGENT_FINGERPRINT_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(Mozilla/5\.0\s*\([^()\n]{6,180}\)(?:\s+[A-Za-z0-9._/\-]{2,48}){0,8})"
+)
+E164_INTL_PHONE_RE = re.compile(
+    r"(?<![0-9A-Za-z])(\+(?:[1-9]\d{0,2})[\s\-]\(?\d{2,4}\)?[\s\-]\d{3,4}[\s\-]\d{3,4})(?![0-9])"
+)
 GPS_COORD_RE = re.compile(
     r"(?<![0-9.\-])([-+]?(?:[1-8]?\d\.\d{4,8}|90\.0{4,8})\s*,\s*[-+]?(?:1[0-7]\d|[1-9]?\d)\.\d{4,8})(?![0-9.])"
 )
@@ -446,6 +460,7 @@ for _stag, _swords in (
     ("addr_en", ("street", " st.", " st,", "avenue", " ave", "boulevard", " blvd", " road", " rd.", " rd,", " drive", " dr.", " lane", " ln.", " way", " court", " ct.", " place", "parkway", "terrace", "circle", "highway", "suite ", "ste.", "apt ", "apt.", "apartment", "house number", "building number", "flat ", "p.o. box", "po box", "zip code", "postal code", "postcode")),
     ("dob_kw", ("date of birth", "dob", "d.o.b", "born on", "birthdate", "birth date", "birthday")),
     ("user_handle_kw", ("username", "user name", "handle", "hello ", "dear ", "hi ", "identified as", "account to", "account for", "account holder", "customer ", "patient ", "member ", "profile ")),
+    ("ua_fp", ("mozilla/5.0",)),
     ("priv_ip", ("10.", "192.168.", "172.")),
     ("dev_code", (
         "select", "create ", "alter ", "drop ", "pragma ", "export ", "async def", "def ", "import ",
@@ -708,6 +723,11 @@ def _scan_phone_ip_mac(ctx: _StructuredScanCtx) -> None:
             if re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", raw_ph) or raw_ph.count(".") >= 3:
                 continue
             ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_phone_intl", "国际/欧美电话号码(PII)", strip_val=True)
+    if "+" in scan_text and not ctx.is_dev_code():
+        for m in E164_INTL_PHONE_RE.finditer(scan_text):
+            digits_only = "".join(ch for ch in m.group(1) if ch.isdigit())
+            if 10 <= len(digits_only) <= 15:
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_phone_intl", "E.164国际区号电话(PII)", strip_val=True)
 
     # 4E-4. Full IPv6 & context-gated MAC address
     if ":" in scan_text:
@@ -832,6 +852,24 @@ def _scan_labeled_ids_and_vin(ctx: _StructuredScanCtx) -> None:
                 ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_sensitive_id", "车辆识别代号VIN(PII)")
 
 
+def _scan_zip4_and_user_agent(ctx: _StructuredScanCtx) -> None:
+    """Detect NIST SP 800-122 USPS ZIP+4 postal codes and GDPR Art. 4 browser User-Agent fingerprints."""
+    scan_text = ctx.scan_text
+    if ctx.is_dev_code():
+        return
+    if "-" in scan_text and _ZIP4_LOC_CONTEXT_RE.search(scan_text):
+        for m in US_ZIP_PLUS4_RE.finditer(scan_text):
+            if _ZIP4_NON_POSTAL_PREFIX_RE.search(scan_text[max(0, m.start(1) - 18) : m.start(1)]):
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_address_en", "USPS ZIP+4邮政编码(PII)", locked=False)
+    if "ua_fp" in ctx.fast_tags and "```" not in scan_text:
+        for m in USER_AGENT_FINGERPRINT_RE.finditer(scan_text):
+            pre_ua = ctx.scan_low_sec[max(0, m.start(1) - 32) : m.start(1)]
+            if any(k in pre_ua for k in ("user-agent", "user_agent", "headers", "curl", "wget", "-a ")):
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_device_fingerprint", "浏览器User-Agent设备指纹(GDPR PII)", locked=False)
+
+
 def _scan_en_address_gps_dob_handles(ctx: _StructuredScanCtx) -> None:
     scan_text = ctx.scan_text
     # 4E-9. English Street Address / Suite / Apt / House Number / Postal Code & GPS Coordinates
@@ -843,6 +881,8 @@ def _scan_en_address_gps_dob_handles(ctx: _StructuredScanCtx) -> None:
             for m in EN_POSTAL_LABELED_RE.finditer(scan_text):
                 if sum(c.isdigit() for c in m.group(1).strip()) >= 2:
                     ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_address_en", "邮政编码(PII)", locked=False)
+    # 4E-9B. USPS ZIP+4 (9-digit postal code in location/person context) & GDPR Browser User-Agent fingerprint
+    _scan_zip4_and_user_agent(ctx)
     if "," in scan_text and "." in scan_text and not ctx.is_dev_code():
         for m in GPS_COORD_RE.finditer(scan_text):
             lat_s, lon_s = [p.strip() for p in m.group(1).split(",", 1)]

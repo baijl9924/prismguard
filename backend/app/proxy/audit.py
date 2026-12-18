@@ -250,6 +250,7 @@ class AuditStore:
     def _connect(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=isolation_level)  # type: ignore[arg-type]
         conn.execute("PRAGMA busy_timeout=10000;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -998,10 +999,25 @@ class AuditStore:
         }
 
     def probe_writable(self) -> bool:
-        """Probe SQLite audit store readability and writability (for /readyz)."""
+        """Probe SQLite audit store readability and real disk writability (for /readyz)."""
         with self._lock, closing(self._connect(isolation_level=None)) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS _readyz_probe (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        ts REAL NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    INSERT INTO _readyz_probe (id, ts) VALUES (1, ?)
+                    ON CONFLICT(id) DO UPDATE SET ts = excluded.ts
+                    """,
+                    (time.time(),),
+                )
                 conn.execute("SELECT total_requests FROM audit_counters WHERE id = 1").fetchone()
                 conn.execute("COMMIT")
                 return True

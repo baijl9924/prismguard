@@ -513,6 +513,7 @@ class GovernanceGateway:
             "X-PrismGuard-Request-Id": inspect_res.request_id,
             "X-PrismGuard-Decision": inspect_res.action,
             "X-PrismGuard-Mode": inspect_res.mode,
+            "X-PrismGuard-Policy-Version": str(getattr(rt.settings, "_policy_version", 0)),
             "X-PrismGuard-Session": safe_session_hdr,
             "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
         }

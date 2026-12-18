@@ -338,7 +338,7 @@ def select_segments(
         return windows, total_unique, "full_100pct_windows"
 
     joined_raw_low = "\x00".join(windows).lower()
-    joined_clean = _pf._BG_STRIP_RE.sub("", joined_raw_low)
+    joined_clean = joined_raw_low.translate(_pf._BG_STRIP_TABLE)
     net_bm25_scores, rarity_scores = _score_windows_bm25_and_rarity(
         total_unique, joined_clean, proto_bg_postings, pub_bg_postings, active_bank
     )

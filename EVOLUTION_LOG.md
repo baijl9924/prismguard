@@ -252,3 +252,18 @@
 4. `[全量回归与全套介绍材料刷新]`：
    - 新增 19 项回归测试（`backend/tests/test_v42_adaptive_and_context.py`），全量回归达到 **Ruff 0 违规（0 `C901` 忽略）+ Mypy 0 错误 + 后端 pytest `251/251` + 前端 Vitest `37/37` + Playwright E2E `24/24`**；
    - 重拍全套 2x 新界面截图（`docs/assets/*.png`）、重渲 1080p 功能演示片（`demo/PrismGuard_V40_Demo.mp4`）、重建 8 页竞赛作品说明书 PDF（`docs/PrismGuard_V40_作品说明书.pdf`），并同步刷新 `release_manifest.json`、`README.md`、`docs/BENCHMARKS.md`、`HANDOFF.md`、`NOTICE.md` 通过零漂移门禁。
+
+---
+
+## V4.2 → V4.3（生产级可靠性加固、真实 TCP HTTP 并发压测与纯 CPU 线程/WAL 优化，260/260 pytest）
+1. `[Fail-Closed 策略持久化与 .env 覆盖修复]`：
+   - 修复 `config.py` `update_policy()` 吞掉 SQLite 落盘异常导致的内存态/多 Worker 脑裂问题，改为严格 Fail-Closed 抛出 `PolicyPersistenceError`（`PUT /api/policy` 返回 `HTTP 503` 且绝不修改内存策略）；
+   - 补齐持久化 SQLite 卷重启后的全量 `.env` 策略覆盖与首次填入真实 API Key 时自动从离线种子 `mock` 升至 `live`（管理员显式锁定项通过 `admin_overrides_json` 保留优先）；
+   - 修复仅配置 `UPSTREAM_ANTHROPIC_API_KEY` 时仍落入 `mock` 模式或错打 OpenAI `base_url` 的缺陷。
+2. `[严格 /readyz 真实写探针与 /v1/responses 防重复计费/上下文保留]`：
+   - 升级 `/readyz` 与 `AuditStore.probe_writable()` 为真实 `BEGIN IMMEDIATE` 写探针（`_readyz_probe`），只读或损坏 SQLite DB 严格返回 `HTTP 503 not_ready`；
+   - 收紧 `/v1/responses` 降级条件至显式 `404/405/501`（超时返回 `504`、非法 JSON/传输错误返回 `502`，杜绝上游重复计费），并在降级 `/v1/chat/completions` 时通过 AES-256-GCM 加密的脱敏历史自动回放 `previous_response_id` 多轮上下文（兼容流式与非流式）。
+3. `[纯 CPU 并发性能与通用 PII / 可观测性升级]`：
+   - 启动期固定 `OPENBLAS_NUM_THREADS=1 / OMP_NUM_THREADS=1 / MKL_NUM_THREADS=1` 消除 OpenBLAS 与 ONNX Runtime 线程池争用，全量 SQLite WAL 连接下沉 `PRAGMA synchronous=NORMAL` 消除逐条 `fsync`；
+   - 新增零明文加盐 `blake2b` L2 分段向量 LRU 缓存、NIST SP 800-122 / GDPR 通用 USPS ZIP+4 / User-Agent 指纹 / 国际 E.164 电话识别、网关统一响应头 `X-PrismGuard-Policy-Version` 与 `/api/v1/inspect` / `/api/v1/cloak` 诚实 `protection_receipt`；
+   - 新增真实回环 TCP HTTP/1.1 并发压测脚本 `benchmarks/run_http_e2e_bench.py`（结果落盘 `benchmarks/http_e2e_bench_latest.json`，单 Worker 8T `/api/v1/inspect` `153.1 QPS` / P95 `58.55 ms`）与 9 项生产加固回归测试（`backend/tests/test_v43_production_hardening.py`），全量回归达到 **Ruff 0 违规 + Mypy 0 错误 + 后端 pytest `260/260` + 前端 Vitest `37/37` + Playwright E2E `24/24`**，独立光伏盲测保持 `F1 = 99.17%` 零漂移。

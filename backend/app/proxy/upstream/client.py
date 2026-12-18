@@ -314,8 +314,9 @@ class UpstreamProxy(_MockUpstreamMixin):
         return mode
 
     def is_native_anthropic_configured(self) -> bool:
-        anth_url = getattr(self._settings, "upstream_anthropic_base_url", "") or ""
-        if anth_url.strip():
+        anth_url = (getattr(self._settings, "upstream_anthropic_base_url", "") or "").strip()
+        anth_key = (getattr(self._settings, "upstream_anthropic_api_key", "") or "").strip()
+        if anth_url or anth_key:
             return True
         return is_native_anthropic_url(self._settings.policy.upstream_base_url)
 
@@ -325,7 +326,12 @@ class UpstreamProxy(_MockUpstreamMixin):
         incoming_beta: str | None = None,
     ) -> tuple[str, dict[str, str]]:
         anth_url = (getattr(self._settings, "upstream_anthropic_base_url", "") or "").strip()
-        base = (anth_url or self._settings.policy.upstream_base_url).rstrip("/")
+        if anth_url:
+            base = anth_url.rstrip("/")
+        elif is_native_anthropic_url(self._settings.policy.upstream_base_url):
+            base = self._settings.policy.upstream_base_url.rstrip("/")
+        else:
+            base = "https://api.anthropic.com"
         if base.endswith("/v1/messages"):
             endpoint = base
         elif base.endswith("/v1"):

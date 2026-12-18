@@ -1,9 +1,9 @@
 {
   "version": "4.0.0",
-  "generated_at_utc": "2026-12-18T06:35:14.190364+00:00",
-  "pytest_passed": 251,
-  "pytest_total": 251,
-  "pytest_summary": "251/251",
+  "generated_at_utc": "2026-12-18T11:25:34.676279+00:00",
+  "pytest_passed": 260,
+  "pytest_total": 260,
+  "pytest_summary": "260/260",
   "vitest_passed": 37,
   "vitest_total": 37,
   "vitest_summary": "37/37",

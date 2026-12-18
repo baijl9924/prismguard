@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import queue
 import re
+import secrets
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -188,6 +190,13 @@ class L2SemanticEngine:
         self._kb_version: int = -1
         self._proto_sig: tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]] | None = None
         self._vec_cache: dict[str, np.ndarray] = {}
+        # Zero-plaintext salted blake2b LRU vector cache for repeated conversation/template segments (~4MB cap)
+        self._seg_cache_salt: bytes = secrets.token_bytes(32)
+        self._seg_cache_max: int = _parse_positive_int_env("PRISM_L2_SEG_CACHE_SIZE", 2048, low=0, high=8192)
+        self._seg_cache_lock = threading.Lock()
+        self._seg_vec_cache: OrderedDict[bytes, np.ndarray] = OrderedDict()
+        self._seg_cache_hits: int = 0
+        self._seg_cache_misses: int = 0
         self._last_alpha: float = 0.05
 
         model_path = MODEL_DIR / "model_quantized.onnx"
@@ -306,6 +315,9 @@ class L2SemanticEngine:
                 "coalesced_batches": self._coalesced_batches,
                 "coalesced_requests": self._coalesced_requests,
                 "adaptive_batch_splits": self._adaptive_batch_splits,
+                "seg_cache_hits": self._seg_cache_hits,
+                "seg_cache_misses": self._seg_cache_misses,
+                "seg_cache_entries": len(self._seg_vec_cache),
                 "avg_queue_wait_ms": round(avg_wait, 3),
                 "max_queue_wait_ms": round(self._max_queue_wait_ms, 3),
             }
@@ -841,6 +853,56 @@ class L2SemanticEngine:
             prefilter_windows=getattr(self, "_prefilter_windows", PREFILTER_ONNX_WINDOWS),
         )
 
+    def _encode_segments_cached(self, segments: list[str]) -> np.ndarray:
+        """Encode segments using zero-plaintext salted blake2b LRU cache (prefix/template/multi-turn acceleration)."""
+        n = len(segments)
+        if n == 0:
+            return np.zeros((0, 512), dtype=np.float32)
+        cap = self._seg_cache_max
+        if cap <= 0:
+            return self.encode(segments)
+
+        salt = self._seg_cache_salt
+        keys = [hashlib.blake2b(s.encode("utf-8"), digest_size=16, key=salt).digest() for s in segments]
+        found: dict[int, np.ndarray] = {}
+        miss_order: list[tuple[bytes, str]] = []
+        miss_key_to_idx: dict[bytes, int] = {}
+
+        with self._seg_cache_lock:
+            for i, (k, seg) in enumerate(zip(keys, segments)):
+                vec = self._seg_vec_cache.get(k)
+                if vec is not None:
+                    self._seg_vec_cache.move_to_end(k)
+                    found[i] = vec
+                elif k not in miss_key_to_idx:
+                    miss_key_to_idx[k] = len(miss_order)
+                    miss_order.append((k, seg))
+
+        hits = len(found)
+        misses = n - hits
+        with self._telemetry_lock:
+            self._seg_cache_hits += hits
+            self._seg_cache_misses += misses
+            if not miss_order:
+                self._total_inferences += 1
+
+        if not miss_order:
+            return np.stack([found[i] for i in range(n)], axis=0)
+
+        new_vecs = self.encode([seg for _, seg in miss_order])
+        with self._seg_cache_lock:
+            for (k, _), vec in zip(miss_order, new_vecs):
+                self._seg_vec_cache[k] = vec
+                self._seg_vec_cache.move_to_end(k)
+            while len(self._seg_vec_cache) > cap:
+                self._seg_vec_cache.popitem(last=False)
+
+        out = np.empty((n, new_vecs.shape[1]), dtype=np.float32)
+        for i, k in enumerate(keys):
+            vec = found.get(i)
+            out[i] = vec if vec is not None else new_vecs[miss_key_to_idx[k]]
+        return out
+
     def score(self, text: str, policy: RuntimePolicy) -> tuple[L2Scores, float]:
         if not policy.l2_enabled:
             return L2Scores(enabled=False, skipped_reason="L2 disabled by policy"), 0.0
@@ -855,7 +917,7 @@ class L2SemanticEngine:
         segments, total_unique, coverage_mode = self._select_segments(
             text, bank.proto_bg_postings, bank.pub_bg_postings, bank=bank
         )
-        q_vecs = self.encode(segments)
+        q_vecs = self._encode_segments_cached(segments)
 
         def _per_seg_max(mat: np.ndarray, texts: list[str]) -> tuple[np.ndarray, list[str]]:
             n_seg = q_vecs.shape[0]

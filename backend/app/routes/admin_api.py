@@ -8,6 +8,7 @@ import io
 import json
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,7 +19,16 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Resp
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from app.config import APP_VERSION, BENCHMARKS_DIR, BUILD_SHA, DEMO_DIR, REPO_ROOT, RuntimePolicy, settings
+from app.config import (
+    APP_VERSION,
+    BENCHMARKS_DIR,
+    BUILD_SHA,
+    DEMO_DIR,
+    REPO_ROOT,
+    PolicyPersistenceError,
+    RuntimePolicy,
+    settings,
+)
 from app.mcp_server import MCP_PROTOCOL_VERSION, MCP_RESOURCES, MCP_TOOLS
 from app.routes.security import (
     MAX_KB_UPLOAD_BYTES,
@@ -45,13 +55,33 @@ class RulePackOverlayRequest(BaseModel):
     filename: str = Field(default="custom_overlay.yaml", max_length=120)
 
 
-def _probe_sqlite_writable(db_path: Path | None, table_query: str) -> bool:
+def _probe_sqlite_writable(
+    db_path: Path | None,
+    table_query: str,
+    *,
+    expected_configured: bool = False,
+) -> bool:
     if db_path is None:
-        return True
+        return not expected_configured
     with closing(sqlite3.connect(str(db_path), timeout=3.0, isolation_level=None)) as conn:
         conn.execute("PRAGMA busy_timeout=3000;")
         conn.execute("BEGIN IMMEDIATE")
         try:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS _readyz_probe (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    ts REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO _readyz_probe (id, ts) VALUES (1, ?)
+                ON CONFLICT(id) DO UPDATE SET ts = excluded.ts
+                """,
+                (time.time(),),
+            )
             conn.execute(table_query).fetchone()
             conn.execute("COMMIT")
             return True
@@ -143,40 +173,54 @@ def healthz() -> dict[str, Any]:
     }
 
 
+async def _safe_probe(fn: Any, *args: Any, **kwargs: Any) -> bool:
+    try:
+        return bool(await asyncio.to_thread(fn, *args, **kwargs))
+    except Exception:
+        return False
+
+
 @router.get("/readyz")
 async def readyz(request: Request):
-    """Kubernetes/Docker readiness probe verifying runtime, SQLite readability/writability, KB, Vault, Audit, and L2."""
+    """Kubernetes/Docker readiness probe verifying runtime, real SQLite disk writability, KB, Vault, Audit, and L2."""
     checks: dict[str, Any] = {}
     try:
         rt = require_runtime(request)
-        pol = settings.get_policy_snapshot()
+        rt_settings = rt.settings
+        pol = rt_settings.get_policy_snapshot()
         kb_count = len(await asyncio.to_thread(rt.kb.list_entries))
         checks["kb_loaded"] = kb_count > 0
         checks["kb_entries"] = kb_count
 
-        # Probe actual SQLite readability & writability across Audit, Vault, and Policy databases!
+        # Probe real SQLite disk readability & writability across Audit, Vault, and Policy databases!
         audit_probe_fn = getattr(rt.audit, "probe_writable", None)
         if callable(audit_probe_fn):
-            checks["audit_sqlite_writable"] = bool(await asyncio.to_thread(audit_probe_fn))
+            checks["audit_sqlite_writable"] = await _safe_probe(audit_probe_fn)
         else:
-            checks["audit_sqlite_writable"] = bool(
-                await asyncio.to_thread(
-                    _probe_sqlite_writable,
-                    getattr(rt.audit, "db_path", None),
-                    "SELECT COUNT(*) FROM audit_logs",
-                )
+            checks["audit_sqlite_writable"] = await _safe_probe(
+                _probe_sqlite_writable,
+                getattr(rt.audit, "db_path", None),
+                "SELECT COUNT(*) FROM audit_logs",
+                expected_configured=True,
             )
         checks["audit_ready"] = bool(rt.audit is not None and checks["audit_sqlite_writable"])
 
         vault_db = getattr(rt.vaults, "_shared_db", None)
-        checks["vault_sqlite_writable"] = bool(
-            await asyncio.to_thread(_probe_sqlite_writable, vault_db, "SELECT COUNT(*) FROM shared_vaults")
+        checks["vault_sqlite_writable"] = await _safe_probe(
+            _probe_sqlite_writable,
+            vault_db,
+            "SELECT COUNT(*) FROM shared_vaults",
+            expected_configured=False,
         )
         checks["vault_ready"] = bool(rt.vaults is not None and checks["vault_sqlite_writable"])
 
-        policy_db = getattr(settings, "_policy_db_path", None)
-        checks["policy_sqlite_writable"] = bool(
-            await asyncio.to_thread(_probe_sqlite_writable, policy_db, "SELECT version FROM policy_meta WHERE id = 1")
+        policy_db = getattr(rt_settings, "_policy_db_path", None)
+        policy_cfg = bool(getattr(rt_settings, "_policy_db_configured", policy_db is not None))
+        checks["policy_sqlite_writable"] = await _safe_probe(
+            _probe_sqlite_writable,
+            policy_db,
+            "SELECT version FROM policy_meta WHERE id = 1",
+            expected_configured=policy_cfg,
         )
 
         if pol.l2_enabled:
@@ -273,28 +317,33 @@ def serve_demo_transcript():
 
 
 @router.get("/api/policy", dependencies=[Depends(verify_non_loopback_read_auth)])
-def get_policy() -> dict[str, Any]:
-    return settings.public_policy_view()
+def get_policy(rt: GatewayRuntime = Depends(require_runtime)) -> dict[str, Any]:
+    return rt.settings.public_policy_view()
 
 
 @router.put("/api/policy", dependencies=[Depends(verify_admin_request)])
-def update_policy(req: PolicyUpdateRequest) -> dict[str, Any]:
+def update_policy(
+    req: PolicyUpdateRequest,
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     updates = req.model_dump(exclude_none=True)
     if updates:
         try:
-            settings.update_policy(updates)
+            rt.settings.update_policy(updates)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return settings.public_policy_view()
+        except PolicyPersistenceError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return rt.settings.public_policy_view()
 
 
 @router.get(
     "/api/policy/export",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-def export_policy() -> dict[str, Any]:
+def export_policy(rt: GatewayRuntime = Depends(require_runtime)) -> dict[str, Any]:
     """Export current runtime policy as a versioned Policy-as-Code JSON document (zero secrets)."""
-    doc = settings.export_policy_document()
+    doc = rt.settings.export_policy_document()
     doc["exported_at"] = datetime.now(timezone.utc).isoformat()
     return doc
 
@@ -303,7 +352,10 @@ def export_policy() -> dict[str, Any]:
     "/api/policy/import",
     dependencies=[Depends(verify_admin_request), Depends(enforce_rate_limit)],
 )
-def import_policy(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def import_policy(
+    payload: dict[str, Any] = Body(...),
+    rt: GatewayRuntime = Depends(require_runtime),
+) -> dict[str, Any]:
     """Import a Policy-as-Code JSON bundle (either `{"policy": {...}}` or a flat policy dict)."""
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Policy import payload must be a JSON object")
@@ -316,13 +368,15 @@ def import_policy(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     if not filtered:
         raise HTTPException(status_code=400, detail="No recognized RuntimePolicy fields found in import payload")
     try:
-        updated = settings.update_policy(filtered)
+        updated = rt.settings.update_policy(filtered)
+    except PolicyPersistenceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid policy configuration: {exc}") from exc
     return {
         "imported": True,
         "applied_fields": sorted(filtered.keys()),
-        "policy": settings.public_policy_view(),
+        "policy": rt.settings.public_policy_view(),
         "mode": updated.mode,
     }
 
