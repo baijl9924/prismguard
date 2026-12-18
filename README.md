@@ -4,8 +4,8 @@
 
 # PrismGuard
 
-**企业级纯 CPU 毫秒级 LLM 敏感信息防泄密网关**  
-零 GPU 依赖，部署于企业内网大模型出口，一行配置接管 OpenAI、Anthropic、Cursor、MCP 与 Office 办公流量。
+**企业级纯 CPU 毫秒级大模型防泄密网关**  
+面向制造与光伏/半导体等核心研发型企业，部署于内网大模型出口，零 GPU 依赖，一行配置接管 OpenAI、Anthropic、Cursor、MCP 与 Office 文档流量——既在入口拦住研发工艺与生产密钥，也让财务报价和商务分析在云端照常算账。
 
 <p>
   <a href="https://github.com/baijl9924/prismguard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/baijl9924/prismguard/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
@@ -16,11 +16,11 @@
 </p>
 
 <p>
-  <a href="#三层基线实测对比同类网关--脱敏引擎--云端-llm-参照上界">三层实测对比</a> ·
-  <a href="#工程演进与长文延迟曲线">演进曲线</a> ·
-  <a href="#核心能力与系统架构">核心架构</a> ·
-  <a href="#快速部署与客户端接入">部署接入</a> ·
-  <a href="#控制台视图">控制台</a> ·
+  <a href="#典型业务场景与处置机制">业务场景</a> ·
+  <a href="#快速部署与企业接入">快速部署</a> ·
+  <a href="#系统架构与控制台">架构与控制台</a> ·
+  <a href="#实测对比与工程验证">实测与成本</a> ·
+  <a href="#生产运维与文档索引">运维指南</a> ·
   <a href="docs/BENCHMARKS.md">完整评测报告</a> ·
   <a href="https://baijl9924.github.io/prismguard/">只读沙箱</a>
 </p>
@@ -30,103 +30,26 @@
 </div>
 
 <!-- HERO_KPI_START -->
-| 短文本入口检测 P95 | 单机纯 CPU 吞吐（4T） | 较云端 LLM 审查降本 | 保形算术保留率 | 独立盲测 F1（行业 / 公网 R5） |
+| 短文本入口检测 P95 | 单机纯 CPU 吞吐（4T） | 较云端审核降本 | 财务脱敏算术保留 | 场景盲测 F1（光伏 / 公网） |
 | :---: | :---: | :---: | :---: | :---: |
-| **`12.66 ms`**<br><sub>无 GPU 依赖</sub> | **`443.7 QPS`**<br><sub>P95 `24.07 ms`</sub> | **`99.8%`**<br><sub>`$0.0001` vs `$0.0652` / 1K</sub> | **`100%`**<br><sub>50 组对照（静态打码 `0%`）</sub> | **`99.17%` / `95.33%`**<br><sub>光伏 n=120 · 公网总 `1,897` 条</sub> |
+| **`12.66 ms`**<br><sub>无需 GPU</sub> | **`443.7 QPS`**<br><sub>P95 `24.07 ms`</sub> | **`99.8%`**<br><sub>`$0.0001` vs `$0.0652` / 1K</sub> | **`100%`**<br><sub>50 组对照（静态打码 `0%`）</sub> | **`99.17%` / `95.33%`**<br><sub>光伏 n=120 · 公网 `1,897` 条</sub> |
 <!-- HERO_KPI_END -->
 
 ---
 
-## 三层基线实测对比：同类网关 · 脱敏引擎 · 云端 LLM 参照上界
+## 典型业务场景与处置机制
 
-为避免“拿轻量网关与通用聊天大模型跨品类硬比”，评测严格按**三层对照组**设计，每层承担明确角色：
+制造企业接入云端大模型时，常见的两难是：**管得太严**（一刀切拦截或静态 `***` 打码），员工算不了毛利、写不了代码，只能私下绕过网关；**管得太松**，研发工艺卡、MES 凭据和客户底价直接明文发往外部 API。PrismGuard 按资产可逆性自动分流：
 
-| 对照层级 | 代表基线 | 对照角色 | 核心实测对比（同集配对，纯 CPU 复现） |
-| :--- | :--- | :--- | :--- |
-| **① 规则与开源网关下界** | 正则基线 / **Higress** 本地规则范式 | 同为 `<1ms` 零 GPU 规则方案，验证语义改写与行业商密召回差距 | OOD 零魔法词（`n=80`）：PrismGuard F1 **`100.0%`** vs Higress 本地规则 `56.7%` / 正则 `53.3%`；光伏独立盲测（`n=120`）：**`99.17%`** vs 正则 `78.43%`；Round 6 全新公网（`n=681`）：**`93.14%`** vs 正则 `50.60%` |
-| **② 同类开源脱敏引擎** | **Microsoft Presidio**（原生 & 中文调优） | 同赛道直接对手：对比中文/跨语种检出精度、延迟与**脱敏后可用性** | 外部公网同集配对（`n=126`）：PrismGuard 默认 F1 **`97.44%`** / P95 **`20.53 ms`** vs Presidio 独立引擎 F1 **`78.20%`** / P95 **`40.52 ms`**（F1 `+19.2pp`、延迟快 `2×`）；50 组财务算账对照中，静态 `[REDACTED]` 打码算术可用率 **`0%`**，PrismGuard 保形还原 **`100%`** |
-| **③ 云端 LLM 参照上界** | 阿里云 **`deepseek-v4.1-flash`**（LLM-as-a-Judge 逐条审核） | **非同类网关竞品，仅作“语义精度天花板 + 延迟/算力代价上限”参照标尺** | 证明无需把原文发往云端审核接口、无需 GPU，也能逼近大模型语义召回，同时把延迟压入 `<100ms` 入口红线并砍掉 `99.56%–99.8%` 审核算力成本 |
-
-> **方法论与竞品边界说明**：PrismGuard 与云端大模型是**“本地轻量护盾 + 云端强模型推理”的分工配合关系**而非替代关系；拉入 `LLM-as-a-Judge` 对照组仅用于量化“不用大模型逐条审核时，精度损失多少、能省下多少延迟与成本”。此外，业界专职安全护栏小模型（如 Llama Guard / Qwen3Guard / ShieldGemma 等）未纳入本轮纯 CPU 实测——此类模型通常依赖 GPU 推理且仅提供二分类放行/阻断，不具备面向财务报价与办公文档的**保形缩放计算与流式无损还原**能力。
-
-### 参照上界专项：Round 6 全新公网 681 条 1:1 配对（纯 CPU 本地 vs 阿里云 DeepSeek 逐条审核）
-
-在**零改代码、零调参**前提下，使用从公网全新拉取的 **681 条零重叠盲测样本**（11 个外部源，`SHA-256` 冻结），与阿里云百炼 **`deepseek-v4.1-flash-1214`**（显式关闭深度思考以给云端最低延迟与 Token）完成 **681/681 全量 1:1 配对实测**：
-
-<img src="docs/assets/round6-vs-deepseek-benchmark.png" alt="PrismGuard V4.5 vs 阿里云 DeepSeek Round 6 全新公网盲测 1:1 实测对比：11 源逐项配对、延迟红线与精确 Token 成本账本" width="100%" />
-
-- **召回逼近上界且零原文外发**：500 条全新敏感样本总召回 **`95.00%`**（475/500），小幅高于同集云端 DeepSeek 逐条审核（`94.60%`），在全新财务 PII（Gretel）上达 **`90.0%` vs `81.0%`**，且本地完成检测无需先将敏感原文发往云端审核接口。
-- **时延与算力成本标尺**：P95 **`32.55 ms` vs `770.19 ms`**（快 **`23.7×`**，稳居 100ms 入口红线内）；本地检测消耗 **`0` 云端 Token**（DeepSeek 实耗 `172,295` tokens），按 10 万条/天折算 **`¥0.23/天` vs `¥31.9–52.4/天`**（降本 **`99.56%`**，低 `139–225×`）。
-- **能力边界透明披露**：PrismGuard 在本集 181 条良性样本上未发生误 `403` 阻断，但受限于本地 22.9 MB 轻量模型，对 17 篇英文维基企业词条与部分天文/跨领域英文 arXiv 触发了可还原软脱敏 `CLOAK`（综合 F1 `93.14%` vs DeepSeek 参照上界 `97.23%` vs 正则下界 `50.60%`）。
-- **公开存证**：[原始盲测集 (681 条)](benchmarks/dataset_round6_fresh_web_blind.jsonl) · [逐条配对结果与 Token 账本](benchmarks/paired_predictions_round6_681.jsonl) · [汇总 JSON](benchmarks/round6_fresh_web_vs_ds_eval.json) · [完整拆解（含 Presidio / Higress / 光伏盲测明细）](docs/BENCHMARKS.md)
-
----
-
-## 工程演进与长文延迟曲线
-
-<img src="docs/assets/evolution-and-curves.png" alt="PrismGuard Gen 1 到 V4.5 工程演进、三轮对抗审计闭环与 2K-60K 长文亚线性延迟曲线" width="100%" />
-
-- **V4.2 纯 CPU 引擎提速与结构化识别**：自适应 ONNX 微批拆分将混合长短窗 P95 从 `52.07 ms` 压至 **`23.89 ms`（`-54.1%`）**；新增财务成本裸分项上下文单位继承与 10–24 位对公银行账号 6 轮 Feistel FPE 双射还原。
-- **V4.3 → V4.5 生产闭环加固**：完成 3 轮独立对抗审计（已记录待修项 `21 → 10 → 0` 全部闭环），覆盖多 Worker 策略 CAS 与 Fail-Closed、密库原子认领与冲突重映射、OpenAI Responses/MCP/Office 全格式保真与 1,000/1,000 无表 FPE 往返；全仓 **Ruff 0 · Mypy 0（145 文件）· 独立验收 113/113**（演进明细见 [EVOLUTION_LOG.md](EVOLUTION_LOG.md)）。
+| 业务场景 | 典型输入内容 | 网关动作 | 业务体验与防护效果 |
+| :--- | :--- | :---: | :--- |
+| **研发工艺与核心机密** | 拉晶/切片/TOPCon 工艺卡参数、MES/数据库凭据、私钥、未公开并购裁员、编码/图片元数据偷渡 | **`BLOCK`** | 请求入口 **`<3 ms`** 返回 `HTTP 403`，**0 字节转发至云端**，同步写入防篡改审计链并给出合规改写提示 |
+| **财务测算与商务报价** | 客户名、内部报价底价、返点政策、未公开财测、手机号/身份证/对公银行账号 | **`CLOAK`** | 替换为自然假名 + 等比缩放金额 / 格式保持加密（FPE），云端正常计算毛利与价差，内网流式返回时自动还原真实值；高频探测或混入公开年报对比时自动切换零精确数符号模式 |
+| **日常开发与公开资料** | SQL / Python / UUID / 本地调试日志、公开论文摘要、上市公司年报与公开型号 | **`PASS`** | 原样透传不打断研发与检索；R5 光伏 arXiv 样本（n=15）与 80 条企业开发回归集均直接放行 |
+| **新策略与部门灰度** | 首次接入生产部门、试运行新行业词库 | **`SHADOW`** | 全量执行检测并统计潜在拦截/脱敏命中（`/api/audit/shadow-summary`），但放行不中断业务 |
 
 <details>
-<summary>展开全量基准与负载口径明细（自动同步自 <code>benchmarks/*.json</code>）</summary>
-
-<!-- METRICS_START -->
-*以下数据自动同步自 `benchmarks/report_latest.json`（V4.0.0）、`benchmarks/pv_independent_blind_eval.json`、`benchmarks/real_web_thirdparty_eval.json` 与 `benchmarks/release_manifest.json`。请结合负载长度与调用方式分别解读短文本吞吐与中长文本并发表现。*
-
-| 评测/压测项 | 数据集与样本数 | 文本长度（均长 / 范围） | 调用方式与并发 | 核心结果与边界说明 |
-| :--- | :--- | :---: | :--- | :--- |
-| **短文本吞吐压测**<br>(`concurrency_stress`) | 主集 `dataset_sim_jinko.jsonl` (n=125) | 均长 **47.2 字**<br>(27–70 字) | 进程内 Python 引擎直调 + 多线程（无 HTTP 层） | 1T `237.2 QPS` (P95 `11.98ms`)；4T `443.7 QPS` (P95 `24.07ms`)；16T 突发 `424.0 QPS` (P95 `79.96ms` / P99 `93.57ms`) |
-| **中长文本盲测**<br>(`pv_independent_blind`) | 光伏独立盲测 (n=120，SHA-256 冻结零调参) | 均长 **434.9 字**<br>(48–1,499 字，为主集 9.2×) | 进程内 Python 引擎单线程顺序评估 | Smart F1 **`99.17%`**（召回 `100.00%`，正则 `78.43%`，单并发 P95 `28.28ms`）。**中长文单进程高并发 HTTP 压测下 L2 语义计算为主要瓶颈（如 8 并发 P95 可超 100ms），生产按多进程水平扩容** |
-| **超长文 4 线程并发**<br>(`long_doc_concurrency_4t`) | 5 篇独立主题长文 × 10 注点 + 5 对照 (55 req) | 均长 **13,867 字** | 进程内 Python 引擎 4 线程直调 + Top-5 窗 BM25/Self-IDF 预筛 | 召回 `50/50 (100%)`，P95 **`68.39ms`** / P99 **`80.15ms`**，`74.50 QPS`，峰值 RSS `355.3 MB` |
-| **超长文位置扫描**<br>(`long_doc_position_sweep`) | 2K / 8K / 32K / 60K 长文 + 32 段无模板散文 | 2,000–60,000 字 | 进程内 Python 引擎单线程直调 | 60K P95 `48.27ms` / P99 **`48.65ms`**；无线索召回 `100%` |
-| **HTTP 入口延迟**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `10.40ms`、BLOCK 403 `18.07ms`、`/cloak` `47.06ms`；Linux TCP `/inspect` P95 `21.26ms` |
-| **第三方真实公网**<br>(`real_web_thirdparty_eval`) | 7 个公网源共 **1,897 条**（含未触碰 Round 5 n=427） | 中英短问答至 arXiv/维基长段 | 进程内 Python 引擎单线程直调 | Round 5 Smart/Strict F1 **`95.33%`**，P95 `24.17ms`（Smart 0 误 403；Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基） |
-| **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n=80) | 均长 **139.1 字**<br>(39–353 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`100.00%`**（0 误报），P95 `17.29ms` |
-
-- **算法与对比要点**：50 组财务算术对照中，静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（FPE P95 `0.0650 ms`）；RootGuard 200 次跨会话模拟中 **`198/200`** 自动切 PAPILLON（后续不再外发精确原值）；双进程 SQLite WAL 并发压测 **`80/80` 一致**（0 锁冲突）；千次检测成本 **`$0.0001`**，较纯云端 LLM（`$0.0652`）降本 **`99.8%`**。
-- **验收与环境**：后端 `pytest` **`304/304`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
-- **完整评测报表**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、Mondrian 共形曲线、全窗 Oracle 对比、60K 位置扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。
-<!-- METRICS_END -->
-
-</details>
-
----
-
-## 核心能力与系统架构
-
-| 动作 | 适用场景 | 网关机制与实测表现 |
-| :---: | :--- | :--- |
-| **`BLOCK`** | 研发工艺配方、生产密钥、多轮分片与编码偷渡 | 命中后入口 `<3 ms` 返回 `HTTP 403`（不向上游转发），同步写入脱敏哈希链取证 |
-| **`CLOAK`** | 客户名、内部报价底价、未公开财测与 PII | 假名 + 4 位高精度保形缩放 / FPE，流式逆还原；50 组对照算术与格式保留 `100%`，高频探测自动切 PAPILLON |
-| **`PASS`** | 研发代码（SQL/Python/UUID）、公开论文与年报 | 原样透传；R5 光伏 arXiv 样本（n=15）全放行，80 条企业回归集未见误报（跨领域英文百科/论文边界见 Round 6） |
-| **`SHADOW`** | 灰度上线与新规则评估 | 全量检测写入审计链但返回 `PASS` 不阻断业务 |
-
-```mermaid
-flowchart LR
-    Client["企业客户端<br/>OpenAI / Claude / Cursor / MCP / Office"] --> GW["GovernanceGateway<br/>多协议统一代理"]
-    GW --> L0["L0 规范化与隐写解包<br/>NFKC · 5层解码 · EXIF/tEXt"]
-    L0 --> L1["L1 确定性硬锁<br/>AC · YAML 规则包 · 代码门控"]
-    L1 --> L2["L2 语义与共形仲裁<br/>22.9MB int8 ONNX · Mondrian C(x)"]
-
-    L2 -->|"工艺 / 密钥 / 跨轮拼接"| BLK["BLOCK · HTTP 403<br/>入口阻断不外发"]
-    L2 -->|"财务 / 客户 / PII"| CLK["CLOAK 隐私代数<br/>保形缩放 / FPE / PAPILLON"]
-    L2 -->|"代码 / 公开知识"| PAS["PASS 透明透传"]
-
-    CLK --> Cloud["云端大模型上游"]
-    PAS --> Cloud
-    Cloud -->|"SSE 流式响应"| Restore["StreamRestorer 流式逆还原<br/>误差界校验"] --> Client
-    Store[("SqliteWalStore<br/>策略 CAS · AES-256-GCM 密库 · RootGuard")] -.-> L1 & CLK & Restore
-```
-
-- **L0 规范化**：NFKC / BiDi / 同形字净化 + 5 层编码解包（Base32/64/85、Gzip、ROT13、Hex）及 PNG/JPEG 元数据扫描。
-- **L1 硬锁与外置规则包**：声明式 YAML 行业规则包（`PRISM_RULE_PACKS`）+ 段落级豁免防跨段投毒 + 代码语法门控 + 运行时公开白名单热更新。
-- **L2 轻量化语义仲裁**：22.9 MB `bge-small-zh-v1.5` int8 ONNX 多会话池 + 自适应微批拆分 + 均值中心化与 Mondrian Split Conformal 风险校准。
-- **隐私代数与多进程状态**：4 位等比保形缩放（含成本拆分单位继承）、类 FF1 6 轮 Feistel FPE、RootGuard 跨会话预算自动升档 PAPILLON、AES-256-GCM 密库与跨 Worker SQLite WAL 强一致。
-
-<details>
-<summary>展开 5 组真实云端联调抓包（<code>deepseek-v4.1-flash</code> + <code>kimi-k3.1-pro</code>，实测未发送原始敏感值）</summary>
+<summary>展开 5 组真实云端联调抓包（<code>deepseek-v4.1-flash</code> + <code>kimi-k3.1-pro</code>，出域零敏感原值）</summary>
 
 <!-- LIVE_PROOF_START -->
 > 以下 **5 组**端到端联调记录由网关直连 **`deepseek-v4.1-flash + kimi-k3.1-pro`** 生成，完整报文存证见 [`benchmarks/live_llm_conformal_proof.json`](benchmarks/live_llm_conformal_proof.json)。在所测 5 组用例中，出域报文未包含原始客户名与原始金额，客户端流式还原均校验通过：
@@ -144,30 +67,62 @@ flowchart LR
 
 ---
 
-## 快速部署与客户端接入
+## 快速部署与企业接入
+
+无需修改业务代码，也不依赖 GPU 显卡，普通 4 核 CPU 服务器或 2 GB 内存容器即可启动：
 
 ```bash
-# Docker Compose 生产部署（推荐）
+# 方式一：Docker Compose 生产部署（推荐，默认只读根文件系统 + 非 root 运行）
 cp .env.example .env   # 配置 UPSTREAM_* / PRISM_ADMIN_TOKEN / PRISM_CLIENT_KEYS / PRISM_WORKERS=4
 docker compose up -d --build
 curl -fsS http://127.0.0.1:8080/readyz
 
-# 单机离线运行（Python >= 3.11；Windows 运行 .\start.ps1）
+# 方式二：单机离线启动（Python >= 3.11；Windows 运行 .\start.ps1）
 ./start.sh
 ```
 
-| 客户端 / 协议 | 接入配置 | 覆盖能力 |
+> 未配置 `UPSTREAM_API_KEY` 时自动进入本地离线验证模式；开箱提供 `/health`、`/readyz`、`/metrics`（Prometheus）与 `/api/audit/verify`（哈希链验签）。
+
+### 客户端与办公文档接入
+
+| 接入对象 | 配置方式 | 支持能力 |
 | :--- | :--- | :--- |
 | **OpenAI SDK / Codex / Cline** | `base_url = "http://127.0.0.1:8080/v1"` | `/v1/chat/completions`、`/v1/responses`、`/v1/embeddings` |
-| **Anthropic / Claude Code** | `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` | `/v1/messages`（流式逆还原与工具调用透传） |
+| **Anthropic / Claude Code** | `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` | `/v1/messages`（含流式逆还原与工具调用透传） |
 | **Claude Code / Cursor MCP** | Streamable HTTP `http://127.0.0.1:8080/mcp` | `prism_inspect` / `prism_cloak` / `prism_safe_read_file` / `prism_safe_ask` |
-| **Office 文档与审计导出** | 控制台「协议接入」· `GET /api/audit/export-labeled` | Excel / Word / PPT / PDF 保形脱敏与无明文评测语料导出 |
+| **办公文档与合规数据反哺** | 控制台「协议接入」· `GET /api/audit/export-labeled` | Excel / Word / PPT 保形重建、PDF 文本脱敏与加密/扫描件拦截；导出无明文打标语料供内部模型评测 |
 
-> 未配置 `UPSTREAM_API_KEY` 时自动进入本地离线验证通道；运维接口包含 `/health`、`/readyz`、`/metrics` 与 `/api/audit/verify`。
+### 推荐企业灰度上线路径
+
+1. **第一阶段 · 影子观察（`SHADOW`）**：切入试点部门流量，通过 `/api/audit/shadow-summary` 盘点高敏触发点与公开词误报，不中断业务。
+2. **第二阶段 · 词库定制与智能护航（`SMART_CLOAK`）**：基于内置光伏/半导体规则包（[`pv_semiconductor.yaml`](backend/app/engine/packs/pv_semiconductor.yaml)），通过 `PRISM_RULE_PACKS` 或控制台热更新企业自有项目代号与公开白名单（毫秒级生效、无需重启），正式开启研发拦截 + 财务保形。
+3. **第三阶段 · 分级严管（`STRICT`）**：对核心中试研发网段启用严格阻断，对高敏静态账目收紧防反推阈值（`cross_session_budget_limit=1` 或直接启用符号占位模式）并开启 `PRISM_MULTIMODAL_IMAGE_GUARD=block`。
 
 ---
 
-## 控制台视图
+## 系统架构与控制台
+
+```mermaid
+flowchart LR
+    Client["企业客户端<br/>OpenAI / Claude / Cursor / MCP / Office"] --> GW["GovernanceGateway<br/>多协议统一代理与鉴权"]
+    GW --> L0["L0 规范化与反绕过<br/>NFKC · 5层解码 · EXIF/tEXt"]
+    L0 --> L1["L1 确定性硬锁与行业词库<br/>AC · YAML 规则包 · 代码门控"]
+    L1 --> L2["L2 纯 CPU 轻量语义检测<br/>22.9MB int8 ONNX · 置信度校准"]
+
+    L2 -->|"工艺 / 密钥 / 跨轮拼接"| BLK["BLOCK · HTTP 403<br/>入口阻断不外发"]
+    L2 -->|"财务 / 客户 / PII"| CLK["CLOAK 保形脱敏引擎<br/>等比缩放 / FPE / 零精确数符号"]
+    L2 -->|"代码 / 公开知识"| PAS["PASS 透明透传"]
+
+    CLK --> Cloud["云端大模型上游"]
+    PAS --> Cloud
+    Cloud -->|"SSE 流式响应"| Restore["StreamRestorer 流式逆还原<br/>格式保真与误差校验"] --> Client
+    Store[("SqliteWalStore<br/>策略 CAS · AES-256-GCM 密库 · 防反推账本")] -.-> L1 & CLK & Restore
+```
+
+- **L0 规范化与反绕过**：NFKC / 零宽字符 / 同形字清洗 + 5 层编码递归解包（Base32/64/85、Gzip、ROT13、Hex）及 PNG/JPEG 元数据深扫，阻断常见编码与隐写绕过。
+- **L1 确定性硬锁与声明式规则包**：内置面向光伏晶硅/TOPCon 制造与半导体的 YAML 规则包（支持 Overlay 叠加与毫秒热更新），结合段落级公开豁免、代码语法识别和运行时公开实体白名单降低研发误拦。
+- **L2 纯 CPU 语义引擎与单调仲裁**：22.9 MB `bge-small-zh-v1.5` int8 ONNX 多会话池 + 自适应长度微批拆分（混合长度 P95 降延 `54.1%`）+ 去中心向量边距与类别条件置信度校准（Split Conformal），歧义请求经单调防降级仲裁器复核。
+- **保形脱敏与多进程强一致**：4 位等比缩放（支持财务成本分项单位继承）、6 轮 Feistel 格式保持加密（手机号/银行卡/对公账号/工单号双射还原）、跨会话防反推预算（重复探测或混入公开年报自动切零精确数符号模式，对应 RootGuard / PAPILLON 思路）、AES-256-GCM 密库与跨 Worker SQLite WAL 强一致。
 
 <table>
   <tr>
@@ -194,9 +149,66 @@ curl -fsS http://127.0.0.1:8080/readyz
 
 ---
 
-## 安全边界与文档
+## 实测对比与工程验证
 
-- **生产建议**：非回环部署必配 `PRISM_ADMIN_TOKEN` + `PRISM_CLIENT_KEYS` 与前置 TLS；高敏静态账目将 RootGuard `cross_session_budget_limit` 设为 `1` 或启用 `tier_symbolic`；中长文本高并发按宿主机核数扩容 `PRISM_WORKERS=2~4`；高保密租户可设 `PRISM_MULTIMODAL_IMAGE_GUARD=block`（未内置重型本地 OCR）。
+企业在选型大模型安全网关时，通常关注四个现实问题：**检出准不准、拖不拖慢响应、审核贵不贵、脱敏后业务还能不能用**。我们按三类常见方案做了同集配对实测：
+
+| 方案类型 | 代表对照 | 在企业选型中的定位 | 同集实测对比（纯 CPU 本地复现） |
+| :--- | :--- | :--- | :--- |
+| **传统规则 / 开源网关** | 正则基线 / **Higress** 本地规则范式 | 毫秒级零 GPU 规则拦截，但难应对语义改写与行业商密 | 光伏独立盲测（`n=120`）：PrismGuard F1 **`99.17%`** vs 正则 `78.43%`；企业无豁免词回归（`n=80`）：**`100.0%`** vs Higress 本地规则模拟 `56.7%`；Round 6 公网盲测（`n=681`）：**`93.14%`** vs 正则 `50.60%` |
+| **开源脱敏引擎** | **Microsoft Presidio**（原生 & 中文调优） | 同赛道直接对比：中英文检出精度、延迟与**脱敏后可用性** | 公网分层配对（`n=126`）：PrismGuard 默认 F1 **`97.44%`** / P95 **`20.53 ms`** vs Presidio 独立引擎 **`78.20%`** / P95 **`40.52 ms`**；50 组财务算账对照中，静态 `[REDACTED]` 打码算术可用率 **`0%`**，PrismGuard 保形还原 **`100%`** |
+| **云端大模型逐条审核** | 阿里云 **`deepseek-v4.1-flash`** | **仅作语义精度与审核成本标尺**（生产中与本地网关是“本地护盾 + 云端推理”的配合关系） | 验证无需把原文先发往云端审核、无需 GPU 也能逼近大模型语义召回，同时把检测延迟压入 `<100ms` 并砍掉 `99.56%–99.8%` 审核算力成本 |
+
+> **选型口径说明**：业界专职 GPU 安全护栏小模型（如 Llama Guard / Qwen3Guard / ShieldGemma）通常依赖 GPU 且仅做二分类放行/阻断，不具备面向财务报价与办公文档的保形缩放和流式还原能力，未纳入本轮纯 CPU 实测。
+
+### 与云端大模型审核的 1:1 成本与延迟对比（681 条未重叠公网盲测）
+
+在**零改代码、零调参**前提下，使用 681 条全新公网盲测样本（11 个外部源，`SHA-256` 冻结），与阿里云百炼 **`deepseek-v4.1-flash-1214`**（关闭深度思考，给云端最低延迟与 Token 消耗）逐条配对实测：
+
+<img src="docs/assets/round6-vs-deepseek-benchmark.png" alt="PrismGuard V4.5 vs 阿里云 DeepSeek Round 6 全新公网盲测 1:1 实测对比：11 源逐项配对、延迟红线与精确 Token 成本账本" width="100%" />
+
+- **召回持平且原文不出内网**：500 条敏感样本总召回 **`95.00%`**（475/500），小幅高于同集云端 DeepSeek（`94.60%`），全新财务 PII（Gretel）达 **`90.0%` vs `81.0%`**，且本地检测无需先把原文送往第三方审核接口。
+- **延迟与年化账单差距显著**：P95 **`32.55 ms` vs `770.19 ms`**（快 **`23.7×`**）；本地检测消耗 **`0` 云端 Token**（DeepSeek 实耗 `172,295` tokens），按企业日均 10 万条请求折算仅 **`¥0.23/天`（约 `¥84/年`）vs `¥31.9–52.4/天`（约 `¥1.17 万–1.91 万/年`）**，降本 **`99.56%`**。
+- **已知短板透明说明**：181 条良性样本实现 **0 误 `403` 阻断**；但受限于 22.9 MB 中文轻量底模，在 17 篇英文维基跨国企业词条与部分跨领域英文 arXiv 摘要上触发了可还原软脱敏 `CLOAK`（综合 F1 `93.14%` vs DeepSeek `97.23%` vs 正则 `50.60%`），适合以中文/光伏制造为核心场景，若英文公开检索占比高建议配合白名单扩充。
+- **数据存证**：[681 条盲测集](benchmarks/dataset_round6_fresh_web_blind.jsonl) · [逐条配对与 Token 账本](benchmarks/paired_predictions_round6_681.jsonl) · [汇总 JSON](benchmarks/round6_fresh_web_vs_ds_eval.json) · [完整评测拆解](docs/BENCHMARKS.md)
+
+### 工程稳定性与长文性能验证
+
+<img src="docs/assets/evolution-and-curves.png" alt="PrismGuard 工程演进、三轮对抗审计闭环与 2K-60K 长文延迟曲线" width="100%" />
+
+- **长文档扫描不掉队**：2K–60K 字符长文位置扫描 P99 保持 **`48.65 ms`**；14K 均长文档 4 线程并发 P95 **`68.39 ms`**（`74.50 QPS`，50/50 注入全检出）；多 Worker 共享 SQLite WAL 策略 CAS、密库冲突重映射与 1,000/1,000 FPE 往返均已验证。
+- **自动化验收**：完成 3 轮安全对抗审计闭环（已记录待修项 `21 → 10 → 0`），全仓 **Ruff 0 · Mypy 0（145 文件）**，后端 `pytest` **`304/304`**、前端 `Vitest` **`37/37`**、`Playwright E2E` **`24/24`** 与独立验收 **`113/113`**（迭代细节见 [EVOLUTION_LOG.md](EVOLUTION_LOG.md)）。
+
+<details>
+<summary>展开全量基准与负载口径明细（自动同步自 <code>benchmarks/*.json</code>）</summary>
+
+<!-- METRICS_START -->
+*以下数据自动同步自 `benchmarks/report_latest.json`（V4.0.0）、`benchmarks/pv_independent_blind_eval.json`、`benchmarks/real_web_thirdparty_eval.json` 与 `benchmarks/release_manifest.json`。请结合负载长度与调用方式分别解读短文本吞吐与中长文本并发表现。*
+
+| 评测/压测项 | 数据集与样本数 | 文本长度（均长 / 范围） | 调用方式与并发 | 核心结果与边界说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| **短文本吞吐压测**<br>(`concurrency_stress`) | 主集 `dataset_sim_jinko.jsonl` (n=125) | 均长 **47.2 字**<br>(27–70 字) | 进程内 Python 引擎直调 + 多线程（无 HTTP 层） | 1T `237.2 QPS` (P95 `11.98ms`)；4T `443.7 QPS` (P95 `24.07ms`)；16T 突发 `424.0 QPS` (P95 `79.96ms` / P99 `93.57ms`) |
+| **中长文本盲测**<br>(`pv_independent_blind`) | 光伏独立盲测 (n=120，SHA-256 冻结零调参) | 均长 **434.9 字**<br>(48–1,499 字，为主集 9.2×) | 进程内 Python 引擎单线程顺序评估 | Smart F1 **`99.17%`**（召回 `100.00%`，正则 `78.43%`，单并发 P95 `28.28ms`）。**中长文单进程高并发 HTTP 压测下 L2 语义计算为主要瓶颈（如 8 并发 P95 可超 100ms），生产按多进程水平扩容** |
+| **超长文 4 线程并发**<br>(`long_doc_concurrency_4t`) | 5 篇独立主题长文 × 10 注点 + 5 对照 (55 req) | 均长 **13,867 字** | 进程内 Python 引擎 4 线程直调 + Top-5 窗 BM25/Self-IDF 预筛 | 召回 `50/50 (100%)`，P95 **`68.39ms`** / P99 **`80.15ms`**，`74.50 QPS`，峰值 RSS `355.3 MB` |
+| **超长文位置扫描**<br>(`long_doc_position_sweep`) | 2K / 8K / 32K / 60K 长文 + 32 段无模板散文 | 2,000–60,000 字 | 进程内 Python 引擎单线程直调 | 60K P95 `48.27ms` / P99 **`48.65ms`**；无线索召回 `100%` |
+| **HTTP 入口延迟**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `10.40ms`、BLOCK 403 `18.07ms`、`/cloak` `47.06ms`；Linux TCP `/inspect` P95 `21.26ms` |
+| **第三方真实公网**<br>(`real_web_thirdparty_eval`) | 7 个公网源共 **1,897 条**（含未触碰 Round 5 n=427） | 中英短问答至 arXiv/维基长段 | 进程内 Python 引擎单线程直调 | Round 5 Smart/Strict F1 **`95.33%`**，P95 `24.17ms`（Smart 0 误 403；Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基） |
+| **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n=80) | 均长 **139.1 字**<br>(39–353 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`100.00%`**（0 误报），P95 `17.29ms` |
+
+- **脱敏可用性与稳定性要点**：50 组财务算术对照中，静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形缩放与格式保持加密（FPE）为 **`100%` / `100%`**（FPE P95 `0.0650 ms`）；跨会话防反推测试（200 次重复探测）中 **`198/200`** 自动切入零精确数符号模式；双进程 SQLite WAL 并发压测 **`80/80` 一致**（0 锁冲突）；千次检测成本 **`$0.0001`**，较纯云端审查（`$0.0652`）降本 **`99.8%`**。
+- **自动化验收与测试环境**：后端 `pytest` **`304/304`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · 环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
+- **完整技术评测报告**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、置信度校准（Mondrian Conformal）曲线、60K 长文扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。
+<!-- METRICS_END -->
+
+</details>
+
+---
+
+## 生产运维与文档索引
+
+- **鉴权与网络边界**：非本机部署必配 `PRISM_ADMIN_TOKEN`、`PRISM_CLIENT_KEYS`、强随机 32 字节 `PRISM_VAULT_KEY` 与前置 HTTPS 反向代理（并按需配置 `PRISM_TRUSTED_PROXIES` 与 `PRISM_ALLOWED_ORIGINS`）。
+- **容量规划与高保密选项**：中长文本高并发按宿主机核数设置 `PRISM_WORKERS=2~4`（4 Worker 单进程约 `274 MB` RSS，2 GB 容器限额可稳跑）；高敏静态账目建议将 `cross_session_budget_limit` 设为 `1` 或启用 `tier_symbolic`；高保密租户可设 `PRISM_MULTIMODAL_IMAGE_GUARD=block`（未内置重型本地 OCR）。
+- **审计与探活**：接管监控使用 `/readyz`（探活 SQLite 写能力，故障 Fail-Closed 返回 `503`）、`/metrics`（Prometheus）及 `/api/audit/verify`（防篡改哈希链验签）。
 
 <details>
 <summary>展开本地验证与基准复现命令</summary>
@@ -211,4 +223,4 @@ cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
 
 </details>
 
-- **[完整评测报告](docs/BENCHMARKS.md)**（全量基线、Round 6 vs DeepSeek、60K 扫描与错例）· **[运维手册](HANDOFF.md)** · **[演进日志](EVOLUTION_LOG.md)** · **[许可与引用](NOTICE.md)** · **[MIT License](LICENSE)**
+- **[架构与运维交接手册](HANDOFF.md)** · **[完整评测报告](docs/BENCHMARKS.md)** · **[演进日志](EVOLUTION_LOG.md)** · **[开源许可与引用披露](NOTICE.md)** · **[MIT License](LICENSE)**

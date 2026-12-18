@@ -141,14 +141,14 @@ def _build_hero_kpi_block(report: dict[str, Any], thirdparty: dict[str, Any] | N
     return "\n".join(
         [
             "<!-- HERO_KPI_START -->",
-            "| 短文本入口检测 P95 | 单机纯 CPU 吞吐（4T） | 较云端 LLM 审查降本 | 保形算术保留率 | 独立盲测 F1（行业 / 公网 R5） |",
+            "| 短文本入口检测 P95 | 单机纯 CPU 吞吐（4T） | 较云端审核降本 | 财务脱敏算术保留 | 场景盲测 F1（光伏 / 公网） |",
             "| :---: | :---: | :---: | :---: | :---: |",
             (
-                f"| **`{st['latency_ms']['p95']:.2f} ms`**<br><sub>无 GPU 依赖</sub> "
+                f"| **`{st['latency_ms']['p95']:.2f} ms`**<br><sub>无需 GPU</sub> "
                 f"| **`{c4.get('throughput_qps', 313.3):.1f} QPS`**<br><sub>P95 `{c4.get('p95_ms', 34.74):.2f} ms`</sub> "
                 f"| **`{cost_save:.1f}%`**<br><sub>`${st['cost_per_1k_requests_usd']:.4f}` vs `${lm['cost_per_1k_requests_usd']:.4f}` / 1K</sub> "
                 f"| **`{sr_pg:.0f}%`**<br><sub>50 组对照（静态打码 `{sr_st:.0f}%`）</sub> "
-                f"| **`{_pct(pv_sm.get('f1', 0.9593))}` / `{_pct(r5_agg.get('f1', 0.9533))}`**<br><sub>光伏 n={pv_bl.get('total_samples', 120)} · 公网总 `{tp_tot:,}` 条</sub> |"
+                f"| **`{_pct(pv_sm.get('f1', 0.9593))}` / `{_pct(r5_agg.get('f1', 0.9533))}`**<br><sub>光伏 n={pv_bl.get('total_samples', 120)} · 公网 `{tp_tot:,}` 条</sub> |"
             ),
             "<!-- HERO_KPI_END -->",
         ]
@@ -911,7 +911,7 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
     lines.extend(
         [
             "",
-            "- **算法与对比要点**：50 组财务算术对照中，静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（FPE P95 `{:.4f} ms`）；RootGuard 200 次跨会话模拟中 **`{}/{}`** 自动切 PAPILLON（后续不再外发精确原值）；双进程 SQLite WAL 并发压测 **`{}/{}` 一致**（0 锁冲突）；千次检测成本 **`${:.4f}`**，较纯云端 LLM（`${:.4f}`）降本 **`{:.1f}%`**。".format(
+            "- **脱敏可用性与稳定性要点**：50 组财务算术对照中，静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形缩放与格式保持加密（FPE）为 **`100%` / `100%`**（FPE P95 `{:.4f} ms`）；跨会话防反推测试（200 次重复探测）中 **`{}/{}`** 自动切入零精确数符号模式；双进程 SQLite WAL 并发压测 **`{}/{}` 一致**（0 锁冲突）；千次检测成本 **`${:.4f}`**，较纯云端审查（`${:.4f}`）降本 **`{:.1f}%`**。".format(
                 float((fpe.get("per_op_latency_ms") or {}).get("p95", 0.0803)),
                 int(rg.get("auto_papillon_escalated_sessions", 198)),
                 int(rg.get("sessions_run", 200)),
@@ -921,8 +921,8 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
                 float(lm["cost_per_1k_requests_usd"]),
                 cost_save,
             ),
-            f"- **验收与环境**：后端 `pytest` **`{man.get('pytest_summary', '304/304')}`** · 前端 `Vitest` **`{man.get('vitest_summary', '37/37')}`** · `Playwright E2E` **`{man.get('playwright_summary', '24/24')}`** · 复测环境 `{env.get('os', 'Windows 11')}` / `{env.get('cpu_physical_cores', 8)}C/{env.get('cpu_logical_cores', 16)}T` / `Python {env.get('python_version', '3.12')}` / `onnxruntime {(env.get('packages') or {}).get('onnxruntime', '')}` / `presidio-analyzer {(env.get('packages') or {}).get('presidio-analyzer', '')}`。",
-            "- **完整评测报表**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、Mondrian 共形曲线、全窗 Oracle 对比、60K 位置扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。",
+            f"- **自动化验收与测试环境**：后端 `pytest` **`{man.get('pytest_summary', '304/304')}`** · 前端 `Vitest` **`{man.get('vitest_summary', '37/37')}`** · `Playwright E2E` **`{man.get('playwright_summary', '24/24')}`** · 环境 `{env.get('os', 'Windows 11')}` / `{env.get('cpu_physical_cores', 8)}C/{env.get('cpu_logical_cores', 16)}T` / `Python {env.get('python_version', '3.12')}` / `onnxruntime {(env.get('packages') or {}).get('onnxruntime', '')}` / `presidio-analyzer {(env.get('packages') or {}).get('presidio-analyzer', '')}`。",
+            "- **完整技术评测报告**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、置信度校准（Mondrian Conformal）曲线、60K 长文扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。",
             "<!-- METRICS_END -->",
         ]
     )
