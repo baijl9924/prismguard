@@ -345,11 +345,12 @@ class Settings:
         self._policy_db_configured: bool = self._policy_db_path is not None
         self._policy_loaded_once: bool = not self._policy_db_configured
         self._policy_db_healthy: bool = not self._policy_db_configured
+        self._policy_readable = self._policy_writable = self._policy_db_healthy
+        self._policy_health_epoch = 0
         self._policy_db_error: str | None = None
         self._policy_version: int = 0
         self._last_policy_sync: float = 0.0
         self._last_policy_sync_ok: float = time.monotonic() if not self._policy_db_configured else 0.0
-        self._policy_max_stale_sec: float = _safe_env_float("PRISM_POLICY_MAX_STALE_SEC", 30.0, 1.0, 3600.0)
         self._policy = RuntimePolicy()
         init_json = self._policy.model_dump_json()
         self._policy_digest: str = _compute_policy_digest(init_json)
@@ -506,7 +507,7 @@ class Settings:
             """
         )
 
-    def _ensure_policy_db_wal_and_schema(self) -> None:
+    def _ensure_policy_db_wal_and_schema(self, *, allow_seed: bool = False) -> None:
         for attempt in range(8):
             try:
                 with closing(self._connect_policy_db()) as conn:
@@ -514,7 +515,28 @@ class Settings:
                     if not cur_jm or str(cur_jm[0]).lower() != "wal":
                         conn.execute("PRAGMA journal_mode=WAL;")
                     conn.execute("PRAGMA synchronous=FULL;")
+                    conn.execute("BEGIN IMMEDIATE")
+                    existing = {r[0] for r in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                        "AND name IN ('policy_meta', '_readyz_probe', 'policy_initialized')"
+                    )}
                     self._ensure_policy_schema(conn)
+                    if not existing and allow_seed:
+                        raw = self._policy.model_dump_json()
+                        conn.execute(
+                            "INSERT INTO policy_meta(id,version,policy_json,updated_at,policy_digest) "
+                            "VALUES(1,1,?,?,?)", (raw, time.time(), _compute_policy_digest(raw)),
+                        )
+                    # The schema, initial row and permanent marker are one atomic installation.
+                    self._read_policy_row(conn, migrate="policy_initialized" not in existing)
+                    if "policy_initialized" not in existing:
+                        conn.execute("CREATE TABLE policy_initialized (id INTEGER PRIMARY KEY CHECK(id=1))")
+                        conn.execute("INSERT INTO policy_initialized VALUES(1)")
+                        for op in ("UPDATE", "DELETE"):
+                            conn.execute(
+                                f"CREATE TRIGGER policy_marker_no_{op} BEFORE {op} ON policy_initialized "
+                                "BEGIN SELECT RAISE(ABORT, 'immutable policy marker'); END"
+                            )
                     conn.commit()
                 return
             except sqlite3.OperationalError as exc:
@@ -524,59 +546,99 @@ class Settings:
                     continue
                 raise
 
-    def _activate_loaded_policy(
-        self,
-        policy: RuntimePolicy,
-        version: int,
-        digest: str,
-        raw_hash: str,
-        *,
-        overrides: list[str] | None = None,
-    ) -> None:
-        now_m = time.monotonic()
+    @staticmethod
+    def _read_policy_row(
+        conn: sqlite3.Connection, *, migrate: bool = False,
+    ) -> tuple[RuntimePolicy, int, str, str, str]:
+        if not migrate and not conn.execute("SELECT 1 FROM policy_initialized WHERE id=1").fetchone():
+            raise PolicyUnavailableError("Missing policy initialization marker")
+        row = conn.execute(
+            "SELECT version, policy_json, admin_overrides_json, policy_digest FROM policy_meta WHERE id=1"
+        ).fetchone()
+        if row is None or type(row[0]) is not int or row[0] < 1:
+            raise PolicyUnavailableError("Missing or invalid policy version")
+        try:
+            policy = RuntimePolicy.model_validate_json(row[1])
+        except ValueError as exc:
+            raise PolicyUnavailableError("Invalid stored policy") from exc
+        digest = _compute_policy_digest(policy.model_dump_json())
+        if migrate and row[3] == "":
+            conn.execute("UPDATE policy_meta SET policy_digest=? WHERE id=1", (digest,))
+        elif row[3] != digest:
+            raise PolicyUnavailableError("Stored policy digest mismatch")
+        return policy, row[0], digest, _compute_policy_digest(row[1]), row[2]
+
+    @staticmethod
+    def _probe_policy_write(conn: sqlite3.Connection) -> None:
+        conn.execute(
+            "INSERT INTO _readyz_probe (id, ts) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET ts=excluded.ts",
+            (time.time(),),
+        )
+        conn.execute("SAVEPOINT _pg_pol_write_probe")
+        try:
+            if conn.execute("UPDATE policy_meta SET updated_at=updated_at WHERE id=1").rowcount != 1:
+                raise PolicyUnavailableError("Policy write probe did not update one row")
+        finally:
+            conn.execute("ROLLBACK TO _pg_pol_write_probe")
+            conn.execute("RELEASE _pg_pol_write_probe")
+
+    def _policy_fault(self, exc: Exception, *, writable_fault: bool) -> None:
         with self._lock:
+            self._policy_health_epoch += 1
+            if writable_fault:
+                self._policy_writable = False
+            else:
+                self._policy_readable = False
+            self._policy_db_healthy = False
+            self._policy_db_error = f"{type(exc).__name__}: {exc}"
+
+    def _check_policy_order(self, version: int, digest: str) -> None:
+        if self._policy_loaded_once and (
+            version < self._policy_version or
+            (version == self._policy_version and digest != self._policy_digest)
+        ):
+            raise PolicyUnavailableError("Policy rollback or conflicting digest at the same version")
+
+    def _activate_loaded_policy(
+        self, policy: RuntimePolicy, version: int, digest: str, raw_hash: str, *,
+        overrides: list[str] | None = None, write_epoch: int | None = None,
+    ) -> None:
+        with self._lock:
+            # Probe transactions finish before publication. Recheck an older observation
+            # under the lock to distinguish scheduling delay from an actual DB rollback.
+            if version < self._policy_version or (
+                self._policy_loaded_once and version == self._policy_version and digest != self._policy_digest
+            ):
+                with closing(self._connect_policy_db()) as conn:
+                    policy, version, digest, raw_hash, _ = self._read_policy_row(conn)
+                self._check_policy_order(version, digest)
             self._policy = policy
             self._policy_version = version
             self._policy_digest = digest
             self._raw_policy_hash = raw_hash
             if overrides is not None:
                 self.env_overrides = overrides
-            self._last_policy_sync = now_m
-            self._last_policy_sync_ok = now_m
-            self._policy_loaded_once = True
-            self._policy_db_healthy = True
-            self._policy_db_error = None
-
-    def _try_seed_initial_policy(self) -> bool:
-        pol_json = self._policy.model_dump_json()
-        digest = _compute_policy_digest(pol_json)
-        with closing(self._connect_policy_db(isolation_level=None)) as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                cur = conn.execute(
-                    "INSERT OR IGNORE INTO policy_meta (id, version, policy_json, updated_at, admin_overrides_json, policy_digest) "
-                    "VALUES (1, 1, ?, ?, '[]', ?)",
-                    (pol_json, time.time(), digest),
-                )
-                conn.execute("COMMIT")
-                if cur.rowcount == 1:
-                    self._activate_loaded_policy(self._policy, 1, digest, digest, overrides=[])
-                    return True
-                return False
-            except Exception:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
+            self._last_policy_sync = self._last_policy_sync_ok = time.monotonic()
+            self._policy_loaded_once = self._policy_readable = True
+            if write_epoch == self._policy_health_epoch:
+                self._policy_writable = True
+            self._policy_db_healthy = self._policy_writable
+            if self._policy_db_healthy:
+                self._policy_db_error = None
 
     def _try_cas_env_override_commit(
         self,
         expected_version: int,
+        expected_digest: str,
         merged_json: str,
         merged_digest: str,
     ) -> bool:
         with closing(self._connect_policy_db(isolation_level=None)) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                _, current, current_digest, _, _ = self._read_policy_row(conn)
+                if current == expected_version and current_digest != expected_digest:
+                    raise PolicyUnavailableError("Policy changed without a version increment")
                 cur = conn.execute(
                     "UPDATE policy_meta SET version = version + 1, policy_json = ?, policy_digest = ?, updated_at = ? "
                     "WHERE id = 1 AND version = ?",
@@ -601,168 +663,80 @@ class Settings:
             return
         try:
             self._policy_db_path.parent.mkdir(parents=True, exist_ok=True)
-            self._ensure_policy_db_wal_and_schema()
+            self._ensure_policy_db_wal_and_schema(allow_seed=True)
             for attempt in range(8):
-                with closing(self._connect_policy_db()) as conn:
-                    row = conn.execute(
-                        "SELECT version, policy_json, admin_overrides_json, policy_digest FROM policy_meta WHERE id = 1"
-                    ).fetchone()
-                if row is None:
-                    if self._try_seed_initial_policy():
-                        return
-                    continue
-                db_ver = int(row[0])
-                pol_json = str(row[1])
-                admin_ovr = self._parse_admin_overrides(str(row[2]) if len(row) > 2 else "[]")
-                loaded = RuntimePolicy.model_validate_json(pol_json)
+                with closing(self._connect_policy_db(isolation_level=None)) as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    loaded, db_ver, digest, raw_hash, admin_json = self._read_policy_row(conn)
+                    self._policy_readable = True
+                    self._probe_policy_write(conn)
+                    conn.commit()
+                admin_ovr = self._parse_admin_overrides(admin_json)
                 if attempt == 0:
                     merged, overrides = self._apply_explicit_env_overrides(loaded, admin_ovr)
                 else:
                     merged, overrides = self._compute_env_overrides_for_policy(loaded, admin_ovr)
                 if not overrides:
-                    canon_dig = str(row[3] or "") if len(row) > 3 else ""
-                    if not canon_dig:
-                        canon_dig = _compute_policy_digest(loaded.model_dump_json())
                     self._activate_loaded_policy(
-                        loaded, db_ver, canon_dig, _compute_policy_digest(pol_json), overrides=[]
+                        loaded, db_ver, digest, raw_hash, overrides=[], write_epoch=self._policy_health_epoch
                     )
                     return
                 merged_json = merged.model_dump_json()
                 merged_digest = _compute_policy_digest(merged_json)
-                if self._try_cas_env_override_commit(db_ver, merged_json, merged_digest):
+                if self._try_cas_env_override_commit(db_ver, digest, merged_json, merged_digest):
                     self._activate_loaded_policy(
-                        merged, db_ver + 1, merged_digest, merged_digest, overrides=overrides
+                        merged, db_ver + 1, merged_digest, merged_digest, overrides=overrides,
+                        write_epoch=self._policy_health_epoch,
                     )
                     return
             raise RuntimeError("Exceeded CAS retries while initializing policy store")
         except Exception as exc:
-            # Fail-Closed: keep `_policy_db_path` intact and `_policy_loaded_once=False` so /readyz and requests fail closed.
-            self._policy_db_healthy = False
-            self._policy_db_error = f"{type(exc).__name__}: {exc}"
+            self._policy_fault(exc, writable_fault=self._policy_readable)
 
     def sync_policy_from_db(self, *, force: bool = False) -> None:
-        """Reload RuntimePolicy if another worker committed a new version/digest, surfacing DB or JSON corruption."""
         if self._policy_db_path is None:
-            return
-        now = time.monotonic()
-        if not force and (now - self._last_policy_sync) < self._POLICY_SYNC_INTERVAL_SEC:
             return
         with self._lock:
-            now = time.monotonic()
-            if not force and (now - self._last_policy_sync) < self._POLICY_SYNC_INTERVAL_SEC:
+            if not force and time.monotonic() - self._last_policy_sync < self._POLICY_SYNC_INTERVAL_SEC:
                 return
-            self._last_policy_sync = now
+            self._last_policy_sync = time.monotonic()
             try:
                 with closing(self._connect_policy_db()) as conn:
-                    row = conn.execute(
-                        "SELECT version, policy_json, policy_digest FROM policy_meta WHERE id = 1"
-                    ).fetchone()
-                if row is None:
-                    self._policy_db_healthy = False
-                    self._policy_db_error = "policy_meta row missing (id=1)"
-                    return
-                db_ver = int(row[0])
-                pol_json = str(row[1])
-                raw_hash = _compute_policy_digest(pol_json)
-                stored_dig = str(row[2] or "") if len(row) > 2 else ""
-                needs_parse = (
-                    force
-                    or not self._policy_loaded_once
-                    or db_ver != self._policy_version
-                    or raw_hash != self._raw_policy_hash
-                    or (bool(stored_dig) and stored_dig != self._policy_digest)
-                )
-                if needs_parse:
-                    loaded = RuntimePolicy.model_validate_json(pol_json)
-                    if db_ver < 1:
-                        raise ValueError(f"Invalid policy_meta version: {db_ver}")
-                    canon_dig = stored_dig or _compute_policy_digest(loaded.model_dump_json())
-                    self._policy = loaded
-                    self._policy_version = db_ver
-                    self._policy_digest = canon_dig
-                    self._raw_policy_hash = raw_hash
-                    self._policy_loaded_once = True
-                self._policy_db_healthy = True
-                self._policy_db_error = None
-                self._last_policy_sync_ok = time.monotonic()
+                    policy, version, digest, raw_hash, _ = self._read_policy_row(conn)
+                self._activate_loaded_policy(policy, version, digest, raw_hash)
             except Exception as exc:
-                self._policy_db_healthy = False
-                self._policy_db_error = f"{type(exc).__name__}: {exc}"
+                self._policy_fault(exc, writable_fault=False)
 
     def probe_policy_ready(self) -> tuple[bool, dict[str, Any]]:
-        """Real readiness probe for the policy control-plane DB (writeable, row present, valid JSON, fresh)."""
         if self._policy_db_path is None:
             ok = not self._policy_db_configured
-            return ok, {
-                "writable": ok,
-                "valid_policy": ok,
-                "version": self._policy_version,
-                "digest": self._policy_digest,
-                "stale_sec": 0.0,
-            }
+            return ok, {"writable": ok, "valid_policy": ok, "version": self._policy_version,
+                        "digest": self._policy_digest, "stale_sec": 0.0}
+        with self._lock:
+            epoch = self._policy_health_epoch
+        writing = True
         try:
+            if not self._policy_loaded_once:
+                # An interrupted legacy migration can resume once the original row is repaired.
+                self._ensure_policy_db_wal_and_schema()
             with closing(self._connect_policy_db(isolation_level=None, timeout_sec=3.0)) as conn:
                 conn.execute("BEGIN IMMEDIATE")
-                try:
-                    self._ensure_policy_schema(conn)
-                    conn.execute(
-                        """
-                        INSERT INTO _readyz_probe (id, ts) VALUES (1, ?)
-                        ON CONFLICT(id) DO UPDATE SET ts = excluded.ts
-                        """,
-                        (time.time(),),
-                    )
-                    row = conn.execute(
-                        "SELECT version, policy_json, policy_digest FROM policy_meta WHERE id = 1"
-                    ).fetchone()
-                    if row is None:
-                        conn.execute("COMMIT")
-                        with self._lock:
-                            self._policy_db_healthy = False
-                            self._policy_db_error = "policy_meta row missing (id=1)"
-                        return False, {
-                            "writable": True,
-                            "valid_policy": False,
-                            "error": "policy_meta row missing (id=1)",
-                        }
-                    db_ver = int(row[0])
-                    pol_json = str(row[1])
-                    if db_ver < 1:
-                        raise ValueError(f"Invalid policy_meta version: {db_ver}")
-                    loaded = RuntimePolicy.model_validate_json(pol_json)
-                    # Verify policy_meta itself is writable (catches triggers / read-only table faults) without bumping version
-                    conn.execute("SAVEPOINT _pg_pol_write_probe")
-                    try:
-                        conn.execute("UPDATE policy_meta SET updated_at = updated_at WHERE id = 1")
-                    finally:
-                        conn.execute("ROLLBACK TO _pg_pol_write_probe")
-                        conn.execute("RELEASE _pg_pol_write_probe")
-                    conn.execute("COMMIT")
-                except Exception:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
-            stored_dig = str(row[2] or "") if len(row) > 2 else ""
-            canon_dig = stored_dig or _compute_policy_digest(loaded.model_dump_json())
-            self._activate_loaded_policy(loaded, db_ver, canon_dig, _compute_policy_digest(pol_json))
-            return True, {
-                "writable": True,
-                "valid_policy": True,
-                "version": db_ver,
-                "digest": canon_dig,
-                "stale_sec": 0.0,
-            }
+                writing = False
+                policy, version, digest, raw_hash, _ = self._read_policy_row(conn)
+                writing = True
+                self._probe_policy_write(conn)
+                conn.commit()
+            writing = False
+            self._activate_loaded_policy(policy, version, digest, raw_hash, write_epoch=epoch)
         except Exception as exc:
-            err_msg = f"{type(exc).__name__}: {exc}"
-            with self._lock:
-                self._policy_db_healthy = False
-                self._policy_db_error = err_msg
-                stale_sec = round(max(0.0, time.monotonic() - self._last_policy_sync_ok), 3) if self._policy_loaded_once else -1.0
-            return False, {
-                "writable": False,
-                "valid_policy": False,
-                "error": err_msg,
-                "stale_sec": stale_sec,
+            self._policy_fault(exc, writable_fault=writing)
+        with self._lock:
+            ok = self._policy_db_healthy
+            return ok, {
+                "writable": ok, "valid_policy": self._policy_readable,
+                "version": self._policy_version, "digest": self._policy_digest,
+                "error": self._policy_db_error,
+                "stale_sec": round(time.monotonic() - self._last_policy_sync_ok, 3) if self._policy_loaded_once else -1.0,
             }
 
     @property
@@ -790,28 +764,13 @@ class Settings:
             )
 
     def ensure_policy_usable(self) -> PolicySnapshot:
-        """Fail-Closed policy snapshot for ingress traffic.
-
-        - If cold-start never loaded a valid policy from a configured DB, forces one live recovery check;
-          if still missing/corrupt, raises `PolicyUnavailableError` (HTTP 503) instead of silently serving defaults.
-        - If a previously loaded snapshot becomes stale beyond `PRISM_POLICY_MAX_STALE_SEC` while unhealthy,
-          raises `PolicyUnavailableError` (HTTP 503).
-        """
+        """A failed write probe cannot be cleared by a successful read."""
         self.sync_policy_from_db()
-        if self._policy_db_configured and not self._policy_loaded_once:
-            self.sync_policy_from_db(force=True)
+        if self._policy_db_configured and not self._policy_db_healthy:
+            self.probe_policy_ready()
         with self._lock:
-            if self._policy_db_configured:
-                if not self._policy_loaded_once:
-                    raise PolicyUnavailableError(
-                        f"Policy control-plane unavailable at startup (Fail-Closed): {self._policy_db_error or 'no valid policy row'}"
-                    )
-                if not self._policy_db_healthy:
-                    stale_sec = max(0.0, time.monotonic() - self._last_policy_sync_ok)
-                    if stale_sec > self._policy_max_stale_sec:
-                        raise PolicyUnavailableError(
-                            f"Policy snapshot exceeded max staleness ({self._policy_max_stale_sec:.0f}s): {self._policy_db_error}"
-                        )
+            if self._policy_db_configured and not self._policy_db_healthy:
+                raise PolicyUnavailableError("Policy control plane unavailable")
             return PolicySnapshot(
                 policy=self._policy.model_copy(),
                 version=self._policy_version,
@@ -836,23 +795,10 @@ class Settings:
                     with closing(self._connect_policy_db(isolation_level=None)) as conn:
                         conn.execute("BEGIN IMMEDIATE")
                         try:
-                            self._ensure_policy_schema(conn)
-                            row = conn.execute(
-                                "SELECT version, policy_json, admin_overrides_json FROM policy_meta WHERE id = 1"
-                            ).fetchone()
-                            if row is not None:
-                                db_ver = int(row[0])
-                                admin_ovr = self._parse_admin_overrides(str(row[2]) if len(row) > 2 else "[]")
-                                try:
-                                    base_pol = RuntimePolicy.model_validate_json(str(row[1]))
-                                except Exception:
-                                    base_pol = self._policy
-                                next_ver = db_ver + 1
-                            else:
-                                base_pol = self._policy
-                                admin_ovr = set()
-                                next_ver = max(1, self._policy_version + 1)
-
+                            base_pol, db_ver, current_digest, _, admin_json = self._read_policy_row(conn)
+                            self._check_policy_order(db_ver, current_digest)
+                            admin_ovr = self._parse_admin_overrides(admin_json)
+                            next_ver = db_ver + 1
                             merged_dict = base_pol.model_dump()
                             merged_dict.update(updates)
                             merged = RuntimePolicy.model_validate(merged_dict)
@@ -861,20 +807,16 @@ class Settings:
                             admin_ovr.update(updates.keys())
                             ovr_json = json.dumps(sorted(admin_ovr))
 
-                            conn.execute(
-                                """
-                                INSERT INTO policy_meta (id, version, policy_json, updated_at, admin_overrides_json, policy_digest)
-                                VALUES (1, ?, ?, ?, ?, ?)
-                                ON CONFLICT(id) DO UPDATE SET
-                                    version = excluded.version,
-                                    policy_json = excluded.policy_json,
-                                    updated_at = excluded.updated_at,
-                                    admin_overrides_json = excluded.admin_overrides_json,
-                                    policy_digest = excluded.policy_digest
-                                """,
+                            changed = conn.execute(
+                                "UPDATE policy_meta SET version=?, policy_json=?, updated_at=?, "
+                                "admin_overrides_json=?, policy_digest=? WHERE id=1",
                                 (next_ver, pol_json, now, ovr_json, pol_digest),
                             )
+                            if changed.rowcount != 1:
+                                raise PolicyPersistenceError("Policy update ignored")
                             conn.execute("COMMIT")
+                            self._policy_health_epoch += 1
+                            self._policy_readable = self._policy_writable = True
                             now_m = time.monotonic()
                             self._policy = merged
                             self._policy_version = next_ver
@@ -894,8 +836,7 @@ class Settings:
                     # Re-raise Pydantic/URL validation errors immediately (HTTP 400)
                     raise
                 except Exception as exc:
-                    self._policy_db_healthy = False
-                    self._policy_db_error = f"{type(exc).__name__}: {exc}"
+                    self._policy_fault(exc, writable_fault=True)
                     raise PolicyPersistenceError(
                         f"Policy persistence failed ({type(exc).__name__}); update rejected to prevent multi-worker split-brain"
                     ) from exc
