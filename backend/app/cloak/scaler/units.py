@@ -345,6 +345,8 @@ class _FinCandidate:
     prefix_sym: str = ""
     suffix_sep: str = ""
     from_external_cue: bool = False
+    # Non-empty when a bare breakdown sub-item inherited its unit/family from a preceding total anchor
+    inherited_unit: str = ""
     # For shared-unit range cloaking (e.g. `0.61-0.64元/W`, `80-100亿元`, `80万-120万元`)
     range_lo_val: float | None = None
     range_lo_decimals: int = 0
@@ -543,8 +545,16 @@ def _pct_display(pct_val: float) -> str:
 
 
 def format_scaled_number(val: float, orig_decimals: int, use_commas: bool) -> str:
-    # Keep up to 4 decimals so 4-decimal scale factors preserve exact arithmetic without truncation drift
-    max_dec = 4
+    # Keep 4 decimals by default; extend to 5-6 decimals for small sub-0.1 values
+    # (e.g. unit-cost breakdowns like 0.021元/W * k) so inverse scaling stays within 0.05% error.
+    abs_val = abs(val)
+    if 0.0 < abs_val < 0.01:
+        max_dec = max(6, orig_decimals + 2)
+    elif 0.0 < abs_val < 0.1:
+        max_dec = max(5, orig_decimals + 1)
+    else:
+        max_dec = max(4, orig_decimals)
+    max_dec = min(max_dec, 6)
     rounded = round(val, max_dec)
     raw = f"{rounded:.{max_dec}f}"
     if "." in raw:

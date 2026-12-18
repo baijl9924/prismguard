@@ -289,6 +289,7 @@ class VaultManager:
                     unit=a.get("unit", ""),
                     orig_use_commas=a.get("orig_use_commas", "," in a.get("orig_text", "")),
                     from_external_cue=bool(a.get("from_external_cue", False)),
+                    unit_inherited=bool(a.get("unit_inherited", False)),
                 )
             )
         v = SessionVault(
@@ -405,6 +406,7 @@ class VaultManager:
                     scaled_display=anc.scaled_display,
                     unit=anc.unit,
                     from_external_cue=anc.from_external_cue,
+                    unit_inherited=anc.unit_inherited,
                 )
             base._cust_idx = max(base._cust_idx, incoming._cust_idx)
             base._proj_idx = max(base._proj_idx, incoming._proj_idx)

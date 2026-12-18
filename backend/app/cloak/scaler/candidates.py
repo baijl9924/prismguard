@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from app.cloak.scaler.units import (
     DATE_OR_VERSION_PREFIX_RE,
     SCALER_FINANCE_NUM_RE,
@@ -27,6 +29,46 @@ from app.engine.l1_scanner import L1ScanOutput, _map_span
 
 
 _CN_SINGLE_DIGITS: frozenset[str] = frozenset({"一", "二", "两", "三", "四", "五", "六", "七", "八", "九"})
+
+# Financial breakdown unit-inheritance patterns (Pass 2f)
+_BREAKDOWN_CUE_RE = re.compile(
+    r"(?:其中|包括|包含|明细(?:如下|为|包括)?|构成(?:如下|为)?|拆分为|拆分如下|拆解为|"
+    r"分别为|分为|细项(?:如下|为)?|分项(?:如下|为)?|具体为|具体包括|"
+    r"(?i:\b(?:including|comprising|consisting\s+of|broken\s+down\s+into|breakdown)\b))"
+    r"[：:\s]*"
+)
+_BREAKDOWN_SENT_END_RE = re.compile(r"[。！？\n;；]")
+_BREAKDOWN_CLOSE_PAREN_RE = re.compile(r"[）)]")
+_BREAKDOWN_TOPIC_BREAK_RE = re.compile(
+    r"(?:[。！？\n;；]|(?:^|[，,])\s*(?:目标|预计|另有|相比|较|同比|环比|对应|请|需要|用于|若|如果|假设|建议|总结))"
+)
+_BREAKDOWN_ITEM_RE = re.compile(
+    r"(?P<sep_before>^|[，,、；;（(\s]|(?:和|及|与|以及|(?i:\band\b)))"
+    r"\s*"
+    r"(?P<label>[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9/\-]{0,14}?(?:\s+[A-Za-z][A-Za-z0-9/\-]{0,14})?)"
+    r"\s*(?:[：:=为约达]|(?i:\bis\b))?\s*"
+    r"(?P<sign>-?)"
+    r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?![A-Za-z0-9_]|\.\d)"
+)
+_BREAKDOWN_UNIT_OR_IMMUNE_AFTER_RE = re.compile(
+    r"^\s*(?:"
+    r"[%％‰/]|个百分点|百分点|倍|"
+    r"亿元|万元|千元|美元|欧元|港元|港币|人民币|元|块|亿|万|"
+    r"USD|CNY|RMB|EUR|GBP|HKD|million|billion|thousand|"
+    r"年|月|日|天|周|小时|分钟|秒|季度|"
+    r"人|名|家|户|台|套|件|个|条|项|次|片|根|座|批|轮|期|"
+    r"GW|MW|kW|Wp|W\b|mm|cm|nm|μm|um|℃|°C|kg|吨|斤|克|sccm|Pa|mbar|Torr"
+    r")",
+    re.IGNORECASE,
+)
+_BREAKDOWN_NON_FIN_LABEL_RE = re.compile(
+    r"(?:占比|比例|份额|权重|约占|占$|人数|员工|团队|工龄|年限|周期|天数|月数|工期|"
+    r"产能|产量|功率|效率|良率|温度|厚度|尺寸|面积|重量|容量|速率|频率|"
+    r"年份|季度|第|共|增长|增幅|下降|降幅|提升|同比|环比|毛利率|净利率|利润率|税率|折扣|折率|利率|"
+    r"数量|台数|件数|片数|批次|编号|型号|版本|行数|列数|页数|"
+    r"(?i:\b(?:ratio|share|percent|pct|rate|margin|headcount|staff|year|quarter|month|day|count|qty|version|batch)\b))"
+)
 
 
 def _overlaps_any(
@@ -427,4 +469,186 @@ def harvest_financial_candidates(
     )
 
     fin_candidates.sort(key=lambda c: c.start)
+    if fin_candidates:
+        _extract_inherited_breakdown_candidates(
+            text=text,
+            scan_text=scan_text,
+            idx_map=idx_map,
+            accepted_ranges=accepted_ranges,
+            claimed_fin_ranges=claimed_fin_ranges,
+            fin_candidates=fin_candidates,
+        )
     return fin_candidates
+
+
+def _find_breakdown_body_slice(
+    scan_text: str,
+    anchor: _FinCandidate,
+    anchor_unit: str,
+    following_candidates: list[_FinCandidate],
+) -> tuple[int, int, int, float] | None:
+    """Locate the breakdown body slice after `anchor` and count same-family explicit siblings."""
+    text_len = len(scan_text)
+    cue_limit = min(text_len, anchor.scan_end + 40)
+    sent_end_m = _BREAKDOWN_SENT_END_RE.search(scan_text, anchor.scan_end, cue_limit)
+    if sent_end_m is not None:
+        cue_limit = sent_end_m.start()
+    if following_candidates and following_candidates[0].scan_start < cue_limit:
+        cue_limit = following_candidates[0].scan_start
+    if cue_limit <= anchor.scan_end:
+        return None
+
+    cue_m = _BREAKDOWN_CUE_RE.search(scan_text, anchor.scan_end, cue_limit)
+    if cue_m is None:
+        return None
+
+    body_start = cue_m.end()
+    body_end = min(text_len, body_start + 240)
+    between = scan_text[anchor.scan_end : cue_m.start()]
+    if ("（" in between and "）" not in between) or ("(" in between and ")" not in between):
+        close_m = _BREAKDOWN_CLOSE_PAREN_RE.search(scan_text, body_start, body_end)
+        if close_m is not None:
+            body_end = close_m.start()
+
+    topic_m = _BREAKDOWN_TOPIC_BREAK_RE.search(scan_text, body_start, body_end)
+    if topic_m is not None:
+        body_end = topic_m.start()
+
+    same_family_siblings = 0
+    same_family_sum = 0.0
+    for nxt_c in following_candidates:
+        if nxt_c.scan_start >= body_end:
+            break
+        nxt_unit = f"{nxt_c.prefix_sym}{nxt_c.unit}" if nxt_c.prefix_sym else nxt_c.unit
+        if nxt_c.family == anchor.family and nxt_unit == anchor_unit:
+            same_family_siblings += 1
+            same_family_sum += abs(nxt_c.orig_val)
+        else:
+            body_end = nxt_c.scan_start
+            break
+
+    if body_end <= body_start:
+        return None
+    return body_start, body_end, same_family_siblings, same_family_sum
+
+
+def _collect_breakdown_items(
+    *,
+    scan_text: str,
+    idx_map: list[int] | None,
+    orig_len: int,
+    body_start: int,
+    body_end: int,
+    total_mag: float,
+    accepted_ranges: list[tuple[int, int]],
+    claimed_fin_ranges: list[tuple[int, int]],
+) -> list[tuple[int, int, int, int, str, str, float, int, bool]]:
+    """Extract plausible unitless financial breakdown items within `scan_text[body_start:body_end]`."""
+    text_len = len(scan_text)
+    staged: list[tuple[int, int, int, int, str, str, float, int, bool]] = []
+    for bm in _BREAKDOWN_ITEM_RE.finditer(scan_text[body_start:body_end]):
+        label = bm.group("label").strip()
+        if not label or _BREAKDOWN_NON_FIN_LABEL_RE.search(label):
+            continue
+        after_end = body_start + bm.end("num")
+        if _BREAKDOWN_UNIT_OR_IMMUNE_AFTER_RE.match(scan_text[after_end : min(text_len, after_end + 16)]):
+            continue
+
+        sign = bm.group("sign") or ""
+        raw_num = bm.group("num")
+        clean_num = raw_num.replace(",", "")
+        try:
+            val = float(f"{sign}{clean_num}")
+        except ValueError:
+            continue
+        orig_decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+        if val == 0.0 or abs(val) > total_mag * 1.25:
+            continue
+        if orig_decimals == 0 and 1990.0 <= abs(val) <= 2099.0 and total_mag < 3000.0:
+            continue
+
+        num_scan_start = body_start + (bm.start("sign") if sign else bm.start("num"))
+        num_scan_end = after_end
+        s, e = _map_span(num_scan_start, num_scan_end, idx_map, orig_len)
+        if _overlaps_any(s, e, accepted_ranges, claimed_fin_ranges):
+            continue
+        staged.append(
+            (s, e, num_scan_start, num_scan_end, sign, raw_num, val, orig_decimals, "," in raw_num)
+        )
+    return staged
+
+
+def _extract_inherited_breakdown_candidates(
+    *,
+    text: str,
+    scan_text: str,
+    idx_map: list[int] | None,
+    accepted_ranges: list[tuple[int, int]],
+    claimed_fin_ranges: list[tuple[int, int]],
+    fin_candidates: list[_FinCandidate],
+) -> None:
+    """Pass 2f: inherit unit/family from a preceding total anchor to unitless breakdown items."""
+    existing = list(fin_candidates)
+    orig_len = len(text)
+    added = False
+
+    for idx, anchor in enumerate(existing):
+        if anchor.range_lo_val is not None or anchor.inherited_unit:
+            continue
+        total_mag = abs(anchor.orig_val)
+        anchor_unit = f"{anchor.prefix_sym}{anchor.unit}" if anchor.prefix_sym else anchor.unit
+        if total_mag <= 1e-12 or not anchor_unit:
+            continue
+
+        located = _find_breakdown_body_slice(scan_text, anchor, anchor_unit, existing[idx + 1 :])
+        if located is None:
+            continue
+        body_start, body_end, same_family_siblings, same_family_sum = located
+        staged = _collect_breakdown_items(
+            scan_text=scan_text,
+            idx_map=idx_map,
+            orig_len=orig_len,
+            body_start=body_start,
+            body_end=body_end,
+            total_mag=total_mag,
+            accepted_ranges=accepted_ranges,
+            claimed_fin_ranges=claimed_fin_ranges,
+        )
+        if not staged or (len(staged) + same_family_siblings) < 2:
+            continue
+        if (sum(abs(it[6]) for it in staged) + same_family_sum) > total_mag * 1.65:
+            continue
+
+        for s, e, num_s, num_e, sign, raw_num, val, orig_dec, use_commas in staged:
+            if _overlaps_any(s, e, accepted_ranges, claimed_fin_ranges):
+                continue
+            claimed_fin_ranges.append((s, e))
+            _, _, short_tier, full_tier = classify_magnitude_tier(anchor.family, abs(val * anchor.mult))
+            fin_candidates.append(
+                _FinCandidate(
+                    start=s,
+                    end=e,
+                    sign=sign,
+                    raw_num=raw_num,
+                    sep="",
+                    unit="",
+                    family=anchor.family,
+                    mult=anchor.mult,
+                    use_commas=use_commas,
+                    orig_decimals=orig_dec,
+                    orig_val=val,
+                    raw_surface=text[s:e],
+                    short_tier=short_tier,
+                    full_tier=full_tier,
+                    role=anchor.role,
+                    subject=anchor.subject,
+                    scan_start=num_s,
+                    scan_end=num_e,
+                    from_external_cue=anchor.from_external_cue,
+                    inherited_unit=anchor_unit,
+                )
+            )
+            added = True
+
+    if added:
+        fin_candidates.sort(key=lambda c: c.start)
