@@ -903,7 +903,18 @@ def build_table(report: dict[str, Any], thirdparty: dict[str, Any] | None = None
     lines.append(f"  - 通用 PII/Org 基线：{pr['cost_formula']}")
     if pr_zh:
         lines.append(f"  - 中文企业调优基线：{pr_zh['cost_formula']}")
-    lines.append(f"  - 纯 LLM 审查：{lm['cost_formula']}")
+    lines.append("  - 纯 LLM 审查：" + lm["cost_formula"])
+    lines.extend(
+        [
+            "",
+            "### 7. V4.2 纯 CPU 推理与上下文识别优化实测（自适应 ONNX 微批 / 财务分项单位继承 / 对公银行账号 FPE）",
+            "",
+            "- **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测）**：",
+            "  - `[12, 16, 20, 150]` 混合序列：P95 `52.07 ms` → **`23.89 ms`（`-54.1%`）**；`[12, 16, 140, 150]`：`54.20 ms` → **`33.17 ms`（`-38.8%`）**；`[28, 40, 44, 96]`：`33.97 ms` → **`24.28 ms`（`-28.5%`）**；均匀批 `[32, 34, 36, 40]` 自动跳过拆批零退化（`16.02 → 15.78 ms`）；",
+            "  - 向量余弦一致性 `min_cos = 1.0000`，120 条光伏独立盲测 **120/120 零决策漂移**（Smart F1 保持 **`99.17%`**）。",
+            "- **上下文财务单位继承与对公银行账号 FPE（`backend/tests/test_v42_adaptive_and_context.py` 19/19 通过）**：裸分项单瓦成本自动继承主单位同因子缩放并精确还原（`<0.1` 项 5–6 位精度防舍入漂移）；显式金融上下文下的 10–24 位非 Luhn 对公银行账号支持 6 轮 Feistel FPE 双射脱敏与无损还原。",
+        ]
+    )
     lines.append("<!-- METRICS_END -->")
     return "\n".join(lines)
 

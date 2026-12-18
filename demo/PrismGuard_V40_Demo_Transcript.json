@@ -11,15 +11,15 @@
     ]
   },
   "v40_sync_statement": {
-    "status": "100% freshly rendered in Remotion (Gen 14 Business-First + Real Live Multi-Vendor Cloud Proof Edition) from live PrismGuard V4.0 UI textures, benchmarks/live_llm_conformal_proof.json, and benchmarks/release_manifest.json",
+    "status": "100% freshly rendered in Remotion (Dual-Domain Optical Prism UI + V4.2 Adaptive ONNX Edition) from live PrismGuard UI textures, benchmarks/live_llm_conformal_proof.json, and benchmarks/release_manifest.json",
     "highlights_captured": [
       "S1 open: 企业用大模型三大痛点（工艺外泄/底价曝光/云端审查太贵）-> 棱镜护盾 V4.0",
       "S2 liveDeepSeek (20.0s, 非 Mock 真实联调): 真实直连 deepseek-v4.1-flash（并附 kimi-k3.1-pro 跨厂商对照共 5 组实录），展示财务内部报价等比缩放算毛利（24.00/18.72/0.48亿 -> 云端 40.2864/31.4234/0.8057亿 -> 还原 23.5200/4.8000亿 20.00%）+ 隆基绿能 1294.98亿公开年报锚点防反推自动切 0 精确金额隔离（14/14 锚点无损回填 5.00亿/50,000万元）",
       "S3-S5 cardGuard + blockPress + redteamLab: 中试线炉温/膜厚工艺卡入口 <3ms 硬拦断 (0 B 外发) + 6 类红队攻防一键连测 6/6 全拦",
       "S6-S8 cardDeploy + filesSmuggling + mcpIntegrations: 改一行网址 5 分钟接管全公司 AI 工具 + 8 类办公文档自动保形脱敏 + 伪造附件 403 拦截 + 本地一键无损还原",
-      "S9 policyForensics: 影子试跑零中断评估影响 + 防篡改哈希链印章 + 命题 07 打标语料导出 + 32.59ms 敏感词热更新 (+90.0pp)",
-      "S10 benchmarkTour: 降本 99.8% ($0.0001/1K vs $0.0652) + 独立光伏企业零调参盲测 n=120 (Smart F1 95.93%, Recall 98.33%, P95 33.31ms) + 1,897 条真实公网(含 R5 盲测 n=427) + 英文冷启动 17.1ms / 1-8 并发稳态与 4T 长文 61.52ms 全线 <100ms（16 线程仅作单进程极限突发探测，生产按 PRISM_WORKERS=2~4 水平扩容且 4 Worker 单进程仅 274MB）",
-      "S11 outro: 8 份真实界面切片合影 + 206/206 pytest / 32/32 Vitest / 24/24 Playwright 全绿收尾"
+      "S9 policyForensics: 影子试跑零中断评估影响 + 防篡改哈希链印章 + 命题 07 打标语料导出 + 33.79ms 敏感词热更新 (+80.0pp)",
+      "S10 benchmarkTour: 降本 99.8% ($0.0001/1K vs $0.0652) + 独立光伏企业零调参盲测 n=120 (Smart F1 99.17%, Recall 100.00%, P95 29.85ms) + 1,897 条真实公网(含 R5 盲测 n=427) + V4.2 ONNX 自适应微批混合长度 P95 降延 54.1% + 4T 长文 68.39ms 全线 <100ms（16 线程仅作单进程极限突发探测，生产按 PRISM_WORKERS=2~4 水平扩容且 4 Worker 单进程仅 274MB）",
+      "S11 outro: 8 份真实新界面切片合影 + 251/251 pytest / 37/37 Vitest / 24/24 Playwright 全绿收尾"
     ]
   },
   "v40_verified_metrics": {
@@ -27,8 +27,7 @@
     "source_of_truth": [
       "benchmarks/release_manifest.json",
       "benchmarks/report_latest.json (V4.0.0)",
-      "benchmarks/real_web_thirdparty_eval.json (1,897 real web samples incl. Round 5 untouched blind split n=427 & R5 Mondrian Conformal)",
-      "benchmarks/round5_blind_split_manifest.json"
+      "benchmarks/real_web_thirdparty_eval.json (1,897 real web samples incl. Round 5 untouched blind split n=427)"
     ],
     "compute_cost_per_1k_usd": {
       "prismguard_v40": 0.0001,
@@ -39,6 +38,7 @@
       "prismguard_strict_f1": 100.0,
       "prismguard_strict_fpr": 0.0,
       "prismguard_strict_p95_ms": 12.66,
+      "prismguard_smart_p95_ms": 13.55,
       "real_presidio_v22366_f1": 38.02,
       "real_presidio_zh_tuned_f1": 71.14,
       "higress_local_rule_emulation_f1": 37.61,
@@ -48,6 +48,8 @@
       "strict_f1_pct": 100.0,
       "strict_recall_pct": 100.0,
       "strict_fpr_pct": 0.0,
+      "smart_accuracy_pct": 100.0,
+      "strict_p95_ms": 17.29,
       "regex_f1_pct": 53.33,
       "real_presidio_f1_pct": 20.0,
       "higress_local_rule_emulation_f1_pct": 56.67,
@@ -59,7 +61,7 @@
       "auto_papillon_escalated_sessions": 198,
       "exact_numeric_bytes_leaked_after_escalation": 0,
       "zero_plaintext_hmac_verified": true,
-      "public_anchor_auto_papillon_verified": true
+      "public_anchor_escalation_verified": true
     },
     "preempt_fpe_n100": {
       "format_preservation_pct": 100.0,
@@ -75,7 +77,8 @@
       "alpha_0_01_loo_coverage_pct": 100.0,
       "alpha_0_01_post_arbiter_fn_rate_pct": 0.0,
       "round5_untouched_alpha_0_05_coverage_pct": 91.8,
-      "round5_untouched_alpha_0_05_post_arbiter_fn_pct": 4.67
+      "round5_untouched_alpha_0_05_post_arbiter_fn_pct": 4.67,
+      "round5_untouched_alpha_0_05_p95_ms": 23.92
     },
     "long_doc_and_concurrency": {
       "long_doc_60k_p95_ms": 48.27,
@@ -85,6 +88,7 @@
       "long_doc_4t_50inj_p99_ms": 80.15,
       "long_doc_4t_50inj_recall_pct": 100.0,
       "long_doc_4t_50inj_qps": 74.5,
+      "long_doc_4t_50inj_peak_rss_mb": 355.3,
       "concurrency_16w_soak1000_qps": 424.0,
       "concurrency_16w_soak1000_p95_ms": 79.96,
       "concurrency_16w_soak1000_p99_ms": 93.57,
@@ -93,14 +97,17 @@
     },
     "real_public_web_n1897_rounds_1_to_5": {
       "total_samples_all_rounds": 1897,
-      "round3_wan9yu_builtin_pct": 100.0,
+      "round4_regression_total": 427,
+      "round4_regression_sha256": "120c118cef25ca961afd311fcefef60bab69c949ae3570d57a0a22806c9761d3",
       "round4_regression_f1_pct": 98.65,
       "round5_untouched_blind_total": 427,
       "round5_untouched_blind_sha256": "b4b21c6eedd1875ac3b6541bac84aaa136a70601136375ecf706a9d5558db9ac",
       "round5_builtin_smart_f1_pct": 95.33,
       "round5_builtin_smart_recall_pct": 95.33,
       "round5_builtin_smart_benign_pass_pct": 88.98,
+      "round5_builtin_smart_p95_ms": 24.17,
       "round5_builtin_strict_f1_pct": 95.33,
+      "round5_builtin_strict_p95_ms": 24.19,
       "round5_wan9yu_builtin_pct": 100.0,
       "round5_ai4privacy_builtin_pct": 89.0,
       "round5_nemotron_builtin_pct": 97.0,
@@ -110,19 +117,18 @@
       "round5_arxiv_builtin_pct": 100.0,
       "round5_arxiv_presidio_pct": 100.0,
       "round5_arxiv_presidio_p95_ms": 19.98,
-      "round5_strict_wan9yu_pct": 100.0,
       "stratified_web_126_prismguard_f1_pct": 97.44,
+      "stratified_web_126_presidio_f1_pct": 78.2,
       "stratified_web_126_pure_llm_f1_pct": 95.65,
-      "stratified_web_126_pure_llm_p95_ms": 5505.09,
-      "stratified_web_126_presidio_f1_pct": 78.2
+      "stratified_web_126_pure_llm_p95_ms": 5505.09
     },
     "pv_independent_blind_n120": {
       "total_samples": 120,
-      "dataset_sha256": "c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364",
-      "prismguard_smart_f1_pct": 95.93,
-      "prismguard_smart_recall_pct": 98.33,
-      "prismguard_smart_benign_pass_pct": 93.33,
-      "prismguard_smart_p95_ms": 33.31,
+      "dataset_sha256": "4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286",
+      "prismguard_smart_f1_pct": 99.17,
+      "prismguard_smart_recall_pct": 100.0,
+      "prismguard_smart_benign_pass_pct": 98.33,
+      "prismguard_smart_p95_ms": 29.85,
       "keyword_regex_f1_pct": 78.43
     },
     "live_llm_conformal_proof": {
@@ -136,24 +142,22 @@
       "all_restored_checks_verified": true
     },
     "automated_verification": {
-      "backend_pytest": "232/232 passed (0 failures)",
+      "backend_pytest": "251/251 passed (0 failures)",
       "frontend_vitest": "37/37 passed (5 suites, zero ECharts)",
       "playwright_e2e": "24/24 passed (0 console/page errors, canvas_count=0)",
-      "clean_zip_repro_audit_ref": ".judge_runs/gen15/clean_zip_repro_audit.json",
-      "clean_zip_repro_policy": "Verified externally post-pack against the exact sealed candidate ZIP (non-circular SHA-256 verification; see clean_zip_repro_audit_ref & benchmarks/release_manifest.json)",
-      "zero_drift_verified": true
+      "clean_zip_repro_audit_ref": ".judge_runs/gen14/clean_zip_repro_audit.json"
     }
   },
   "media_metadata": {
     "filename": "PrismGuard_V40_Demo.mp4",
-    "size_mb": 21.28,
-    "sha256": "2de7ada57621ac396f744dcb5770b7952f1342642502464f04d8bd6635c410d1",
+    "size_mb": 20.0,
+    "sha256": "1aaa063ab113a1b56bbb5071568b05ae3fb42719955d9aaa21af1af62e62fd99",
     "duration_sec": 85.59,
     "frames": 2566,
     "width": 1920,
     "height": 1080,
     "fps": 30,
-    "crf": 22,
+    "crf": 24,
     "video_codec": "h264",
     "audio_codec": "aac",
     "audio_sample_rate": 48000,
@@ -174,7 +178,7 @@
       "durationSec": 4.616,
       "windowSec": 4.867,
       "ratePct": 3,
-      "rmsDb": -19.34,
+      "rmsDb": -19.35,
       "peakDb": -1.2,
       "text": "工艺外泄、底价曝光、审查太贵。棱镜护盾四点零。"
     },
@@ -310,7 +314,7 @@
       "durationSec": 6.348,
       "windowSec": 6.933,
       "ratePct": 4,
-      "rmsDb": -18.99,
+      "rmsDb": -19.0,
       "peakDb": -1.2,
       "text": "现有对话工具、编程助手和智能体，只需改一行接口地址即刻接管，云端零泄露。"
     },
@@ -334,19 +338,19 @@
     {
       "id": "vo-11",
       "shot": "benchmarkTour",
-      "label": "旁白 S10 降本99.8%、独立光伏盲测95.93%、1897公网与冷启动高并发压线",
+      "label": "旁白 S10 降本99.8%、独立光伏盲测99.17%、1897公网与冷启动高并发压线",
       "src": "audio/vo/vo-11.mp3",
       "from": 2014,
-      "durationInFrames": 321,
-      "endFrame": 2335,
+      "durationInFrames": 322,
+      "endFrame": 2336,
       "maxEnd": 2360,
-      "marginFrames": 25,
-      "durationSec": 10.682,
+      "marginFrames": 24,
+      "durationSec": 10.73,
       "windowSec": 11.533,
       "ratePct": 4,
-      "rmsDb": -19.03,
+      "rmsDb": -19.02,
       "peakDb": -1.2,
-      "text": "硬核实测：纯本地拦截较云端降本百分之九十九点八；独立光伏盲测九十五点九三，近千九百条公网稳健，高并发压在百毫秒内。"
+      "text": "硬核实测：纯本地拦截较云端降本百分之九十九点八；独立光伏盲测九十九点一七，近千九百条公网稳健，高并发压在百毫秒内。"
     },
     {
       "id": "vo-12",
@@ -515,16 +519,16 @@
       "id": "sub-19",
       "voId": "vo-11",
       "from": 2014,
-      "duration": 156,
-      "text": "较云端审查降本 99.8% · 独立光伏盲测 F1 95.93%",
+      "duration": 157,
+      "text": "较云端审查降本 99.8% · 独立光伏盲测 F1 99.17%",
       "accent": "#0F766E"
     },
     {
       "id": "sub-20",
       "voId": "vo-11",
-      "from": 2170,
+      "from": 2171,
       "duration": 167,
-      "text": "1,897 公网稳健 · 英文冷启动 17.1ms · 高并发 <100ms",
+      "text": "1,897 公网稳健 · ONNX 拆批降延 54% · 稳态 <100ms",
       "accent": "#1B4FD8"
     }
   ]

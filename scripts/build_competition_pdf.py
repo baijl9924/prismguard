@@ -747,8 +747,8 @@ def build_html(
     </div>
     <div class="pipe-step">
       <span class="step-num">STEP 04</span>
-      <b>白化 BGE L2 + Conformal</b>
-      22.9MB int8 去中心白化抑制各向异性；Split Conformal 输出预测集 <span class="mono">C(x)</span>（α 可调）
+      <b>白化 L2 + 自适应拆批</b>
+      22.9MB int8 去中心白化 + 自适应长度微批（混合窗 P95 -54.1%）+ Split Conformal <span class="mono">C(x)</span>
     </div>
     <div class="pipe-step">
       <span class="step-num">STEP 05</span>
@@ -780,8 +780,8 @@ def build_html(
         <span class="tag-mono tag-accent">SMART CLOAK</span>
       </div>
       <ul class="blist">
-        <li><b>多格式金融数值覆盖</b>：支持简写 <span class="mono">4.5亿/500万</span>、多币种 <span class="mono">$12M/€5M</span>、负值保留与 <span class="mono">0.61-0.64元/W</span> 同因子区间脱敏；</li>
-        <li><b>Prϵϵmpt FPE + 暴露预算</b>：结构化标识双射加密保真 {fpe_fmt}；RootGuard 统计同一真值跨会话暴露次数，满 {rg_lim} 次自动切 PAPILLON 0 字节外发；</li>
+        <li><b>多格式金融数值与单位继承</b>：支持简写 <span class="mono">4.5亿/500万</span>、多币种、区间缩放及财务成本拆分裸分项自动继承主单位（<span class="mono">0.14元/W → 人工0.021</span> 等比缩放并无损还原）；</li>
+        <li><b>Prϵϵmpt FPE + 暴露预算</b>：手机/卡号/身份证/工单及显式上下文 10–24 位对公银行账号双射保真 {fpe_fmt}；RootGuard 满 {rg_lim} 次自动切 PAPILLON 0 字节外发；</li>
         <li><b>语境感知 Presidio 门控</b>：在学术与公开财经语境抑制裸 <span class="mono">PERSON</span> 误脱敏（arXiv 插件放行 {pct1(ax_p['rate'])}）。</li>
       </ul>
     </div>
@@ -1006,13 +1006,13 @@ def build_html(
   <div class="grid-2" style="margin-top:14px;">
     <div class="card-soft">
       <div class="card-hdr">
-        <h3>V4.0 Web 控制台（自研 SVG 图表）</h3>
+        <h3>双域光学棱镜控制台（自研 SVG 图表）</h3>
         <span class="tag-mono">{bundle_kb} · Vitest {vitest_summary}</span>
       </div>
       <ul class="blist">
-        <li><b>多轮透视与 4 位因子核对</b>：支持跨轮共享 <span class="mono">session_id</span> 与 4 位小数 <span class="mono">k</span> 核对，内置跨 3 轮分片攻防、RootGuard 升档 PAPILLON 与生物医药 YAML 阻断示例；</li>
-        <li><b>红队攻防靶场（<span class="mono">RedTeamLabPanel</span>）</b>：内置 6 类实时红队载荷并展示 <span class="mono">Norm → L0/Smug → L1 → Whitened L2 + C(x) → Arbiter → 0B</span> 链路，文件面板附 <span class="mono">.pdf/.pptx</span> 示例；</li>
-        <li><b>稳定交互</b>：SVG Tooltip 无位移抖动、&lt;100ms 徽章动态判定、顶栏支持 Mock/Live 切换。</li>
+        <li><b>双域镜像与中轴棱镜桥</b>：左栏内网明文底置对话与 4 项一键场景，中轴实时展示 <span class="mono">k</span> 因子/阻断状态，右栏同步镜像公网出域密文与保形映射表；</li>
+        <li><b>红队逐层追踪与文档网关</b>：6 类红队载荷与 MCP/文档面板支持 <span class="mono">Norm → L0 → L1 → L2 → Arbiter → 0B</span> 逐层实测回放，后端 93 文件通过 <span class="mono">Ruff C901≤25</span> 0 忽略项与 <span class="mono">Mypy</span> 0 错误；</li>
+        <li><b>统一规则目录与评测报告</b>：自定义词条与 YAML 规则包合并检索热重载，顶栏 3 主视图 + 独立评测报告页。</li>
       </ul>
     </div>
     <div class="card-soft">

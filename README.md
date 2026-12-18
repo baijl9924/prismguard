@@ -25,9 +25,9 @@
   <a href="https://baijl9924.github.io/prismguard/">只读评估沙箱</a>
 </p>
 
-<img src="docs/assets/hero-console-cloak.png" alt="PrismGuard 安全控制台：左侧内网业务输入与流式逆还原，右侧实时镜像公网出域报文与会话保形映射表" width="100%" />
+<img src="docs/assets/hero-console-cloak.png" alt="PrismGuard 双域光学棱镜控制台：左侧内网明文对话与流式逆还原，中轴棱镜桥卡实时显示缩放因子，右侧镜像公网出域密文与保形映射表" width="100%" />
 
-PrismGuard 安全控制台实时透视视图：敏感实体与财务数据在网关侧保形脱敏出境，流式响应在内网毫秒级无损还原。
+PrismGuard 双域光学棱镜控制台：左侧内网可信域输入业务提问，经中轴棱镜完成 L0/L1/L2 判定与保形脱敏，右侧实时镜像公网出域密文与会话映射表。
 
 </div>
 
@@ -123,22 +123,22 @@ chmod +x start.sh verify_all.sh
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/console-home-ops.png" alt="安全控制台：网关运行态、审计摘要与出域策略验证" width="100%" />
-      <p align="center"><sub><strong>安全控制台与运行态势</strong><br/>集中查看防护模式、审计流量统计、代理端点与近期出域拦截记录，支持上线前策略回归验证</sub></p>
+      <img src="docs/assets/console-home-ops.png" alt="双域光学棱镜控制台：底置对话栏、4 项快捷验证场景与右侧公网抓包探针" width="100%" />
+      <p align="center"><sub><strong>安全控制台与双域镜像态</strong><br/>底置对话输入框与 4 项一键验证场景（配常驻示例用例菜单），右侧实时呈现检测流水线与近期审计摘要</sub></p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/console-block-rcz.png" alt="入口硬阻断与 0 字节外发取证" width="100%" />
-      <p align="center"><sub><strong>入口熔断与零外发取证（HTTP 403）</strong><br/>高危工艺参数与密钥在 <code>&lt;1 ms</code> 内硬阻断，生成合规改写草稿与 4 步取证链路</sub></p>
+      <p align="center"><sub><strong>入口熔断与零外发取证（HTTP 403）</strong><br/>高危工艺参数与密钥在 <code>&lt;1 ms</code> 内硬阻断，中轴桥卡标明 0 B 外发并生成合规改写草稿与 4 步取证链路</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/policy-yaml-studio.png" alt="声明式 YAML 行业规则包工作室" width="100%" />
-      <p align="center"><sub><strong>声明式 YAML 规则包与策略即代码</strong><br/>支持按行业叠加自定义 YAML Overlay 并热重载，统一配置 FPE / RootGuard / Conformal α</sub></p>
+      <img src="docs/assets/policy-yaml-studio.png" alt="统一规则词库目录与声明式 YAML 行业规则包工作室" width="100%" />
+      <p align="center"><sub><strong>统一规则词库与策略工作室</strong><br/>合并检索自定义词条与 YAML 解析规则并毫秒级热重载，左侧集中配置 FPE / RootGuard / Conformal α</sub></p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/integrations-mcp.png" alt="多协议接入配置中心与 MCP 工具台" width="100%" />
-      <p align="center"><sub><strong>协议接入中心与 MCP 工具台</strong><br/>按操作系统生成主流 AI 工具配置，内置 MCP 2025-03-26、红队靶场与办公文档脱敏校验</sub></p>
+      <p align="center"><sub><strong>协议接入中心与 MCP / 红队工具台</strong><br/>按操作系统生成主流 AI 工具配置，内置 MCP 2025-03-26、6 向量红队逐层追踪与办公文档脱敏校验</sub></p>
     </td>
   </tr>
 </table>
@@ -171,10 +171,10 @@ flowchart LR
 ### 五层纯 CPU 引擎与可扩展规则包
 
 1. **L0 规范化与隐写解包**：前置 7 类 Unicode NFKC / BiDi / 同形字与反引号规整，执行 5 层解码（Base32/85、Gzip、ROT13、反转密钥、`\xNN` Hex、空距 Base64）及 PNG `tEXt` / JPEG EXIF 元数据扫描。
-2. **L1 确定性硬锁与外置 YAML 规则包**：支持通过 `PRISM_RULE_PACKS` 加载声明式行业规则包与自定义 Overlay（`mode: extend | replace`），免改代码适配光伏、半导体、生物医药、金融等行业语境；豁免词限定段落级防跨段投毒，多行 YAML/JSON 配方自动聚合拦截，语言无关代码语法门控防止误拦开发语句；支持运行时热增删公开实体白名单（`/api/public-entities`）。
-3. **L2 均值中心化语义模型 + Mondrian Split Conformal**：22.9 MB `bge-small-zh-v1.5` int8 ONNX 多会话池 + 各向同性均值中心化 + 类别条件 Split Conformal 预测集 $C_\alpha(x)$，弃权时触发单调骨架仲裁与跨轮分片拼接。
-4. **隐私代数与流式无损还原**：4 位高精度保形缩放（两阶段总误差界 `0.005/k + 0.005`）、类 FF1 6 轮 HMAC-Feistel FPE（`cloak/fpe.py`）、RootGuard 零明文量化 HMAC 跨会话暴露预算（默认满 3 次自动切换 PAPILLON `tier_symbolic`）、AES-256-GCM v2 AAD 加密密库，以及兼容 Markdown 表格 / LaTeX / 单字符流的 `StreamRestorer`。
-5. **多进程共享存储与轻量化前端**：`GatewayRuntime` 显式依赖注入（`app/runtime.py`），策略、词库、Vault、MCP 会话与跨 Worker 限流统一基于 `SqliteWalStore`（`app/infra/`）；控制台采用 React + 自研 SVG 图表（零 ECharts 依赖）。
+2. **L1 确定性硬锁与外置 YAML 规则包**：支持通过 `PRISM_RULE_PACKS` 加载声明式行业规则包与自定义 Overlay（`mode: extend | replace`），免改代码适配光伏、半导体、生物医药、金融等行业语境；豁免词限定段落级防跨段投毒，多行 YAML/JSON 配方自动聚合拦截，语言无关代码语法门控防止误拦开发语句；显式上下文识别对公/银行账号（`oss_detectors/secrets.py`），并支持运行时热增删公开实体白名单（`/api/public-entities`）。
+3. **L2 均值中心化语义模型 + 自适应 ONNX 微批 + Mondrian Split Conformal**：22.9 MB `bge-small-zh-v1.5` int8 ONNX 多会话池 + **自适应长度微批拆分**（`l2_semantic/engine.py`，降低混合短/长窗填充开销，实测 P95 最高降延 `54.1%` 且零决策漂移）+ 各向同性均值中心化 + 类别条件 Split Conformal 预测集 $C_\alpha(x)$，弃权时触发单调骨架仲裁与跨轮分片拼接。
+4. **隐私代数与流式无损还原**：4 位高精度保形缩放（两阶段总误差界 `0.005/k + 0.005`）、**财务成本拆分上下文单位继承与无损还原**（`scaler/candidates.py` Pass 2f + `sse_restorer/numeric.py` Pass 3b，如 `合计成本0.14元/W，其中人工0.021、折旧0.038...` 裸分项自动继承主单位同因子缩放并精确回填）、类 FF1 6 轮 HMAC-Feistel FPE（`cloak/fpe.py`，覆盖 Luhn 卡号及 10–24 位对公银行账号）、RootGuard 零明文量化 HMAC 跨会话暴露预算（默认满 3 次自动切换 PAPILLON `tier_symbolic`）、AES-256-GCM v2 AAD 加密密库，以及兼容 Markdown 表格 / LaTeX / 单字符流的 `StreamRestorer`。
+5. **模块化后端、多进程共享存储与轻量化前端**：核心检测与脱敏引擎按职责拆分为 `scaler/`、`l1_scanner/`、`l2_semantic/`、`decision/`、`oss_detectors/` 五大子包（全仓 93 个源码文件通过 `Ruff C901 <= 25` 0 忽略项与 `Mypy` 0 错误）；`GatewayRuntime` 显式依赖注入（`app/runtime.py`），策略、词库、Vault、MCP 会话与跨 Worker 限流统一基于 `SqliteWalStore`（`app/infra/`）；控制台采用双域光学棱镜布局与 React + 自研 SVG 图表（零 ECharts 依赖）。
 
 ### 防护策略与脱敏档位
 
@@ -220,9 +220,25 @@ flowchart LR
 | **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n=80) | 均长 **139.1 字**<br>(39–353 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`100.00%`**（0 误报），P95 `17.29ms` |
 
 - **算法与对比要点**：静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（P95 `0.0650 ms`）；RootGuard 200 次跨会话探测中 **`198/200`** 自动切 PAPILLON（精确外发 `0 B`）；双进程 SQLite WAL 并发压测 **`80/80` 一致**（0 锁冲突）；千次检测成本 **`$0.0001`**，较纯云端 LLM（`$0.0652`）降本 **`99.8%`**。
-- **验收与环境**：后端 `pytest` **`232/232`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
+- **验收与环境**：后端 `pytest` **`251/251`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
 - **完整评测报表**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、Mondrian 共形曲线、全窗 Oracle 对比、60K 位置扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。
 <!-- METRICS_END -->
+
+### V4.2 纯 CPU 引擎专项优化实测
+
+在维持纯 CPU、22.9 MB 量化模型与零 GPU 依赖路线下，V4.2 新增三项低成本引擎优化（详见 [`backend/tests/test_v42_adaptive_and_context.py`](backend/tests/test_v42_adaptive_and_context.py)）：
+
+1. **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py`）**：同一推理批次内存在显著短/长序列长度差时，按填充冗余比自适应拆分为多个紧凑微批（本地 `bge-small-zh-v1.5-int8` 40 轮交替实测，余弦相似度 `min_cos = 1.0000`，120/120 光伏盲测零决策漂移 `F1 = 99.17%`）：
+
+| 批内序列 Token 长度分布 | 拆分前 P95 | 自适应拆批 P95 | 延迟变化 |
+| :--- | :---: | :---: | :---: |
+| `[12, 16, 20, 150]`（极不均匀混合窗） | `52.07 ms` | **`23.89 ms`** | **`-54.1%`** |
+| `[12, 16, 140, 150]`（双短双长混合） | `54.20 ms` | **`33.17 ms`** | **`-38.8%`** |
+| `[28, 40, 44, 96]`（中度长短混合） | `33.97 ms` | **`24.28 ms`** | **`-28.5%`** |
+| `[32, 34, 36, 40]`（均匀短批，自动跳过拆分） | `16.02 ms` | **`15.78 ms`** | **`-1.5%`（无退化）** |
+
+2. **财务拆分上下文单位继承与无损还原（`scaler/candidates.py`、`sse_restorer/numeric.py`）**：识别 `合计成本 0.14 元/W，其中人工 0.021、折旧 0.038、水电 0.024、辅材 0.031、其他 0.026` 类裸分项数字并继承主单位参与同一因子 `k` 缩放；对 `<0.1` 的高精度小额单瓦分项自适应保留 5–6 位小数并在流式响应中无损还原。
+3. **显式上下文对公/银行账号检测与 Prϵϵmpt FPE（`oss_detectors/secrets.py`、`cloak/fpe.py`）**：在「对公账号 / 银行账户 / 收款账号 / 回款账号 / bank account」等显式上下文下精准检出 10–24 位非 Luhn 对公银行账号并执行 6 轮 HMAC-Feistel 双射脱敏与无损还原，同时隔离 `ORDER_ID`、`INVOICE_ID` 与裸时间戳避免误报。
 
 ### 安全边界与生产调优建议
 

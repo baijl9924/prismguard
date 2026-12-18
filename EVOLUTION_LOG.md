@@ -235,3 +235,20 @@
 3. `[2026-12-17 全量实测与零漂移同步]`：
    - 复跑 `benchmarks/run_pv_independent_blind.py`（独立光伏盲测 n=120 升至 Smart F1 **`99.17%`**、召回 **`100.00%`** `60/60`、无害放行 **`98.33%`** `59/60`、P95 **`29.85 ms`**）与 `benchmarks/run_eval.py`（主集 Strict P95 **`12.66 ms`**、4 线程短文 **`443.7 QPS`**、60K 长文 P99 **`48.65 ms`**、4 线程 14K 长文并发 P95 **`68.39 ms`** / P99 **`80.15 ms`**）；
    - 全量自动化回归达到 **Ruff 0 违规 + Mypy 0 错误 + 后端 pytest `232/232` + 前端 Vitest `37/37` + Playwright E2E `24/24`**，全量同步 `release_manifest.json`、`README.md`、`docs/BENCHMARKS.md`、`HANDOFF.md`、`NOTICE.md`、`demo/PrismGuard_V40_Demo_Transcript.json` 与 8 页 PDF 说明书并通过零漂移门禁。
+
+---
+
+## V4.1 → V4.2（双域光学棱镜 UI 重构、后端零 C901 模块化拆包与纯 CPU 三项低成本优化，251/251 pytest）
+1. `[双域光学棱镜控制台重构]`：
+   - 统一浅色双域镜像视觉体系（左侧可信明文域 `#FFFFFF`、右侧公网抓包域 `#F1F5F9`、1px 细线分割），重做中轴白色 `PrismSeamIndicator` 桥卡精确居中对齐并动态展示放行/缩放因子 `k`/阻断状态；
+   - 将对话输入框改为底置常驻布局，空态展示 4 项一键快捷场景芯片并配合常驻「示例用例 / 切换用例」菜单；顶栏收敛为 3 个核心操作视图（「安全控制台 / 策略与规则 / 协议接入」），将「评测报告」独立至右侧工具区；
+   - 在红队靶场、骨架仲裁、MCP 工具台与文档防偷渡面板加入 GPU 合成级逐层实测追踪回放动效，真实呈现请求经过 L0→L1→L2→Arbiter→Egress 的时序与耗时。
+2. `[后端深模块拆包与零 C901 豁免（Commit 700ba5d）]`：
+   - 将单体 `scaler.py`、`l1_scanner.py`、`l2_semantic.py`、`decision.py`、`oss_detectors.py` 拆分为 5 个高内聚子包，清除 `backend/pyproject.toml` 全部 29 条 Ruff `C901` 忽略规则，全仓 93 个源文件达到 **`Ruff` 0 违规（`C901 <= 25` 零豁免）+ `Mypy` 0 错误**。
+3. `[纯 CPU 三项低成本引擎优化（PR #1 / Commit f1d9edf）]`：
+   - **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`）**：仅在批内 Token 填充浪费显著且长短差足够大时自动拆分，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测：`[12,16,20,150]` P95 从 `52.07 ms` 降至 **`23.89 ms`（`-54.1%`）**，`[12,16,140,150]` 从 `54.20 ms` 降至 **`33.17 ms`（`-38.8%`）**，`[28,40,44,96]` 从 `33.97 ms` 降至 **`24.28 ms`（`-28.5%`）**，均匀批 `[32,34,36,40]` 自动跳过拆分零退化（`16.02 → 15.78 ms`），嵌入余弦相似度 `1.0000`，120/120 光伏独立盲测零决策漂移（Smart F1 保持 **`99.17%`**）；
+   - **财务拆分上下文单位继承与无损还原（`scaler/candidates.py` Pass 2f + `sse_restorer/numeric.py` Pass 3b）**：支持 `合计成本0.14元/W，其中人工0.021、折旧0.038...` 类无单位分项自动继承主单位同因子缩放（`<0.1` 精度自适应保留 5–6 位小数），并在流式响应中无损还原且避免 PAPILLON 预算重复计数；
+   - **显式上下文对公/银行账号检测与 Prϵϵmpt FPE（`oss_detectors/secrets.py` Step 4A + `cloak/fpe.py`）**：检出显式金融上下文下的 10–24 位非 Luhn 对公银行账号并纳入 6 轮 Feistel 双射脱敏与还原，同时隔离订单号、发票号与裸时间戳防误报。
+4. `[全量回归与全套介绍材料刷新]`：
+   - 新增 19 项回归测试（`backend/tests/test_v42_adaptive_and_context.py`），全量回归达到 **Ruff 0 违规（0 `C901` 忽略）+ Mypy 0 错误 + 后端 pytest `251/251` + 前端 Vitest `37/37` + Playwright E2E `24/24`**；
+   - 重拍全套 2x 新界面截图（`docs/assets/*.png`）、重渲 1080p 功能演示片（`demo/PrismGuard_V40_Demo.mp4`）、重建 8 页竞赛作品说明书 PDF（`docs/PrismGuard_V40_作品说明书.pdf`），并同步刷新 `release_manifest.json`、`README.md`、`docs/BENCHMARKS.md`、`HANDOFF.md`、`NOTICE.md` 通过零漂移门禁。

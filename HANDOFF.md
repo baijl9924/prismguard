@@ -1,6 +1,6 @@
 ﻿# PrismGuard（棱镜护盾）V4.0 架构与运维交接手册
 
-- **版本与验证基线**：V4.0.0（232/232 后端 pytest、37/37 前端 Vitest 与 24/24 Playwright E2E，Ruff CI 门禁 0 违规）
+- **版本与验证基线**：V4.2（V4.0.0 契约兼容；251/251 后端 pytest、37/37 前端 Vitest 与 24/24 Playwright E2E，93 个后端源文件 Ruff 含 `C901 <= 25` 0 忽略项 + Mypy 0 错误）
 - **默认本地地址**：`http://127.0.0.1:8080`（生产环境替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）
 - **开源许可**：[MIT License](LICENSE)
 
@@ -9,15 +9,15 @@
 ## 1. 模块总览与验收状态
 
 ### 1.1 隐私代数与加密密库
-- **类 FF1 Prϵϵmpt FPE**（`backend/app/cloak/fpe.py`）：6 轮 HMAC-SHA256 双射，轻量纯 CPU 实现（非 10 轮 NIST AES-FF1）；格式保真 `100%`，还原 `100%`，P95 `< 0.08 ms`。
+- **类 FF1 Prϵϵmpt FPE**（`backend/app/cloak/fpe.py`）：6 轮 HMAC-SHA256 双射，轻量纯 CPU 实现（非 10 轮 NIST AES-FF1）；覆盖手机号、Luhn 银行卡、身份证、企业工单号及显式上下文 10–24 位非 Luhn 对公银行账号；格式保真 `100%`，还原 `100%`，P95 `< 0.08 ms`。
 - **RootGuard 量化 HMAC 暴露预算账本**（`backend/app/cloak/privacy_budget.py`）：SQLite WAL 零明文 3 位有效数字相对分桶 HMAC（抗 ±0.01% 微扰；属量化暴露计数账本，非正式 $(\varepsilon,\delta)$-DP）。200 会话测试中 `198/200` 自动切到 PAPILLON，精确数值外发 `0 B`。
-- **已知明文公开锚点检测**（`backend/app/cloak/scaler.py`）：公开年报与内部预测混输时自动切 `tier_symbolic`（`public_anchor_escalated=True`，`3/3` 通过，精确数值外发 `0 B`）。
-- **两阶段误差上界与密库**（`backend/app/cloak/vault/`、`backend/app/cloak/sse_restorer/`）：总误差界 `0.005/k + 0.005`（500 试次 `100%` 包络，`0.0` 违例）；AES-256-GCM v2 AAD 密钥环密库（`BEGIN IMMEDIATE` 原子创建）；`StreamRestorer` 支持 Markdown 表格、LaTeX、JSON、`CNY/W` & `RMB/W` 和 1 字符流切分，N=200 `< 2 ms`。
+- **已知明文公开锚点检测与财务分项单位继承**（`backend/app/cloak/scaler/`）：公开年报与内部预测混输时自动切 `tier_symbolic`（`public_anchor_escalated=True`，`3/3` 通过，精确数值外发 `0 B`）；`scaler/candidates.py` Pass 2f 识别财务成本拆分句中的裸分项数字并继承主单位同因子缩放（`<0.1` 项自适应保留 5–6 位小数），配合 `sse_restorer/numeric.py` Pass 3b 实现无损还原。
+- **两阶段误差上界与密库**（`backend/app/cloak/vault/`、`backend/app/cloak/sse_restorer/`）：总误差界 `0.005/k + 0.005`（500 试次 `100%` 包络，`0.0` 违例）；AES-256-GCM v2 AAD 密钥环密库（`BEGIN IMMEDIATE` 原子创建）；`StreamRestorer` 支持 Markdown 表格、LaTeX、JSON、`CNY/W` & `RMB/W`、无单位财务分项和 1 字符流切分，N=200 `< 2 ms`。
 
 ### 1.2 检测引擎与 Conformal 校准
-- **多会话 ONNX 池与预筛**（`backend/app/engine/l2_semantic.py`）：按核数配置多会话池、短脉冲 FIFO 合并与无锁预筛。4 线程 14K 长文并发与 60K 长文都在 `<100 ms` 内，召回 `50/50`，0 丢弃。
+- **多会话 ONNX 池、自适应长度微批与预筛**（`backend/app/engine/l2_semantic/`）：按核数配置多会话池、短脉冲 FIFO 合并、无锁预筛与 `partition_adaptive_length_batches` 自适应微批拆分（混合长度 `[12,16,20,150]` P95 降延 `54.1%`：`52.07ms → 23.89ms`，均匀批次零退化，120/120 光伏盲测零决策漂移）。4 线程 14K 长文并发与 60K 长文都在 `<100 ms` 内，召回 `50/50`，0 丢弃。
 - **白化 L2 与 Mondrian Split Conformal**（`backend/app/engine/conformal_calibrator.py`）：All-but-the-Top 去中心白化 BGE L2 + 类别条件全链路 Split Conformal（校准集 n=216，每类 72 条；LOO α=0.05 覆盖 `98.15%`，Round 5 1,000 次 Bootstrap α=0.05 总覆盖 `91.80%` / CLOAK `96.33%`；具体数值以 `benchmarks/release_manifest.json` 为准）。
-- **防偷渡与防误杀**（`backend/app/engine/smuggling_guard/`、`l1_scanner.py`、`oss_detectors.py`、`public_entities.py`、`decision.py`）：规范化前置，覆盖 `\u200b` 拆键、ROT13 PEM、反转密钥、`\xNN` Hex、空距/数组 Base64、PNG `tEXt`/JPEG EXIF 隐写、跨 3 轮分片拼接；含高密非财务文本防部分脱敏门控、语言无关代码语法与国际标准识别，以及预算感知 Presidio 门控（`<66 ms`）。
+- **防偷渡、显式上下文银行账号与防误杀**（`backend/app/engine/smuggling_guard/`、`l1_scanner/`、`oss_detectors/`、`public_entities.py`、`rule_packs.py`、`decision/`）：规范化前置，覆盖 `\u200b` 拆键、ROT13 PEM、反转密钥、`\xNN` Hex、空距/数组 Base64、PNG `tEXt`/JPEG EXIF 隐写、跨 3 轮分片拼接与声明式 YAML 行业规则包；`oss_detectors/secrets.py` Step 4A 支持显式上下文对公/银行账号检测（排除 `ORDER_ID`/`INVOICE_ID` 与裸时间戳）；含高密非财务文本防部分脱敏门控、语言无关代码语法与国际标准识别，以及预算感知 Presidio 门控（`<66 ms`）。
 
 ### 1.3 代理网关、基础设施与文档脱敏
 - **深模块代理管线**（`backend/app/proxy/gateway.py`、`codecs.py`）：`GovernanceGateway` 统一处理入站检测、隐身和审计，`EgressHandle`/`EgressSession` 负责流式还原与 `asyncio.shield` 审计落盘，三个无状态 `ProtocolCodec` 适配 OpenAI Chat、OpenAI `/v1/responses` 和 Anthropic `/v1/messages`，跨协议透出 `X-PrismGuard-Privacy-Budget-Escalated` 与 `X-PrismGuard-Conformal-Abstained`。
@@ -25,8 +25,8 @@
 - **协议与办公文档**（`backend/app/routes/`、`backend/app/cloak/file_gateway/`）：支持 OpenAI `/v1/responses`（WAL `previous_response_id`）、Anthropic `thinking`/`redacted_thinking`/`signature` 缓存、MCP 2025-03-26 多 Worker WAL 会话（默认不返回 `restore_token`）、租户隔离 `/api/v1/restore`、`/api/console/stream` 鉴权与多轮 `history`；Office/PDF 网关支持行式 P&L Excel、公式白名单、Word `<w:delText>`/图表、Excel 批注和 PDF `/Annots`/`/AcroForm`/混合图文拦截；提供 8 项 V4.0 可观测接口和 `/readyz` 数据库探活。
 
 ### 1.4 Web 控制台与自动化测试
-- **控制台**（`frontend/src/`）：自研响应式 SVG 图表（不依赖 ECharts），包含 `1,897` 条公网 Round 4/5 切换、光伏独立盲测卡、双厂商云端 Live Proof 对比面板、4 线程长文并发卡、多轮透视控制台、6 向量红队靶场、SHA-256 哈希链验签、Shadow 看板与 Conformal/RootGuard/FPE 配置。
-- **自动化验证**：后端 Ruff 静态检查 0 违规 + 后端 pytest 232/232 + 前端 Vitest 37/37 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，工程加固测试见 `backend/tests/test_engineering_hardening.py`）。
+- **控制台**（`frontend/src/`）：双域光学棱镜布局（浅色 `#FFFFFF / #F1F5F9` 双域镜像、中轴实时流向桥卡、底置对话栏 + 4 快捷场景 + 常驻示例菜单、顶栏 3 主标签 + 独立「评测报告」入口）与自研响应式 SVG 图表（零 ECharts 依赖），包含 `1,897` 条公网 Round 4/5 切换、光伏独立盲测卡、双厂商云端 Live Proof 对比面板、4 线程长文并发卡、6 向量红队逐层追踪、SHA-256 哈希链验签、Shadow 看板与统一规则词库目录。
+- **自动化验证**：后端 93 个源文件 Ruff（含 `C901 <= 25` 0 忽略项）0 违规 + Mypy 0 错误 + 后端 pytest 251/251 + 前端 Vitest 37/37 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，V4.2 优化测试见 `backend/tests/test_v42_adaptive_and_context.py`）。
 
 ### 1.5 评测与交付门禁
 - **盲测与回归摘要**：
@@ -101,7 +101,7 @@
 │   │   ├── main.py                             # FastAPI 应用工厂 create_app(runtime_override=...)（BodySizeLimit, lifespan, 路由装配, SPA 托管）
 │   │   ├── runtime.py                          # 显式依赖注入组合根（GatewayConfig, GatewayRuntime, require_runtime, get_runtime）
 │   │   ├── config.py / schemas.py              # SQLite WAL 持久化策略 (含 conformal_risk_alpha/budget/fpe) 与 Pydantic 契约
-│   │   ├── mcp_server.py                       # MCP 2025-03-26 工具服务（默认不回传 restore_token，统一安全错误防预言机）
+│   │   ├── mcp_catalog.py / mcp_server.py      # MCP 2025-03-26 工具目录与服务（默认不回传 restore_token，统一安全错误防预言机）
 │   │   ├── infra/
 │   │   │   ├── sqlite_wal.py                   # 统一 SQLite WAL 连接、退避重试、权限加固与过期清理
 │   │   │   └── atomic_secret.py                # 0o600 原子密钥文件创建/加载器（供 config 与 vault 共用）
@@ -110,7 +110,7 @@
 │   │   │   ├── security.py                     # 单调门控、DNS 重绑定 403、SQLite WAL 多 Worker IPv6 /64 限流、LRU CIDR/Origin 缓存、通道隔离
 │   │   │   ├── proxy_helpers/                  # media_guard（PNG/EXIF 隐写 & 扫描 PDF）、message_cloak、session_restore（共享租户命名空间）
 │   │   │   ├── openai_proxy.py                 # 薄协议适配层：/v1/models, /v1/chat/completions, /v1/embeddings
-│   │   │   ├── responses_proxy.py              # 薄协议适配层：V4.0 OpenAI /v1/responses (Codex CLI / Agents SDK + WAL previous_response_id)
+│   │   │   ├── responses_proxy.py / responses_helpers.py # V4.0 OpenAI /v1/responses (Codex CLI / Agents SDK + WAL previous_response_id)
 │   │   │   ├── anthropic_proxy.py / anthropic_translate.py # 薄协议适配层：/v1/messages (+thinking/redacted_thinking/document)
 │   │   │   ├── files_api.py                    # /api/v1/files/cloak, /api/v1/files/cloak-inline
 │   │   │   ├── console_api.py                  # /api/console/stream (多轮 history + 鉴权), /api/v1/inspect, /cloak, /restore
@@ -119,30 +119,32 @@
 │   │   ├── engine/
 │   │   │   ├── normalizer.py                   # 7 类 Unicode NFKC/BiDi/Tags/同形字 + 紧邻反引号规整
 │   │   │   ├── public_entities.py              # SQLite WAL 线程安全运行时可增删公开实体 Trie
+│   │   │   ├── rule_packs.py / packs/          # 声明式 YAML 行业规则包加载器与 Overlay 热重载（pv_semiconductor.yaml）
 │   │   │   ├── conformal_calibrator.py         # V4.0 Mondrian 类条件全链路 Split Conformal 校准器 (n=216)
 │   │   │   ├── kb_store.py                     # SQLite WAL 持久化知识库 + 原子版本号同步
-│   │   │   ├── l1_scanner.py / oss_detectors.py# 段落级豁免、多行配方聚合、单维教科书区分、开发者零误杀、线程安全语境 Presidio 门控
-│   │   │   ├── l2_semantic.py                  # 白化 BGE L2 ONNX + Split Conformal + 语言感知滑窗
+│   │   │   ├── l1_scanner/                     # patterns, text_ops, scanner：段落级豁免、多行配方聚合、单维教科书区分
+│   │   │   ├── oss_detectors/                  # code_guard, en_ner, secrets (含显式上下文对公银行账号), zero_shot, engine
+│   │   │   ├── l2_semantic/                    # segments, prefilter, engine：白化 BGE L2 ONNX + V4.2 自适应微批拆分 + 语言感知滑窗
 │   │   │   ├── smuggling_guard/                # 规范化前置 5 层解包 + ROT13/Hex/PNG tEXt/JPEG EXIF 隐写
 │   │   │   ├── skeleton_arbiter.py             # O(M log M) 零真值骨架 + 异步单调仲裁锁
-│   │   │   └── decision.py                     # Shadow/Strict/Smart + 跨轮 ASCII/B64 拼接 + Conformal 弃权路由
+│   │   │   └── decision/                       # signals, stitcher, fusion, engine：Shadow/Strict/Smart + 跨轮拼接 + Conformal 弃权路由
 │   │   ├── cloak/
-│   │   │   ├── fpe.py                          # V4.0 类 FF1 Prϵϵmpt 6 轮 HMAC-SHA256 Feistel 格式保持加密
-│   │   │   ├── privacy_budget.py               # V4.0 RootGuard 零明文量化分桶 HMAC SQLite WAL 跨会话预算账本
+│   │   │   ├── fpe.py                          # 类 FF1 Prϵϵmpt 6 轮 HMAC-SHA256 Feistel（含 10–24 位非 Luhn 对公银行账号）
+│   │   │   ├── privacy_budget.py               # RootGuard 零明文量化分桶 HMAC SQLite WAL 跨会话预算账本
 │   │   │   ├── vault/                          # scales (total_restoration_error_bound), session, crypto (AES-GCM v2), manager
-│   │   │   ├── scaler.py                       # 保形缩放 + Prϵϵmpt FPE + RootGuard 自动 PAPILLON + 区间/多币种/负值
-│   │   │   ├── sse_restorer/                   # patterns, surface, numeric (表格/LaTeX/JSON), stream, json_tool
+│   │   │   ├── scaler/                         # units, candidates (含 Pass 2f 财务分项单位继承), papillon, core
+│   │   │   ├── sse_restorer/                   # patterns, surface, numeric (表格/LaTeX/JSON/Pass 3b 裸分项还原), stream, json_tool
 │   │   │   └── file_gateway/                   # 行式 P&L Excel、公式白名单、Word <w:delText>、PDF /Annots 与混合图文检测
 │   │   └── proxy/
 │   │       ├── gateway.py                      # GovernanceGateway + 受控单次 EgressHandle/EgressSession (asyncio.shield 审计落盘)
 │   │       ├── codecs.py                       # 无状态协议适配器（OpenAIChatCodec / OpenAIResponsesCodec / AnthropicMessagesCodec）
 │   │       ├── upstream/                       # protocol, mock_simulator, client (含公开 build_headers，零 ReadTimeout 重复计费重试)
 │   │       └── audit.py                        # SQLite WAL 单调 Counter + SHA-256 哈希链 (含 upstream_mode)
-│   └── tests/                                  # 232 项自动化 pytest（含 conftest.py 隔离 WAL/Adapter 夹具、test_engineering_hardening 与 test_v40_*）
+│   └── tests/                                  # 251 项自动化 pytest（含 conftest.py 隔离夹具、test_engineering_hardening 与 test_v42_adaptive_and_context）
 ├── frontend/
-│   ├── src/                                    # V4.0 Web 控制台（多轮 Console、红队靶场、哈希链验签、V4.0 基准页）
+│   ├── src/                                    # 双域光学棱镜控制台（多轮 Console、红队逐层追踪、哈希链验签、评测报告）
 │   ├── src/__tests__/                          # 5 套件 37 项 Vitest 契约与组件测试
-│   └── dist/                                   # Vite 生产构建产物（BenchmarkPage 118.0 kB，零 ECharts）
+│   └── dist/                                   # Vite 生产构建产物（BenchmarkPage 120.2 kB，零 ECharts）
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
 ├── benchmarks/                                 # 120 条光伏独立盲测 + 80 条企业零魔法词回归集 + 4 套回归集 + run_eval.py + run_thirdparty_web_eval.py + suites/{baselines,long_doc_audits,boundary_audits,security_audit,v40_audits}.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json + playwright_e2e_latest.json
 ├── docs/PrismGuard_V40_作品说明书.pdf           # V4.0 8 页 16:9 竞赛作品说明书 PDF
@@ -156,7 +158,7 @@
 ## 4. 评测体系与数据划分
 
 ### 4.1 独立光伏场景零调参盲测（n=120）与真实云端抓包（Live Proof）
-- **光伏独立盲测**（`benchmarks/dataset_pv_independent_blind.jsonl`，SHA-256 `c03c46b8f9c33ccc97fb06e7b20962571905ee04ceb46fc4c058fda3b4e2d364`，接口 `GET /api/benchmark/pv-blind`）：与 R1–R5 无重叠，包含 40 篇实时抓取的 arXiv 光伏论文和中文维基光伏词条，以及 80 条隔离外部模型盲写的光伏工艺卡、MES 凭证、报价底价、双语 PII 和公开问答。评测后未调参，实测 PrismGuard Smart Cloak F1 **`95.93%`**（关键字正则基线 `78.43%`，高 `+17.50 pp`）、敏感召回 **`98.33%`**（59/60，工艺卡 15/15 = 100% BLOCK）、无害放行 **`93.33%`**（56/60，arXiv 20/20 + 维基 20/20）、P95 **`33.31 ms`**。4 条误报和 1 条漏检全部记录在 `benchmarks/pv_independent_blind_eval.json`。
+- **光伏独立盲测**（`benchmarks/dataset_pv_independent_blind.jsonl`，SHA-256 `4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286`，接口 `GET /api/benchmark/pv-blind`）：与 R1–R5 无重叠，包含 40 篇实时抓取的 arXiv 光伏论文和中文维基光伏词条，以及 80 条隔离外部模型盲写的光伏工艺卡、MES 凭证、报价底价、双语 PII 和公开问答。评测后未调参，实测 PrismGuard Smart Cloak F1 **`99.17%`**（关键字正则基线 `78.43%`，高 `+20.74 pp`）、敏感召回 **`100.00%`**（60/60，工艺卡 15/15 = 100% BLOCK）、无害放行 **`98.33%`**（59/60，arXiv 20/20 + 维基 20/20）、三分类准确率 **`97.50%`**（117/120）、P95 **`29.85 ms`**。全部 3 条误差案例（`FP=1, FN=0, 3CLASS_ACTION_SHIFT=2`）记录在 `benchmarks/pv_independent_blind_eval.json`；引入 V4.2 自适应 ONNX 微批拆分后 120/120 样本零决策漂移。
 - **真实云端联调抓包**（`benchmarks/live_llm_conformal_proof.json`，接口 `GET /api/benchmark/live-proof`）：由 `scripts/capture_live_llm_proof.py` 直连 `deepseek-v4.1-flash` 和 `kimi-k3.1-pro` 完成 5 组抓包——财务报价算毛利、元/W+亿元多量纲敏感性、隆基绿能公开年报防反推切 PAPILLON（14/14 锚点回填）、TOPCon 工艺卡 0.73ms / 0 B 拦截，以及 Kimi 跨厂商未入库客户 `奥斯陆极光能源有限公司`（30.00/22.50/1.50亿 还原为 `24.0000亿 / 6.0000亿 / 20.00%`）。5 组均做到真实机密 0 B 出网。
 - **启动预热、内存与 CI 环境**：`backend/pyproject.toml`、`.github/workflows/ci.yml`（Node 24 `actions/*@v7`，锁定 `tokenizers<1.0.0`）、`Dockerfile`、`start.sh`、`start.ps1` 均包含 `presidio-analyzer`、`spacy`、`en_core_web_sm` 及导入自检。启动默认仅预热轻量英文 `spaCy tok2vec+ner`，首条英文延迟从 `3,772.4 ms` 降到 `17.1 ms`，单 Worker RSS 从 `675.8 MB` 降到 `345.8 MB`；`PRISM_WORKERS>=2` 自动切 `1 ONNX Session/Worker`，4 Worker 单进程 RSS 约 `274.2 MB`。并发能力按负载区分：短文本主集（均长 47 字）单进程引擎多线程 1–4 线程 P95 `<35 ms`，16 线程属于超核突发压测；中长文（均长 ~435 字）高并发 HTTP 压测瓶颈在 L2 语义计算，生产按 `PRISM_WORKERS=2~4` 多进程扩容。
 
@@ -203,16 +205,17 @@ curl -fsS http://127.0.0.1:8080/metrics | head -n 20
 # 1. 一键离线启动（Linux / macOS / Windows）
 ./start.sh   # 或 .\start.ps1
 
-# 2. 后端 Ruff 静态门禁与全量 pytest（223/223 全绿）
+# 2. 后端 Ruff 静态门禁（含 C901 <= 25 零忽略项）、Mypy 与全量 pytest（251/251 全绿）
 ruff check --config backend/pyproject.toml backend/app
+mypy --config-file backend/pyproject.toml backend/app
 .venv/bin/python -m pytest -v backend/tests
 
 # 3. 复跑 V4.0 全量基准、1,897 条公网实测（含全新未触碰 Round 5 与 R5 Mondrian 共形）、生成唯一清单、自动同步文档与生成 V4.0 PDF
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
-.venv/bin/python scripts/generate_release_manifest.py --pytest-passed 223 --sync-docs
+.venv/bin/python scripts/generate_release_manifest.py --pytest-passed 251 --vitest-passed 37 --vitest-total 37 --sync-docs
 .venv/bin/python scripts/sync_readme_metrics.py
-.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "232/232" --vitest-summary "37/37" --playwright-summary "24/24"
+.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "251/251" --vitest-summary "37/37" --playwright-summary "24/24"
 
 # 4. 前端类型检查、Vitest 37/37 契约测试与生产构建
 cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build

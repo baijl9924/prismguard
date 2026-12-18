@@ -154,8 +154,8 @@
 
 - **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）：`POST /api/v1/inspect` P95 = **10.40 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **18.07 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **47.06 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **21.26 ms**（V3.5.0 留存基线·离线本地冲刺未做远程复部署，详见 `benchmarks/cross_os_linux_repro.json`）。
 - **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `1594.9 ms`）。
-- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`232/232`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
-- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`232/232`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
+- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`251/251`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
+- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`251/251`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
 - **本次复测硬件与依赖元数据**：`Windows 11 (AMD64)` · `8C/16T` · `15.9 GB RAM` · `Python 3.12.6` · `onnxruntime 1.32.0`（`intra_op=4`）· `presidio-analyzer 2.2.366`。
 
 - **透明成本核算公式**：
@@ -163,3 +163,10 @@
   - 通用 PII/Org 基线：Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.04ms/req = $0.0001/1K req
   - 中文企业调优基线：Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.08ms/req = $0.0001/1K req
   - 纯 LLM 审查：OpenCode Go published deepseek-v4.1-flash pricing ($0.15/1M in, $0.60/1M out): (129.7*1000/1e6)*0.15 + (76.2*1000/1e6)*0.60 = $0.0652/1K req
+
+### 7. V4.2 纯 CPU 推理与上下文识别优化实测（自适应 ONNX 微批 / 财务分项单位继承 / 对公银行账号 FPE）
+
+- **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测）**：
+  - `[12, 16, 20, 150]` 混合序列：P95 `52.07 ms` → **`23.89 ms`（`-54.1%`）**；`[12, 16, 140, 150]`：`54.20 ms` → **`33.17 ms`（`-38.8%`）**；`[28, 40, 44, 96]`：`33.97 ms` → **`24.28 ms`（`-28.5%`）**；均匀批 `[32, 34, 36, 40]` 自动跳过拆批零退化（`16.02 → 15.78 ms`）；
+  - 向量余弦一致性 `min_cos = 1.0000`，120 条光伏独立盲测 **120/120 零决策漂移**（Smart F1 保持 **`99.17%`**）。
+- **上下文财务单位继承与对公银行账号 FPE（`backend/tests/test_v42_adaptive_and_context.py` 19/19 通过）**：裸分项单瓦成本自动继承主单位同因子缩放并精确还原（`<0.1` 项 5–6 位精度防舍入漂移）；显式金融上下文下的 10–24 位非 Luhn 对公银行账号支持 6 轮 Feistel FPE 双射脱敏与无损还原。

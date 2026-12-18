@@ -30,8 +30,8 @@
 
 | 组件 / 语料 | 用途 | 许可证 | 来源 |
 | :--- | :--- | :--- | :--- |
-| `pytest` / `pytest-asyncio` | **232 项**后端单元测试，覆盖 `GovernanceGateway`、`/v1/responses`、Anthropic Extended Thinking、MCP WAL、V4.0 隐私代数、工程加固与红队安全回归 | MIT / Apache-2.0 | pytest-dev |
-| `Ruff` | 后端 Python 静态检查（`E9 / F / B904`），接入 `backend/pyproject.toml` 与 GitHub Actions CI | MIT | Astral (`astral-sh/ruff`) |
+| `pytest` / `pytest-asyncio` | **251 项**后端单元测试，覆盖 `GovernanceGateway`、`/v1/responses`、Anthropic Extended Thinking、MCP WAL、V4.0 隐私代数、V4.2 自适应微批/单位继承/对公账号 FPE 与红队安全回归 | MIT / Apache-2.0 | pytest-dev |
+| `Ruff` / `Mypy` | 后端 Python 静态检查（`E9 / F / B904 / C901 <= 25` 零忽略项 + 93 文件类型检查），接入 `backend/pyproject.toml` 与 GitHub Actions CI | MIT | Astral (`astral-sh/ruff`) / Mypy |
 | `Vitest` / `@testing-library/react` / `@testing-library/jest-dom` / `jsdom` | 前端 5 套件 37 项自动化单元与防漂移真实 JSON 契约测试 | MIT | Vitest & Testing Library Contributors |
 | `Playwright` | V4.0 24/24 真实浏览器全链路自动化 E2E 回归与 1440×900 视觉检查 | Apache-2.0 | Microsoft (`microsoft/playwright-python`) |
 | `psutil` | 评测脚本 CPU/内存 RSS 采集与硬件环境记录 | BSD-3-Clause | Giampaolo Rodola (`giampaolo/psutil`) |
@@ -47,9 +47,9 @@
 
 1. **Prϵϵmpt (NDSS 2026 / arXiv:2504.05147)**：启发 `backend/app/cloak/fpe.py` 的格式保持加密设计。采用纯 Python/HMAC-SHA256 6 轮类 FF1（FF1-Inspired）Feistel 网络（轻量变体，非 NIST 10 轮 AES-FF1），对手机号、银行卡、身份证和企业工单号做会话级双射加密与流式还原（P95 `<0.06 ms`）。
 2. **DP3 (ACL 2026) & RootGuard: Dependency-Aware Privacy for Multi-turn LLM Agents (2026)**：启发 `backend/app/cloak/privacy_budget.py` 的跨会话暴露预算账本。用 SQLite WAL 零明文 3 位有效数字量化分桶 HMAC 计数（抗 ±0.01% 微扰；属工程量化暴露账本，非正式 $(\varepsilon,\delta)$-DP），达到阈值后自动切到 PAPILLON 符号模式（0 精确数值外发）。
-3. **PAPILLON (NAACL 2025)**：启发 `backend/app/cloak/scaler.py` 的粗量级符号委派机制（`tier_symbolic`）。本地预计算差额与比率，只发送体量档位和 `[[FIN_*]]` 占位符，返回后零误差回填。
+3. **PAPILLON (NAACL 2025)**：启发 `backend/app/cloak/scaler/` 的粗量级符号委派机制（`tier_symbolic`）。本地预计算差额与比率，只发送体量档位和 `[[FIN_*]]` 占位符，返回后零误差回填。
 4. **Conformal LLM Routing (ACL 2025) & SCoRE (2026)**：启发 `backend/app/engine/conformal_calibrator.py` 的 Split Conformal Prediction 风险控制。用有限样本分位点 $\hat{q}_\alpha = \text{Quantile}_{(1-\alpha)(1+1/n)}$ 构造多分类预测集 $C_\alpha(x)$，弃权时路由到单调骨架仲裁。
-5. **All-but-the-Top / Embedding Isotropy Centering (Mu & Viswanath)**：启发 `backend/app/engine/l2_semantic.py` 的去中心白化原型边距（`whitened_margin_block` / `whitened_margin_cloak`），减少小模型句向量各向异性导致的误报。
+5. **All-but-the-Top / Embedding Isotropy Centering (Mu & Viswanath)**：启发 `backend/app/engine/l2_semantic/` 的去中心白化原型边距（`whitened_margin_block` / `whitened_margin_cloak`），减少小模型句向量各向异性导致的误报。
 
 **合规与数据安全说明**：
 1. 本项目以 **MIT License** 开源（见根目录 `LICENSE`），未拷贝任何无明确许可证仓库的代码；
@@ -61,7 +61,7 @@
 ## 三、AI 工具辅助范围与真实性声明
 
 1. **AI 工具辅助范围**：系统架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE、RootGuard 量化暴露账本、Split Conformal、两阶段误差界）、安全不变量定义与盲测方法由参赛者主导；编码重构、红队测试扩写、前端实现与文档排版过程中合理使用了 AI 编程助手。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均来自本地自动化测试（后端 `pytest` 232/232 + 前端 Vitest 37/37 + Playwright E2E 24/24）和评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归与 1,897 条公网指标，均来自本地自动化测试（后端 `pytest` 251/251 + 前端 Vitest 37/37 + Playwright E2E 24/24）和评测脚本（`benchmarks/run_eval.py`、`benchmarks/run_thirdparty_web_eval.py`）的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
 3. **可核查留痕**：测试套件（`backend/tests/`、`frontend/src/__tests__/`）、逐样本配对预测（`paired_predictions_125.jsonl`、`paired_predictions_ood80.jsonl`、`paired_predictions_real_web_126.jsonl`、`thirdparty_predictions_r3_r4_r5.jsonl`）、500 试次精度日志（`numeric_precision_500_trials.jsonl`）、Round 4/5 冻结盲测清单（`round4_blind_split_manifest.json`、`round5_blind_split_manifest.json`）、版本化发布清单（`release_manifest.json`）、零漂移校验脚本（`scripts/assert_zero_drift.py`）、隔离复跑脚本（`scripts/verify_clean_zip_repro.py`）与迭代记录（`EVOLUTION_LOG.md`）均保留在仓库中供复核。
 4. **基线口径说明**：`Higress OSS Local-Rule Paradigm` 明确标为本地 Regex/AC 规则范式模拟，不是真实 Envoy Wasm 部署；`verify_clean_zip_repro.py` 为本机隔离临时目录解包复跑（产物写于包外以保证候选 ZIP SHA-256 一致），尚未包含外部第三方独立机器复测。
 
@@ -72,12 +72,12 @@
 1. **检测与校准引擎（`backend/app/engine/`）**：
    - `normalizer.py`：7 类 Unicode NFKC/BiDi/Tags/同形字与 Markdown 反引号规整；
    - `smuggling_guard/`：规范化前置 + 5 层递归解包 + ROT13/Hex `\xNN`/空距数组 B64 + Pillow 验伪 + PNG `tEXt`/JPEG EXIF 隐写检测；
-   - `public_entities.py`、`l1_scanner.py`、`oss_detectors.py`：SQLite WAL 运行时公开实体 Trie、段落级豁免、多行 YAML/JSON 配方聚合、单维教材与多维配方区分、语言无关开发代码防误杀与线程安全 Presidio 门控；
-   - `l2_semantic.py`、`conformal_calibrator.py`、`decision.py`：All-but-the-Top 白化原型边距、有限样本 Split Conformal 风险控制、跨轮分片拼接与单调骨架仲裁。
+   - `public_entities.py`、`rule_packs.py`、`l1_scanner/`、`oss_detectors/`：SQLite WAL 运行时公开实体 Trie、声明式 YAML 行业规则包与 Overlay 热重载、段落级豁免、多行 YAML/JSON 配方聚合、单维教材与多维配方区分、语言无关开发代码防误杀、显式上下文对公/银行账号检测与线程安全 Presidio 门控；
+   - `l2_semantic/`、`conformal_calibrator.py`、`decision/`：All-but-the-Top 白化原型边距、自适应 ONNX 长度微批拆分（混合长短窗 P95 降延最高 54.1% 且零决策漂移）、有限样本 Split Conformal 风险控制、跨轮分片拼接与单调骨架仲裁。
 2. **隐私代数、加密密库与文档脱敏（`backend/app/cloak/`）**：
-   - `fpe.py`、`privacy_budget.py`：类 FF1 Prϵϵmpt 6 轮 HMAC-SHA256 Feistel 与 RootGuard 零明文 3 位有效数字量化分桶 HMAC 跨会话预算账本；
-   - `vault/`、`scaler.py`：AES-256-GCM v2 AAD 密钥环、`BEGIN IMMEDIATE` 并发原子创建、总误差界 `0.005/k + 0.005`、双端区间、多币种（含 `CNY/W` & `RMB/W`）、简写单位与负值 PAPILLON；
-   - `sse_restorer/`、`file_gateway/`：Markdown 表格/LaTeX/JSON 数值还原、1 字符流保护、O(log K) `<2ms` 流式逆还原，以及行式 P&L Excel、公式白名单、Word `<w:delText>`、PDF `/Annots` 与混合图文拦截。
+   - `fpe.py`、`privacy_budget.py`：类 FF1 Prϵϵmpt 6 轮 HMAC-SHA256 Feistel（覆盖 10–24 位非 Luhn 对公银行账号）与 RootGuard 零明文 3 位有效数字量化分桶 HMAC 跨会话预算账本；
+   - `vault/`、`scaler/`：AES-256-GCM v2 AAD 密钥环、`BEGIN IMMEDIATE` 并发原子创建、总误差界 `0.005/k + 0.005`、财务成本拆分上下文单位继承（Pass 2f）、双端区间、多币种（含 `CNY/W` & `RMB/W`）、简写单位与负值 PAPILLON；
+   - `sse_restorer/`、`file_gateway/`：Markdown 表格/LaTeX/JSON 与无单位财务分项（Pass 3b）数值还原、1 字符流保护、O(log K) `<2ms` 流式逆还原，以及行式 P&L Excel、公式白名单、Word `<w:delText>`、PDF `/Annots` 与混合图文拦截。
 3. **多协议网关与基础设施（`backend/app/infra/`、`runtime.py`、`proxy/`、`routes/`、`mcp_server.py`）**：
    - 统一 `SqliteWalStore` 与原子密钥加载基础设施，`GatewayRuntime` 显式 DI 组合根（`create_app(runtime_override=...)` 消除反向依赖），以及 `GovernanceGateway` + `EgressHandle` + 无状态 `ProtocolCodec` 代理层；
    - 支持 SQLite WAL 跨 Worker 限流、OpenAI `/v1/responses`、Anthropic `thinking`/`redacted_thinking` 流式块管理、MCP SQLite WAL 多 Worker 会话（默认不返回 `restore_token`）、租户隔离 `/api/v1/restore`、`/api/console/stream` 鉴权与多轮 `history`、HTTP 413 限体、`/readyz` 探活及 8 项 V4.0 可观测接口。
