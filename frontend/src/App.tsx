@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import {
   AlertCircle,
   CheckCircle2,
+  FileBarChart2,
   Info,
   Lock,
   Play,
@@ -446,7 +447,7 @@ export default function App() {
 
           <div className="h-4 w-px bg-[#E2E7EE] shrink-0" aria-hidden="true" />
 
-          {/* Primary Navigation Tabs */}
+          {/* Primary Navigation Tabs (3 Core Operational Workspaces) */}
           <nav
             className="flex items-center gap-4 lg:gap-6 h-full overflow-x-auto min-w-0"
             aria-label="主导航"
@@ -455,7 +456,6 @@ export default function App() {
               [
                 { key: 'console', testId: 'nav-console', label: '安全控制台' },
                 { key: 'policy', testId: 'nav-kb', label: '策略与规则', preload: preloadPolicyHub },
-                { key: 'benchmark', testId: 'nav-benchmark', label: '评测基线', preload: preloadBenchmark },
                 { key: 'integrations', testId: 'nav-integrations', label: '协议接入', preload: preloadIntegrations },
               ] as const
             ).map((item) => {
@@ -508,6 +508,31 @@ export default function App() {
                 <span>模型配置</span>
               </button>
             )}
+
+            <span className="h-4 w-px bg-[#E2E8F0] shrink-0" aria-hidden="true" />
+
+            {/* Secondary Report Utility Entry (demoted from primary business nav) */}
+            <button
+              type="button"
+              data-testid="nav-benchmark"
+              onMouseEnter={() => void preloadBenchmark()}
+              onFocus={() => void preloadBenchmark()}
+              onClick={() => navigateTab('benchmark')}
+              title="查看 PrismGuard 离线评测基线、盲测对比与算法证明报告"
+              aria-current={tab === 'benchmark' ? 'page' : undefined}
+              className={`h-8 px-2.5 rounded-[6px] border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shrink-0 ${
+                tab === 'benchmark'
+                  ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8] font-semibold'
+                  : 'bg-white hover:bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#CBD5E1] text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              <FileBarChart2
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  tab === 'benchmark' ? 'text-[#1D4ED8]' : 'text-[#64748B]'
+                }`}
+              />
+              <span className="hidden xl:inline">评测报告</span>
+            </button>
 
             {demoAvailable && (
               <button
@@ -699,6 +724,18 @@ export default function App() {
             ) : (
               <div className="text-[12px] text-[#64748B]">正在连接网关后端...</div>
             )}
+            <button
+              type="button"
+              onClick={() => navigateTab('benchmark')}
+              className={`w-full h-8 px-2.5 rounded-[6px] border text-[12px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                tab === 'benchmark'
+                  ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8]'
+                  : 'bg-white hover:bg-[#F6F8FB] border-[#CBD5E1] text-[#0B1220]'
+              }`}
+            >
+              <FileBarChart2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <span>查看离线评测报告（Benchmark）</span>
+            </button>
             {demoAvailable && (
               <button
                 type="button"
