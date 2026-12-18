@@ -1,6 +1,6 @@
-﻿# PrismGuard（棱镜护盾）V4.0 架构与运维交接手册
+﻿# PrismGuard（棱镜护盾）V4.5 架构与运维交接手册
 
-- **版本与验证基线**：V4.2（V4.0.0 契约兼容；304/304 后端 pytest、37/37 前端 Vitest 与 24/24 Playwright E2E，93 个后端源文件 Ruff 含 `C901 <= 25` 0 忽略项 + Mypy 0 错误）
+- **版本与验证基线**：V4.5（V4.0.0 契约兼容；**304/304** 后端 pytest、**37/37** 前端 Vitest、**24/24** Playwright E2E、**113/113** 独立 QA 验收矩阵、**3 轮独立对抗审计未闭环项 `21 → 10 → 0`**、全仓 **Ruff 含 `C901 <= 25` 0 忽略项 + 145 文件 Mypy 0 错误**）
 - **默认本地地址**：`http://127.0.0.1:8080`（生产环境替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）
 - **开源许可**：[MIT License](LICENSE)
 
@@ -22,16 +22,19 @@
 ### 1.3 代理网关、基础设施与文档脱敏
 - **深模块代理管线**（`backend/app/proxy/gateway.py`、`codecs.py`）：`GovernanceGateway` 统一处理入站检测、隐身和审计，`EgressHandle`/`EgressSession` 负责流式还原与 `asyncio.shield` 审计落盘，三个无状态 `ProtocolCodec` 适配 OpenAI Chat、OpenAI `/v1/responses` 和 Anthropic `/v1/messages`，跨协议透出 `X-PrismGuard-Privacy-Budget-Escalated` 与 `X-PrismGuard-Conformal-Abstained`。
 - **组合根与共享持久层**（`backend/app/runtime.py`、`backend/app/infra/`、`backend/app/routes/security.py`）：`GatewayRuntime` 显式依赖注入（`create_app(runtime_override=...)`，无反向导入）；统一 `SqliteWalStore` 与 `load_or_create_secret_file`；支持 SQLite WAL 跨 Worker 限流。
-- **协议与办公文档**（`backend/app/routes/`、`backend/app/cloak/file_gateway/`）：支持 OpenAI `/v1/responses`（WAL `previous_response_id`）、Anthropic `thinking`/`redacted_thinking`/`signature` 缓存、MCP 2025-03-26 多 Worker WAL 会话（默认不返回 `restore_token`）、租户隔离 `/api/v1/restore`、`/api/console/stream` 鉴权与多轮 `history`；Office/PDF 网关支持行式 P&L Excel、公式白名单、Word `<w:delText>`/图表、Excel 批注和 PDF `/Annots`/`/AcroForm`/混合图文拦截；提供 8 项 V4.0 可观测接口和 `/readyz` 数据库探活。
+- **协议与办公文档**（`backend/app/routes/`、`backend/app/cloak/file_gateway/`）：支持 OpenAI `/v1/responses`（WAL `previous_response_id` 整轮窗口截断 + `zlib` 工具历史压缩，仅 `404/405/501` 降级 Chat，完整透传 `tools[].strict` / `tool_choice` / `text.format`）、Anthropic `thinking`/`redacted_thinking`/`signature` 缓存、MCP 2025-03-26 多 Worker WAL 会话（持久化协商版本并在 `MCP-Protocol-Version` 回显，默认不返回 `restore_token`）、租户隔离 `/api/v1/restore`、`/api/console/stream` 鉴权与多轮 `history`；Office/PDF 网关支持行式 P&L Excel、公式白名单、Word `<w:delText>`/图表、DOCX/PPTX 跨 Run 偏移保留样式、并发冲突全格式重渲染、Excel 批注和 PDF `/Annots`/`/AcroForm`/混合图文拦截；提供 8 项 V4.0 可观测接口和 `/readyz` 数据库探活（策略库故障严格 Fail-Closed 返回 `HTTP 503`）。
+- **V4.3–V4.5 多 Worker 强一致与运行态加固**：策略更新统一采用版本条件 CAS（`WHERE id = 1 AND version = ?`）与 `policy_digest` 摘要校验，单次请求原子捕获 `PolicySnapshot` 并回传 `X-PrismGuard-Policy-Version/Digest` 与 `protection_receipt`；同会话多 Worker 并发脱敏采用确定性假名派生 + 首次缩放系数原子认领 + `BEGIN IMMEDIATE` 冲突重映射；`fpe.py` 国际电话无表双射 10 类 × 100 密钥 `1,000/1,000` 往返 0 失败；`app/__init__.py` 运行时 `ctypes` OpenBLAS 线程限制与 `L2SemanticEngine.get_pool_telemetry()` 真实 `dropped_requests` 计数；流式还原支持等值多精度、跨单位与全角金额精确回填。
 
 ### 1.4 Web 控制台与自动化测试
 - **控制台**（`frontend/src/`）：双域光学棱镜布局（浅色 `#FFFFFF / #F1F5F9` 双域镜像、中轴实时流向桥卡、底置对话栏 + 4 快捷场景 + 常驻示例菜单、顶栏 3 主标签 + 独立「评测报告」入口）与自研响应式 SVG 图表（零 ECharts 依赖），包含 `1,897` 条公网 Round 4/5 切换、光伏独立盲测卡、双厂商云端 Live Proof 对比面板、4 线程长文并发卡、6 向量红队逐层追踪、SHA-256 哈希链验签、Shadow 看板与统一规则词库目录。
-- **自动化验证**：后端 93 个源文件 Ruff（含 `C901 <= 25` 0 忽略项）0 违规 + Mypy 0 错误 + 后端 pytest 304/304 + 前端 Vitest 37/37 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，V4.2 优化测试见 `backend/tests/test_v42_adaptive_and_context.py`）。
+- **自动化验证**：全仓 Ruff（含 `C901 <= 25` 0 忽略项）0 违规 + 145 文件 Mypy 0 错误 + 后端 pytest **304/304** + 前端 Vitest **37/37** + Playwright E2E **24/24** + 独立 QA 验收矩阵 **113/113**（隔离夹具见 `backend/tests/conftest.py`，V4.2–V4.5 专项测试见 `test_v42_adaptive_and_context.py`、`test_v43_production_hardening.py`、`test_v44_multiworker_and_protocol.py`、`test_v45_final_hardening.py`）。
 
 ### 1.5 评测与交付门禁
 - **盲测与回归摘要**：
   - 独立光伏盲测（n=120，SHA-256 冻结）：Smart Cloak F1 `99.17%`（Recall `100.00%`，Benign PASS `98.33%`，3-Class `97.50%`，P95 `29.85 ms`，正则基线 `78.43%`）；
-  - 1,897 条公网语料：Round 4 回归 F1 `98.65%`；未触碰 Round 5 盲测（n=427）Smart/Strict F1 `95.33%`（敏感召回 `95.33%`，无害放行 `88.98%`，Smart 0 误 403 / Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基）；分层公网 n=126 PrismGuard Default F1 `97.44%` vs 纯云端 LLM `95.65%` vs 独立 Presidio `78.20%`；
+  - 1,897 条公网语料（R1–R5）：Round 4 回归 F1 `98.65%`；未触碰 Round 5 盲测（n=427）Smart/Strict F1 `95.33%`（敏感召回 `95.33%`，无害放行 `88.98%`，Smart 0 误 403 / Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基）；分层公网 n=126 PrismGuard Default F1 `97.44%` vs 纯云端 LLM `95.65%` vs 独立 Presidio `78.20%`；
+  - **V4.5 Round 6 全新零重叠公网盲测（n=681，11 源，与历史 2,277 条 0 重叠）vs 阿里云 `deepseek-v4.1-flash-1214`（关闭思考）**：PrismGuard V4.5 总召回 **`95.00%`**（475/500，反超 DeepSeek `94.60%`；Gretel 财务多语 PII `90.0%` vs `81.0%`）、良性误 403 = **`0/181`**、综合 F1 `93.14%`（A 组 `94.91%` / B 组 `90.51%`；DeepSeek `97.23%`；正则 `50.60%`）、P50/P95 **`13.46 / 32.55 ms`**（快 **`23.7×`** vs DeepSeek `538.48 / 770.19 ms`）、云端 Token **`0` vs `172,295`**（降本 **`99.56%`**，`¥0.0023` vs `¥0.5240/1K`，含缓存 `¥0.3194/1K` 仍便宜 `139×`）；存证见 `benchmarks/dataset_round6_fresh_web_blind.jsonl`、`benchmarks/paired_predictions_round6_681.jsonl`、`benchmarks/round6_fresh_web_vs_ds_eval.json`；
+  - **单 Worker 真实回环 TCP HTTP/1.1 分离压测（`benchmarks/http_e2e_bench_latest.json`）**：短文本 `/inspect` 4T `130.8 QPS`（P95 `36.87 ms`），中长光伏 `/inspect` 4T `95.6 QPS`（P95 `63.43 ms`），`/v1/chat/completions` 全放行 4T `78.4 QPS`（P95 `83.81 ms`），全脱敏+还原 4T `31.1 QPS`（P95 `167.45 ms`）；
   - 80 条企业零魔法词回归集（已降级为内部多场景回归集）：Strict/Smart `100.00%`（0 误 403，正则 `53.33%`，Higress 模拟 `56.67%`，Presidio `20.00%`）；
   - 50 组静态 `[REDACTED]` 对比：算术/格式保留 `0.0%/0.0%` vs 本方案 `100.0%/100.0%`。
 - **并发、负载口径与发布门禁**：
@@ -146,9 +149,10 @@
 │   ├── src/__tests__/                          # 5 套件 37 项 Vitest 契约与组件测试
 │   └── dist/                                   # Vite 生产构建产物（BenchmarkPage 120.2 kB，零 ECharts）
 ├── models/bge-small-zh-v1.5-int8/              # 离线 int8 ONNX 模型 (22.90 MB, MIT)
-├── benchmarks/                                 # 120 条光伏独立盲测 + 80 条企业零魔法词回归集 + 4 套回归集 + run_eval.py + run_thirdparty_web_eval.py + suites/{baselines,long_doc_audits,boundary_audits,security_audit,v40_audits}.py + report_latest.json + real_web_thirdparty_eval.json + cross_os_linux_repro.json + playwright_e2e_latest.json
-├── docs/PrismGuard_V40_作品说明书.pdf           # V4.0 8 页 16:9 竞赛作品说明书 PDF
-├── docs/BENCHMARKS.md                          # 全量评测报表与测试负载口径（由 sync_readme_metrics.py 自动同步）
+├── benchmarks/                                 # 120 条光伏盲测 + 681 条 Round 6 零重叠公网盲集及 DeepSeek 配对预测 + 80 条零魔法词回归集 + http_e2e_bench_latest.json + report_latest.json + real_web_thirdparty_eval.json + release_manifest.json
+├── docs/PrismGuard_V40_作品说明书.pdf           # V4.5（V4.0 契约兼容）8 页 16:9 竞赛作品说明书 PDF
+├── docs/BENCHMARKS.md                          # 全量评测报表、Round 6 vs DeepSeek 账本与测试负载口径
+├── docs/assets/                                # 控制台截图 + 2x Retina Round 6 对比图 & 演进延迟曲线图
 ├── demo/PrismGuard_V40_Demo.mp4                # 1080p@30fps V4.0 实拍功能演示片（附字幕脚本）
 ├── scripts/                                    # sync_readme_metrics.py, generate_release_manifest.py, verify_clean_zip_repro.py, build_competition_pdf.py, package_submission_zip.py
 ```
@@ -205,15 +209,15 @@ curl -fsS http://127.0.0.1:8080/metrics | head -n 20
 # 1. 一键离线启动（Linux / macOS / Windows）
 ./start.sh   # 或 .\start.ps1
 
-# 2. 后端 Ruff 静态门禁（含 C901 <= 25 零忽略项）、Mypy 与全量 pytest（251/251 全绿）
+# 2. 后端 Ruff 静态门禁（含 C901 <= 25 零忽略项）、Mypy（145 文件）与全量 pytest（304/304 全绿）
 ruff check --config backend/pyproject.toml backend/app
 mypy --config-file backend/pyproject.toml backend/app
 .venv/bin/python -m pytest -v backend/tests
 
-# 3. 复跑 V4.0 全量基准、1,897 条公网实测（含全新未触碰 Round 5 与 R5 Mondrian 共形）、生成唯一清单、自动同步文档与生成 V4.0 PDF
+# 3. 复跑全量基准、1,897 条公网实测（含全新未触碰 Round 5 与 R5 Mondrian 共形）、生成唯一清单、自动同步文档与生成 8 页 PDF
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
-.venv/bin/python scripts/generate_release_manifest.py --pytest-passed 251 --vitest-passed 37 --vitest-total 37 --sync-docs
+.venv/bin/python scripts/generate_release_manifest.py --pytest-passed 304 --vitest-passed 37 --vitest-total 37 --sync-docs
 .venv/bin/python scripts/sync_readme_metrics.py
 .venv/bin/python scripts/build_competition_pdf.py --pytest-summary "304/304" --vitest-summary "37/37" --playwright-summary "24/24"
 

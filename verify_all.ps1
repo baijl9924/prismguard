@@ -1,4 +1,4 @@
-﻿# PrismGuard V4.0 — Single-Command Offline Judge Verification Suite (Windows PowerShell)
+﻿# PrismGuard V4.5 — Single-Command Offline Judge Verification Suite (Windows PowerShell)
 # Runs:
 #   [1/4] Backend Pytest Suite (backend/tests)
 #   [2/4] Frontend Vitest Suite (frontend/ npm test)
@@ -32,7 +32,7 @@ if (-not $PythonBin) {
 }
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  PrismGuard V4.0 — Offline Judge Reproducibility Verification Suite" -ForegroundColor Cyan
+Write-Host "  PrismGuard V4.5 — Offline Judge Reproducibility Verification Suite" -ForegroundColor Cyan
 Write-Host "  Python: $PythonBin" -ForegroundColor DarkCyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 

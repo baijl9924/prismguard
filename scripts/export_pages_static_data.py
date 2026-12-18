@@ -80,6 +80,8 @@ def main() -> None:
         "benchmark_thirdparty.json": ROOT / "benchmarks" / "real_web_thirdparty_eval.json",
         "benchmark_pv_blind.json": ROOT / "benchmarks" / "pv_independent_blind_eval.json",
         "benchmark_live_proof.json": ROOT / "benchmarks" / "live_llm_conformal_proof.json",
+        "benchmark_round6_vs_ds.json": ROOT / "benchmarks" / "round6_fresh_web_vs_ds_eval.json",
+        "benchmark_http_e2e.json": ROOT / "benchmarks" / "http_e2e_bench_latest.json",
     }
     for dst_name, src_path in bench_map.items():
         if src_path.is_file():

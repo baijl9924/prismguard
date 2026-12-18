@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PrismGuard V4.0 — Single-Command Offline Judge Verification Suite (Linux / macOS)
+# PrismGuard V4.5 — Single-Command Offline Judge Verification Suite (Linux / macOS)
 # Runs:
 #   [1/4] Backend Pytest Suite (backend/tests)
 #   [2/4] Frontend Vitest Suite (frontend/ npm test)
@@ -34,7 +34,7 @@ if [ -z "$PYTHON_BIN" ]; then
 fi
 
 echo "========================================================================"
-echo "  PrismGuard V4.0 — Offline Judge Reproducibility Verification Suite"
+echo "  PrismGuard V4.5 — Offline Judge Reproducibility Verification Suite"
 echo "  Python: $PYTHON_BIN"
 echo "========================================================================"
 

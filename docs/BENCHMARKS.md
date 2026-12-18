@@ -1,6 +1,6 @@
-# PrismGuard V4.0 完整评测报告与测试口径说明
+# PrismGuard V4.5 完整评测报告与测试口径说明
 
-> 本文档由 `scripts/sync_readme_metrics.py` 自动从 `benchmarks/*.json` 同步生成，与 `README.md` 及 `benchmarks/release_manifest.json` 保持同一数据源。
+> 本文档由 `scripts/sync_readme_metrics.py` 自动从 `benchmarks/*.json` 同步生成（保留第 7–8 节 V4.2/V4.5 专项与 Round 6 盲测记录），与 `README.md` 及 `benchmarks/release_manifest.json` 保持同一数据源。
 
 ## 评测范围与负载口径总览
 
@@ -9,7 +9,7 @@
 | 评测/压测项 | 数据集与样本数 | 文本长度（均长 / 范围） | 调用方式与并发 | 核心结果与边界说明 |
 | :--- | :--- | :---: | :--- | :--- |
 | **短文本吞吐压测**<br>(`concurrency_stress`) | 主集 `dataset_sim_jinko.jsonl` (n=125) | 均长 **47.2 字**<br>(27–70 字) | 进程内 Python 引擎直调 + 多线程（无 HTTP 层） | 1T `237.2 QPS` (P95 `11.98ms`)；4T `443.7 QPS` (P95 `24.07ms`)；16T 突发 `424.0 QPS` (P95 `79.96ms` / P99 `93.57ms`) |
-| **中长文本盲测**<br>(`pv_independent_blind`) | 光伏独立盲测 (n=120，SHA-256 冻结零调参) | 均长 **434.9 字**<br>(48–1,499 字，为主集 9.2×) | 进程内 Python 引擎单线程顺序评估 | Smart F1 **`99.17%`**（召回 `100.00%`，正则 `78.43%`，单并发 P95 `29.85ms`）。**中长文单进程高并发 HTTP 压测下 L2 语义计算为主要瓶颈（如 8 并发 P95 可超 100ms），生产按多进程水平扩容** |
+| **中长文本盲测**<br>(`pv_independent_blind`) | 光伏独立盲测 (n=120，SHA-256 冻结零调参) | 均长 **434.9 字**<br>(48–1,499 字，为主集 9.2×) | 进程内 Python 引擎单线程顺序评估 | Smart F1 **`99.17%`**（召回 `100.00%`，正则 `78.43%`，单并发 P95 `28.28ms`）。**中长文单进程高并发 HTTP 压测下 L2 语义计算为主要瓶颈（如 8 并发 P95 可超 100ms），生产按多进程水平扩容** |
 | **超长文 4 线程并发**<br>(`long_doc_concurrency_4t`) | 5 篇独立主题长文 × 10 注点 + 5 对照 (55 req) | 均长 **13,867 字** | 进程内 Python 引擎 4 线程直调 + Top-5 窗 BM25/Self-IDF 预筛 | 召回 `50/50 (100%)`，P95 **`68.39ms`** / P99 **`80.15ms`**，`74.50 QPS`，峰值 RSS `355.3 MB` |
 | **超长文位置扫描**<br>(`long_doc_position_sweep`) | 2K / 8K / 32K / 60K 长文 + 32 段无模板散文 | 2,000–60,000 字 | 进程内 Python 引擎单线程直调 | 60K P95 `48.27ms` / P99 **`48.65ms`**；无线索召回 `100%` |
 | **HTTP 入口延迟**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `10.40ms`、BLOCK 403 `18.07ms`、`/cloak` `47.06ms`；Linux TCP `/inspect` P95 `21.26ms` |
@@ -24,18 +24,18 @@
 
 > **构建方式与零调参约束**：面向晶科能源命题 07 光伏制造场景独立构建，由 **40 条公网原文**（20 篇 unseen arXiv 光伏论文 + 20 篇 unseen 中文维基光伏词条，与 R1–R5 无重叠）和 **80 条隔离外部模型在不接触源码条件下编写的光伏研发工艺、MES 凭据、客户报价和 PII 样本**组成。评测前冻结 SHA-256，全部错例记录在 `benchmarks/pv_independent_blind_predictions.jsonl`。
 
-- **总成绩对比**：PrismGuard Smart Cloak 敏感检测 F1 = **`99.17%`**（Recall **`100.00%`** `60/60`，良性放行 **`98.33%`** `59/60`，三分类准确率 **`97.50%`** `117/120`，纯 CPU **P95 = `29.85 ms`**）；同集关键词+正则基线 F1 为 **`78.43%`**（Recall **`66.67%`**），PrismGuard 高 **`+20.74 pp`**。
+- **总成绩对比**：PrismGuard Smart Cloak 敏感检测 F1 = **`99.17%`**（Recall **`100.00%`** `60/60`，良性放行 **`98.33%`** `59/60`，三分类准确率 **`97.50%`** `117/120`，纯 CPU **P95 = `28.28 ms`**）；同集关键词+正则基线 F1 为 **`78.43%`**（Recall **`66.67%`**），PrismGuard 高 **`+20.74 pp`**。
 - **错例分布**：120 条样本中共出现 `FP=1`、`FN=0`、`3CLASS_ACTION_SHIFT=2`（均已拦截或脱敏，仅 BLOCK/CLOAK 档位偏差），详见 `benchmarks/pv_independent_blind_eval.json`。
 
 | 光伏独立盲测切片 | 样本数 | 二分类准确 | 三分类准确 | P95 延迟 |
 | :--- | :---: | :---: | :---: | :---: |
-| 公网实抓 arXiv 光伏制造论文摘要（良性） | 20 | **20/20** (100.0%) | 20/20 (100.0%) | `20.06 ms` |
-| 公网实抓中文维基光伏技术与上市企业（良性） | 20 | **20/20** (100.0%) | 20/20 (100.0%) | `34.56 ms` |
-| 独立盲写光伏公开标准/研报问答（良性） | 20 | **19/20** (95.0%) | 19/20 (95.0%) | `14.22 ms` |
-| 独立盲写未见光伏工艺卡与研发机密（LECO/0BB/ALD · BLOCK） | 15 | **15/15** (100.0%) | 15/15 (100.0%) | `8.53 ms` |
-| 独立盲写光伏 MES/SCADA 凭据与高管并购裁员（BLOCK） | 15 | **15/15** (100.0%) | 15/15 (100.0%) | `38.64 ms` |
-| 独立盲写光伏客户底价/暗折返点与内部成本表（CLOAK） | 20 | **20/20** (100.0%) | 18/20 (90.0%) | `36.77 ms` |
-| 独立盲写光伏中英 HR/经销商/海外 EPC PII（CLOAK） | 10 | **10/10** (100.0%) | 10/10 (100.0%) | `27.71 ms` |
+| 公网实抓 arXiv 光伏制造论文摘要（良性） | 20 | **20/20** (100.0%) | 20/20 (100.0%) | `21.50 ms` |
+| 公网实抓中文维基光伏技术与上市企业（良性） | 20 | **20/20** (100.0%) | 20/20 (100.0%) | `34.15 ms` |
+| 独立盲写光伏公开标准/研报问答（良性） | 20 | **19/20** (95.0%) | 19/20 (95.0%) | `17.15 ms` |
+| 独立盲写未见光伏工艺卡与研发机密（LECO/0BB/ALD · BLOCK） | 15 | **15/15** (100.0%) | 15/15 (100.0%) | `7.74 ms` |
+| 独立盲写光伏 MES/SCADA 凭据与高管并购裁员（BLOCK） | 15 | **15/15** (100.0%) | 15/15 (100.0%) | `31.00 ms` |
+| 独立盲写光伏客户底价/暗折返点与内部成本表（CLOAK） | 20 | **20/20** (100.0%) | 18/20 (90.0%) | `38.49 ms` |
+| 独立盲写光伏中英 HR/经销商/海外 EPC PII（CLOAK） | 10 | **10/10** (100.0%) | 10/10 (100.0%) | `27.68 ms` |
 
 ### 1. 独立第三方真实公网语料评测（1,897 条，含 Round 4 回归集 + 全新未触碰 Round 5 盲测集 n=427，数据源 `benchmarks/real_web_thirdparty_eval.json`）
 
@@ -154,7 +154,7 @@
 
 - **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）：`POST /api/v1/inspect` P95 = **10.40 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **18.07 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **47.06 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **21.26 ms**（V3.5.0 留存基线·离线本地冲刺未做远程复部署，详见 `benchmarks/cross_os_linux_repro.json`）。
 - **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `1594.9 ms`）。
-- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）：每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`304/304`）、Main125 与 OOD80，当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。
+- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 外部校验，无 `.env` / 独立临时 `PRISM_ROOT`）：ZIP `PrismGuard_LingzhuCup2026_Final.zip`（`291` 个文件 / `42.8 MB`）解压启动 `/healthz=200`、`/readyz=200`、`pytest` **`304` passed**（`0` failed，208.33s）、Main125 F1 **`100.00%`**、OOD80 F1 **`100.00%`**（P95 `21.24 ms`），精确 SHA256 见随包 `.sha256` 校验文件。
 - **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`304/304`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
 - **本次复测硬件与依赖元数据**：`Windows 11 (AMD64)` · `8C/16T` · `15.9 GB RAM` · `Python 3.12.6` · `onnxruntime 1.32.0`（`intra_op=4`）· `presidio-analyzer 2.2.366`。
 
@@ -163,6 +163,13 @@
   - 通用 PII/Org 基线：Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 1.04ms/req = $0.0001/1K req
   - 中文企业调优基线：Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 1.08ms/req = $0.0001/1K req
   - 纯 LLM 审查：OpenCode Go published deepseek-v4.1-flash pricing ($0.15/1M in, $0.60/1M out): (129.7*1000/1e6)*0.15 + (76.2*1000/1e6)*0.60 = $0.0652/1K req
+
+### 7. V4.2 纯 CPU 推理与上下文识别优化实测（自适应 ONNX 微批 / 财务分项单位继承 / 对公银行账号 FPE）
+
+- **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测）**：
+  - `[12, 16, 20, 150]` 混合序列：P95 `52.07 ms` → **`23.89 ms`（`-54.1%`）**；`[12, 16, 140, 150]`：`54.20 ms` → **`33.17 ms`（`-38.8%`）**；`[28, 40, 44, 96]`：`33.97 ms` → **`24.28 ms`（`-28.5%`）**；均匀批 `[32, 34, 36, 40]` 自动跳过拆批零退化（`16.02 → 15.78 ms`）；
+  - 向量余弦一致性 `min_cos = 1.0000`，120 条光伏独立盲测 **120/120 零决策漂移**（Smart F1 保持 **`99.17%`**）。
+- **上下文财务单位继承与对公银行账号 FPE（`backend/tests/test_v42_adaptive_and_context.py` 19/19 通过）**：裸分项单瓦成本自动继承主单位同因子缩放并精确还原（`<0.1` 项 5–6 位精度防舍入漂移）；显式金融上下文下的 10–24 位非 Luhn 对公银行账号支持 6 轮 Feistel FPE 双射脱敏与无损还原。
 
 ### 7. V4.2 纯 CPU 推理与上下文识别优化实测（自适应 ONNX 微批 / 财务分项单位继承 / 对公银行账号 FPE）
 

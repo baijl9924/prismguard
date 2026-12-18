@@ -921,7 +921,7 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
                 float(lm["cost_per_1k_requests_usd"]),
                 cost_save,
             ),
-            f"- **验收与环境**：后端 `pytest` **`{man.get('pytest_summary', '223/223')}`** · 前端 `Vitest` **`{man.get('vitest_summary', '32/32')}`** · `Playwright E2E` **`{man.get('playwright_summary', '24/24')}`** · 复测环境 `{env.get('os', 'Windows 11')}` / `{env.get('cpu_physical_cores', 8)}C/{env.get('cpu_logical_cores', 16)}T` / `Python {env.get('python_version', '3.12')}` / `onnxruntime {(env.get('packages') or {}).get('onnxruntime', '')}` / `presidio-analyzer {(env.get('packages') or {}).get('presidio-analyzer', '')}`。",
+            f"- **验收与环境**：后端 `pytest` **`{man.get('pytest_summary', '304/304')}`** · 前端 `Vitest` **`{man.get('vitest_summary', '37/37')}`** · `Playwright E2E` **`{man.get('playwright_summary', '24/24')}`** · 复测环境 `{env.get('os', 'Windows 11')}` / `{env.get('cpu_physical_cores', 8)}C/{env.get('cpu_logical_cores', 16)}T` / `Python {env.get('python_version', '3.12')}` / `onnxruntime {(env.get('packages') or {}).get('onnxruntime', '')}` / `presidio-analyzer {(env.get('packages') or {}).get('presidio-analyzer', '')}`。",
             "- **完整评测报表**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、Mondrian 共形曲线、全窗 Oracle 对比、60K 位置扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。",
             "<!-- METRICS_END -->",
         ]
@@ -932,10 +932,17 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
 def build_benchmarks_doc(report: dict[str, Any], thirdparty: dict[str, Any] | None = None) -> str:
     full_metrics = build_table(report, thirdparty)
     full_metrics = full_metrics.replace("<!-- METRICS_START -->\n", "").replace("\n<!-- METRICS_END -->", "")
+    # Preserve extended V4.2/V4.5 sections (### 7. onward) already authored in docs/BENCHMARKS.md
+    preserved_tail = ""
+    if BENCHMARKS_DOC_PATH.is_file():
+        existing = BENCHMARKS_DOC_PATH.read_text(encoding="utf-8")
+        marker_idx = existing.find("\n### 7.")
+        if marker_idx != -1:
+            preserved_tail = existing[marker_idx:].rstrip()
     lines = [
-        "# PrismGuard V4.0 完整评测报告与测试口径说明",
+        "# PrismGuard V4.5 完整评测报告与测试口径说明",
         "",
-        "> 本文档由 `scripts/sync_readme_metrics.py` 自动从 `benchmarks/*.json` 同步生成，与 `README.md` 及 `benchmarks/release_manifest.json` 保持同一数据源。",
+        "> 本文档由 `scripts/sync_readme_metrics.py` 自动从 `benchmarks/*.json` 同步生成（保留第 7–8 节 V4.2/V4.5 专项与 Round 6 盲测记录），与 `README.md` 及 `benchmarks/release_manifest.json` 保持同一数据源。",
         "",
         "## 评测范围与负载口径总览",
         "",
@@ -943,7 +950,11 @@ def build_benchmarks_doc(report: dict[str, Any], thirdparty: dict[str, Any] | No
         "",
     ]
     lines.extend(_build_workload_scope_rows(report, thirdparty))
-    lines.extend(["", "---", "", full_metrics, ""])
+    lines.extend(["", "---", "", full_metrics])
+    if preserved_tail:
+        lines.extend(["", preserved_tail.lstrip("\n"), ""])
+    else:
+        lines.append("")
     return "\n".join(lines)
 
 

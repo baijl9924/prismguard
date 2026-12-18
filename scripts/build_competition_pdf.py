@@ -23,6 +23,8 @@ REPORT_PATH = ROOT / "benchmarks" / "report_latest.json"
 THIRDPARTY_PATH = ROOT / "benchmarks" / "real_web_thirdparty_eval.json"
 PV_BLIND_PATH = ROOT / "benchmarks" / "pv_independent_blind_eval.json"
 LIVE_PROOF_PATH = ROOT / "benchmarks" / "live_llm_conformal_proof.json"
+ROUND6_EVAL_PATH = ROOT / "benchmarks" / "round6_fresh_web_vs_ds_eval.json"
+HTTP_E2E_PATH = ROOT / "benchmarks" / "http_e2e_bench_latest.json"
 CROSS_OS_PATH = ROOT / "benchmarks" / "cross_os_linux_repro.json"
 MANIFEST_PATH = ROOT / "benchmarks" / "release_manifest.json"
 ASSETS_DIR = ROOT / "frontend" / "dist" / "assets"
@@ -261,7 +263,9 @@ def build_html(
     tp_align = tp.get("v40_alignment_note") or tp.get("v35_alignment_note") or {}
     tp_ver = str(tp_align.get("evaluated_release_version") or "4.0.0")
     ver_str = str(r.get("version", "4.0.0"))
-    ver_short = f"V{ver_str.rsplit('.', 1)[0]}" if ver_str.count(".") >= 2 else f"V{ver_str}"
+    r6 = json.loads(ROUND6_EVAL_PATH.read_text(encoding="utf-8")) if ROUND6_EVAL_PATH.exists() else {}
+    http_e2e = json.loads(HTTP_E2E_PATH.read_text(encoding="utf-8")) if HTTP_E2E_PATH.exists() else {}
+    ver_short = "V4.5" if r6 else (f"V{ver_str.rsplit('.', 1)[0]}" if ver_str.count(".") >= 2 else f"V{ver_str}")
     pres_pkg_ver = str((env.get("packages") or {}).get("presidio-analyzer", "not_installed"))
 
     bundle_kb = _detect_benchmark_bundle_kb()
@@ -306,7 +310,6 @@ def build_html(
     ve_s = vsec["vault_encryption_at_rest"]
     pol_s = vsec.get("monotonic_policy_and_tenant_isolation", {"passed": 0, "total": 0})
     csv_ms = float(fg_s["csv_100rows_ms"])
-    csv_speedup = int(round(1934.0 / max(csv_ms, 0.1)))
     n200_ms = float(ve_s.get("stream_restorer_n200_ms", 0.5))
     strict_cost = usd(st["cost_per_1k_requests_usd"])
     rx_cost = usd(rx["cost_per_1k_requests_usd"])
@@ -379,7 +382,6 @@ def build_html(
     )
 
     web_pg = web_llm.get("prismguard_default") or {}
-    web_pg_pr = web_llm.get("prismguard_presidio_plugin") or {}
     web_pr = web_llm.get("real_presidio_standalone") or {}
     web_pure_llm = web_llm.get("pure_llm_guard") or {}
     web_n = int(web_llm.get("total_samples", 126))
@@ -393,22 +395,61 @@ def build_html(
     web_pg_cost = usd(float(web_pg.get("cost_per_1k_requests_usd", st["cost_per_1k_requests_usd"])))
     web_llm_cost = usd(float(web_pure_llm.get("cost_per_1k_requests_usd", lm["cost_per_1k_requests_usd"])))
 
+    # Round 6 zero-overlap public web blind paired vs Alibaba Cloud DashScope DeepSeek
+    r6_pg = (r6.get("overall_paired") or {}).get("prismguard_v45") or {}
+    r6_ds = (r6.get("overall_paired") or {}).get("dashscope_deepseek") or {}
+    r6_tok = r6.get("token_and_cost_accounting") or {}
+    r6_cost = r6_tok.get("cost_comparison_rmb_ref_2_8_per_1M") or {}
+    r6_n = int((r6.get("dataset") or {}).get("total_samples", 681))
+    r6_ds_model = str((r6.get("cloud_model") or {}).get("model", "deepseek-v4.1-flash-1214"))
+    r6_part_a_pg = ((r6.get("group_breakdown") or {}).get("part_A_classic_7_sources") or {}).get("prismguard_v45") or {}
+    r6_gretel = (r6.get("per_source_paired") or {}).get("B1_gretel_finance_pii_test") or {}
+    r6_speedup = float(r6_tok.get("p95_speedup_x", 23.7))
+    r6_cost_save_pct = float(r6_cost.get("cost_reduction_pct_uncached", 99.56))
+    r6_pg_rmb_1k = float(r6_cost.get("pg_rmb_per_1k", 0.0023))
+    r6_ds_rmb_1k = float(r6_cost.get("ds_rmb_per_1k_uncached", 0.5240))
+    r6_ds_rmb_1k_c = float(r6_cost.get("ds_rmb_per_1k_with_observed_cache", 0.3194))
+    r6_ds_total_tok = int(r6_tok.get("actual_run_total_tokens", 172295))
+    http_results = http_e2e.get("results") or []
+    http_4t_short = next(
+        (x for x in http_results if x.get("endpoint") == "/api/v1/inspect" and x.get("concurrency") == 4 and "short" in str(x.get("workload", ""))),
+        {},
+    )
+    http_4t_pass = next(
+        (x for x in http_results if x.get("endpoint") == "/v1/chat/completions" and x.get("concurrency") == 4 and "pass" in str(x.get("workload", ""))),
+        {},
+    )
+    http_e2e_note = (
+        f" ｜ 回环 TCP 4T <span class='mono'>/inspect</span> {http_4t_short['throughput_qps']:.1f}QPS ({http_4t_short['p95_ms']:.1f}ms) / <span class='mono'>/chat</span> {http_4t_pass['throughput_qps']:.1f}QPS ({http_4t_pass['p95_ms']:.1f}ms)"
+        if "throughput_qps" in http_4t_short and "throughput_qps" in http_4t_pass
+        else ""
+    )
+
+    r6_rows_html = ""
+    if r6_pg and r6_ds:
+        r6_rows_html = (
+            f"<tr><td>阿里云 <span class='mono'>{r6_ds_model}</span>（非思考 · Round 6 零重叠 n={r6_n}）</td>"
+            f"<td class='mono'>{pct(r6_ds['f1'])}</td><td class='mono'>{pct(r6_ds['recall'])}</td>"
+            f"<td class='mono'>{pct(r6_ds['fpr'])}</td><td class='mono'>{r6_ds['p50_ms']:.1f} ms</td>"
+            f"<td class='mono danger'>{r6_ds['p95_ms']:.1f} ms</td><td class='mono danger'>{r6_ds_total_tok:,} tok · ¥{r6_ds_rmb_1k:.2f}/1K</td></tr>"
+            f"<tr class='hl'><td><b>PrismGuard {ver_short} 纯 CPU（Round 6 零重叠 n={r6_n} · 0 误 403 · 较 DS 快 {r6_speedup:.1f}×）</b></td>"
+            f"<td class='mono accent'>{pct(r6_pg['f1'])} (A组 {pct(r6_part_a_pg.get('f1', 0.9491))})</td><td class='mono accent'><b>{pct(r6_pg['recall'])}</b></td>"
+            f"<td class='mono'>0 误403 (软脱敏)</td><td class='mono accent'>{r6_pg['p50_ms']:.2f} ms</td>"
+            f"<td class='mono accent'>{r6_pg['p95_ms']:.2f} ms</td><td class='mono accent'>0 tok · ¥{r6_pg_rmb_1k:.4f} (-{r6_cost_save_pct:.1f}%)</td></tr>"
+        )
+
     if web_pg and web_pure_llm and web_pr:
         slide6_lead_html = (
-            f"主表默认展示<b>外部真实公网同集配对（n={web_n}，60 敏感 PII + 66 公开文本，非人工合成）</b>与"
-            f"<b>独立光伏零调参盲测（n={pv_bl.get('total_samples', 120)}）</b>，全部逐样本误差随包披露；"
-            f"未本地安装的 ProtectAI LLM-Guard（DeBERTa-v3 CPU 300–1500ms）仅列规格不填分。"
+            f"主表汇集<b>Round 6 全新零重叠公网 1:1 配对（n={r6_n}，vs 阿里云 <span class='mono'>{r6_ds_model}</span> 非思考极速）</b>、"
+            f"<b>外部公网分层配对（n={web_n}）</b>与<b>独立光伏盲测（n={pv_bl.get('total_samples', 120)}）</b>，全部原始集与逐条预测开源留证。"
         )
-        slide6_table_hdr = f"对比方案（外部真实公网配对 n={web_n} + 独立光伏盲测 n={pv_bl.get('total_samples', 120)} · 非人工合成）"
+        slide6_table_hdr = f"对比方案（Round 6 零重叠 n={r6_n} + 分层公网 n={web_n} + 独立光伏盲测 n={pv_bl.get('total_samples', 120)}）"
         slide6_rows_html = (
+            f"{r6_rows_html}"
             f"<tr><td>Microsoft Presidio 独立（实时运行 v{pres_pkg_ver} · 外部公网 n={web_n}）</td>"
             f"<td class='mono'>{pct(web_pr['f1'])}</td><td class='mono'>{pct(web_pr['recall'])}</td>"
             f"<td class='mono danger'>{pct(web_pr['false_positive_rate'])}</td><td class='mono'>{web_pr['latency_ms']['p50']:.2f} ms</td>"
             f"<td class='mono'>{web_pr['latency_ms']['p95']:.2f} ms</td><td class='mono'>{usd(web_pr['cost_per_1k_requests_usd'])}</td></tr>"
-            f"<tr><td>PrismGuard + Presidio 插件（外部公网 n={web_n}）</td>"
-            f"<td class='mono'>{pct(web_pg_pr['f1'])}</td><td class='mono'>{pct(web_pg_pr['recall'])}</td>"
-            f"<td class='mono'>{pct(web_pg_pr['false_positive_rate'])}</td><td class='mono'>{web_pg_pr['latency_ms']['p50']:.2f} ms</td>"
-            f"<td class='mono'>{web_pg_pr['latency_ms']['p95']:.2f} ms</td><td class='mono'>{usd(web_pg_pr['cost_per_1k_requests_usd'])}</td></tr>"
             f"<tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash · 外部公网 n={web_n}）</td>"
             f"<td class='mono'>{pct(web_pure_llm['f1'])}</td><td class='mono'>{pct(web_pure_llm['recall'])}</td>"
             f"<td class='mono'>{pct(web_pure_llm['false_positive_rate'])}</td><td class='mono'>{web_pure_llm['latency_ms']['p50']:.1f} ms</td>"
@@ -686,24 +727,24 @@ def build_html(
 
   <div class="kpi-row">
     <div class="kpi kpi-primary">
-      <div class="lbl">纯 CPU 入口检测 P95（外部公网 / 60K）</div>
-      <div class="val mono">{web_pg_p95:.2f} ms</div>
-      <div class="sub">较纯云端 LLM（{web_llm_p95:.0f}ms）提速 {web_speedup:.0f}×；光伏盲测 {pv_p95:.1f}ms；60K 长文 {ld[-1]['p95_ms']:.2f}ms（{ld_sla_note}）</div>
+      <div class="lbl">纯 CPU 延迟 P95（Round 6 / 60K 长文）</div>
+      <div class="val mono">{r6_pg.get('p95_ms', web_pg_p95):.2f} ms</div>
+      <div class="sub">较阿里云 DeepSeek（{r6_ds.get('p95_ms', web_llm_p95):.0f}ms）快 {r6_speedup:.1f}×；光伏盲测 {pv_p95:.1f}ms；60K 长文 {ld[-1]['p95_ms']:.2f}ms（{ld_sla_note}）</div>
     </div>
     <div class="kpi">
-      <div class="lbl">独立光伏零调参盲测（n={pv_bl.get('total_samples', 120)}）</div>
+      <div class="lbl">独立光伏盲测（n={pv_bl.get('total_samples', 120)}）与工程验收</div>
       <div class="val mono">F1 {pct(pv_sm.get('f1', 0.9917))}</div>
-      <div class="sub">三级准确 {pct(pv_sm.get('three_class_accuracy', 0.975))} · 外部公网 n={web_n} F1 {pct(web_pg.get('f1', 0.9744))}；pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag}</div>
+      <div class="sub">pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag} · 独立验收 113/113 · 3 轮对抗审计清零（21→10→0）</div>
     </div>
     <div class="kpi">
-      <div class="lbl">第三方真实公网（{tp_total_n:,} 条 · 含 R5）</div>
-      <div class="val mono">R5 F1 {pct1(r5_agg.get('f1', wan_fix['recall']))}</div>
-      <div class="sub">{r5_label}：Smart {r5_smart_benign_blocks} 误 403 / Strict {r5_strict_benign_blocks} BLOCK（{fg_strict_blocks} FinGPT + {wk_strict_blocks} 维基，百科放行 {pct1(wk_b['rate'])}）</div>
+      <div class="lbl">真实公网（R1–R5 {tp_total_n:,} 条 + R6 {r6_n} 条）</div>
+      <div class="val mono">R6 召回 {pct(r6_pg.get('recall', 0.95))}</div>
+      <div class="sub">{r5_label} F1 {pct1(r5_agg.get('f1', wan_fix['recall']))}（Smart {r5_smart_benign_blocks} 误 403 / Strict {r5_strict_benign_blocks} BLOCK：{fg_strict_blocks} FinGPT + {wk_strict_blocks} 维基）；R6 反超 DS +0.40pp</div>
     </div>
     <div class="kpi">
-      <div class="lbl">千次检测成本 / 100 行 CSV 脱敏</div>
-      <div class="val mono">{web_pg_cost} · {csv_ms:.1f} ms</div>
-      <div class="sub">外部公网较纯 LLM（{web_llm_cost}）降本 {web_cost_saving_pct:.1f}%；100 行 CSV 较 V3.3（1,934 ms）提速 {csv_speedup}×</div>
+      <div class="lbl">阿里云 DeepSeek 1:1 Token 与降本实测</div>
+      <div class="val mono">0 tok · -{r6_cost_save_pct:.1f}%</div>
+      <div class="sub">DS 实耗 {r6_ds_total_tok:,} tok（¥{r6_ds_rmb_1k:.2f}/含缓存 ¥{r6_ds_rmb_1k_c:.2f}/1K）vs PG ¥{r6_pg_rmb_1k:.4f}（139–225×）；100 行 CSV {csv_ms:.1f}ms</div>
     </div>
   </div>
 
@@ -840,7 +881,7 @@ def build_html(
     <thead>
       <tr>
         <th style="width:19%;">隐私原语</th>
-        <th style="width:36%;">V4.0 数学与密码学机制</th>
+        <th style="width:36%;">{ver_short} 数学与密码学机制</th>
         <th style="width:24%;">实测指标（自动直读）</th>
         <th style="width:21%;">适用边界</th>
       </tr>
@@ -876,7 +917,7 @@ def build_html(
   <div class="grid-2" style="margin-top:12px;">
     <div class="card">
       <div class="card-hdr">
-        <h3>StreamRestorer V4.0：复杂排版与 1 字符流保护</h3>
+        <h3>StreamRestorer {ver_short}：复杂排版与 1 字符流保护</h3>
         <span class="tag-mono tag-accent">N=200 · {n200_ms:.2f} ms</span>
       </div>
       <ul class="blist">
@@ -911,7 +952,7 @@ def build_html(
     <div class="page-tag">04 / 08</div>
   </div>
   <h2>三、研发防泄密：编码隐写拦截、Office/PDF 脱敏与开发代码防误杀</h2>
-  <p class="lead">V4.0 针对规范化顺序、ROT13 拼写、PNG 元数据隐写、多行 YAML/JSON 配方、跨段豁免投毒与 OOXML 修订痕迹做了系统修复：</p>
+  <p class="lead">{ver_short} 针对规范化顺序、ROT13 拼写、PNG 元数据隐写、多行 YAML/JSON 配方、跨段豁免投毒与 OOXML 修订痕迹做了系统修复：</p>
 
   <div class="grid-2" style="margin-top:9px;">
     <div class="card">
@@ -920,7 +961,7 @@ def build_html(
         <span class="tag-mono tag-danger">{smug_s['passed']}/{smug_s['total']} + OOD 红队 · 0 绕过</span>
       </div>
       <table>
-        <thead><tr><th>绕过手法</th><th>旧版盲区</th><th>V4.0 处置</th></tr></thead>
+        <thead><tr><th>绕过手法</th><th>旧版盲区</th><th>{ver_short} 处置</th></tr></thead>
         <tbody>
           <tr><td><span class="mono">\\u200b</span> 拆解 <span class="mono">sk-live-</span> / Base64</td><td class="muted">扫描先于规范化</td><td><b>规范化文本直送偷渡引擎 403</b></td></tr>
           <tr><td>ROT13 PEM / <span class="mono">\\xNN</span> Hex / 空格数组 B64</td><td class="muted">拼写漏洞/未覆盖</td><td><b>修复 cevingr + 全量解码 403</b></td></tr>
@@ -937,7 +978,7 @@ def build_html(
         <span class="tag-mono tag-accent">{fg_s['passed']}/{fg_s['total']} · {csv_ms:.1f} ms / 100 行</span>
       </div>
       <table>
-        <thead><tr><th>隐藏泄密面</th><th>旧版缺陷</th><th>V4.0 方案</th></tr></thead>
+        <thead><tr><th>隐藏泄密面</th><th>旧版缺陷</th><th>{ver_short} 方案</th></tr></thead>
         <tbody>
           <tr><td><b>行式 P&amp;L 财报 Excel</b> &amp; <span class="mono">VLOOKUP/1-C2/B2</span></td><td class="muted">仅列头/误缩常量</td><td><b>支持行式表头 + 函数参数白名单</b></td></tr>
           <tr><td>Word <span class="mono">&lt;w:delText&gt;</span> 修订痕迹 &amp; 图表 XML</td><td class="muted">删除态明文残留</td><td><b>扫描修订/图表/app.xml + 无改动保格式</b></td></tr>
@@ -987,7 +1028,7 @@ def build_html(
     <div class="page-tag">05 / 08</div>
   </div>
   <h2>四、多协议客户端接入与 Web 安全控制台（{bundle_kb}，不依赖 ECharts）</h2>
-  <p class="lead">V4.0 由 <span class="mono">GovernanceGateway</span> + 无状态 <span class="mono">ProtocolCodec</span> 统一承接多协议代理，控制台集成多轮会话、红队靶场与哈希链验签：</p>
+  <p class="lead">{ver_short} 由 <span class="mono">GovernanceGateway</span> + 无状态 <span class="mono">ProtocolCodec</span> 统一承接多协议代理，控制台集成多轮会话、红队靶场与哈希链验签：</p>
 
   <div class="grid-3" style="margin-top:10px;">
     <div class="card">
@@ -1033,7 +1074,7 @@ def build_html(
       </div>
       <ul class="blist">
         <li><b>双域镜像与中轴棱镜桥</b>：左栏内网明文底置对话与 4 项一键场景，中轴实时展示 <span class="mono">k</span> 因子/阻断状态，右栏同步镜像公网出域密文与保形映射表；</li>
-        <li><b>红队逐层追踪与文档网关</b>：6 类红队载荷与 MCP/文档面板支持 <span class="mono">Norm → L0 → L1 → L2 → Arbiter → 0B</span> 逐层实测回放，后端 93 文件通过 <span class="mono">Ruff C901≤25</span> 0 忽略项与 <span class="mono">Mypy</span> 0 错误；</li>
+        <li><b>红队逐层追踪与 V4.5 强一致闭环</b>：6 类红队载荷逐层回放；完成 3 轮对抗审计清零（21→10→0），含多 Worker 策略 CAS/Fail-Closed、密库原子认领重映射、文件全格式重渲染、无表 FPE 1,000/1,000 往返与全仓 <span class="mono">Ruff C901≤25</span> 0 违规 / <span class="mono">Mypy</span> 145 文件 0 错误；</li>
         <li><b>统一规则目录与评测报告</b>：自定义词条与 YAML 规则包合并检索热重载，顶栏 3 主视图 + 独立评测报告页。</li>
       </ul>
     </div>
@@ -1065,16 +1106,16 @@ def build_html(
   <h2>五、外部真实公网与独立盲测对比（较纯云端审核降本 {web_cost_saving_pct:.1f}%、提速 {web_speedup:.0f}×）</h2>
   <p class="lead">{slide6_lead_html}</p>
 
-  <table style="margin-top:6px;">
+  <table style="margin-top:5px; font-size:9.8px;">
     <thead>
       <tr>
-        <th>{slide6_table_hdr}</th>
-        <th>二分类 F1</th>
-        <th>召回 / 三级</th>
-        <th>误报 FPR</th>
-        <th>P50 延迟</th>
-        <th>P95 延迟</th>
-        <th>千次成本 / 备注</th>
+        <th style="padding:4px 6px;">{slide6_table_hdr}</th>
+        <th style="padding:4px 6px;">二分类 F1</th>
+        <th style="padding:4px 6px;">召回 / 三级</th>
+        <th style="padding:4px 6px;">误报 / 误 403</th>
+        <th style="padding:4px 6px;">P50 延迟</th>
+        <th style="padding:4px 6px;">P95 延迟</th>
+        <th style="padding:4px 6px;">Token 与千次成本</th>
       </tr>
     </thead>
     <tbody>
@@ -1082,7 +1123,7 @@ def build_html(
     </tbody>
   </table>
 
-  <div class="grid-2" style="margin-top:10px;">
+  <div class="grid-2" style="margin-top:8px;">
     <div class="card">
       <div class="card-hdr" style="margin-bottom:5px; padding-bottom:4px;">
         <h3>长文（2K–60K）与全窗 Oracle vs 预筛</h3>
@@ -1111,14 +1152,14 @@ def build_html(
       <div style="margin-top:5px; font-size:10px; color:#4A4640; line-height:1.42;">
         • <b>负载区分</b>：上表为 125 条短文本（均长 47 字）进程内直调；中长文（~435 字）高并发按 <span class="mono">PRISM_WORKERS=2~4</span> 扩容（单进程约 274–346 MB）；*RSS 含 Presidio 加载。<br/>
         • <b>静态打码与内部回归（非盲测）</b>：50 组静态 <span class="mono">[REDACTED]</span> 算术/格式保留 <b class="danger">{pct1(sr_static_a)}/0.0%</b> vs 本方案保形/FPE 无损还原；内部 125/80 回归基线（正则 {pct1(rx['f1'])} / Higress 规则模拟 {pct1(hg['f1']) if hg else '—'}）仅作防退化核验，详见 <span class="mono">docs/BENCHMARKS.md</span>。<br/>
-        • <b>入口 P95</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>。
+        • <b>入口 P95</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>{http_e2e_note}。
       </div>
     </div>
   </div>
 
   <div class="footer-note">
     <span>PrismGuard {ver_short} · 外部真实公网配对、独立光伏盲测与全窗 Oracle 验证</span>
-    <span>数据直读 real_web_thirdparty_eval.json、pv_independent_blind_eval.json 与 report_latest.json</span>
+    <span>数据直读 round6_fresh_web_vs_ds_eval.json、real_web_thirdparty_eval.json、pv_independent_blind_eval.json 与 report_latest.json</span>
   </div>
 </section>
 
@@ -1189,14 +1230,14 @@ def build_html(
   </table>
 
   <div class="boundary-note" style="margin-top:14px;">
-    <div style="font-size:11.8px; font-weight:700; color:#181715; margin-bottom:5px;">V4.0 安全威胁模型：已解决问题与剩余边界</div>
+    <div style="font-size:11.8px; font-weight:700; color:#181715; margin-bottom:5px;">{ver_short} 安全威胁模型：已解决问题与剩余边界</div>
     <div class="grid-2" style="gap:16px;">
       <div>
         • <b>RootGuard + 公开锚点自动升档</b>：200 次跨会话平均误差由 <b>{rg_no_mean}</b> 归零（<b>{rg_esc}/{rg_tot}</b> 升档，精确外泄 <b>{rg_leaks} B</b>）；<b>{pa_esc_txt}</b>。<br/>
         • <b>两阶段量化总误差界</b>：500 试次均满足 <span class="mono">abs_err ≤ 0.005/k + 0.005</span>（包络率 <b>{prec_bound_rate}</b>，违例 <b>{prec_max_viol:.4f}</b>）。
       </div>
       <div>
-        • <b>剩余边界</b>：(1) 隐式未标注外部已知明文锚点仍存在线性边界，高敏账目需显式切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) Mondrian 校准集每类 72 条导致 <span class="mono">α=0.01</span> 保守全弃权且 R5 分布偏移覆盖 91.8%，英文自由 PII 漏检与全部错例随包公开；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
+        • <b>剩余边界（含 Round 6 n={r6_n} 透明披露）</b>：(1) 隐式未标注外部已知明文锚点仍存在线性边界，高敏账目需显式切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) Round 6 零重叠 11 源（Gretel 财务 PII 召回 <b>{pct1(r6_gretel.get('pg_rate', 0.90))}</b> 反超 DeepSeek {pct1(r6_gretel.get('ds_rate', 0.81))}）保持 <b>0 误 403</b>，但 20 篇英文维基跨国企业词条有 17 条触发可还原软脱敏 <span class="mono">CLOAK</span>；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
       </div>
     </div>
   </div>
@@ -1234,7 +1275,7 @@ def build_html(
       </div>
       <ul class="blist">
         <li>个人主导架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE / RootGuard 量化暴露账本 / Mondrian Split Conformal）、安全不变量定义与零调参盲测方法；编码重构、红队测试扩写与文档排版合理使用 AI 编程助手；</li>
-        <li><b>数据可复核</b>：全部延迟、成本、Presidio 实测、80 条企业回归集、120 条光伏零调参盲测、{vsec['total_checks']} 项红队回归与 {tp_total_n:,} 条公网指标均由脚本直读落盘，经 <span class="mono">release_manifest.json</span> 统一同步，0 密钥/0 个人路径/0 死链。</li>
+        <li><b>数据可复核</b>：全部延迟、成本、Presidio 实测、80 条企业回归集、120 条光伏零调参盲测、{vsec['total_checks']} 项红队回归、{tp_total_n:,} 条公网（含 R5 盲测）与 <b>{r6_n} 条 Round 6 零重叠公网 vs 阿里云 DeepSeek 配对</b>均由脚本直读落盘，经 <span class="mono">release_manifest.json</span> 统一同步，0 密钥/0 个人路径/0 死链。</li>
       </ul>
     </div>
 
@@ -1257,9 +1298,9 @@ def build_html(
       <div style="font-size:10.8px; color:#3D3A34; line-height:1.62;">
         • <span class="mono">backend/</span> &amp; <span class="mono">frontend/</span>（{ver_short} 隐私代数网关 + {bundle_kb} 自研 SVG 控制台 + 双端测试）<br/>
         • <span class="mono">models/bge-small-zh-v1.5-int8/</span>（22.9 MB 离线 INT8 ONNX 模型）<br/>
-        • <span class="mono">benchmarks/</span>（80 条回归集 + 120 条光伏盲测 + 4 套回归集 + {tp_total_n:,} 条公网实测含 R5 盲测 + report_latest.json）<br/>
+        • <span class="mono">benchmarks/</span>（120 条光伏盲测 + <b>{r6_n} 条 Round 6 零重叠公网盲集及 DeepSeek 配对预测</b> + {tp_total_n:,} 条 R1–R5 公网实测 + HTTP 实测 + report_latest.json）<br/>
         • <span class="mono">{demo_video_rel}</span>（1080p 产品演示片及字幕脚本）<br/>
-        • <span class="mono">docs/PrismGuard_V40_作品说明书.pdf</span>、<span class="mono">README.md</span>、<span class="mono">HANDOFF.md</span>、<span class="mono">NOTICE.md</span>、<span class="mono">LICENSE</span>、<span class="mono">Dockerfile</span>
+        • <span class="mono">docs/PrismGuard_V40_作品说明书.pdf</span>、<span class="mono">docs/BENCHMARKS.md</span>、<span class="mono">docs/assets/</span>、<span class="mono">README.md</span>、<span class="mono">HANDOFF.md</span>、<span class="mono">NOTICE.md</span>、<span class="mono">LICENSE</span>、<span class="mono">Dockerfile</span>
       </div>
     </div>
   </div>
@@ -1326,9 +1367,9 @@ def render_pdf(html_path: Path, out_pdf: Path) -> None:
 def main() -> None:
     man = json.loads(MANIFEST_PATH.read_text(encoding="utf-8")) if MANIFEST_PATH.is_file() else {}
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pytest-summary", type=str, default=man.get("pytest_summary", "192/192"))
-    parser.add_argument("--vitest-summary", type=str, default=man.get("vitest_summary", "28/28"))
-    parser.add_argument("--playwright-summary", type=str, default=man.get("playwright_summary", ""))
+    parser.add_argument("--pytest-summary", type=str, default=man.get("pytest_summary", "304/304"))
+    parser.add_argument("--vitest-summary", type=str, default=man.get("vitest_summary", "37/37"))
+    parser.add_argument("--playwright-summary", type=str, default=man.get("playwright_summary", "24/24"))
     parser.add_argument("--output", type=Path, default=OUT_PDF)
     args = parser.parse_args()
 

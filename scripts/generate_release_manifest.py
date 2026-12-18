@@ -29,6 +29,7 @@ LIVE_PROOF_PATH = ROOT / "benchmarks" / "live_llm_conformal_proof.json"
 PLAYWRIGHT_PATH = ROOT / "benchmarks" / "playwright_e2e_latest.json"
 ROUND4_MANIFEST_PATH = ROOT / "benchmarks" / "round4_blind_split_manifest.json"
 ROUND5_MANIFEST_PATH = ROOT / "benchmarks" / "round5_blind_split_manifest.json"
+ROUND6_EVAL_PATH = ROOT / "benchmarks" / "round6_fresh_web_vs_ds_eval.json"
 
 
 def _resolve_latest_clean_zip_audit() -> Path:
@@ -114,6 +115,7 @@ def generate_manifest(
     live_pr = json.loads(LIVE_PROOF_PATH.read_text(encoding="utf-8")) if LIVE_PROOF_PATH.is_file() else {}
     r4_man = json.loads(ROUND4_MANIFEST_PATH.read_text(encoding="utf-8")) if ROUND4_MANIFEST_PATH.is_file() else {}
     r5_man = json.loads(ROUND5_MANIFEST_PATH.read_text(encoding="utf-8")) if ROUND5_MANIFEST_PATH.is_file() else {}
+    r6_ev = json.loads(ROUND6_EVAL_PATH.read_text(encoding="utf-8")) if ROUND6_EVAL_PATH.is_file() else {}
     cz_path = clean_zip_audit_path or DEFAULT_CLEAN_ZIP_AUDIT_PATH
     cz = json.loads(cz_path.read_text(encoding="utf-8")) if cz_path.is_file() else {}
 
@@ -227,6 +229,19 @@ def generate_manifest(
         "stratified_web_126_prismguard_f1": round(float((web_llm.get("prismguard_default") or {}).get("f1", 0.0)), 4),
         "stratified_web_126_presidio_f1": round(float((web_llm.get("real_presidio_standalone") or {}).get("f1", 0.0)), 4),
         "stratified_web_126_pure_llm_f1": round(float((web_llm.get("pure_llm_guard") or {}).get("f1", 0.0)), 4),
+        "round6_fresh_web_total": int((r6_ev.get("dataset") or {}).get("total_samples", 0)),
+        "round6_fresh_web_sha256": str((r6_ev.get("dataset") or {}).get("sha256", "")),
+        "round6_pg_f1": round(float(((r6_ev.get("overall_paired") or {}).get("prismguard_v45") or {}).get("f1", 0.0)), 4),
+        "round6_pg_recall": round(float(((r6_ev.get("overall_paired") or {}).get("prismguard_v45") or {}).get("recall", 0.0)), 4),
+        "round6_pg_benign_false_403": int(((r6_ev.get("overall_paired") or {}).get("prismguard_v45") or {}).get("benign_false_403", 0)),
+        "round6_pg_p95_ms": round(float(((r6_ev.get("overall_paired") or {}).get("prismguard_v45") or {}).get("p95_ms", 0.0)), 2),
+        "round6_ds_model": str((r6_ev.get("cloud_model") or {}).get("model", "")),
+        "round6_ds_f1": round(float(((r6_ev.get("overall_paired") or {}).get("dashscope_deepseek") or {}).get("f1", 0.0)), 4),
+        "round6_ds_recall": round(float(((r6_ev.get("overall_paired") or {}).get("dashscope_deepseek") or {}).get("recall", 0.0)), 4),
+        "round6_ds_fpr": round(float(((r6_ev.get("overall_paired") or {}).get("dashscope_deepseek") or {}).get("fpr", 0.0)), 4),
+        "round6_ds_p95_ms": round(float(((r6_ev.get("overall_paired") or {}).get("dashscope_deepseek") or {}).get("p95_ms", 0.0)), 2),
+        "round6_ds_total_tokens": int((r6_ev.get("token_and_cost_accounting") or {}).get("actual_run_total_tokens", 0)),
+        "round6_cost_reduction_pct": round(float(((r6_ev.get("token_and_cost_accounting") or {}).get("cost_comparison_rmb_ref_2_8_per_1M") or {}).get("cost_reduction_pct_uncached", 0.0)), 2),
         "pv_blind_total": int(pv_bl.get("total_samples", 0)),
         "pv_blind_sha256": str(pv_bl.get("dataset_sha256", "")),
         "pv_blind_smart_f1": round(float((pv_bl.get("prismguard_smart_cloak") or {}).get("f1", 0.0)), 4),
