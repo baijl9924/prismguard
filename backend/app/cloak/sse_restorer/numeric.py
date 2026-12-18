@@ -251,7 +251,10 @@ class _NumericRestorationMixin:
         # Step 0: Check external benchmark cue BEFORE exact anchor snap!
         # Exception: if the matched anchor ITSELF originated from an external benchmark in the user's prompt
         # (anchor.from_external_cue=True, e.g. `较行业平均 0.826元/W`), restore it cleanly back to `0.70元/W`!
-        anchor = self.vault.snap_to_anchor(family, real_base, tolerance=0.005)
+        surface = self.vault.surface_anchor(family, full_match_str)
+        anchor = surface or self.vault.snap_to_anchor(
+            family, real_base, tolerance=0.005, preferred_unit=prefix_sym + unit,
+        )
         snapped_base, snap_label, prop_err = self.vault.snap_derived_provenance(
             family, llm_val, k, decimals, mult
         )
@@ -283,7 +286,7 @@ class _NumericRestorationMixin:
             out_unit_key = f"{prefix_sym}{unit}" if prefix_sym else unit
             out_dec = _decimals_for_snapped_unit(snapped_in_unit, anchor, out_unit_key, decimals)
             out_commas = use_commas or (anchor.orig_use_commas and abs(snapped_in_unit) >= 1000.0)
-            restored = _format_out(snapped_in_unit, out_dec, out_commas)
+            restored = surface.orig_text if surface else _format_out(snapped_in_unit, out_dec, out_commas)
             self._record_derived_surface(llm_val, snapped_in_unit, out_dec, family)
             traces.append(
                 RestoreTrace(

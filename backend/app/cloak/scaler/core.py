@@ -413,16 +413,24 @@ def _scale_single_candidate(
 ) -> _ReplacementSpan:
     scaled_val = cand.orig_val * k
     if cand.prefix_sym:
-        neg_p = "-" if scaled_val < 0 else ""
-        mag_str = format_scaled_number(abs(scaled_val), cand.orig_decimals, cand.use_commas)
-        replacement = f"{neg_p}{cand.prefix_sym}{cand.sep}{mag_str}{cand.suffix_sep}{cand.unit}"
-        anchor_unit = f"{cand.prefix_sym}{cand.unit}"
+        prefix = ("-" if scaled_val < 0 else "") + cand.prefix_sym + cand.sep
+        number = format_scaled_number(abs(scaled_val), cand.orig_decimals, cand.use_commas)
+        suffix = cand.suffix_sep + cand.unit
+        anchor_unit = cand.prefix_sym + cand.unit
     else:
-        scaled_num_str = format_scaled_number(scaled_val, cand.orig_decimals, cand.use_commas)
-        replacement = f"{scaled_num_str}{cand.sep}{cand.unit}"
+        prefix = ""
+        number = format_scaled_number(scaled_val, cand.orig_decimals, cand.use_commas)
+        suffix = cand.sep + cand.unit
         anchor_unit = cand.inherited_unit or cand.unit
 
+    # Same value, different source spellings: preserve the numeric value and make
+    # the rendered surfaces distinct with trailing fractional zeros.
+    replacement = prefix + number + suffix
+    while (owner := vault.surface_anchor(cand.family, replacement)) and owner.orig_text != cand.raw_surface:
+        number += "0" if "." in number else ".0"
+        replacement = prefix + number + suffix
     vault.record_numeric_anchor(
+        scaled_text=replacement,
         family=cand.family,
         orig_base=cand.base_val,
         scaled_base=scaled_val * cand.mult,
@@ -474,7 +482,8 @@ def _apply_linear_scaling(
         if cand.range_lo_val is not None:
             numeric_spans.append(_scale_range_candidate(cand, k, vault, effective_profile))
         else:
-            numeric_spans.append(_scale_single_candidate(cand, k, vault, effective_profile))
+            with vault._lock:
+                numeric_spans.append(_scale_single_candidate(cand, k, vault, effective_profile))
     return numeric_spans, k, bool(fin_candidates)
 
 

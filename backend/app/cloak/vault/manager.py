@@ -361,6 +361,7 @@ class VaultManager:
                     orig_use_commas=a.get("orig_use_commas", "," in a.get("orig_text", "")),
                     from_external_cue=bool(a.get("from_external_cue", False)),
                     unit_inherited=bool(a.get("unit_inherited", False)),
+                    scaled_text=a.get("scaled_text", ""),
                 )
             )
         v = SessionVault(
@@ -478,6 +479,9 @@ class VaultManager:
             if incoming.numeric_profile == "tier_symbolic" and base.numeric_profile != "tier_symbolic":
                 raise VaultConflict("Session requires symbolic rerender")
 
+            surfaces = {(a.family, a.scaled_text): a.orig_text for a in incoming.numeric_anchors if a.scaled_text}
+            if any(surfaces.get((a.family, a.scaled_text), a.orig_text) != a.orig_text for a in base.numeric_anchors):
+                raise VaultConflict("Ambiguous numeric surface requires rerender")
             remaps = self._merge_entity_tables_committed_wins(base, incoming)
             base.active_families.update(incoming.active_families)
             for p in incoming.user_pct_hints:
@@ -503,6 +507,7 @@ class VaultManager:
                     unit=anc.unit,
                     from_external_cue=anc.from_external_cue,
                     unit_inherited=anc.unit_inherited,
+                    scaled_text=anc.scaled_text,
                 )
             return remaps
 
@@ -560,6 +565,18 @@ class VaultManager:
                                 remote = self._deserialize_vault(
                                     row[0], db_version=db_ver, expected_session_id=vault.session_id
                                 )
+                                if (
+                                    not vault._db_version and vault._fpe_master_key is None
+                                    and not vault._dirty and not vault.factor_locked
+                                    and not vault.entity_to_alias and not vault.numeric_anchors
+                                    and not vault.symbolic_slots and vault.channel == remote.channel
+                                ):
+                                    # An unbound empty candidate can adopt a simultaneous creator.
+                                    # A rendered or keyed candidate always has to retry.
+                                    vault.scale_factor = remote.scale_factor
+                                    vault.restore_token = remote.restore_token
+                                    vault.created_at = remote.created_at
+                                    self._attach_runtime_refs(vault)
                                 self._check_identity(vault, remote)
                                 if db_ver < vault._db_version:
                                     raise VaultConflict("Vault generation moved backwards")
@@ -750,10 +767,16 @@ class VaultManager:
     def _reconcile_cached_with_newer(self, cached: SessionVault, newer: SessionVault) -> SessionVault:
         """Reconcile a newly fetched DB version with an in-memory cached vault WITHOUT discarding dirty local edits."""
         if cached._dirty:
-            self._vaults[newer.session_id] = newer
-            # Do not consume a remap on a read, or advance the dirty render's base
-            # version. Its writer must reconcile against the committed row in persist.
-            return newer
+            # A read can return a merged view but must not consume a remap or advance
+            # the original writer's base version before its output is reconciled.
+            payload = self._encrypt_payload(self._serialize_vault(cached), cached.session_id)
+            view = self._deserialize_vault(payload, db_version=cached._db_version, expected_session_id=cached.session_id)
+            try:
+                self._merge_vault_state(view, newer)
+            except VaultConflict:
+                return newer
+            view._dirty = True
+            return view
         self._vaults[cached.session_id] = newer
         return newer
 

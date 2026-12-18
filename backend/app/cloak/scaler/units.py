@@ -71,6 +71,13 @@ SHORTHAND_UNIT_SPECS: dict[str, tuple[str, float]] = {
 
 # Prefix currency symbol specs: (symbol_upper) -> (family, unit_price_family)
 _PREFIX_SYM_FAMILIES: dict[str, tuple[str, str]] = {
+    "USD": ("USD", "USD_PER_W"),
+    "GBP": ("GBP", "GBP"),
+    "£": ("GBP", "GBP"),
+    "HKD": ("HKD", "HKD"),
+    "CNY": ("CNY", "CNY_PER_W"),
+    "RMB": ("CNY", "CNY_PER_W"),
+    "EUR": ("EUR", "EUR"),
     "$": ("USD", "USD_PER_W"),
     "US$": ("USD", "USD_PER_W"),
     "¥": ("CNY", "CNY_PER_W"),
@@ -146,7 +153,7 @@ SCALER_SHORTHAND_FIN_RE = re.compile(
 SCALER_PREFIX_FIN_RE = re.compile(
     r"(?<![A-Za-z0-9_])"
     r"(?P<sign>-?)"
-    r"(?P<sym>HK\$|US\$|\$|¥|￥|€)"
+    r"(?P<sym>HK\$|US\$|USD|EUR|CNY|RMB|GBP|HKD|\$|¥|￥|€|£)"
     r"(?P<sep>\s*)"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?P<suf_sep>\s*)"

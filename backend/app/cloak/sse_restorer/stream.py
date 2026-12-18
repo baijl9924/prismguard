@@ -255,10 +255,16 @@ class StreamRestorer(_SurfaceRestorationMixin, _NumericRestorationMixin):
                 return L
         return 0
 
+    _currency_tail = re.compile(
+        r"(?<![A-Za-z0-9_])-?(?:U(?:SD?)?|E(?:UR?)?|C(?:NY?)?|R(?:MB?)?|G(?:BP?)?|H(?:KD?)?|£)\s*\Z",
+        re.IGNORECASE,
+    )
+
     def _numeric_holdback(self, text: str) -> int:
         if not self.vault.active_families:
             return 0
-        hold = 0
+        prefix = self._currency_tail.search(text)
+        hold = len(prefix.group()) if prefix else 0
         # 2a. Hold bare trailing `-`/`−` or prefix currency symbols (`$`, `¥`, `￥`, `€`, `HK$`, `US$`)
         if text.endswith(("-HK$", "-US$")):
             hold = max(hold, 4)

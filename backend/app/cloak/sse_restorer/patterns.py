@@ -50,7 +50,7 @@ RESTORE_RANGE_NUM_RE = re.compile(
 RESTORE_PREFIX_NUM_RE = re.compile(
     r"(?<![A-Za-z0-9_])"
     r"(?P<sign>-?)"
-    r"(?P<sym>HK\$|US\$|\$|¥|￥|€)"
+    r"(?P<sym>HK\$|US\$|USD|EUR|CNY|RMB|GBP|HKD|\$|¥|￥|€|£)"
     r"(?P<sep>\s*)"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?P<suf_sep>\s*)"
@@ -159,7 +159,7 @@ _CODE_LINE_START_RE = re.compile(
 _CODE_ASSIGN_START_RE = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_.]*\s*=")
 
 UNIT_PREFIXES: set[str] = set()
-for _u in SORTED_UNITS + list(SHORTHAND_UNIT_SPECS.keys()):
+for _u in SORTED_UNITS + list(SHORTHAND_UNIT_SPECS.keys()) + list(_PREFIX_SUF_MULT):
     for _i in range(1, len(_u) + 1):
         UNIT_PREFIXES.add(_u[:_i])
         UNIT_PREFIXES.add(_u[:_i].lower())
@@ -168,7 +168,7 @@ for _u in SORTED_UNITS + list(SHORTHAND_UNIT_SPECS.keys()):
 # Greedy atomic number + optional unit-prefix tail holder (\Z = strict end-of-string)
 NUM_TAIL_RE = re.compile(
     r"(?<![A-Za-z0-9_.])"
-    r"(?P<tail>-?(?:HK\$|US\$|\$|¥|￥|€)?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:,\d{0,3})*(?:\.\d*)?\s*(?P<suffix>[A-Za-z/\u4e00-\u9fff]{0,6}))\Z"
+    r"(?P<tail>-?(?:HK\$|US\$|USD|EUR|CNY|RMB|GBP|HKD|\$|¥|￥|€|£)?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:,\d{0,3})*(?:\.\d*)?\s*(?P<suffix>[A-Za-z/\u4e00-\u9fff]{0,8}))\Z", re.IGNORECASE,
 )
 
 # Hold trailing `（`/`(` up to 24 chars right after a numeric+unit match so 1-char SSE chunks NEVER break EXTERNAL_AFTER_CUE_RE!

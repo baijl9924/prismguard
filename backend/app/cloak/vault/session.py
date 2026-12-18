@@ -104,6 +104,7 @@ class NumericAnchor:
     orig_use_commas: bool = False
     from_external_cue: bool = False
     unit_inherited: bool = False
+    scaled_text: str = ""
 
 
 @dataclass
@@ -384,6 +385,7 @@ class SessionVault:
         unit: str = "",
         from_external_cue: bool = False,
         unit_inherited: bool = False,
+        scaled_text: str = "",
     ) -> None:
         with self._lock:
             self.touch()
@@ -420,6 +422,7 @@ class SessionVault:
                     orig_use_commas="," in orig_text,
                     from_external_cue=from_external_cue,
                     unit_inherited=unit_inherited,
+                    scaled_text=scaled_text,
                 )
             )
             self._anchor_epoch += 1
@@ -472,6 +475,10 @@ class SessionVault:
                     best = anc
             return best
 
+    def surface_anchor(self, family: str, text: str) -> NumericAnchor | None:
+        with self._lock:
+            return next((a for a in self.numeric_anchors if a.family == family and a.scaled_text == text), None)
+
     def snap_to_anchor(
         self,
         family: str,
@@ -479,6 +486,7 @@ class SessionVault:
         tolerance: float = 0.005,
         *,
         allow_abs_fallback: bool = True,
+        preferred_unit: str = "",
     ) -> NumericAnchor | None:
         """If inverse-scaled value is within 0.5% of an original input anchor, snap to exact value.
 
@@ -492,7 +500,10 @@ class SessionVault:
                     continue
                 denom = max(abs(anc.orig_base), 1e-9)
                 rel = abs(candidate_real_base - anc.orig_base) / denom
-                if rel < best_rel:
+                if rel < best_rel or (
+                    rel == best_rel and best is not None and preferred_unit
+                    and anc.unit == preferred_unit and best.unit != preferred_unit
+                ):
                     best_rel = rel
                     best = anc
             if best is not None or not allow_abs_fallback:
