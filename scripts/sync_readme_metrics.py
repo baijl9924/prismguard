@@ -113,7 +113,7 @@ def _build_alignment_table(report: dict[str, Any], thirdparty: dict[str, Any] | 
             "<!-- ALIGN_START -->",
             "| 命题考核点 | PrismGuard V4.0 对应实现与实测 |",
             "| :--- | :--- |",
-            "| **研发工艺卡入口拦截、不误伤代码和论文**<br>（避免“生成后再审”时信息已经外发） | 员工粘贴工艺配方、生产密钥或编码隐藏内容时，在请求入口 **`<3 ms`** 返回 `HTTP 403`，**0 字节外发**；日常开发代码（SQL/UUID/localhost）和公开光伏论文、教材直接放行（arXiv 论文 **100%** 放行）。 |",
+            "| **研发工艺卡入口拦截、不误伤代码和论文**<br>（避免“生成后再审”时信息已经外发） | 员工粘贴工艺配方、生产密钥或编码隐藏内容时，在请求入口 **`<3 ms`** 返回 `HTTP 403`（该请求不向上游转发）；日常开发代码（SQL/UUID/localhost）与 R5 光伏论文（n=15）可直接放行。 |",
             "| **财务用云端大模型算账不漏底价**<br>（解决静态 `***` 打码导致无法计算的问题） | 财务把真实客户名和报价发往云端大模型（已完成 `deepseek-v4.1-flash` 和 `kimi-k3.1-pro` 两家厂商共 5 组实测抓包），云端只看到假名和按隐藏系数等比缩放后的数字，客户端在流式返回时按会话密钥还原真实金额与毛利率；跨会话重复探测满 3 次或混入上市年报对比时，自动切到零精确数字模式。 |",
             f"| **单机纯 CPU 延迟与成本（降本 {cost_save:.1f}%）** | 短文本主集（均长 47 字，引擎直调）P95 **`{st['latency_ms']['p95']:.2f} ms`**、4 线程 **`313.3 QPS` / P95 `34.74 ms`**（16 线程突发 `{c16['throughput_qps']:.1f} QPS`）；60K 长文单并发 P99 **`{ld60['p99_ms']:.2f} ms`**{ld_c4_part}；中长文本（~435 字）高并发 HTTP 压测下 L2 语义计算为主要瓶颈，生产按 `PRISM_WORKERS=2~4` 多进程扩容（4 Worker 单进程 RSS 约 274 MB）。千次成本 **`${st['cost_per_1k_requests_usd']:.4f}`**，较云端审查（`${lm['cost_per_1k_requests_usd']:.4f}`）降本 **`{cost_save:.1f}%`**。 |",
             f"| **盲测与多场景准确度实测** | **独立光伏盲测（n={pv_bl.get('total_samples', 120)}，SHA-256 冻结，零调参）** F1 **`{_pct(pv_sm.get('f1', 0.9593))}`**（召回 `{_pct(pv_sm.get('recall', 0.9833))}`，正则基线 `{_pct(pv_kw.get('f1', 0.7843))}`，P95 `{pv_sm.get('latency_ms', {}).get('p95', 33.31):.2f} ms`）；**{tp_tot:,} 条公网语料**{r5_part} 公开全部错例；**80 条企业零魔法词回归集** F1 **`{_pct(ood_st.get('f1', 1.0))}`**（正则 `{_pct(ood_rx.get('f1', 0.5333))}`{hg_part} / 真实 Presidio `{_pct(ood_pr.get('f1', 0.20))}`{llm_ood_part}）；静态打码算术保留率 **`{sr_st:.0f}%`**，本方案 **`{sr_pg:.0f}%`**。 |",
@@ -147,7 +147,7 @@ def _build_hero_kpi_block(report: dict[str, Any], thirdparty: dict[str, Any] | N
                 f"| **`{st['latency_ms']['p95']:.2f} ms`**<br><sub>无 GPU 依赖</sub> "
                 f"| **`{c4.get('throughput_qps', 313.3):.1f} QPS`**<br><sub>P95 `{c4.get('p95_ms', 34.74):.2f} ms`</sub> "
                 f"| **`{cost_save:.1f}%`**<br><sub>`${st['cost_per_1k_requests_usd']:.4f}` vs `${lm['cost_per_1k_requests_usd']:.4f}` / 1K</sub> "
-                f"| **`{sr_pg:.0f}%`**<br><sub>静态打码为 `{sr_st:.0f}%`</sub> "
+                f"| **`{sr_pg:.0f}%`**<br><sub>50 组对照（静态打码 `{sr_st:.0f}%`）</sub> "
                 f"| **`{_pct(pv_sm.get('f1', 0.9593))}` / `{_pct(r5_agg.get('f1', 0.9533))}`**<br><sub>光伏 n={pv_bl.get('total_samples', 120)} · 公网总 `{tp_tot:,}` 条</sub> |"
             ),
             "<!-- HERO_KPI_END -->",
@@ -167,9 +167,9 @@ def _build_live_proof_block() -> str:
     model_str = " + ".join(models) if models else str(lp.get("live_upstream_model", "deepseek-v4.1-flash"))
     lines = [
         "<!-- LIVE_PROOF_START -->",
-        f"> 以下 **{len(scs)} 组**端到端联调记录由网关直连 **`{model_str}`** 生成，完整报文存证见 [`benchmarks/live_llm_conformal_proof.json`](benchmarks/live_llm_conformal_proof.json)。真实客户名与财务原值 **0 字节外发**，客户端流式还原全部校验通过：",
+        f"> 以下 **{len(scs)} 组**端到端联调记录由网关直连 **`{model_str}`** 生成，完整报文存证见 [`benchmarks/live_llm_conformal_proof.json`](benchmarks/live_llm_conformal_proof.json)。在所测 5 组用例中，出域报文未包含原始客户名与原始金额，客户端流式还原均校验通过：",
         "",
-        "| 业务场景 | ① 内网原始输入 | ② 云端实际收到内容（0 字节泄密） | ③ 客户端流式还原结果 | 本地检测 |",
+        "| 业务场景 | ① 内网原始输入 | ② 云端实际收到内容（实测不含敏感原值） | ③ 客户端流式还原结果 | 本地检测 |",
         "| :--- | :--- | :--- | :--- | :---: |",
     ]
     for sc in scs:
@@ -178,7 +178,7 @@ def _build_live_proof_block() -> str:
         if sid == "finance_conformal_live_calc":
             k = sc.get("scale_factor")
             lines.append(
-                f"| **财务报价算毛利**<br><sub>`deepseek-v4.1-flash` · `k={k}`</sub> | 客户 `慕尼黑星耀能源`：营收 `24.00亿元`、成本 `18.72亿元`、返点 `0.48亿元` | 换假名 `瑞湾物流股份` + 假数 `40.2864 / 31.4234 / 0.8057亿元`；云端算出净营收 `39.4807亿元`、毛利 `8.0573亿元` (`20.00%`) | **`慕尼黑星耀能源`**：净营收 **`23.5200亿元`**、毛利 **`4.8000亿元`**、毛利率 **`20.00%`**（零误差） | {dms} |"
+                f"| **财务报价算毛利**<br><sub>`deepseek-v4.1-flash` · `k={k}`</sub> | 客户 `慕尼黑星耀能源`：营收 `24.00亿元`、成本 `18.72亿元`、返点 `0.48亿元` | 换假名 `瑞湾物流股份` + 假数 `40.2864 / 31.4234 / 0.8057亿元`；云端算出净营收 `39.4807亿元`、毛利 `8.0573亿元` (`20.00%`) | **`慕尼黑星耀能源`**：净营收 **`23.5200亿元`**、毛利 **`4.8000亿元`**、毛利率 **`20.00%`**（本例误差 `0.00`） | {dms} |"
             )
         elif sid == "multi_unit_sensitivity_live":
             lines.append(
@@ -190,13 +190,13 @@ def _build_live_proof_block() -> str:
             )
         elif sid == "rd_process_zero_egress_block":
             lines.append(
-                f"| **研发工艺卡拦截**<br><sub>0 字节外发对照</sub> | 中试线 TOPCon 硼扩散 `848℃`、`260 sccm`、`1.35nm`、`115 Ω/sq` | **入口返回 `HTTP 403`，未向云端发送任何字节（`0 Bytes`）** | 客户端直接收到拦截取证与合规改写草稿，工艺参数未离境 | **{dms}** |"
+                f"| **研发工艺卡拦截**<br><sub>入口 403 阻断对照</sub> | 中试线 TOPCon 硼扩散 `848℃`、`260 sccm`、`1.35nm`、`115 Ω/sq` | **入口返回 `HTTP 403`，该请求未向上游转发（`0 Bytes`）** | 客户端直接收到拦截取证与合规改写草稿，工艺参数未离境 | **{dms}** |"
             )
         elif sid == "kimi_cross_vendor_live_calc":
             k = sc.get("scale_factor")
             um = sc.get("upstream_model") or "kimi-k3.1-pro"
             lines.append(
-                f"| **跨厂商保形对照**<br><sub>`{um}` · `k={k}`</sub> | 新客户 `奥斯陆极光能源有限公司`：营收 `30.00亿元`、生产成本 `22.50亿元`、物流保险 `1.50亿元` | 换假名 `衡康投资控股` + 假数 `52.884 / 39.663 / 2.6442亿元`；Kimi 算出总成本 `42.3072亿元`、利润 `10.5768亿元` (`20.00%`) | **`奥斯陆极光能源有限公司`**：总成本 **`24.0000亿元`**、税前利润 **`6.0000亿元`**、利润率 **`20.00%`**（零误差） | {dms} |"
+                f"| **跨厂商保形对照**<br><sub>`{um}` · `k={k}`</sub> | 新客户 `奥斯陆极光能源有限公司`：营收 `30.00亿元`、生产成本 `22.50亿元`、物流保险 `1.50亿元` | 换假名 `衡康投资控股` + 假数 `52.884 / 39.663 / 2.6442亿元`；Kimi 算出总成本 `42.3072亿元`、利润 `10.5768亿元` (`20.00%`) | **`奥斯陆极光能源有限公司`**：总成本 **`24.0000亿元`**、税前利润 **`6.0000亿元`**、利润率 **`20.00%`**（本例误差 `0.00`） | {dms} |"
             )
     lines.append("<!-- LIVE_PROOF_END -->")
     return "\n".join(lines)
@@ -491,7 +491,7 @@ def _build_v40_ood_and_algo_section(report: dict[str, Any]) -> list[str]:
         lat = fpe["per_op_latency_ms"]
         lines.append(
             f"- **Prϵϵmpt 风格类 FF1（FF1-Inspired）6 轮 HMAC-Feistel FPE 格式保持加密（n={fpe['total_tokens_tested']} 结构化标识符）**："
-            f"格式保真率 = **{_pct(fpe['format_preservation_rate'])}**、无损双射还原率 = **{_pct(fpe['lossless_roundtrip_rate'])}**、"
+            f"格式保真率 = **{_pct(fpe['format_preservation_rate'])}**、双射往返还原率 = **{_pct(fpe['lossless_roundtrip_rate'])}**、"
             f"跨 20 会话不可链接性 = **{fpe['cross_session_unlinkability_unique_of_20']}/20 唯一密文**、"
             f"单次加解密延迟 P50 = **{lat['p50']:.4f} ms** / P95 = **{lat['p95']:.4f} ms**（远低于 `0.20 ms` 预算；注：采用轻量 6 轮 HMAC-SHA256 Feistel 而非 NIST 标准 10 轮 AES-FF1）。"
         )
@@ -540,7 +540,7 @@ def _build_v40_ood_and_algo_section(report: dict[str, Any]) -> list[str]:
             f"静态打码算术保留率 = **{_pct(s_st['arithmetic_preservation_rate'])}**（`{s_st['arithmetic_preserved_count']}/{n_fin}`，毛利/单瓦价差/环比计算 100% 损毁）、"
             f"格式保留率 = **{_pct(s_st['format_preservation_rate'])}**（`{s_st['format_preserved_count']}/{n_tok}`）；"
             f"PrismGuard V4.0 保形算术保留率 = **{_pct(s_pg['arithmetic_preservation_rate'])}**（`{s_pg['arithmetic_preserved_count']}/{n_fin}`，比率保真 `{_pct(s_pg['ratio_margin_preservation_rate'])}`，原值 0 外发 `{_pct(s_pg['raw_plaintext_zero_egress_rate'])}`）、"
-            f"Prϵϵmpt FPE 格式保留率 = **{_pct(s_fpe['format_preservation_rate'])}**（无损还原 `{_pct(s_fpe['lossless_roundtrip_rate'])}`）。"
+            f"Prϵϵmpt FPE 格式保留率 = **{_pct(s_fpe['format_preservation_rate'])}**（双射往返还原 `{_pct(s_fpe['lossless_roundtrip_rate'])}`）。"
         )
         lines.append("")
     if cmat and cmat.get("rows"):
@@ -846,9 +846,9 @@ def build_table(report: dict[str, Any], thirdparty: dict[str, Any] | None = None
             "### 7. V4.2 纯 CPU 推理与上下文识别优化实测（自适应 ONNX 微批 / 财务分项单位继承 / 对公银行账号 FPE）",
             "",
             "- **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测）**：",
-            "  - `[12, 16, 20, 150]` 混合序列：P95 `52.07 ms` → **`23.89 ms`（`-54.1%`）**；`[12, 16, 140, 150]`：`54.20 ms` → **`33.17 ms`（`-38.8%`）**；`[28, 40, 44, 96]`：`33.97 ms` → **`24.28 ms`（`-28.5%`）**；均匀批 `[32, 34, 36, 40]` 自动跳过拆批零退化（`16.02 → 15.78 ms`）；",
-            "  - 向量余弦一致性 `min_cos = 1.0000`，120 条光伏独立盲测 **120/120 零决策漂移**（Smart F1 保持 **`99.17%`**）。",
-            "- **上下文财务单位继承与对公银行账号 FPE（`backend/tests/test_v42_adaptive_and_context.py` 19/19 通过）**：裸分项单瓦成本自动继承主单位同因子缩放并精确还原（`<0.1` 项 5–6 位精度防舍入漂移）；显式金融上下文下的 10–24 位非 Luhn 对公银行账号支持 6 轮 Feistel FPE 双射脱敏与无损还原。",
+            "  - `[12, 16, 20, 150]` 混合序列：P95 `52.07 ms` → **`23.89 ms`（`-54.1%`）**；`[12, 16, 140, 150]`：`54.20 ms` → **`33.17 ms`（`-38.8%`）**；`[28, 40, 44, 96]`：`33.97 ms` → **`24.28 ms`（`-28.5%`）**；均匀批 `[32, 34, 36, 40]` 自动跳过拆批未见退化（`16.02 → 15.78 ms`）；",
+            "  - 向量余弦一致性 `min_cos = 1.0000`，120 条光伏独立盲测 **120/120 决策一致**（Smart F1 保持 **`99.17%`**）。",
+            "- **上下文财务单位继承与对公银行账号 FPE（`backend/tests/test_v42_adaptive_and_context.py` 19/19 通过）**：裸分项单瓦成本自动继承主单位同因子缩放并在误差界内还原（`<0.1` 项 5–6 位精度防舍入漂移）；显式金融上下文下的 10–24 位非 Luhn 对公银行账号支持 6 轮 Feistel FPE 双射脱敏与往返还原。",
         ]
     )
     lines.append("<!-- METRICS_END -->")
@@ -911,7 +911,7 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
     lines.extend(
         [
             "",
-            "- **算法与对比要点**：静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（P95 `{:.4f} ms`）；RootGuard 200 次跨会话探测中 **`{}/{}`** 自动切 PAPILLON（精确外发 `0 B`）；双进程 SQLite WAL 并发压测 **`{}/{}` 一致**（0 锁冲突）；千次检测成本 **`${:.4f}`**，较纯云端 LLM（`${:.4f}`）降本 **`{:.1f}%`**。".format(
+            "- **算法与对比要点**：50 组财务算术对照中，静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（FPE P95 `{:.4f} ms`）；RootGuard 200 次跨会话模拟中 **`{}/{}`** 自动切 PAPILLON（后续不再外发精确原值）；双进程 SQLite WAL 并发压测 **`{}/{}` 一致**（0 锁冲突）；千次检测成本 **`${:.4f}`**，较纯云端 LLM（`${:.4f}`）降本 **`{:.1f}%`**。".format(
                 float((fpe.get("per_op_latency_ms") or {}).get("p95", 0.0803)),
                 int(rg.get("auto_papillon_escalated_sessions", 198)),
                 int(rg.get("sessions_run", 200)),
@@ -932,11 +932,11 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
 def build_benchmarks_doc(report: dict[str, Any], thirdparty: dict[str, Any] | None = None) -> str:
     full_metrics = build_table(report, thirdparty)
     full_metrics = full_metrics.replace("<!-- METRICS_START -->\n", "").replace("\n<!-- METRICS_END -->", "")
-    # Preserve extended V4.2/V4.5 sections (### 7. onward) already authored in docs/BENCHMARKS.md
+    # Preserve extended V4.5 Section 8 (### 8. onward) already authored in docs/BENCHMARKS.md
     preserved_tail = ""
     if BENCHMARKS_DOC_PATH.is_file():
         existing = BENCHMARKS_DOC_PATH.read_text(encoding="utf-8")
-        marker_idx = existing.find("\n### 7.")
+        marker_idx = existing.find("\n### 8.")
         if marker_idx != -1:
             preserved_tail = existing[marker_idx:].rstrip()
     lines = [

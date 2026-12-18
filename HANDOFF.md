@@ -11,11 +11,11 @@
 ### 1.1 隐私代数与加密密库
 - **类 FF1 Prϵϵmpt FPE**（`backend/app/cloak/fpe.py`）：6 轮 HMAC-SHA256 双射，轻量纯 CPU 实现（非 10 轮 NIST AES-FF1）；覆盖手机号、Luhn 银行卡、身份证、企业工单号及显式上下文 10–24 位非 Luhn 对公银行账号；格式保真 `100%`，还原 `100%`，P95 `< 0.08 ms`。
 - **RootGuard 量化 HMAC 暴露预算账本**（`backend/app/cloak/privacy_budget.py`）：SQLite WAL 零明文 3 位有效数字相对分桶 HMAC（抗 ±0.01% 微扰；属量化暴露计数账本，非正式 $(\varepsilon,\delta)$-DP）。200 会话测试中 `198/200` 自动切到 PAPILLON，精确数值外发 `0 B`。
-- **已知明文公开锚点检测与财务分项单位继承**（`backend/app/cloak/scaler/`）：公开年报与内部预测混输时自动切 `tier_symbolic`（`public_anchor_escalated=True`，`3/3` 通过，精确数值外发 `0 B`）；`scaler/candidates.py` Pass 2f 识别财务成本拆分句中的裸分项数字并继承主单位同因子缩放（`<0.1` 项自适应保留 5–6 位小数），配合 `sse_restorer/numeric.py` Pass 3b 实现无损还原。
+- **已知明文公开锚点检测与财务分项单位继承**（`backend/app/cloak/scaler/`）：公开年报与内部预测混输时自动切 `tier_symbolic`（`public_anchor_escalated=True`，`3/3` 用例通过，升档后不再外发精确原值）；`scaler/candidates.py` Pass 2f 识别财务成本拆分句中的裸分项数字并继承主单位同因子缩放（`<0.1` 项自适应保留 5–6 位小数），配合 `sse_restorer/numeric.py` Pass 3b 在两阶段误差界内还原。
 - **两阶段误差上界与密库**（`backend/app/cloak/vault/`、`backend/app/cloak/sse_restorer/`）：总误差界 `0.005/k + 0.005`（500 试次 `100%` 包络，`0.0` 违例）；AES-256-GCM v2 AAD 密钥环密库（`BEGIN IMMEDIATE` 原子创建）；`StreamRestorer` 支持 Markdown 表格、LaTeX、JSON、`CNY/W` & `RMB/W`、无单位财务分项和 1 字符流切分，N=200 `< 2 ms`。
 
 ### 1.2 检测引擎与 Conformal 校准
-- **多会话 ONNX 池、自适应长度微批与预筛**（`backend/app/engine/l2_semantic/`）：按核数配置多会话池、短脉冲 FIFO 合并、无锁预筛与 `partition_adaptive_length_batches` 自适应微批拆分（混合长度 `[12,16,20,150]` P95 降延 `54.1%`：`52.07ms → 23.89ms`，均匀批次零退化，120/120 光伏盲测零决策漂移）。4 线程 14K 长文并发与 60K 长文都在 `<100 ms` 内，召回 `50/50`，0 丢弃。
+- **多会话 ONNX 池、自适应长度微批与预筛**（`backend/app/engine/l2_semantic/`）：按核数配置多会话池、短脉冲 FIFO 合并、无锁预筛与 `partition_adaptive_length_batches` 自适应微批拆分（混合长度 `[12,16,20,150]` P95 降延 `54.1%`：`52.07ms → 23.89ms`，均匀批次未见退化，120/120 光伏盲测决策一致）。4 线程 14K 长文并发与 60K 长文都在 `<100 ms` 内，50 次注点测试均检出，0 丢弃。
 - **白化 L2 与 Mondrian Split Conformal**（`backend/app/engine/conformal_calibrator.py`）：All-but-the-Top 去中心白化 BGE L2 + 类别条件全链路 Split Conformal（校准集 n=216，每类 72 条；LOO α=0.05 覆盖 `98.15%`，Round 5 1,000 次 Bootstrap α=0.05 总覆盖 `91.80%` / CLOAK `96.33%`；具体数值以 `benchmarks/release_manifest.json` 为准）。
 - **防偷渡、显式上下文银行账号与防误杀**（`backend/app/engine/smuggling_guard/`、`l1_scanner/`、`oss_detectors/`、`public_entities.py`、`rule_packs.py`、`decision/`）：规范化前置，覆盖 `\u200b` 拆键、ROT13 PEM、反转密钥、`\xNN` Hex、空距/数组 Base64、PNG `tEXt`/JPEG EXIF 隐写、跨 3 轮分片拼接与声明式 YAML 行业规则包；`oss_detectors/secrets.py` Step 4A 支持显式上下文对公/银行账号检测（排除 `ORDER_ID`/`INVOICE_ID` 与裸时间戳）；含高密非财务文本防部分脱敏门控、语言无关代码语法与国际标准识别，以及预算感知 Presidio 门控（`<66 ms`）。
 
@@ -61,7 +61,7 @@
 │  [1. 规范化前置]      normalizer.py 7类 NFKC/BiDi/Tags/同形字 + 紧邻反引号规整         │
 │  [2. L0 & 5层偷渡]    PEM/DSN/JWT/sk-live/sk-or-v1/SG./Bearer + ROT13/\xNN/空距数组B64 │
 │                      + Pillow 验伪 + PNG tEXt/iTXt & JPEG EXIF 元数据隐写深扫          │
-│  [3. 段落级 L1 & NER] 段落级豁免防投毒 + 多行 YAML/JSON 配方聚合 + 单维教材/开发零误杀  │
+│  [3. 段落级 L1 & NER] 段落级豁免防投毒 + 多行 YAML/JSON 配方聚合 + 单维教材/开发防误杀  │
 │                      + 运行时 SQLite WAL 公开实体 Trie + 语境感知 Presidio 门控        │
 │  [4. 白化 L2 & 校准]  22.9 MB bge-small-zh int8 (All-but-the-Top 去中心白化) +         │
 │                      Split Conformal Risk Control (q_hat(alpha), 预测集 C(x) 弃权路由) │
@@ -70,7 +70,7 @@
 │                                                                                        │
 │  三档运行模式（Shadow 影子审计 / Smart Cloak 智能保形 / Strict 严格阻断）：             │
 │   ├── SHADOW ─▶ 全量检测落盘 shadow_would_action，/api/audit/shadow-summary 实时统计   │
-│   ├── BLOCK  ─▶ 入口 HTTP 403（0 字节外发，SHA-256 哈希链审计 + /api/audit/verify 验签）│
+│   ├── BLOCK  ─▶ 入口 HTTP 403（拦截不外发，SHA-256 哈希链审计 + /api/audit/verify 验签）│
 │   ├── PASS   ─▶ 公开科普、开发代码/SQL/UUID、公开名企、arXiv 论文等直接透传            │
 │   └── CLOAK  ─▶ V4.0 隐私代数引擎（AES-256-GCM v2 AAD + BEGIN IMMEDIATE 原子密库）：   │
 │                 • Prϵϵmpt FPE (类 FF1 6轮 HMAC-SHA256 Feistel): 手机/卡号/身份证/工单号双射   │
@@ -96,7 +96,7 @@
 ├── .github/workflows/ci.yml                    # GitHub Actions CI（Ruff 静态门禁 + Python pytest + 前端 Vitest & 构建）
 ├── .env.example                                # 生产环境变量模板（V4.0）
 ├── start.sh / start.ps1                        # Linux/macOS & Windows 一键启动
-├── verify_all.sh / verify_all.ps1              # 4 阶段离线验收脚本（pytest + Vitest + OOD/V4.0 + 光伏盲测 SHA256 与云端 0 泄露核验）
+├── verify_all.sh / verify_all.ps1              # 4 阶段离线验收脚本（pytest + Vitest + OOD/V4.0 + 光伏盲测 SHA256 与云端出域报文核验）
 ├── README.md / HANDOFF.md / EVOLUTION_LOG.md / NOTICE.md
 ├── backend/
 │   ├── pyproject.toml / requirements.lock      # 依赖声明 (version = 4.0.0，含 Ruff 配置) 与离线依赖锁
@@ -163,7 +163,7 @@
 
 ### 4.1 独立光伏场景零调参盲测（n=120）与真实云端抓包（Live Proof）
 - **光伏独立盲测**（`benchmarks/dataset_pv_independent_blind.jsonl`，SHA-256 `4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286`，接口 `GET /api/benchmark/pv-blind`）：与 R1–R5 无重叠，包含 40 篇实时抓取的 arXiv 光伏论文和中文维基光伏词条，以及 80 条隔离外部模型盲写的光伏工艺卡、MES 凭证、报价底价、双语 PII 和公开问答。评测后未调参，实测 PrismGuard Smart Cloak F1 **`99.17%`**（关键字正则基线 `78.43%`，高 `+20.74 pp`）、敏感召回 **`100.00%`**（60/60，工艺卡 15/15 = 100% BLOCK）、无害放行 **`98.33%`**（59/60，arXiv 20/20 + 维基 20/20）、三分类准确率 **`97.50%`**（117/120）、P95 **`28.28 ms`**。全部 3 条误差案例（`FP=1, FN=0, 3CLASS_ACTION_SHIFT=2`）记录在 `benchmarks/pv_independent_blind_eval.json`；引入 V4.2 自适应 ONNX 微批拆分后 120/120 样本零决策漂移。
-- **真实云端联调抓包**（`benchmarks/live_llm_conformal_proof.json`，接口 `GET /api/benchmark/live-proof`）：由 `scripts/capture_live_llm_proof.py` 直连 `deepseek-v4.1-flash` 和 `kimi-k3.1-pro` 完成 5 组抓包——财务报价算毛利、元/W+亿元多量纲敏感性、隆基绿能公开年报防反推切 PAPILLON（14/14 锚点回填）、TOPCon 工艺卡 0.73ms / 0 B 拦截，以及 Kimi 跨厂商未入库客户 `奥斯陆极光能源有限公司`（30.00/22.50/1.50亿 还原为 `24.0000亿 / 6.0000亿 / 20.00%`）。5 组均做到真实机密 0 B 出网。
+- **真实云端联调抓包**（`benchmarks/live_llm_conformal_proof.json`，接口 `GET /api/benchmark/live-proof`）：由 `scripts/capture_live_llm_proof.py` 直连 `deepseek-v4.1-flash` 和 `kimi-k3.1-pro` 完成 5 组抓包——财务报价算毛利、元/W+亿元多量纲敏感性、隆基绿能公开年报防反推切 PAPILLON（14/14 锚点回填）、TOPCon 工艺卡 0.73ms 入口拦截，以及 Kimi 跨厂商未入库客户 `奥斯陆极光能源有限公司`（30.00/22.50/1.50亿 还原为 `24.0000亿 / 6.0000亿 / 20.00%`）。所测 5 组出域报文中均未出现真实客户名与原始金额。
 - **启动预热、内存与 CI 环境**：`backend/pyproject.toml`、`.github/workflows/ci.yml`（Node 24 `actions/*@v7`，锁定 `tokenizers<1.0.0`）、`Dockerfile`、`start.sh`、`start.ps1` 均包含 `presidio-analyzer`、`spacy`、`en_core_web_sm` 及导入自检。启动默认仅预热轻量英文 `spaCy tok2vec+ner`，首条英文延迟从 `3,772.4 ms` 降到 `17.1 ms`，单 Worker RSS 从 `675.8 MB` 降到 `345.8 MB`；`PRISM_WORKERS>=2` 自动切 `1 ONNX Session/Worker`，4 Worker 单进程 RSS 约 `274.2 MB`。并发能力按负载区分：短文本主集（均长 47 字）单进程引擎多线程 1–4 线程 P95 `<35 ms`，16 线程属于超核突发压测；中长文（均长 ~435 字）高并发 HTTP 压测瓶颈在 L2 语义计算，生产按 `PRISM_WORKERS=2~4` 多进程扩容。
 
 ### 4.2 独立第三方真实公网五轮验证（1,897 条）
@@ -236,5 +236,5 @@ cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
 
 1. **跨会话静态数值重复查询**：开启 `cross_session_budget_limit=3` 后，同一静态金额（含 ±0.01% 微扰，按 3 位有效数字相对分桶折叠）在第 3 次跨会话暴露时自动切到 PAPILLON（`198/200` 会话 0 精确数值外发），阻断均值/极值统计恢复。
 2. **已知明文公开锚点**：混合公开年报/招股书披露锚点与内部预测时，`auto_intent` 会自动切 `tier_symbolic`（`public_anchor_escalated=True`，`3/3` 通过，0 精确数值外发）。对未带披露线索的隐式外部已知锚点，高敏账目仍建议显式设为 `tier_symbolic` 或 `strict`。
-3. **两阶段量化误差界**：500 次随机因子试次均满足 `abs_err_yi <= 0.005/k + 0.005`（包络率 `100.0%`，最大越界 `0.000000`）。对零误差账目，请使用 PAPILLON 符号模式（`0.0000` 误差）。
+3. **两阶段量化误差界**：500 次随机因子试次均满足 `abs_err_yi <= 0.005/k + 0.005`（500/500 落入上界，最大越界 `0.000000`）。对要求精确回填无舍入误差的账目，请使用 PAPILLON 符号模式（按本地缓存回填，避免浮点缩放舍入）。
 4. **公网鉴权与图像门控**：公网部署必须配置强随机 `PRISM_ADMIN_TOKEN` 与 32 字节 `PRISM_VAULT_KEY`，不要开启 `PRISM_ALLOW_INSECURE_PUBLIC_ADMIN=true`；高保密租户将 `PRISM_MULTIMODAL_IMAGE_GUARD` 设为 `block`。

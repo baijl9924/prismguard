@@ -47,7 +47,7 @@
 
 1. **Prϵϵmpt (NDSS 2026 / arXiv:2504.05147)**：启发 `backend/app/cloak/fpe.py` 的格式保持加密设计。采用纯 Python/HMAC-SHA256 6 轮类 FF1（FF1-Inspired）Feistel 网络（轻量变体，非 NIST 10 轮 AES-FF1），对手机号、银行卡、身份证和企业工单号做会话级双射加密与流式还原（P95 `<0.06 ms`）。
 2. **DP3 (ACL 2026) & RootGuard: Dependency-Aware Privacy for Multi-turn LLM Agents (2026)**：启发 `backend/app/cloak/privacy_budget.py` 的跨会话暴露预算账本。用 SQLite WAL 零明文 3 位有效数字量化分桶 HMAC 计数（抗 ±0.01% 微扰；属工程量化暴露账本，非正式 $(\varepsilon,\delta)$-DP），达到阈值后自动切到 PAPILLON 符号模式（0 精确数值外发）。
-3. **PAPILLON (NAACL 2025)**：启发 `backend/app/cloak/scaler/` 的粗量级符号委派机制（`tier_symbolic`）。本地预计算差额与比率，只发送体量档位和 `[[FIN_*]]` 占位符，返回后零误差回填。
+3. **PAPILLON (NAACL 2025)**：启发 `backend/app/cloak/scaler/` 的粗量级符号委派机制（`tier_symbolic`）。本地预计算差额与比率，只发送体量档位和 `[[FIN_*]]` 占位符，返回后按本地缓存精确回填。
 4. **Conformal LLM Routing (ACL 2025) & SCoRE (2026)**：启发 `backend/app/engine/conformal_calibrator.py` 的 Split Conformal Prediction 风险控制。用有限样本分位点 $\hat{q}_\alpha = \text{Quantile}_{(1-\alpha)(1+1/n)}$ 构造多分类预测集 $C_\alpha(x)$，弃权时路由到单调骨架仲裁。
 5. **All-but-the-Top / Embedding Isotropy Centering (Mu & Viswanath)**：启发 `backend/app/engine/l2_semantic/` 的去中心白化原型边距（`whitened_margin_block` / `whitened_margin_cloak`），减少小模型句向量各向异性导致的误报。
 
@@ -61,7 +61,7 @@
 ## 三、AI 工具辅助范围与真实性声明
 
 1. **AI 工具辅助范围**：系统架构设计、隐私代数建模（类 FF1 Prϵϵmpt FPE、RootGuard 量化暴露账本、Split Conformal、两阶段误差界）、安全不变量定义与盲测方法由参赛者主导；编码重构、红队测试扩写、前端实现与文档排版过程中合理使用了 AI 编程助手。
-2. **禁止未经核实的 AI 输出**：`README.md`、`docs/BENCHMARKS.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归、1,897 条公网（含 Round 5 盲测）及 681 条 Round 6 零重叠公网 vs 阿里云 DeepSeek 实测，均来自本地自动化测试（后端 `pytest` 304/304 + 前端 Vitest 37/37 + Playwright E2E 24/24 + 独立验收 113/113）和评测脚本的真实运行输出，绝不把未经核实的 AI 生成内容当作实测结果。
+2. **禁止未经核实的 AI 输出**：`README.md`、`docs/BENCHMARKS.md`、`docs/PrismGuard_V40_作品说明书.pdf` 与 `benchmarks/report_latest.json` 中披露的延迟、准确率、Presidio 实测、80 条企业零魔法词回归集、120 条光伏独立零调参盲测、71 项红队回归、1,897 条公网（含 Round 5 盲测）及 681 条 Round 6 零重叠公网 vs 阿里云 DeepSeek 实测，均来自本地自动化测试（后端 `pytest` 304/304 + 前端 Vitest 37/37 + Playwright E2E 24/24 + 独立验收 113/113）和评测脚本的真实运行输出，不将未经核实的 AI 生成内容当作实测结果。
 3. **可核查留痕**：测试套件（`backend/tests/`、`frontend/src/__tests__/`）、逐样本配对预测（`paired_predictions_125.jsonl`、`paired_predictions_ood80.jsonl`、`paired_predictions_real_web_126.jsonl`、`thirdparty_predictions_r3_r4_r5.jsonl`、`paired_predictions_round6_681.jsonl`）、Round 6 原始盲集与汇总（`dataset_round6_fresh_web_blind.jsonl`、`round6_fresh_web_vs_ds_eval.json`）、HTTP 实测压测（`http_e2e_bench_latest.json`）、500 试次精度日志（`numeric_precision_500_trials.jsonl`）、Round 4/5 冻结盲测清单（`round4_blind_split_manifest.json`、`round5_blind_split_manifest.json`）、版本化发布清单（`release_manifest.json`）、零漂移校验脚本（`scripts/assert_zero_drift.py`）、隔离复跑脚本（`scripts/verify_clean_zip_repro.py`）与迭代记录（`EVOLUTION_LOG.md`）均保留在仓库中供复核。
 4. **基线口径说明**：`Higress OSS Local-Rule Paradigm` 明确标为本地 Regex/AC 规则范式模拟，不是真实 Envoy Wasm 部署；`verify_clean_zip_repro.py` 为本机隔离临时目录解包复跑（产物写于包外以保证候选 ZIP SHA-256 一致），尚未包含外部第三方独立机器复测。
 

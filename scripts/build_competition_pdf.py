@@ -221,7 +221,7 @@ def build_html(
         )
         live_box_html = (
             f"<div class='callout-accent' style='margin-top:8px;'>"
-            f"<b>真实云端大模型抓包实录（<span class='mono'>{live_model}</span>，共 {len(live_scs)} 组，0 字节真机密外发，见 <span class='mono'>live_llm_conformal_proof.json</span>）：</b>"
+            f"<b>真实云端大模型抓包实录（<span class='mono'>{live_model}</span>，共 {len(live_scs)} 组，所测出域报文未含原始客户名与金额，见 <span class='mono'>live_llm_conformal_proof.json</span>）：</b>"
             f"① <b>财务算账（k={k1}）</b>：内网输入「慕尼黑星耀能源 24.00/18.72/0.48亿」→ 云端仅见假数「40.2864/31.4234/0.8057亿」→ 流式还原 <b>「净营收 23.5200亿 / 毛利 4.8000亿 / 20.00%」</b>；"
             f"② <b>公开锚点防反推</b>：{'混入隆基绿能 1294.98亿年报自动切 PAPILLON（[[FIN_*]] 槽位），14 锚点回填 5.00亿（50,000万）' if live_s3 else '自动升档零精确数隔离'}{kimi_part}。"
             f"</div>"
@@ -365,9 +365,9 @@ def build_html(
         else ""
     )
     pa_esc_txt = (
-        f"公开年报混输 {pub_anc['auto_escalated_to_tier_symbolic']}/{pub_anc['mixed_anchor_cases_tested']} 自动升档 PAPILLON（0 B 精确外泄）"
+        f"公开年报混输 {pub_anc['auto_escalated_to_tier_symbolic']}/{pub_anc['mixed_anchor_cases_tested']} 用例自动升档 PAPILLON（升档后不外发精确原值）"
         if pub_anc.get("mixed_anchor_cases_tested")
-        else "公开年报锚点混输自动升档 PAPILLON（0 B 精确外泄）"
+        else "公开年报锚点混输自动升档 PAPILLON（升档后不外发精确原值）"
     )
 
     prec_bound_rate = pct(prec.get("within_total_error_bound_rate", prec.get("within_propagated_error_bound_rate", 1.0)))
@@ -721,7 +721,7 @@ def build_html(
       改一行 URL 接入企业 AI 工具 · 研发工艺入口拦截 · 财务脱敏算账 · 外部实测降本 {web_cost_saving_pct:.1f}%
     </div>
     <p class="lead" style="margin-top: 10px; max-width: 1080px;">
-      面向制造与研发企业接入大模型时的<b>工艺泄密、静态打码无法计算、云端审查慢贵</b>三个实际问题，PrismGuard {ver_short} 部署在企业内网入口，在纯 CPU <b>&lt;100 ms</b> 内完成检测与分流：高危工艺卡和生产密钥 <b>&lt;3 ms 返回 HTTP 403（0 字节外发）</b>；财务报价经等比保形缩放发往真实云端大模型计算，再在流式返回时还原真实金额，兼容 <b>OpenAI（含 <span class="mono">/v1/responses</span>）、Claude、Cursor、MCP 与 Excel/Word/PPT/PDF</b>。
+      面向制造与研发企业接入大模型时的<b>工艺泄密、静态打码无法计算、云端审查慢贵</b>三个实际问题，PrismGuard {ver_short} 部署在企业内网入口，在纯 CPU <b>&lt;100 ms</b> 目标内完成检测与分流：命中高危工艺卡和生产密钥时 <b>&lt;3 ms 返回 HTTP 403（不向上游转发）</b>；财务报价经等比保形缩放发往真实云端大模型计算，再在流式返回时在误差界内还原真实金额，兼容 <b>OpenAI（含 <span class="mono">/v1/responses</span>）、Claude、Cursor、MCP 与 Excel/Word/PPT/PDF</b>。
     </p>
   </div>
 
@@ -734,7 +734,7 @@ def build_html(
     <div class="kpi">
       <div class="lbl">独立光伏盲测（n={pv_bl.get('total_samples', 120)}）与工程验收</div>
       <div class="val mono">F1 {pct(pv_sm.get('f1', 0.9917))}</div>
-      <div class="sub">pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag} · 独立验收 113/113 · 3 轮对抗审计清零（21→10→0）</div>
+      <div class="sub">pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag} · 独立验收 113/113 · 3 轮审计待修项闭环（21→10→0）</div>
     </div>
     <div class="kpi">
       <div class="lbl">真实公网（R1–R5 {tp_total_n:,} 条 + R6 {r6_n} 条）</div>
@@ -751,7 +751,7 @@ def build_html(
   <div class="feature-band">
     <div class="feature-band-hdr">
       <div style="font-size: 12.5px; font-weight: 700; color: #181715;">四大核心能力与底层机制（单机纯 CPU · 无云端前置依赖）</div>
-      <span class="mono" style="font-size: 10.2px; color: #757068;">0 云端前置依赖 · 0 静态明文落盘 · 实测 JSON 直读</span>
+      <span class="mono" style="font-size: 10.2px; color: #757068;">纯本地 CPU 引擎 · 密库加密落盘 · 实测 JSON 直读</span>
     </div>
     <div class="grid-4">
       <div class="feature-col">
@@ -762,11 +762,11 @@ def build_html(
       <div class="feature-col">
         <div class="idx">02 · 防反复探测反推</div>
         <div class="ttl">跨会话自动切零精确数隔离</div>
-        <div class="dsc"><b>RootGuard</b> 零明文账本满 {rg_lim} 次暴露或混入上市年报锚点即自动升档 PAPILLON（{rg_esc}/{rg_tot} 会话 <b>{rg_leaks} B 外泄</b>），阻断 200 次跨会话统计恢复。</div>
+        <div class="dsc"><b>RootGuard</b> 零明文账本满 {rg_lim} 次暴露或混入上市年报锚点即自动升档 PAPILLON（模拟中 {rg_esc}/{rg_tot} 会话升档，后续不再发送精确原值），有效缓解跨会话统计恢复。</div>
       </div>
       <div class="feature-col">
         <div class="idx">03 · 研发入口拦截</div>
-        <div class="ttl">工艺卡 0 字节拦截，代码不误伤</div>
+        <div class="ttl">工艺卡入口拦截，代码防误伤</div>
         <div class="dsc">独立光伏盲测（n={pv_bl.get('total_samples', 120)}）F1 <b>{pct(pv_sm.get('f1', 0.9593))}</b>、未见工艺卡 <b>15/15</b> 阻断；底层采用白化 BGE L2 与 <b>Mondrian Conformal</b>（α=0.05 覆盖 {conf_cov_005}）。</div>
       </div>
       <div class="feature-col">
@@ -843,15 +843,15 @@ def build_html(
         <span class="tag-mono tag-accent">SMART CLOAK</span>
       </div>
       <ul class="blist">
-        <li><b>多格式金融数值与单位继承</b>：支持简写 <span class="mono">4.5亿/500万</span>、多币种、区间缩放及财务成本拆分裸分项自动继承主单位（<span class="mono">0.14元/W → 人工0.021</span> 等比缩放并无损还原）；</li>
-        <li><b>Prϵϵmpt FPE + 暴露预算</b>：手机/卡号/身份证/工单及显式上下文 10–24 位对公银行账号双射保真 {fpe_fmt}；RootGuard 满 {rg_lim} 次自动切 PAPILLON 0 字节外发；</li>
+        <li><b>多格式金融数值与单位继承</b>：支持简写 <span class="mono">4.5亿/500万</span>、多币种、区间缩放及财务成本拆分裸分项自动继承主单位（<span class="mono">0.14元/W → 人工0.021</span> 同因子缩放并在误差界内还原）；</li>
+        <li><b>Prϵϵmpt FPE + 暴露预算</b>：手机/卡号/身份证/工单及显式上下文 10–24 位对公银行账号双射保真 {fpe_fmt}；RootGuard 满 {rg_lim} 次自动切 PAPILLON（不外发精确原值）；</li>
         <li><b>语境感知 Presidio 门控</b>：在学术与公开财经语境抑制裸 <span class="mono">PERSON</span> 误脱敏（arXiv 插件放行 {pct1(ax_p['rate'])}）。</li>
       </ul>
     </div>
     <div class="card">
       <div class="card-hdr">
         <h3>BLOCK · 入口阻断模式</h3>
-        <span class="tag-mono tag-danger">HTTP 403 · 0 B</span>
+        <span class="tag-mono tag-danger">HTTP 403 · 入口拦截</span>
       </div>
       <ul class="blist">
         <li><b>非线性配方与高密文本直拦</b>：中英工艺卡、多行 YAML/JSON/Markdown 表格配方、秘密并购或未公布裁员直接返回 <span class="mono">HTTP 403</span>；</li>
@@ -896,8 +896,8 @@ def build_html(
       <tr class="hl">
         <td><b>RootGuard Budget</b><br/><span class="muted">量化 HMAC 暴露账本</span></td>
         <td>SQLite WAL 零明文 3 位有效数字相对分桶 HMAC 账本（抗 ±0.01% 微扰，非正式 (ε,δ)-DP）；满 <span class="mono">limit={rg_lim}</span> 自动切 <span class="mono">tier_symbolic</span></td>
-        <td>200 会话：无保护误差 <b class="danger">{rg_no_mean}</b> → 开启后 <b>{rg_esc}/{rg_tot}</b> 升档，后续精确外发 <b class="accent">{rg_leaks} B</b></td>
-        <td>阻断 30–200 次跨会话精确或微扰统计恢复攻击</td>
+        <td>200 会话模拟：未保护误差 <b class="danger">{rg_no_mean}</b> → 开启后 <b>{rg_esc}/{rg_tot}</b> 升档（升档后精确原值外发 <b class="accent">{rg_leaks} B</b>）</td>
+        <td>缓解 30–200 次跨会话精确或微扰统计恢复攻击</td>
       </tr>
       <tr>
         <td><b>Prϵϵmpt FPE</b><br/><span class="muted">类 FF1 6 轮 Feistel</span></td>
@@ -941,7 +941,7 @@ def build_html(
 
   <div class="footer-note">
     <span>PrismGuard {ver_short} · 隐私代数与流式逆还原</span>
-    <span>两阶段误差界 100% 包络 · 静态落盘零明文 · RootGuard 阻断跨会话统计恢复</span>
+    <span>500 试次均落入两阶段误差上界 · 密库 AES-GCM 加密落盘 · RootGuard 缓解跨会话统计恢复</span>
   </div>
 </section>
 
@@ -958,7 +958,7 @@ def build_html(
     <div class="card">
       <div class="card-hdr">
         <h3>1. 编码、隐写与跨轮防偷渡</h3>
-        <span class="tag-mono tag-danger">{smug_s['passed']}/{smug_s['total']} + OOD 红队 · 0 绕过</span>
+        <span class="tag-mono tag-danger">{smug_s['passed']}/{smug_s['total']} + OOD 红队 · 回归集全拦截</span>
       </div>
       <table>
         <thead><tr><th>绕过手法</th><th>旧版盲区</th><th>{ver_short} 处置</th></tr></thead>
@@ -1074,7 +1074,7 @@ def build_html(
       </div>
       <ul class="blist">
         <li><b>双域镜像与中轴棱镜桥</b>：左栏内网明文底置对话与 4 项一键场景，中轴实时展示 <span class="mono">k</span> 因子/阻断状态，右栏同步镜像公网出域密文与保形映射表；</li>
-        <li><b>红队逐层追踪与 V4.5 强一致闭环</b>：6 类红队载荷逐层回放；完成 3 轮对抗审计清零（21→10→0），含多 Worker 策略 CAS/Fail-Closed、密库原子认领重映射、文件全格式重渲染、无表 FPE 1,000/1,000 往返与全仓 <span class="mono">Ruff C901≤25</span> 0 违规 / <span class="mono">Mypy</span> 145 文件 0 错误；</li>
+        <li><b>红队逐层追踪与 V4.5 强一致闭环</b>：6 类红队载荷逐层回放；完成 3 轮对抗审计待修项闭环（21→10→0），含多 Worker 策略 CAS/Fail-Closed、密库原子认领重映射、文件全格式重渲染、无表 FPE 1,000/1,000 往返与全仓 <span class="mono">Ruff C901≤25</span> 0 违规 / <span class="mono">Mypy</span> 145 文件 0 错误；</li>
         <li><b>统一规则目录与评测报告</b>：自定义词条与 YAML 规则包合并检索热重载，顶栏 3 主视图 + 独立评测报告页。</li>
       </ul>
     </div>
@@ -1151,7 +1151,7 @@ def build_html(
       </table>
       <div style="margin-top:5px; font-size:10px; color:#4A4640; line-height:1.42;">
         • <b>负载区分</b>：上表为 125 条短文本（均长 47 字）进程内直调；中长文（~435 字）高并发按 <span class="mono">PRISM_WORKERS=2~4</span> 扩容（单进程约 274–346 MB）；*RSS 含 Presidio 加载。<br/>
-        • <b>静态打码与内部回归（非盲测）</b>：50 组静态 <span class="mono">[REDACTED]</span> 算术/格式保留 <b class="danger">{pct1(sr_static_a)}/0.0%</b> vs 本方案保形/FPE 无损还原；内部 125/80 回归基线（正则 {pct1(rx['f1'])} / Higress 规则模拟 {pct1(hg['f1']) if hg else '—'}）仅作防退化核验，详见 <span class="mono">docs/BENCHMARKS.md</span>。<br/>
+        • <b>静态打码与内部回归（非盲测）</b>：50 组对照中静态 <span class="mono">[REDACTED]</span> 算术/格式保留 <b class="danger">{pct1(sr_static_a)}/0.0%</b> vs 本方案保形/FPE 高精度还原；内部 125/80 回归基线（正则 {pct1(rx['f1'])} / Higress 规则模拟 {pct1(hg['f1']) if hg else '—'}）仅作防退化核验，详见 <span class="mono">docs/BENCHMARKS.md</span>。<br/>
         • <b>入口 P95</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>{http_e2e_note}。
       </div>
     </div>
@@ -1233,11 +1233,11 @@ def build_html(
     <div style="font-size:11.8px; font-weight:700; color:#181715; margin-bottom:5px;">{ver_short} 安全威胁模型：已解决问题与剩余边界</div>
     <div class="grid-2" style="gap:16px;">
       <div>
-        • <b>RootGuard + 公开锚点自动升档</b>：200 次跨会话平均误差由 <b>{rg_no_mean}</b> 归零（<b>{rg_esc}/{rg_tot}</b> 升档，精确外泄 <b>{rg_leaks} B</b>）；<b>{pa_esc_txt}</b>。<br/>
-        • <b>两阶段量化总误差界</b>：500 试次均满足 <span class="mono">abs_err ≤ 0.005/k + 0.005</span>（包络率 <b>{prec_bound_rate}</b>，违例 <b>{prec_max_viol:.4f}</b>）。
+        • <b>RootGuard + 公开锚点自动升档</b>：200 次跨会话模拟中，未保护时统计恢复误差低至 <b>{rg_no_mean}</b>，开启后 <b>{rg_esc}/{rg_tot}</b> 升档 PAPILLON（后续不再外发精确数值，精确外发 <b>{rg_leaks} B</b>）；<b>{pa_esc_txt}</b>。<br/>
+        • <b>两阶段量化总误差界</b>：500 试次均满足 <span class="mono">abs_err ≤ 0.005/k + 0.005</span>（本集包络率 <b>{prec_bound_rate}</b>，最大越界 <b>{prec_max_viol:.4f}</b>）。
       </div>
       <div>
-        • <b>剩余边界（含 Round 6 n={r6_n} 透明披露）</b>：(1) 隐式未标注外部已知明文锚点仍存在线性边界，高敏账目需显式切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) Round 6 零重叠 11 源（Gretel 财务 PII 召回 <b>{pct1(r6_gretel.get('pg_rate', 0.90))}</b> 反超 DeepSeek {pct1(r6_gretel.get('ds_rate', 0.81))}）保持 <b>0 误 403</b>，但 20 篇英文维基跨国企业词条有 17 条触发可还原软脱敏 <span class="mono">CLOAK</span>；(3) 图像通道不内置 OCR，高敏租户设 <span class="mono">multimodal_image_guard=block</span> 0 字节拦截。
+        • <b>剩余边界（含 Round 6 n={r6_n} 透明披露）</b>：(1) 隐式未标注外部已知明文锚点仍存在线性边界，高敏账目需显式切 <b><span class="mono">tier_symbolic</span></b> 或 <b><span class="mono">strict</span></b>；(2) Round 6 零重叠 11 源（Gretel 财务 PII 召回 <b>{pct1(r6_gretel.get('pg_rate', 0.90))}</b> 高于 DeepSeek {pct1(r6_gretel.get('ds_rate', 0.81))}）良性误 403 为 0，但 20 篇英文维基跨国企业词条有 17 条触发可还原软脱敏 <span class="mono">CLOAK</span>；(3) 图像通道不内置 OCR，高敏租户可设 <span class="mono">multimodal_image_guard=block</span> 入口拦截。
       </div>
     </div>
   </div>
@@ -1284,7 +1284,7 @@ def build_html(
         <h3><span class="mono accent" style="margin-right:6px;">03</span>评委 3 步快速验收路径（离线可复现）</h3>
       </div>
       <ul class="blist">
-        <li><b>第 1 步（4 阶段离线验收与同包复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag}、OOD/V4.0 算法核验与光伏盲测 SHA-256 + 云端抓包 0 泄露核验，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 解包复跑；</li>
+        <li><b>第 1 步（4 阶段离线验收与同包复跑）</b>：运行 <span class="mono">.\\verify_all.ps1</span>（Linux/macOS <span class="mono">./verify_all.sh</span>，依赖锁 <span class="mono">backend/requirements.lock</span>），自动复跑 <b>{pytest_summary}</b> 后端 pytest、<b>{vitest_summary}</b> 前端 Vitest{pw_tag}、OOD/V4.0 算法核验与光伏盲测 SHA-256 + 云端出域报文敏感原值核验，并支持 <span class="mono">scripts/verify_clean_zip_repro.py</span> 解包复跑；</li>
         <li><b>第 2 步（离线启动控制台）</b>：运行 <span class="mono">.\\start.ps1</span> / <span class="mono">./start.sh</span>（或 <span class="mono">docker compose up</span>），访问 <span class="mono">http://127.0.0.1:8080</span> 体验多轮透视、RootGuard 升档、红队靶场、SHA-256 验签与打标语料导出；</li>
         <li><b>第 3 步（全量基准复现）</b>：运行 <span class="mono">python benchmarks/run_eval.py</span> 复跑 80 条企业回归集、Higress 本地规则、静态打码对比、真实 Presidio、RootGuard、Split Conformal、Prϵϵmpt FPE 与全窗 Oracle 对比。</li>
       </ul>
@@ -1307,7 +1307,7 @@ def build_html(
 
   <div class="footer-note">
     <span>PrismGuard（棱镜护盾）{ver_short} · 2026 浙商灵珠杯 · 命题 07 方向二</span>
-    <span>本地零明文落盘 · 请求入口 &lt;100ms · 零调参盲测与安全边界完整留痕</span>
+    <span>密库 AES-GCM 加密落盘 · 请求入口 &lt;100ms 目标 · 盲测误差与能力边界透明留痕</span>
   </div>
 </section>
 

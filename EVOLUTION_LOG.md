@@ -246,8 +246,8 @@
 2. `[后端深模块拆包与零 C901 豁免（Commit 700ba5d）]`：
    - 将单体 `scaler.py`、`l1_scanner.py`、`l2_semantic.py`、`decision.py`、`oss_detectors.py` 拆分为 5 个高内聚子包，清除 `backend/pyproject.toml` 全部 29 条 Ruff `C901` 忽略规则，全仓 93 个源文件达到 **`Ruff` 0 违规（`C901 <= 25` 零豁免）+ `Mypy` 0 错误**。
 3. `[纯 CPU 三项低成本引擎优化（PR #1 / Commit f1d9edf）]`：
-   - **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`）**：仅在批内 Token 填充浪费显著且长短差足够大时自动拆分，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测：`[12,16,20,150]` P95 从 `52.07 ms` 降至 **`23.89 ms`（`-54.1%`）**，`[12,16,140,150]` 从 `54.20 ms` 降至 **`33.17 ms`（`-38.8%`）**，`[28,40,44,96]` 从 `33.97 ms` 降至 **`24.28 ms`（`-28.5%`）**，均匀批 `[32,34,36,40]` 自动跳过拆分零退化（`16.02 → 15.78 ms`），嵌入余弦相似度 `1.0000`，120/120 光伏独立盲测零决策漂移（Smart F1 保持 **`99.17%`**）；
-   - **财务拆分上下文单位继承与无损还原（`scaler/candidates.py` Pass 2f + `sse_restorer/numeric.py` Pass 3b）**：支持 `合计成本0.14元/W，其中人工0.021、折旧0.038...` 类无单位分项自动继承主单位同因子缩放（`<0.1` 精度自适应保留 5–6 位小数），并在流式响应中无损还原且避免 PAPILLON 预算重复计数；
+   - **自适应 ONNX 动态微批拆分（`l2_semantic/engine.py` `partition_adaptive_length_batches`）**：仅在批内 Token 填充浪费显著且长短差足够大时自动拆分，本地 `bge-small-zh-v1.5-int8` 40 轮交替实测：`[12,16,20,150]` P95 从 `52.07 ms` 降至 **`23.89 ms`（`-54.1%`）**，`[12,16,140,150]` 从 `54.20 ms` 降至 **`33.17 ms`（`-38.8%`）**，`[28,40,44,96]` 从 `33.97 ms` 降至 **`24.28 ms`（`-28.5%`）**，均匀批 `[32,34,36,40]` 自动跳过拆分未见退化（`16.02 → 15.78 ms`），嵌入余弦相似度 `1.0000`，120/120 光伏独立盲测决策一致（Smart F1 保持 **`99.17%`**）；
+   - **财务拆分上下文单位继承与保形还原（`scaler/candidates.py` Pass 2f + `sse_restorer/numeric.py` Pass 3b）**：支持 `合计成本0.14元/W，其中人工0.021、折旧0.038...` 类无单位分项自动继承主单位同因子缩放（`<0.1` 精度自适应保留 5–6 位小数），并在流式响应中按误差界精确还原且避免 PAPILLON 预算重复计数；
    - **显式上下文对公/银行账号检测与 Prϵϵmpt FPE（`oss_detectors/secrets.py` Step 4A + `cloak/fpe.py`）**：检出显式金融上下文下的 10–24 位非 Luhn 对公银行账号并纳入 6 轮 Feistel 双射脱敏与还原，同时隔离订单号、发票号与裸时间戳防误报。
 4. `[全量回归与全套介绍材料刷新]`：
    - 新增 19 项回归测试（`backend/tests/test_v42_adaptive_and_context.py`），全量回归达到 **Ruff 0 违规（0 `C901` 忽略）+ Mypy 0 错误 + 后端 pytest `251/251` + 前端 Vitest `37/37` + Playwright E2E `24/24`**；
@@ -257,12 +257,12 @@
 
 ## V4.2 → V4.3（生产级可靠性加固、真实 TCP HTTP 并发压测与纯 CPU 线程/WAL 优化，260/260 pytest）
 1. `[Fail-Closed 策略持久化与 .env 覆盖修复]`：
-   - 修复 `config.py` `update_policy()` 吞掉 SQLite 落盘异常导致的内存态/多 Worker 脑裂问题，改为严格 Fail-Closed 抛出 `PolicyPersistenceError`（`PUT /api/policy` 返回 `HTTP 503` 且绝不修改内存策略）；
+   - 修复 `config.py` `update_policy()` 吞掉 SQLite 落盘异常导致的内存态/多 Worker 脑裂问题，改为严格 Fail-Closed 抛出 `PolicyPersistenceError`（`PUT /api/policy` 返回 `HTTP 503` 且不修改内存策略）；
    - 补齐持久化 SQLite 卷重启后的全量 `.env` 策略覆盖与首次填入真实 API Key 时自动从离线种子 `mock` 升至 `live`（管理员显式锁定项通过 `admin_overrides_json` 保留优先）；
    - 修复仅配置 `UPSTREAM_ANTHROPIC_API_KEY` 时仍落入 `mock` 模式或错打 OpenAI `base_url` 的缺陷。
 2. `[严格 /readyz 真实写探针与 /v1/responses 防重复计费/上下文保留]`：
    - 升级 `/readyz` 与 `AuditStore.probe_writable()` 为真实 `BEGIN IMMEDIATE` 写探针（`_readyz_probe`），只读或损坏 SQLite DB 严格返回 `HTTP 503 not_ready`；
-   - 收紧 `/v1/responses` 降级条件至显式 `404/405/501`（超时返回 `504`、非法 JSON/传输错误返回 `502`，杜绝上游重复计费），并在降级 `/v1/chat/completions` 时通过 AES-256-GCM 加密的脱敏历史自动回放 `previous_response_id` 多轮上下文（兼容流式与非流式）。
+   - 收紧 `/v1/responses` 降级条件至显式 `404/405/501`（超时返回 `504`、非法 JSON/传输错误返回 `502`，避免上游重复计费），并在降级 `/v1/chat/completions` 时通过 AES-256-GCM 加密的脱敏历史自动回放 `previous_response_id` 多轮上下文（兼容流式与非流式）。
 3. `[纯 CPU 并发性能与通用 PII / 可观测性升级]`：
    - 启动期固定 `OPENBLAS_NUM_THREADS=1 / OMP_NUM_THREADS=1 / MKL_NUM_THREADS=1` 消除 OpenBLAS 与 ONNX Runtime 线程池争用，全量 SQLite WAL 连接下沉 `PRAGMA synchronous=NORMAL` 消除逐条 `fsync`；
    - 新增零明文加盐 `blake2b` L2 分段向量 LRU 缓存、NIST SP 800-122 / GDPR 通用 USPS ZIP+4 / User-Agent 指纹 / 国际 E.164 电话识别、网关统一响应头 `X-PrismGuard-Policy-Version` 与 `/api/v1/inspect` / `/api/v1/cloak` 诚实 `protection_receipt`；
@@ -273,8 +273,8 @@
 
 ## V4.3 → V4.4（多 Worker 原子 CAS / 防碰撞密库、Responses 协议保真、无表 FPE 与双语结构化 PII 加固，273/273 pytest）
 1. `[多 Worker 强一致与容器部署修复（H1–H4 / M5 / M8 / L4）]`：
-   - 策略启动覆盖合并升级为版本条件 CAS（`WHERE id = 1 AND version = ?`）+ `policy_digest` 校验，彻底消除启动进程与并发 Admin API 写入同版本脑裂；
-   - 密库改为会话密钥化确定性假名派生 + `BEGIN IMMEDIATE` 已提交胜出合并并回传 `remaps` 在出域前重写报文，彻底消除同会话多 Worker 并发别名碰撞与丢失；
+   - 策略启动覆盖合并升级为版本条件 CAS（`WHERE id = 1 AND version = ?`）+ `policy_digest` 校验，解决启动进程与并发 Admin API 写入同版本竞态问题；
+   - 密库改为会话密钥化确定性假名派生 + `BEGIN IMMEDIATE` 已提交胜出合并并回传 `remaps` 在出域前重写报文，解决同会话多 Worker 并发别名碰撞与丢失问题；
    - `/readyz` 与所有业务路由（`ensure_policy_usable()`）在策略库缺行、JSON 损坏或表写入故障时均严格 Fail-Closed 返回 `HTTP 503`，修复后自动自愈；单次请求在单把锁内捕获不可变 `PolicySnapshot`，统一输出 `policy_version`、`policy_digest`、`protection_receipt` 与 `X-PrismGuard-Policy-Version/Digest` 头；
    - `docker-compose.yml` 透传 `PRISM_UPSTREAM_MODE` 并将管理面可变字段改为空默认 `${VAR:-}`，保证管理员持久化策略在容器重启后零覆盖；明确区分控制面策略库（`WAL + FULL`）与数据面密库/审计库/探针（`WAL + NORMAL`）。
 2. `[OpenAI Responses / Chat / MCP / Office 协议保真与 FPE 修复（M1–M4 / M6 / L1–L3）]`：
@@ -291,14 +291,14 @@
 ## V4.4 → V4.5（策略单调读写门控、原子缩放认领、文件冲突重渲染与全仓零静态告警，304/304 pytest）
 1. `[控制面策略哨兵与严格单调激活（H3 / H-N1）]`：
    - 在 `config.py` 中将 `policy_meta` 首次初始化与不可变 `policy_initialized` 哨兵表（附 `BEFORE UPDATE/DELETE` 保护触发器）纳入同一 `BEGIN IMMEDIATE` 事务，旧库缺唯一行、版本 `<=0`、JSON 损坏、非空摘要不符或写触发器故障在冷/热启动的 `/readyz` 与业务路由一律 Fail-Closed 返回 `HTTP 503`，故障恢复后自动自愈；
-   - 区分读/写健康状态与 `write_epoch`，普通读同步不再清除写探测故障；锁内强制策略发布单调递增并核验同版本摘要一致性，杜绝延迟 `/readyz` 探针将已确认高版本策略回退为旧快照。
+   - 区分读/写健康状态与 `write_epoch`，普通读同步不再清除写探测故障；锁内强制策略发布单调递增并核验同版本摘要一致性，防止延迟 `/readyz` 探针将已确认高版本策略回退为旧快照。
 2. `[密库首次缩放原子认领、冲突重算与文件全格式重渲染（H-N2 / H-N3）]`：
-   - 在 `vault/manager.py` 与 `scaler/core.py` / `file_gateway/common.py` 中实现 `BEGIN IMMEDIATE` 原子首次缩放系数认领（含 `busy_timeout` 与锁冲突重试）及 `VaultConflict` 有界预出域重渲染（`render_with_retry`），彻底消除同会话多进程并发首次缩放导致的金额失真与邮箱映射丢失；
-   - `/api/v1/files/cloak` 与 `/api/v1/files/cloak-inline` 在发生别名冲突或缩放域变更时基于最终已提交密库从原始字节重渲染 TXT/CSV/JSON/DOCX/PPTX/XLSX、预览文本与映射表，失败绝不返回 `200`。
-3. `[Responses 整轮预算/工具保真、金额精确表面还原与全仓静态清零（M-N1~M-N4 / L5–L6 / M11）]`：
+   - 在 `vault/manager.py` 与 `scaler/core.py` / `file_gateway/common.py` 中实现 `BEGIN IMMEDIATE` 原子首次缩放系数认领（含 `busy_timeout` 与锁冲突重试）及 `VaultConflict` 有界预出域重渲染（`render_with_retry`），解决同会话多进程并发首次缩放导致的金额失真与邮箱映射丢失问题；
+   - `/api/v1/files/cloak` 与 `/api/v1/files/cloak-inline` 在发生别名冲突或缩放域变更时基于最终已提交密库从原始字节重渲染 TXT/CSV/JSON/DOCX/PPTX/XLSX、预览文本与映射表，失败时不返回 `200`。
+3. `[Responses 整轮预算/工具保真、金额精确表面还原与全仓静态告警闭环（M-N1~M-N4 / L5–L6 / M11）]`：
    - `/v1/responses` 32 条窗口优先为本轮 `instructions` 与当前输入预留配额并按完整轮次及成对 `(assistant tool_calls, tool)` 裁剪；对 `>256 KB` 超大工具调用在加密信封内采用 `zlib` 无损压缩与合法 JSON 结构化压缩（严禁切割 JSON 产生语法错误）；严格精确匹配 `text/event-stream`、缓冲 `[DONE]` 直至校验合法终态事件（并修复字面量换行转义缺陷）且校验非流式响应最小 `id/status/output` 结构；
    - `scaler` 与 `sse_restorer` 补齐 `USD/EUR/CNY/RMB/GBP/HKD/£` ISO 币种前缀支持与唯一缩放表面锚点（`scaled_text`）及原单位/全角字形精确往返（覆盖 `１２３．４５万元`、`12.30`/`12.300亿元`、`1.20亿元`/`12000.00万元`、`USD 2.50 million to USD 3.75 million` 14/14 精确还原）；
    - `L2SemanticEngine` 补齐 `submitted / completed / rejected / cancelled / queue_timeout / failed / in_flight / dropped` 守恒计数并优化 `enc.ids` 复用与非 ASCII 窗口剥离热路径（严格 98ms 门限 `PRISM_STRICT_PERF_GATE=1` 独立连测 **5/5 通过**）；新增 31 项回归测试（`test_v45_*.py`），全量回归达到 **全仓根目录 `ruff check .` 0 违规 + `mypy .`（145 文件）0 错误 + 后端 pytest `304/304` + 前端 Vitest `37/37` + 独立验收矩阵 `113/113` 0 失败 + 光伏独立盲测 `Smart F1 = 99.17%`**。
 4. `[Round 6 全新零重叠公网盲测与阿里云 DeepSeek 1:1 Token/成本配对（n=681，benchmarks/round6_fresh_web_vs_ds_eval.json）]`：
-   - 实时从公网 11 个外部源（7 经典源新分片/官方 `test` 集 `n=431` + 4 全新未测源 `Gretel 财务 PII` / `ai4privacy-400k val` / `en.wikipedia 20 企` / `arXiv 软工·量金·安全` `n=250`）拉取 681 条与历史 2,277 条样本 **0 重合** 的盲测集（`SHA-256 = b472505eef5c7b4f...`），零调参对打阿里云百炼 `deepseek-v4.1-flash-1214`（非思考模式，681/681 零报错）；
+   - 实时从公网 11 个外部源（7 经典源新分片/官方 `test` 集 `n=431` + 4 全新未测源 `Gretel 财务 PII` / `ai4privacy-400k val` / `en.wikipedia 20 企` / `arXiv 软工·量金·安全` `n=250`）拉取 681 条与历史 2,277 条样本 **0 重合** 的盲测集（`SHA-256 = b472505eef5c7b4f...`），未调参对打阿里云百炼 `deepseek-v4.1-flash-1214`（非思考模式，681/681 完整配对）；
    - **实测结果**：PrismGuard V4.5 总敏感召回 **`95.00%`**（高于 DeepSeek `94.60%`，全新 Gretel 财务 PII **`90.0%` vs `81.0%`**）、良性误 403 **`0/181`**、P50/P95 **`13.46 / 32.55 ms`**（较 DeepSeek `538.48 / 770.19 ms` P95 快 **`23.7×`**）、云端消耗 **`0` tokens**（DeepSeek 实测消耗 **`172,295` tokens**，均耗 `253.0 tok/req`，百炼 ¥2/¥8 标价下千次 `¥0.524` / 含 51.2% 缓存 `¥0.319` vs PrismGuard `¥0.0023`，降本 **`99.56%`**，便宜 `139–225×`）；同时如实披露英文维基百科词条（`15.0%` 直接放行）与太阳物理论文软脱敏过保守的客观短板。
