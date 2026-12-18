@@ -338,7 +338,11 @@ def select_segments(
         return windows, total_unique, "full_100pct_windows"
 
     joined_raw_low = "\x00".join(windows).lower()
-    joined_clean = joined_raw_low.translate(_pf._BG_STRIP_TABLE)
+    # ASCII translate has a fast native path. For mixed scripts avoid per-codepoint dict lookups.
+    joined_clean = (
+        joined_raw_low.translate(_pf._BG_STRIP_TABLE)
+        if joined_raw_low.isascii() else _pf._WINDOW_STRIP_RE.sub("", joined_raw_low)
+    )
     net_bm25_scores, rarity_scores = _score_windows_bm25_and_rarity(
         total_unique, joined_clean, proto_bg_postings, pub_bg_postings, active_bank
     )

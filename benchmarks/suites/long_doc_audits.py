@@ -1016,7 +1016,7 @@ def run_long_doc_concurrency_audit(
         "rss_delta_mb": round(rss_after - rss_before, 2),
         "peak_rss_mb": round(peak_rss, 1),
         "onnx_pool_telemetry": pool_tel,
-        "admission_control": "Multi-session ONNX pool with bounded queue wait telemetry (0 dropped requests)",
+        "admission_control": f"Multi-session ONNX pool ({pool_tel.get('dropped_requests', 'unknown')} dropped requests)",
         "note": (
             f"4-thread concurrent stress test executing 50 non-repetitive ~14K-char long-doc zero-cue injections "
             f"+ 5 benign controls simultaneously to verify recall stability, latency tail, and RSS under concurrent long-doc load."

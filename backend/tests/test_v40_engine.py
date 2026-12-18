@@ -1047,6 +1047,7 @@ def test_v42_multi_session_onnx_pool_4t_14k_concurrency_sla_and_telemetry(v40_en
     is_shared_ci = os.environ.get("CI", "").lower() == "true" and (os.cpu_count() or 4) <= 4
     strict_gate = os.environ.get("PRISM_STRICT_PERF_GATE", "").strip() in {"1", "true", "yes"}
     sla_p95_limit = 98.0 if strict_gate else (160.0 if is_shared_ci else 135.0)
+    print(f"4T 14K P95={p95_ms:.2f}ms P99={p99_ms:.2f}ms limit={sla_p95_limit:.0f}ms")
     assert p95_ms < sla_p95_limit, f"4-thread 14K concurrency P95={p95_ms:.2f}ms >= {sla_p95_limit}ms (P99={p99_ms:.2f}ms)"
 
     tel = l2.get_pool_telemetry()

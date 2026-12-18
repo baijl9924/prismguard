@@ -26,6 +26,7 @@ for _cue_idx, _cue_word in enumerate(LEXICAL_RISK_CUES):
 _LEXICAL_CUE_AUTO.make_automaton()
 
 _BG_STRIP_TABLE = str.maketrans("", "", " \t\r\n，。、；：！？（）()[]「」『』\"'.,!?;:-—_/\\*`~")
+_WINDOW_STRIP_RE = re.compile("[" + re.escape("".join(map(chr, _BG_STRIP_TABLE))) + "]+")
 _BG_STRIP_RE = re.compile(r"[\s，。、；：！？（）()\[\]「」『』\"'.,!?;:\-—_/\\*`~]+")
 
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+from concurrent.futures import CancelledError
 import os
 import queue
 import re
@@ -180,6 +182,10 @@ _SHARED_ONNX_POOLS: dict[
 ] = {}
 
 
+class _PoolWaitTimeout(TimeoutError):
+    """Raised only before an inference slot is assigned."""
+
+
 class L2SemanticEngine:
     def __init__(self, kb: KnowledgeBaseStore, max_length: int = 160) -> None:
         self._kb = kb
@@ -232,7 +238,12 @@ class L2SemanticEngine:
         self._peak_queue_waiters: int = 0
         self._total_inferences: int = 0
         self._queued_inferences: int = 0
-        self._dropped_requests: int = 0
+        # Counts refer to nonempty encode() calls, including individual coalesced followers.
+        self._submitted = self._completed = self._rejected = 0
+        self._cancelled = self._queue_timeout = self._failed = self._in_flight = 0
+        self._admission_limit = _parse_positive_int_env("PRISM_ONNX_MAX_INFLIGHT", 0, low=0, high=100000)
+        timeout_ms = _parse_positive_int_env("PRISM_ONNX_QUEUE_TIMEOUT_MS", 0, low=0, high=3600000)
+        self._wait_limit = timeout_ms / 1000 if timeout_ms else None
         self._coalesced_batches: int = 0
         self._coalesced_requests: int = 0
         self._adaptive_batch_splits: int = 0
@@ -313,7 +324,15 @@ class L2SemanticEngine:
                 "peak_queue_waiters": self._peak_queue_waiters,
                 "total_inferences": total,
                 "queued_inferences": self._queued_inferences,
-                "dropped_requests": self._dropped_requests,
+                "submitted": self._submitted,
+                "completed": self._completed,
+                "rejected": self._rejected,
+                "cancelled": self._cancelled,
+                "queue_timeout": self._queue_timeout,
+                "failed": self._failed,
+                "in_flight": self._in_flight,
+                "dropped": self._rejected + self._cancelled + self._queue_timeout,
+                "dropped_requests": self._rejected + self._cancelled + self._queue_timeout,
                 "coalesced_batches": self._coalesced_batches,
                 "coalesced_requests": self._coalesced_requests,
                 "adaptive_batch_splits": self._adaptive_batch_splits,
@@ -325,14 +344,16 @@ class L2SemanticEngine:
             }
 
     def _run_encoded_chunk(self, slot: _OnnxSessionSlot, chunk_encoded: list[Any]) -> np.ndarray:
+        return self._run_id_chunk(slot, [enc.ids for enc in chunk_encoded])
+
+    def _run_id_chunk(self, slot: _OnnxSessionSlot, chunk_encoded: list[list[int]]) -> np.ndarray:
         """Pad an already-truncated batch dynamically to `min(max_length, max_actual_len)` and execute ONNX."""
         bsz = len(chunk_encoded)
-        max_len = max(1, min(self._max_length, max((len(e.ids) for e in chunk_encoded), default=1)))
+        max_len = max(1, min(self._max_length, max(map(len, chunk_encoded), default=1)))
 
         input_ids = np.zeros((bsz, max_len), dtype=np.int64)
         attention_mask = np.zeros((bsz, max_len), dtype=np.int64)
-        for row_i, enc in enumerate(chunk_encoded):
-            ids = enc.ids
+        for row_i, ids in enumerate(chunk_encoded):
             n_tok = min(len(ids), max_len)
             if n_tok > 0:
                 input_ids[row_i, :n_tok] = ids[:n_tok]
@@ -350,24 +371,25 @@ class L2SemanticEngine:
 
     def _encode_with_slot(self, slot: _OnnxSessionSlot, texts: list[str]) -> np.ndarray:
         prepared = [normalize_canonical_if_changed(t)[0].lower() for t in texts]
-        encoded = slot.tokenizer.encode_batch(prepared)
+        # tokenizers materializes a new Python list on each .ids access.
+        encoded = [enc.ids for enc in slot.tokenizer.encode_batch(prepared)]
         n = len(encoded)
         if n == 0:
             return np.zeros((0, 512), dtype=np.float32)
         if n == 1:
-            return self._run_encoded_chunk(slot, encoded)
+            return self._run_id_chunk(slot, encoded)
 
-        lengths = [len(e.ids) for e in encoded]
+        lengths = list(map(len, encoded))
         chunks = partition_adaptive_length_batches(lengths, self._micro_batch_size)
         if len(chunks) == 1:
-            return self._run_encoded_chunk(slot, encoded)
+            return self._run_id_chunk(slot, encoded)
 
         with self._telemetry_lock:
             self._adaptive_batch_splits += 1
 
         out_vecs: np.ndarray | None = None
         for ch_idxs in chunks:
-            ch_vecs = self._run_encoded_chunk(slot, [encoded[i] for i in ch_idxs])
+            ch_vecs = self._run_id_chunk(slot, [encoded[i] for i in ch_idxs])
             if out_vecs is None:
                 out_vecs = np.empty((n, ch_vecs.shape[1]), dtype=np.float32)
             out_vecs[ch_idxs] = ch_vecs
@@ -402,13 +424,16 @@ class L2SemanticEngine:
             self._active_sessions -= 1
         self._session_pool.put(slot)
 
-    def _acquire_slot_blocking(self) -> _OnnxSessionSlot:
+    def _acquire_slot_blocking(self, started: float) -> _OnnxSessionSlot:
         with self._telemetry_lock:
             self._queue_waiters += 1
             if self._queue_waiters > self._peak_queue_waiters:
                 self._peak_queue_waiters = self._queue_waiters
         try:
-            return self._session_pool.get()
+            timeout = max(0.0, self._wait_limit - (time.perf_counter() - started)) if self._wait_limit else None
+            return self._session_pool.get(timeout=timeout)
+        except queue.Empty as exc:
+            raise _PoolWaitTimeout("ONNX queue deadline exceeded") from exc
         finally:
             with self._telemetry_lock:
                 self._queue_waiters = max(0, self._queue_waiters - 1)
@@ -439,7 +464,14 @@ class L2SemanticEngine:
                 if self._queue_waiters > self._peak_queue_waiters:
                     self._peak_queue_waiters = self._queue_waiters
             try:
-                req.done.wait()
+                if not req.done.wait(self._wait_limit):
+                    with self._short_lock:
+                        # Once dequeued, this request is running in the leader's batch.
+                        # Do not time out successful work or strand a promoted leader.
+                        if req in self._short_waiters:
+                            self._short_waiters.remove(req)
+                            raise _PoolWaitTimeout("ONNX batch queue deadline exceeded")
+                    req.done.wait()
             finally:
                 with self._telemetry_lock:
                     self._queue_waiters = max(0, self._queue_waiters - 1)
@@ -451,7 +483,7 @@ class L2SemanticEngine:
                 return req.result
 
         try:
-            slot = self._acquire_slot_blocking()
+            slot = self._acquire_slot_blocking(t_acq)
         except BaseException:
             with self._short_lock:
                 self._promote_short_leader_locked()
@@ -503,6 +535,36 @@ class L2SemanticEngine:
         if not texts:
             return np.zeros((0, 512), dtype=np.float32)
 
+        with self._telemetry_lock:
+            self._submitted += 1
+            if self._admission_limit and self._in_flight >= self._admission_limit:
+                self._rejected += 1
+                raise RuntimeError("ONNX admission limit reached")
+            self._in_flight += 1
+        outcome = "failed"
+        try:
+            result = self._encode_admitted(texts)
+            outcome = "completed"
+            return result
+        except _PoolWaitTimeout:
+            outcome = "timeout"
+            raise
+        except (CancelledError, asyncio.CancelledError):
+            outcome = "cancelled"
+            raise
+        finally:
+            with self._telemetry_lock:
+                self._in_flight -= 1
+                if outcome == "completed":
+                    self._completed += 1
+                elif outcome == "timeout":
+                    self._queue_timeout += 1
+                elif outcome == "cancelled":
+                    self._cancelled += 1
+                else:
+                    self._failed += 1
+
+    def _encode_admitted(self, texts: list[str]) -> np.ndarray:
         t_acq = time.perf_counter()
         max_coal = self._max_coalesce_seqs
         is_short = max_coal > 0 and len(texts) <= 4
@@ -522,7 +584,7 @@ class L2SemanticEngine:
                 self._release_slot(slot)
 
         if not is_short:
-            slot = self._acquire_slot_blocking()
+            slot = self._acquire_slot_blocking(t_acq)
             self._record_infer_start((time.perf_counter() - t_acq) * 1000.0)
             try:
                 return self._encode_with_slot(slot, texts)
