@@ -342,187 +342,305 @@ def _safe_resolve_obj(obj: Any) -> Any:
     return obj
 
 
-def _extract_pypdf_non_body_and_images(reader: Any, max_chars: int) -> tuple[list[str], int, bool, bool, bool, list[str]]:
-    """Inspect `/Annots`, `/AcroForm`, XMP `/Metadata`, `/EmbeddedFiles`, and per-page `/Image` XObjects."""
-    non_body: list[str] = []
-    nb_chars = 0
-    total_images = 0
-    has_low_text_image_page = False
-    has_embedded_files = False
-    has_opaque_embedded_files = False
-    embedded_names: list[str] = []
+_PDF_INFO_KEYS = ("/Title", "/Subject", "/Author", "/Keywords", "/Creator", "/Producer")
+_PDF_ACROFORM_KEYS = ("/V", "/DV", "/TU", "/T")
+_PDF_ANNOT_KEYS = ("/Contents", "/T", "/Subj", "/RC", "/V", "/TU")
 
-    def _add_nb(val: Any) -> None:
-        nonlocal nb_chars
-        if nb_chars >= max_chars:
+
+class _NonBodyAccumulator:
+    """Bounded, order-preserving unique text collector for PDF non-body metadata/annotations."""
+
+    def __init__(self, max_chars: int) -> None:
+        self.items: list[str] = []
+        self._seen: set[str] = set()
+        self._chars = 0
+        self._max_chars = max_chars
+
+    def add(self, val: Any) -> None:
+        if self._chars >= self._max_chars:
             return
         if isinstance(val, bytes):
-            s = _decode_pdf_literal_bytes(val).strip()
+            text = _decode_pdf_literal_bytes(val).strip()
         elif isinstance(val, str):
-            s = val.strip()
+            text = val.strip()
         else:
-            s = str(val).strip() if val is not None else ""
-        if s and s not in non_body:
-            non_body.append(s)
-            nb_chars += len(s) + 1
+            text = str(val).strip() if val is not None else ""
+        if text and text not in self._seen:
+            self._seen.add(text)
+            self.items.append(text)
+            self._chars += len(text) + 1
 
-    # 1. Standard Info dictionary metadata
+
+def _collect_pypdf_info_metadata(reader: Any, acc: _NonBodyAccumulator) -> None:
     try:
         meta = reader.metadata
-        if meta:
-            for key in ("/Title", "/Subject", "/Author", "/Keywords", "/Creator", "/Producer"):
-                v = meta.get(key)
-                if v:
-                    _add_nb(v)
+        if not meta:
+            return
+        for key in _PDF_INFO_KEYS:
+            val = meta.get(key)
+            if val:
+                acc.add(val)
     except Exception:
         pass
 
-    # 2. XMP `/Metadata` stream on catalog root
+
+def _collect_pypdf_xmp_metadata(reader: Any, acc: _NonBodyAccumulator) -> None:
     try:
         root_obj = _safe_resolve_obj(reader.trailer.get("/Root"))
-        if isinstance(root_obj, dict) and "/Metadata" in root_obj:
-            meta_stream = _safe_resolve_obj(root_obj.get("/Metadata"))
-            if hasattr(meta_stream, "get_data"):
-                xmp_raw = meta_stream.get_data()
-                if isinstance(xmp_raw, bytes):
-                    for seg in _extract_xmp_text_from_xml(xmp_raw.decode("utf-8", errors="ignore")):
-                        _add_nb(seg)
+        if not (isinstance(root_obj, dict) and "/Metadata" in root_obj):
+            return
+        meta_stream = _safe_resolve_obj(root_obj.get("/Metadata"))
+        if hasattr(meta_stream, "get_data"):
+            xmp_raw = meta_stream.get_data()
+            if isinstance(xmp_raw, bytes):
+                for seg in _extract_xmp_text_from_xml(xmp_raw.decode("utf-8", errors="ignore")):
+                    acc.add(seg)
     except Exception:
         pass
 
-    # 3. `/AcroForm` fields
+
+def _collect_pypdf_acroform_fields(reader: Any, acc: _NonBodyAccumulator) -> None:
     try:
         fields = reader.get_fields() or {}
         for fname, fobj in fields.items():
             if fname:
-                _add_nb(fname)
+                acc.add(fname)
             if isinstance(fobj, dict):
-                for fk in ("/V", "/DV", "/TU", "/T"):
+                for fk in _PDF_ACROFORM_KEYS:
                     fv = fobj.get(fk)
                     if fv:
-                        _add_nb(fv)
+                        acc.add(fv)
     except Exception:
         pass
 
-    # 4. `/EmbeddedFiles` via `reader.attachments` or Catalog `/Names -> /EmbeddedFiles`
+
+def _inspect_embedded_payload_bytes(
+    blob: Any,
+    acc: _NonBodyAccumulator,
+    *,
+    require_nonempty_bytes: bool,
+    check_control_chars: bool,
+) -> bool:
+    """Decode embedded attachment payload into `acc`; return True when payload is binary/opaque."""
+    if not isinstance(blob, bytes) or (require_nonempty_bytes and not blob):
+        return False
+    try:
+        txt = blob.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    if not txt.strip():
+        return True
+    if check_control_chars and sum(1 for c in txt[:512] if ord(c) < 9) > 0:
+        return True
+    acc.add(txt[:8192])
+    return False
+
+
+def _collect_pypdf_attachments(reader: Any, acc: _NonBodyAccumulator) -> tuple[bool, bool, list[str]]:
+    has_embedded = False
+    has_opaque = False
+    names: list[str] = []
     try:
         attachments = getattr(reader, "attachments", None)
-        if attachments:
-            for att_name, att_payloads in attachments.items():
-                has_embedded_files = True
-                embedded_names.append(str(att_name))
-                _add_nb(str(att_name))
-                items = att_payloads if isinstance(att_payloads, list) else [att_payloads]
-                for blob in items:
-                    if isinstance(blob, bytes) and blob:
-                        try:
-                            txt = blob.decode("utf-8")
-                            if txt.strip() and sum(1 for c in txt[:512] if ord(c) < 9) == 0:
-                                _add_nb(txt[:8192])
-                            else:
-                                has_opaque_embedded_files = True
-                        except UnicodeDecodeError:
-                            has_opaque_embedded_files = True
+        if not attachments:
+            return False, False, names
+        for att_name, att_payloads in attachments.items():
+            has_embedded = True
+            names.append(str(att_name))
+            acc.add(str(att_name))
+            items = att_payloads if isinstance(att_payloads, list) else [att_payloads]
+            for blob in items:
+                if _inspect_embedded_payload_bytes(
+                    blob, acc, require_nonempty_bytes=True, check_control_chars=True
+                ):
+                    has_opaque = True
+    except Exception:
+        pass
+    return has_embedded, has_opaque, names
+
+
+def _collect_catalog_embedded_files(reader: Any, acc: _NonBodyAccumulator) -> tuple[bool, bool, list[str]]:
+    """Fallback traversal of Catalog `/Names -> /EmbeddedFiles` when pypdf `attachments` misses a tree."""
+    has_embedded = False
+    has_opaque = False
+    names: list[str] = []
+    try:
+        root_obj = _safe_resolve_obj(reader.trailer.get("/Root"))
+        names_obj = _safe_resolve_obj(root_obj.get("/Names")) if isinstance(root_obj, dict) else None
+        if not (isinstance(names_obj, dict) and "/EmbeddedFiles" in names_obj):
+            return False, False, names
+        has_embedded = True
+        ef_tree = _safe_resolve_obj(names_obj.get("/EmbeddedFiles"))
+        ef_names = _safe_resolve_obj(ef_tree.get("/Names")) if isinstance(ef_tree, dict) else None
+        if not isinstance(ef_names, list):
+            return has_embedded, has_opaque, names
+        for idx in range(0, len(ef_names), 2):
+            nm = str(_safe_resolve_obj(ef_names[idx]))
+            names.append(nm)
+            acc.add(nm)
+            if idx + 1 >= len(ef_names):
+                continue
+            fspec = _safe_resolve_obj(ef_names[idx + 1])
+            ef_dict = _safe_resolve_obj(fspec.get("/EF")) if isinstance(fspec, dict) else None
+            fstream = _safe_resolve_obj(ef_dict.get("/F")) if isinstance(ef_dict, dict) else None
+            if fstream is not None and hasattr(fstream, "get_data"):
+                if _inspect_embedded_payload_bytes(
+                    fstream.get_data(), acc, require_nonempty_bytes=False, check_control_chars=False
+                ):
+                    has_opaque = True
+    except Exception:
+        pass
+    return has_embedded, has_opaque, names
+
+
+def _collect_page_annotations(page: Any, acc: _NonBodyAccumulator) -> None:
+    try:
+        annots = _safe_resolve_obj(page.get("/Annots"))
+        if not isinstance(annots, list):
+            return
+        for a_ref in annots:
+            a_obj = _safe_resolve_obj(a_ref)
+            if not isinstance(a_obj, dict):
+                continue
+            for ak in _PDF_ANNOT_KEYS:
+                av = _safe_resolve_obj(a_obj.get(ak))
+                if av:
+                    acc.add(av)
+            act = _safe_resolve_obj(a_obj.get("/A"))
+            if isinstance(act, dict) and "/URI" in act:
+                acc.add(_safe_resolve_obj(act.get("/URI")))
     except Exception:
         pass
 
-    # Also check raw Catalog `/Names -> /EmbeddedFiles` in case pypdf `attachments` missed non-standard trees
-    if not has_embedded_files:
-        try:
-            root_obj = _safe_resolve_obj(reader.trailer.get("/Root"))
-            names_obj = _safe_resolve_obj(root_obj.get("/Names")) if isinstance(root_obj, dict) else None
-            if isinstance(names_obj, dict) and "/EmbeddedFiles" in names_obj:
-                has_embedded_files = True
-                ef_tree = _safe_resolve_obj(names_obj.get("/EmbeddedFiles"))
-                if isinstance(ef_tree, dict):
-                    ef_names = _safe_resolve_obj(ef_tree.get("/Names"))
-                    if isinstance(ef_names, list):
-                        for idx in range(0, len(ef_names), 2):
-                            nm = str(_safe_resolve_obj(ef_names[idx]))
-                            embedded_names.append(nm)
-                            _add_nb(nm)
-                            if idx + 1 < len(ef_names):
-                                fspec = _safe_resolve_obj(ef_names[idx + 1])
-                                ef_dict = _safe_resolve_obj(fspec.get("/EF")) if isinstance(fspec, dict) else None
-                                fstream = _safe_resolve_obj(ef_dict.get("/F")) if isinstance(ef_dict, dict) else None
-                                if fstream is not None and hasattr(fstream, "get_data"):
-                                    blob = fstream.get_data()
-                                    if isinstance(blob, bytes):
-                                        try:
-                                            txt = blob.decode("utf-8")
-                                            if txt.strip():
-                                                _add_nb(txt[:8192])
-                                            else:
-                                                has_opaque_embedded_files = True
-                                        except UnicodeDecodeError:
-                                            has_opaque_embedded_files = True
-        except Exception:
-            pass
 
-    # 5. Per-page `/Annots` + `/Image` XObject mixed-PDF density inspection
+def _count_page_images(page: Any) -> tuple[int, bool]:
+    page_imgs = 0
+    has_large_img = False
+    try:
+        res = _safe_resolve_obj(page.get("/Resources"))
+        xobjs = _safe_resolve_obj(res.get("/XObject")) if isinstance(res, dict) else None
+        if not isinstance(xobjs, dict):
+            return 0, False
+        for _xname, xref in xobjs.items():
+            xobj = _safe_resolve_obj(xref)
+            if isinstance(xobj, dict) and str(xobj.get("/Subtype", "")) == "/Image":
+                page_imgs += 1
+                try:
+                    if int(xobj.get("/Width", 0)) * int(xobj.get("/Height", 0)) >= 40_000:
+                        has_large_img = True
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return page_imgs, has_large_img
+
+
+def _collect_pypdf_pages_annots_and_images(reader: Any, acc: _NonBodyAccumulator) -> tuple[int, bool]:
+    total_images = 0
+    has_low_text_image_page = False
     try:
         for page in reader.pages[:MAX_PDF_PAGES]:
-            page_txt = ""
             try:
                 page_txt = (page.extract_text() or "").strip()
             except Exception:
                 page_txt = ""
-
-            # Annotations on this page
-            try:
-                annots = _safe_resolve_obj(page.get("/Annots"))
-                if isinstance(annots, list):
-                    for a_ref in annots:
-                        a_obj = _safe_resolve_obj(a_ref)
-                        if not isinstance(a_obj, dict):
-                            continue
-                        for ak in ("/Contents", "/T", "/Subj", "/RC", "/V", "/TU"):
-                            av = _safe_resolve_obj(a_obj.get(ak))
-                            if av:
-                                _add_nb(av)
-                        act = _safe_resolve_obj(a_obj.get("/A"))
-                        if isinstance(act, dict) and "/URI" in act:
-                            _add_nb(_safe_resolve_obj(act.get("/URI")))
-            except Exception:
-                pass
-
-            # Count `/Image` XObjects on this page (and detect mixed image + low-text pages!)
-            page_imgs = 0
-            has_large_img = False
-            try:
-                res = _safe_resolve_obj(page.get("/Resources"))
-                xobjs = _safe_resolve_obj(res.get("/XObject")) if isinstance(res, dict) else None
-                if isinstance(xobjs, dict):
-                    for _xname, xref in xobjs.items():
-                        xobj = _safe_resolve_obj(xref)
-                        if isinstance(xobj, dict) and str(xobj.get("/Subtype", "")) == "/Image":
-                            page_imgs += 1
-                            try:
-                                w = int(xobj.get("/Width", 0))
-                                h = int(xobj.get("/Height", 0))
-                                if w * h >= 40_000:
-                                    has_large_img = True
-                            except Exception:
-                                pass
-            except Exception:
-                pass
-
+            _collect_page_annotations(page, acc)
+            page_imgs, has_large_img = _count_page_images(page)
             if page_imgs > 0:
                 total_images += page_imgs
-                # Mixed image + text bypass check: an image page with sparse text (<120 chars, or large screenshot with <250 chars)
+                # Mixed image + text bypass check: image page with sparse text (<120 chars, or large screenshot <250)
                 if len(page_txt) < 120 or (has_large_img and len(page_txt) < 250):
                     has_low_text_image_page = True
     except Exception:
         pass
+    return total_images, has_low_text_image_page
+
+
+def _extract_pypdf_non_body_and_images(
+    reader: Any, max_chars: int
+) -> tuple[list[str], int, bool, bool, bool, list[str]]:
+    """Inspect `/Annots`, `/AcroForm`, XMP `/Metadata`, `/EmbeddedFiles`, and per-page `/Image` XObjects."""
+    acc = _NonBodyAccumulator(max_chars)
+    _collect_pypdf_info_metadata(reader, acc)
+    _collect_pypdf_xmp_metadata(reader, acc)
+    _collect_pypdf_acroform_fields(reader, acc)
+
+    has_embedded_files, has_opaque_embedded_files, embedded_names = _collect_pypdf_attachments(reader, acc)
+    if not has_embedded_files:
+        has_embedded_files, has_opaque_embedded_files, embedded_names = _collect_catalog_embedded_files(reader, acc)
+
+    total_images, has_low_text_image_page = _collect_pypdf_pages_annots_and_images(reader, acc)
 
     return (
-        non_body,
+        acc.items,
         total_images,
         has_low_text_image_page,
         has_embedded_files,
         has_opaque_embedded_files,
         embedded_names,
     )
+
+
+def _extract_pypdf_body_and_meta(
+    raw: bytes,
+    max_chars: int,
+    info: PdfInspectData,
+) -> tuple[str, list[str], bool]:
+    """Run pypdf extraction, populating image/embedded-file flags on `info`. Raises `_EncryptedPDFError`."""
+    if pypdf is None:
+        return "", [], True
+    pypdf_body_parts: list[str] = []
+    pypdf_chars = 0
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(raw), strict=False)
+        if reader.is_encrypted:
+            raise _EncryptedPDFError("检测到加密/密码保护 PDF，已按 Fail-Closed 拒绝解析")
+        info.page_count = len(reader.pages)
+        for page in reader.pages[:MAX_PDF_PAGES]:
+            if pypdf_chars >= max_chars:
+                break
+            try:
+                txt = page.extract_text() or ""
+            except Exception:
+                continue
+            if txt.strip():
+                pypdf_body_parts.append(txt)
+                pypdf_chars += len(txt) + 1
+        (
+            nb_parts,
+            img_cnt,
+            low_txt_img,
+            has_ef,
+            has_opaque_ef,
+            ef_names,
+        ) = _extract_pypdf_non_body_and_images(reader, max_chars=max_chars)
+        info.image_count = img_cnt
+        info.has_low_text_image_page = low_txt_img
+        info.has_embedded_files = has_ef
+        info.has_opaque_embedded_files = has_opaque_ef
+        info.embedded_file_names = ef_names
+        return "\n".join(pypdf_body_parts).strip(), nb_parts, False
+    except _EncryptedPDFError:
+        raise
+    except Exception:
+        return "\n".join(pypdf_body_parts).strip(), [], True
+
+
+def _merge_pdf_body_text(
+    pypdf_body: str,
+    fb_body: str,
+    pypdf_failed: bool,
+    has_mojibake: bool,
+    max_chars: int,
+) -> str:
+    if not (pypdf_failed or not pypdf_body or has_mojibake) or not fb_body:
+        return pypdf_body[:max_chars]
+    if not pypdf_body or has_mojibake:
+        fb_cjk = sum(1 for ch in fb_body if "\u4e00" <= ch <= "\u9fff")
+        py_cjk = sum(1 for ch in pypdf_body if "\u4e00" <= ch <= "\u9fff")
+        if not pypdf_body or fb_cjk > py_cjk:
+            return fb_body[:max_chars]
+    return f"{pypdf_body}\n{fb_body}"[:max_chars]
 
 
 def inspect_pdf_document(raw: bytes, max_chars: int = 120_000) -> PdfInspectData:
@@ -534,48 +652,7 @@ def inspect_pdf_document(raw: bytes, max_chars: int = 120_000) -> PdfInspectData
     if _pdf_has_obfuscated_encrypt(raw):
         raise _EncryptedPDFError("检测到加密/密码保护 PDF（含 /Encrypt 字典），已按 Fail-Closed 拒绝解析")
 
-    pypdf_body_parts: list[str] = []
-    pypdf_chars = 0
-    pypdf_failed = False
-    nb_parts: list[str] = []
-
-    if pypdf is not None:
-        try:
-            reader = pypdf.PdfReader(io.BytesIO(raw), strict=False)
-            if reader.is_encrypted:
-                raise _EncryptedPDFError("检测到加密/密码保护 PDF，已按 Fail-Closed 拒绝解析")
-            info.page_count = len(reader.pages)
-            for page in reader.pages[:MAX_PDF_PAGES]:
-                if pypdf_chars >= max_chars:
-                    break
-                try:
-                    txt = page.extract_text() or ""
-                except Exception:
-                    continue
-                if txt.strip():
-                    pypdf_body_parts.append(txt)
-                    pypdf_chars += len(txt) + 1
-            (
-                nb_parts,
-                img_cnt,
-                low_txt_img,
-                has_ef,
-                has_opaque_ef,
-                ef_names,
-            ) = _extract_pypdf_non_body_and_images(reader, max_chars=max_chars)
-            info.image_count = img_cnt
-            info.has_low_text_image_page = low_txt_img
-            info.has_embedded_files = has_ef
-            info.has_opaque_embedded_files = has_opaque_ef
-            info.embedded_file_names = ef_names
-        except _EncryptedPDFError:
-            raise
-        except Exception:
-            pypdf_failed = True
-    else:
-        pypdf_failed = True
-
-    pypdf_body = "\n".join(pypdf_body_parts).strip()
+    pypdf_body, nb_parts, pypdf_failed = _extract_pypdf_body_and_meta(raw, max_chars, info)
     has_mojibake = bool(pypdf_body and _WINANSI_MOJIBAKE_RE.search(pypdf_body))
 
     # Always run lightweight structural checks for raw /Image, /EmbeddedFiles, XMP, /Annots when pypdf missed them
@@ -590,21 +667,7 @@ def inspect_pdf_document(raw: bytes, max_chars: int = 120_000) -> PdfInspectData
         if seg not in nb_parts:
             nb_parts.append(seg)
 
-    if pypdf_failed or not pypdf_body or has_mojibake:
-        if fb_body:
-            if not pypdf_body or has_mojibake:
-                fb_cjk = sum(1 for ch in fb_body if "\u4e00" <= ch <= "\u9fff")
-                py_cjk = sum(1 for ch in pypdf_body if "\u4e00" <= ch <= "\u9fff")
-                if not pypdf_body or fb_cjk > py_cjk:
-                    info.body_text = fb_body[:max_chars]
-                else:
-                    info.body_text = f"{pypdf_body}\n{fb_body}"[:max_chars]
-            else:
-                info.body_text = f"{pypdf_body}\n{fb_body}"[:max_chars]
-        else:
-            info.body_text = pypdf_body[:max_chars]
-    else:
-        info.body_text = pypdf_body[:max_chars]
+    info.body_text = _merge_pdf_body_text(pypdf_body, fb_body, pypdf_failed, has_mojibake, max_chars)
 
     # Fallback mixed image+text density check (when raw /Image exists and body text is sparse)
     if info.image_count > 0 and not info.has_low_text_image_page:

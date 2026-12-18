@@ -71,116 +71,131 @@ def _has_suspicious_image_trailer(raw: bytes) -> bool:
     return False
 
 
+def _decode_png_text_chunk(ctype: bytes, chunk_data: bytes) -> str | None:
+    if ctype == b"tEXt":
+        try:
+            decoded = chunk_data.replace(b"\x00", b": ").decode("utf-8", errors="replace").strip()
+            return decoded or None
+        except Exception:
+            return None
+    if ctype == b"zTXt":
+        sep = chunk_data.find(b"\x00")
+        if sep == -1 or sep + 2 > len(chunk_data):
+            return None
+        kw = chunk_data[:sep].decode("latin-1", errors="replace")
+        try:
+            decomp = zlib.decompress(chunk_data[sep + 2 :], bufsize=65536)[:_MAX_IMAGE_META_CHUNK_BYTES]
+            val = decomp.decode("utf-8", errors="replace").strip()
+            return (f"{kw}: {val}" if kw else val) if val else None
+        except Exception:
+            return None
+    if ctype == b"iTXt":
+        sep = chunk_data.find(b"\x00")
+        if sep == -1 or sep + 3 > len(chunk_data):
+            return None
+        kw = chunk_data[:sep].decode("utf-8", errors="replace")
+        comp_flag = chunk_data[sep + 1]
+        rest = chunk_data[sep + 3 :]
+        # Skip language tag\0 and translated keyword\0
+        nul1 = rest.find(b"\x00")
+        if nul1 != -1:
+            rest2 = rest[nul1 + 1 :]
+            nul2 = rest2.find(b"\x00")
+            payload = rest2[nul2 + 1 :] if nul2 != -1 else rest2
+        else:
+            payload = rest
+        if comp_flag == 1:
+            try:
+                payload = zlib.decompress(payload, bufsize=65536)[:_MAX_IMAGE_META_CHUNK_BYTES]
+            except Exception:
+                payload = b""
+        val = payload.decode("utf-8", errors="replace").strip()
+        return (f"{kw}: {val}" if kw else val) if val else None
+    return None
+
+
+def _extract_png_metadata_texts(raw: bytes) -> list[str]:
+    texts: list[str] = []
+    pos = 8
+    n = len(raw)
+    while pos + 12 <= n:
+        length = struct.unpack(">I", raw[pos : pos + 4])[0]
+        ctype = raw[pos + 4 : pos + 8]
+        data_start = pos + 8
+        data_end = data_start + length
+        if data_end + 4 > n:
+            break
+        if ctype in {b"tEXt", b"zTXt", b"iTXt"}:
+            chunk_data = raw[data_start : min(data_end, data_start + _MAX_IMAGE_META_CHUNK_BYTES)]
+            decoded = _decode_png_text_chunk(ctype, chunk_data)
+            if decoded:
+                texts.append(decoded)
+        if ctype == b"IEND":
+            break
+        pos = data_end + 4
+    return texts
+
+
+def _extract_jpeg_app1_text(seg_data: bytes) -> str | None:
+    if b"http://ns.adobe.com/xap" in seg_data[:64] or b"<x:xmpmeta" in seg_data[:256]:
+        val = seg_data.decode("utf-8", errors="replace").strip()
+        return val or None
+    # Extract printable ASCII/UTF-8 runs inside binary EXIF tags
+    runs: list[str] = []
+    for m in _PRINTABLE_RUN_RE.finditer(seg_data):
+        s = m.group(0).decode("utf-8", errors="ignore").strip()
+        if len(s) >= 6:
+            runs.append(s)
+    return "\n".join(runs) if runs else None
+
+
+def _extract_jpeg_metadata_texts(raw: bytes) -> list[str]:
+    texts: list[str] = []
+    pos = 2
+    n = len(raw)
+    while pos + 4 <= n:
+        if raw[pos] != 0xFF:
+            pos += 1
+            continue
+        while pos < n and raw[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
+            break
+        marker = raw[pos]
+        pos += 1
+        if marker in {0xD8, 0xD9} or (0xD0 <= marker <= 0xD7):
+            if marker == 0xD9:
+                break
+            continue
+        if pos + 2 > n:
+            break
+        seg_len = struct.unpack(">H", raw[pos : pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > n:
+            break
+        seg_data = raw[pos + 2 : pos + seg_len][:_MAX_IMAGE_META_CHUNK_BYTES]
+        if marker == 0xFE:  # COM comment
+            val = seg_data.decode("utf-8", errors="replace").strip()
+            if val:
+                texts.append(val)
+        elif marker == 0xE1:  # APP1 (EXIF / XMP)
+            app1_text = _extract_jpeg_app1_text(seg_data)
+            if app1_text:
+                texts.append(app1_text)
+        elif marker == 0xDA:  # SOS -> compressed image scan follows
+            break
+        pos += seg_len
+    return texts
+
+
 def extract_image_metadata_texts(raw: bytes) -> list[str]:
     """Extract text metadata from PNG tEXt/iTXt/zTXt chunks and JPEG COM/APP1(EXIF/XMP) segments."""
-    texts: list[str] = []
     if not raw or len(raw) < 16:
-        return texts
-
-    # PNG chunk walker
+        return []
     if raw.startswith(b"\x89PNG\r\n\x1a\n"):
-        pos = 8
-        n = len(raw)
-        while pos + 12 <= n:
-            length = struct.unpack(">I", raw[pos : pos + 4])[0]
-            ctype = raw[pos + 4 : pos + 8]
-            data_start = pos + 8
-            data_end = data_start + length
-            if data_end + 4 > n:
-                break
-            chunk_data = raw[data_start : min(data_end, data_start + _MAX_IMAGE_META_CHUNK_BYTES)]
-            if ctype == b"tEXt":
-                try:
-                    decoded = chunk_data.replace(b"\x00", b": ").decode("utf-8", errors="replace").strip()
-                    if decoded:
-                        texts.append(decoded)
-                except Exception:
-                    pass
-            elif ctype == b"zTXt":
-                sep = chunk_data.find(b"\x00")
-                if sep != -1 and sep + 2 <= len(chunk_data):
-                    kw = chunk_data[:sep].decode("latin-1", errors="replace")
-                    try:
-                        decomp = zlib.decompress(chunk_data[sep + 2 :], bufsize=65536)[:_MAX_IMAGE_META_CHUNK_BYTES]
-                        val = decomp.decode("utf-8", errors="replace").strip()
-                        if val:
-                            texts.append(f"{kw}: {val}" if kw else val)
-                    except Exception:
-                        pass
-            elif ctype == b"iTXt":
-                sep = chunk_data.find(b"\x00")
-                if sep != -1 and sep + 3 <= len(chunk_data):
-                    kw = chunk_data[:sep].decode("utf-8", errors="replace")
-                    comp_flag = chunk_data[sep + 1]
-                    rest = chunk_data[sep + 3 :]
-                    # Skip language tag\0 and translated keyword\0
-                    nul1 = rest.find(b"\x00")
-                    if nul1 != -1:
-                        rest2 = rest[nul1 + 1 :]
-                        nul2 = rest2.find(b"\x00")
-                        payload = rest2[nul2 + 1 :] if nul2 != -1 else rest2
-                    else:
-                        payload = rest
-                    if comp_flag == 1:
-                        try:
-                            payload = zlib.decompress(payload, bufsize=65536)[:_MAX_IMAGE_META_CHUNK_BYTES]
-                        except Exception:
-                            payload = b""
-                    val = payload.decode("utf-8", errors="replace").strip()
-                    if val:
-                        texts.append(f"{kw}: {val}" if kw else val)
-            if ctype == b"IEND":
-                break
-            pos = data_end + 4
-        return texts
-
-    # JPEG segment walker (COM 0xFE and APP1 EXIF/XMP 0xE1)
+        return _extract_png_metadata_texts(raw)
     if raw.startswith(b"\xff\xd8"):
-        pos = 2
-        n = len(raw)
-        while pos + 4 <= n:
-            if raw[pos] != 0xFF:
-                pos += 1
-                continue
-            while pos < n and raw[pos] == 0xFF:
-                pos += 1
-            if pos >= n:
-                break
-            marker = raw[pos]
-            pos += 1
-            if marker in {0xD8, 0xD9} or (0xD0 <= marker <= 0xD7):
-                if marker == 0xD9:
-                    break
-                continue
-            if pos + 2 > n:
-                break
-            seg_len = struct.unpack(">H", raw[pos : pos + 2])[0]
-            if seg_len < 2 or pos + seg_len > n:
-                break
-            seg_data = raw[pos + 2 : pos + seg_len][:_MAX_IMAGE_META_CHUNK_BYTES]
-            if marker == 0xFE:  # COM comment
-                val = seg_data.decode("utf-8", errors="replace").strip()
-                if val:
-                    texts.append(val)
-            elif marker == 0xE1:  # APP1 (EXIF / XMP)
-                if b"http://ns.adobe.com/xap" in seg_data[:64] or b"<x:xmpmeta" in seg_data[:256]:
-                    val = seg_data.decode("utf-8", errors="replace").strip()
-                    if val:
-                        texts.append(val)
-                else:
-                    # Extract printable ASCII/UTF-8 runs inside binary EXIF tags
-                    runs: list[str] = []
-                    for m in _PRINTABLE_RUN_RE.finditer(seg_data):
-                        s = m.group(0).decode("utf-8", errors="ignore").strip()
-                        if len(s) >= 6:
-                            runs.append(s)
-                    if runs:
-                        texts.append("\n".join(runs))
-            elif marker == 0xDA:  # SOS -> compressed image scan follows
-                break
-            pos += seg_len
-
-    return texts
+        return _extract_jpeg_metadata_texts(raw)
+    return []
 
 
 def _check_image_metadata_stego(raw: bytes, *, l1_scanner: Any = None) -> str | None:
@@ -305,6 +320,84 @@ def _is_pure_base64_blob(s: str) -> bool:
     return _is_valid_binary_image_bytes(raw)
 
 
+def _validate_image_raw(
+    raw: bytes | None,
+    forged_msg: str,
+    *,
+    l1_scanner: Any = None,
+) -> str | None:
+    if raw is None:
+        return forged_msg
+    if len(raw) >= 48 and raw == b"\x00" * len(raw):
+        return None
+    if _has_suspicious_image_trailer(raw):
+        return forged_msg
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw)) as img:
+            img.verify()
+    except Exception:
+        return forged_msg
+    return _check_image_metadata_stego(raw, l1_scanner=l1_scanner)
+
+
+def _check_media_block(obj: dict[str, Any], *, l1_scanner: Any = None) -> str | None:
+    ptype = obj.get("type")
+    if ptype in {"image_url", "input_image"}:
+        img_obj = obj.get("image_url")
+        url = img_obj.get("url") if isinstance(img_obj, dict) else (img_obj if isinstance(img_obj, str) else "")
+        if isinstance(url, str):
+            m = _STRICT_DATA_IMAGE_RE.fullmatch(url.strip())
+            if m:
+                raw = _decode_b64_bounded(m.group(1))
+                return _validate_image_raw(
+                    raw,
+                    "伪造图像 Data URI 或图像尾部/元数据夹带隐藏载荷（Fail-Closed 阻断，0 字节外发）",
+                    l1_scanner=l1_scanner,
+                )
+        return None
+    if ptype == "image" and isinstance(obj.get("source"), dict):
+        src = obj["source"]
+        if src.get("type") == "base64" and isinstance(src.get("data"), str):
+            data_s = src["data"].strip()
+            if _STRICT_RAW_BASE64_RE.fullmatch(data_s):
+                raw = _decode_b64_bounded(data_s)
+                return _validate_image_raw(
+                    raw,
+                    "伪造 Anthropic 图像 Base64 载荷或尾部/元数据夹带数据（Fail-Closed 阻断，0 字节外发）",
+                    l1_scanner=l1_scanner,
+                )
+        return None
+    if ptype == "input_audio":
+        aud = obj.get("input_audio")
+        aud_data = aud.get("data") if isinstance(aud, dict) else obj.get("data")
+        aud_fmt = str((aud.get("format") if isinstance(aud, dict) else obj.get("format")) or "")
+        if isinstance(aud_data, str) and aud_data.strip():
+            raw_aud = _decode_b64_bounded(aud_data.strip())
+            if raw_aud is None or not _is_valid_binary_audio_bytes(raw_aud, aud_fmt):
+                return "伪造音频 Base64 载荷（非合法 WAV/MP3/FLAC/OGG 音频容器），按 Fail-Closed 阻断（0 字节外发）"
+    return None
+
+
+def _walk_media_tree(obj: Any, *, l1_scanner: Any = None) -> str | None:
+    if isinstance(obj, list):
+        for item in obj:
+            reason = _walk_media_tree(item, l1_scanner=l1_scanner)
+            if reason:
+                return reason
+        return None
+    if isinstance(obj, dict):
+        reason = _check_media_block(obj, l1_scanner=l1_scanner)
+        if reason:
+            return reason
+        for v in obj.values():
+            reason = _walk_media_tree(v, l1_scanner=l1_scanner)
+            if reason:
+                return reason
+    return None
+
+
 def detect_forged_image_in_messages(
     messages: list[dict[str, Any]],
     *,
@@ -312,81 +405,14 @@ def detect_forged_image_in_messages(
 ) -> str | None:
     """Scan OpenAI image_url/input_image/input_audio & Anthropic image base64 blocks for
     forged headers, appended smuggling trailers, and PNG tEXt/iTXt/zTXt or JPEG COM/EXIF stego secrets."""
-
-    def _validate_image_raw(raw: bytes | None, forged_msg: str) -> str | None:
-        if raw is None:
-            return forged_msg
-        if len(raw) >= 48 and raw == b"\x00" * len(raw):
-            return None
-        if _has_suspicious_image_trailer(raw):
-            return forged_msg
-        try:
-            from PIL import Image
-
-            with Image.open(io.BytesIO(raw)) as img:
-                img.verify()
-        except Exception:
-            return forged_msg
-        stego_reason = _check_image_metadata_stego(raw, l1_scanner=l1_scanner)
-        if stego_reason:
-            return stego_reason
-        return None
-
-    def _walk(obj: Any) -> str | None:
-        if isinstance(obj, list):
-            for item in obj:
-                reason = _walk(item)
-                if reason:
-                    return reason
-        elif isinstance(obj, dict):
-            ptype = obj.get("type")
-            if ptype in {"image_url", "input_image"}:
-                img_obj = obj.get("image_url")
-                url = img_obj.get("url") if isinstance(img_obj, dict) else (img_obj if isinstance(img_obj, str) else "")
-                if isinstance(url, str):
-                    m = _STRICT_DATA_IMAGE_RE.fullmatch(url.strip())
-                    if m:
-                        raw = _decode_b64_bounded(m.group(1))
-                        err = _validate_image_raw(
-                            raw,
-                            "伪造图像 Data URI 或图像尾部/元数据夹带隐藏载荷（Fail-Closed 阻断，0 字节外发）",
-                        )
-                        if err:
-                            return err
-            elif ptype == "image" and isinstance(obj.get("source"), dict):
-                src = obj["source"]
-                if src.get("type") == "base64" and isinstance(src.get("data"), str):
-                    data_s = src["data"].strip()
-                    if _STRICT_RAW_BASE64_RE.fullmatch(data_s):
-                        raw = _decode_b64_bounded(data_s)
-                        err = _validate_image_raw(
-                            raw,
-                            "伪造 Anthropic 图像 Base64 载荷或尾部/元数据夹带数据（Fail-Closed 阻断，0 字节外发）",
-                        )
-                        if err:
-                            return err
-            elif ptype == "input_audio":
-                aud = obj.get("input_audio")
-                aud_data = aud.get("data") if isinstance(aud, dict) else obj.get("data")
-                aud_fmt = str((aud.get("format") if isinstance(aud, dict) else obj.get("format")) or "")
-                if isinstance(aud_data, str) and aud_data.strip():
-                    raw_aud = _decode_b64_bounded(aud_data.strip())
-                    if raw_aud is None or not _is_valid_binary_audio_bytes(raw_aud, aud_fmt):
-                        return "伪造音频 Base64 载荷（非合法 WAV/MP3/FLAC/OGG 音频容器），按 Fail-Closed 阻断（0 字节外发）"
-            for v in obj.values():
-                reason = _walk(v)
-                if reason:
-                    return reason
-        return None
-
     for msg in messages:
         if isinstance(msg, dict):
-            reason = _walk(msg.get("content"))
+            reason = _walk_media_tree(msg.get("content"), l1_scanner=l1_scanner)
             if reason:
                 return reason
             # Also check top-level Responses API items directly
             if msg.get("type") in {"image_url", "input_image", "image", "input_audio"}:
-                reason = _walk(msg)
+                reason = _walk_media_tree(msg, l1_scanner=l1_scanner)
                 if reason:
                     return reason
     return None

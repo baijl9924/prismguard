@@ -434,6 +434,398 @@ _INVISIBLE_CHAR_SET: frozenset[str] = frozenset(
 )
 
 
+@dataclass(slots=True)
+class _StructuredScanCtx:
+    text: str
+    scan_text: str
+    scan_low_sec: str
+    idx_map: list[int] | None
+    orig_len: int
+    fast_tags: set[str]
+    seen: list[tuple[int, int]]
+    out: StructuredScanOutput
+    _is_dev_code_cache: bool | None = None
+
+    def to_orig(self, s: int, e: int) -> tuple[int, int, str]:
+        if self.idx_map is None:
+            return s, e, self.scan_text[s:e]
+        os_ = self.idx_map[s] if s < len(self.idx_map) else self.orig_len
+        oe_ = (self.idx_map[e - 1] + 1) if (e > 0 and e - 1 < len(self.idx_map)) else os_
+        return os_, oe_, self.text[os_:oe_]
+
+    def overlaps(self, s: int, e: int) -> bool:
+        return any(not (e <= os_ or s >= oe_) for os_, oe_ in self.seen)
+
+    def add_hit(
+        self,
+        target: list[HitSpan],
+        s: int,
+        e: int,
+        category: str,
+        detail: str,
+        *,
+        source: str = "L1_REGEX",
+        locked: bool = True,
+        strip_val: bool = False,
+    ) -> bool:
+        os_, oe_, mval = self.to_orig(s, e)
+        if strip_val:
+            mval = mval.strip()
+        if self.overlaps(os_, oe_):
+            return False
+        self.seen.append((os_, oe_))
+        target.append(
+            HitSpan(
+                start=os_,
+                end=oe_,
+                text=mval,
+                category=category,
+                source=source,  # type: ignore[arg-type]
+                detail=detail,
+                locked=locked,
+            )
+        )
+        return True
+
+    def is_dev_code(self) -> bool:
+        if self._is_dev_code_cache is None:
+            self._is_dev_code_cache = (
+                _is_structural_dev_code_text(self.scan_text)
+                if ("dev_code" in self.fast_tags or "_" in self.scan_text or "<" in self.scan_text)
+                else False
+            )
+        return self._is_dev_code_cache
+
+
+def _scan_hard_credentials(ctx: _StructuredScanCtx, entropy_enabled: bool) -> None:
+    scan_text = ctx.scan_text
+    fast_tags = ctx.fast_tags
+    # 1. Irreversible hard-block secrets with zero-overhead single-pass C-level Aho-Corasick guards
+    checks: list[tuple[str, str, re.Pattern[str], bool]] = [
+        ("credential_private_key", "PEM完整私钥块(L0硬锁)", PEM_PRIVATE_KEY_RE, "pem" in fast_tags and "PRIVATE KEY" in scan_text),
+        ("credential_db_dsn", "含口令数据库连接串(L0硬锁)", DB_DSN_RE, "dsn" in fast_tags),
+        ("credential_jwt", "JWT签名令牌(L0硬锁)", JWT_RE, "jwt" in fast_tags and "eyJ" in scan_text),
+        ("credential_api_key", "云厂商/平台API密钥(L0硬锁)", EXTENDED_KEY_RE, "ext_key" in fast_tags),
+    ]
+    for cat, detail, pat, needed in checks:
+        if not needed:
+            continue
+        for m in pat.finditer(scan_text):
+            if cat == "credential_db_dsn" and _is_tutorial_local_dsn(m.group("user"), m.group("pwd"), m.group("host")):
+                continue
+            ctx.add_hit(ctx.out.credential_hits, m.start(), m.end(), cat, detail, source="L1_ENTROPY", locked=True)
+
+    # 2. Context-gated Shannon entropy secret guard (C-level fast keyword + delimiter check avoids O(n) scan on 32K prose)
+    has_bearer_kw = "bearer" in fast_tags
+    has_secret_kw = ("secret_kw" in fast_tags) and ("=" in scan_text or ":" in scan_text or "：" in scan_text)
+    if not (entropy_enabled and (has_secret_kw or has_bearer_kw)):
+        return
+    entropy_pats = []
+    if has_secret_kw:
+        entropy_pats.append(SECRET_ASSIGN_RE)
+    if has_bearer_kw:
+        entropy_pats.append(BEARER_TOKEN_RE)
+    for epat in entropy_pats:
+        for m in epat.finditer(scan_text):
+            val = m.group("val")
+            os_, oe_, mval = ctx.to_orig(m.start("val"), m.end("val"))
+            if ctx.overlaps(os_, oe_):
+                continue
+            after_slice = scan_text[m.end("val") :].lstrip(" \t")
+            after_ch = after_slice[0] if after_slice else ""
+            ok, ent = _is_real_high_entropy_secret(val, after_ch)
+            if ok:
+                ctx.seen.append((os_, oe_))
+                ctx.out.credential_hits.append(
+                    HitSpan(
+                        start=os_,
+                        end=oe_,
+                        text=mval,
+                        category="credential_high_entropy",
+                        source="L1_ENTROPY",
+                        detail=f"高熵凭据(H={ent:.2f} bits/char, L0硬锁)",
+                        locked=True,
+                    )
+                )
+
+
+def _scan_cn_id_and_bank_cards(ctx: _StructuredScanCtx) -> None:
+    scan_text = ctx.scan_text
+    # 3. Checksum-verified Chinese Resident ID (GB 11643-1999)
+    for m in CN_ID_CANDIDATE_RE.finditer(scan_text):
+        if verify_cn_resident_id(m.group(1)):
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_id_cn", "中国身份证号(MOD 11-2校验通过, L0硬锁)")
+
+    # 4. Luhn + issuer-prefix verified Bank/Credit Card numbers (compute card context lazily only on match!)
+    has_card_ctx: bool | None = None
+    for m in BANK_CARD_CANDIDATE_RE.finditer(scan_text):
+        raw = m.group(0)
+        digits = re.sub(r"[ -]", "", raw)
+        os_, oe_, mval = ctx.to_orig(m.start(), m.end())
+        if ctx.overlaps(os_, oe_):
+            continue
+        if has_card_ctx is None:
+            has_card_ctx = bool(BANK_CARD_CONTEXT_RE.search(scan_text))
+        is_card_grouped = bool(re.fullmatch(r"\d{4}(?:[ -]\d{4}){2,3}(?:[ -]\d{3,4})?", raw))
+        prefix_ctx = scan_text[max(0, m.start() - 8) : m.start()]
+        is_explicit_card_prefix = bool(BANK_CARD_EXPLICIT_PREFIX_RE.search(prefix_ctx)) and (
+            16 <= len(digits) <= 19 and digits.startswith(("62", "4", "51", "52", "53", "54", "55"))
+        )
+        if (verify_luhn(digits) and (has_card_ctx or is_card_grouped)) or is_explicit_card_prefix:
+            ctx.seen.append((os_, oe_))
+            ctx.out.pii_hits.append(
+                HitSpan(
+                    start=os_,
+                    end=oe_,
+                    text=mval,
+                    category="pii_bank_card",
+                    source="L1_REGEX",
+                    detail="银行/支付卡号(发卡行/Luhn校验, L0硬锁)",
+                    locked=True,
+                )
+            )
+
+
+def _scan_cn_passport_plate_addr(ctx: _StructuredScanCtx, has_long_digits: bool) -> None:
+    scan_text = ctx.scan_text
+    # 4B. Chinese Passport (when accompanied by passport/visa context)
+    if has_long_digits and "passport_cn" in ctx.fast_tags:
+        for m in CN_PASSPORT_RE.finditer(scan_text):
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_passport_cn", "中国/电子护照号码(L0硬锁)")
+
+    # 4C. Mainland China License Plate (7-char fuel + 8-char EV; vehicle-context plates handled in 2B above)
+    if not scan_text.isascii():
+        for m in CN_LICENSE_PLATE_RE.finditer(scan_text):
+            if m.start(1) > 0 and scan_text[m.start(1) - 1].isascii() and scan_text[m.start(1) - 1].isalnum():
+                continue
+            if sum(ch.isdigit() for ch in m.group(1)) >= 2:
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_license_plate_cn", "中国机动车号牌(PII)")
+
+    # 4D. Explicitly labeled Chinese residential/household street address
+    if "addr_cn" in ctx.fast_tags:
+        for m in CN_STREET_ADDRESS_RE.finditer(scan_text):
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_address_cn", "个人详细住址/户籍地址(PII)", locked=False)
+
+
+def _scan_ssn_iban_bic(ctx: _StructuredScanCtx) -> None:
+    scan_text = ctx.scan_text
+    # 4E-1. US SSN (SSA-validated, labeled or reference/patient/member-cued)
+    if "-" in scan_text and "ssn_kw" in ctx.fast_tags:
+        for m in US_SSN_LABELED_RE.finditer(scan_text):
+            if verify_us_ssn(m.group(1)):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_ssn", "SSN社会保障号(L0硬锁)")
+
+    # 4E-2. ISO 13616 IBAN (MOD-97 checksum verified) & context-gated BIC/SWIFT
+    if _IBAN_FAST_RE.search(scan_text):
+        for m in IBAN_CAND_RE.finditer(scan_text):
+            if verify_iban(m.group(1)):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_iban", "国际银行账号IBAN(MOD-97校验, L0硬锁)")
+    if "bic_kw" in ctx.fast_tags:
+        for m in BIC_LABELED_RE.finditer(scan_text):
+            if m.group(1).isupper():
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_bic", "BIC/SWIFT银行识别码(PII)")
+
+
+def _scan_phone_ip_mac(ctx: _StructuredScanCtx) -> None:
+    scan_text = ctx.scan_text
+    fast_tags = ctx.fast_tags
+    # 4E-3. International / US / UK / EU phone numbers (dot, space, hyphen, extension formats)
+    if "phone_en" in fast_tags:
+        for m in EN_LABELED_PHONE_RE.finditer(scan_text):
+            raw_ph = m.group(1).strip()
+            digits_only = "".join(ch for ch in raw_ph if ch.isdigit())
+            if not (9 <= len(digits_only) <= 15):
+                continue
+            if re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", raw_ph) or raw_ph.count(".") >= 3:
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_phone_intl", "国际/欧美电话号码(PII)", strip_val=True)
+
+    # 4E-4. Full IPv6 & context-gated MAC address
+    if ":" in scan_text:
+        for m in IPV6_FULL_RE.finditer(scan_text):
+            ctx.add_hit(ctx.out.pii_hits, m.start(), m.end(), "pii_ipv6", "完整IPv6地址(PII)")
+    if ("mac_kw" in fast_tags) and (":" in scan_text or "-" in scan_text):
+        for m in MAC_ADDR_RE.finditer(scan_text):
+            if m.group(1).lower().replace("-", ":") not in {"00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"}:
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_mac", "设备MAC地址(PII)")
+
+    # 4E-5. Labeled IPv4 & context-gated unlabeled non-loopback public IPv4
+    has_ipv4_dots = ("." in scan_text) and bool(_IPV4_DOT_PRE_RE.search(scan_text))
+    if has_ipv4_dots and "ip_kw" in fast_tags:
+        for m in PUBLIC_LABELED_IPV4_RE.finditer(scan_text):
+            if not _is_non_routable_or_doc_ipv4(m.group(1)):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_ip", "显式标注IPv4地址(PII)")
+    if has_ipv4_dots and "ip_ctx" in fast_tags and not ctx.is_dev_code():
+        for m in UNLABELED_IPV4_RE.finditer(scan_text):
+            ip_val = m.group(1)
+            if _is_non_routable_or_doc_ipv4(ip_val):
+                continue
+            if ip_val.startswith(("10.", "192.168.")) or re.match(r"^172\.(?:1[6-9]|2\d|3[01])\.", ip_val):
+                continue
+            if _VERSION_IPV4_PREFIX_RE.search(scan_text[max(0, m.start(1) - 14) : m.start(1)]):
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_ip", "上下文IPv4地址(PII)")
+
+
+def _scan_crypto_wallets(ctx: _StructuredScanCtx) -> None:
+    if "crypto_kw" not in ctx.fast_tags or ctx.is_dev_code():
+        return
+    scan_text = ctx.scan_text
+    if "0x" in ctx.scan_low_sec:
+        for m in ETH_WALLET_RE.finditer(scan_text):
+            hval = m.group(1)[2:]
+            if any(ch.isdigit() for ch in hval) and any(ch.isalpha() for ch in hval):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_crypto_wallet", "加密钱包地址ETH(PII)")
+    if "bc1" in ctx.scan_low_sec:
+        for m in BTC_BECH32_RE.finditer(scan_text):
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_crypto_wallet", "加密钱包地址BTC(PII)")
+    for m in BTC_BASE58_RE.finditer(scan_text):
+        wval = m.group(1)
+        if (
+            any(c.islower() for c in wval)
+            and any(c.isupper() for c in wval)
+            and any(c.isdigit() for c in wval)
+            and shannon_entropy(wval) >= 3.8
+        ):
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_crypto_wallet", "加密钱包地址BTC/LTC(PII)")
+
+
+def _scan_en_cards_and_passwords(ctx: _StructuredScanCtx, has_long_digits: bool) -> None:
+    scan_text = ctx.scan_text
+    # 4E-7. English explicitly labeled / payment-context payment cards (supports synthetic/intl non-Luhn cards)
+    if has_long_digits and "card_en" in ctx.fast_tags and not ctx.is_dev_code():
+        has_pay_ctx = bool(EN_PAYMENT_CARD_CONTEXT_RE.search(scan_text))
+        for m in EN_LABELED_CARD_RE.finditer(scan_text):
+            digits_c = re.sub(r"[ \-]", "", m.group(1))
+            if not (13 <= len(digits_c) <= 19) or len(set(digits_c)) <= 2:
+                continue
+            full_low = m.group(0).lower()
+            if ("use " in full_low or "please protect" in full_low) and not (has_pay_ctx and digits_c[0] in "3456"):
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_bank_card", "英文显式标注支付卡号(PII)")
+
+    # 4E-7B. Context-gated personal passwords (8-32 char mixed-case+digit high-entropy secrets in PII prose)
+    if "pwd_en" in ctx.fast_tags and not ctx.is_dev_code():
+        for m in EN_SHORT_PASSWORD_RE.finditer(scan_text):
+            pval = m.group(1)
+            if _PLACEHOLDER_SECRET_RE.search(pval):
+                continue
+            if (
+                any(c.islower() for c in pval)
+                and any(c.isupper() for c in pval)
+                and any(c.isdigit() for c in pval)
+                and shannon_entropy(pval) >= 2.8
+            ):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_password", "个人密码/口令(PII)")
+
+
+def _scan_labeled_ids_and_vin(ctx: _StructuredScanCtx) -> None:
+    if "en_id_kw" not in ctx.fast_tags or ctx.is_dev_code():
+        return
+    scan_text = ctx.scan_text
+    for m in LABELED_SENSITIVE_ID_RE.finditer(scan_text):
+        val = m.group(1).rstrip(".,;:)")
+        if not val or val.lower() in _SQL_ID_STOPLIST:
+            continue
+        full_m_low = m.group(0).lower()
+        digit_cnt = sum(1 for ch in val if ch.isdigit())
+        if digit_cnt == 0:
+            continue
+        if ("account" in full_m_low or "patient" in full_m_low) and digit_cnt < 5:
+            continue
+        if "routing" in full_m_low and digit_cnt != 9:
+            continue
+        if ("security code" in full_m_low or "cvv" in full_m_low or "cvc" in full_m_low) and not (
+            3 <= len(val) <= 4 and val.isdigit()
+        ):
+            continue
+        if (
+            "license" in full_m_low
+            or "licence" in full_m_low
+            or "vehicle" in full_m_low
+            or "biometric" in full_m_low
+            or "passport" in full_m_low
+        ) and digit_cnt < 2:
+            continue
+        ctx.add_hit(
+            ctx.out.pii_hits,
+            m.start(1),
+            m.start(1) + len(val),
+            "pii_sensitive_id",
+            "显式标注敏感编号(ID/Account/VIN/License)",
+        )
+
+    # Standalone 17-char ISO 3779 VIN when vehicle/license/driver context is present
+    if any(w in ctx.scan_low_sec for w in ("vehicle", "vin", "license", "licence", "driver", "car ", "truck", "auto", "registration")):
+        for m in VIN_STANDALONE_RE.finditer(scan_text):
+            vval = m.group(1)
+            if sum(c.isdigit() for c in vval) >= 4 and sum(c.isupper() for c in vval) >= 3:
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_sensitive_id", "车辆识别代号VIN(PII)")
+
+
+def _scan_en_address_gps_dob_handles(ctx: _StructuredScanCtx) -> None:
+    scan_text = ctx.scan_text
+    # 4E-9. English Street Address / Suite / Apt / House Number / Postal Code & GPS Coordinates
+    if "addr_en" in ctx.fast_tags and not ctx.is_dev_code():
+        for apat in (EN_STREET_ADDR_RE, EN_SUITE_HOUSE_RE):
+            for m in apat.finditer(scan_text):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_address_en", "英文街道/门牌地址(PII)", locked=False)
+        if "zip" in ctx.scan_low_sec or "postal" in ctx.scan_low_sec or "postcode" in ctx.scan_low_sec:
+            for m in EN_POSTAL_LABELED_RE.finditer(scan_text):
+                if sum(c.isdigit() for c in m.group(1).strip()) >= 2:
+                    ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_address_en", "邮政编码(PII)", locked=False)
+    if "," in scan_text and "." in scan_text and not ctx.is_dev_code():
+        for m in GPS_COORD_RE.finditer(scan_text):
+            lat_s, lon_s = [p.strip() for p in m.group(1).split(",", 1)]
+            try:
+                lat_f, lon_f = float(lat_s), float(lon_s)
+            except ValueError:
+                continue
+            if abs(lat_f) > 90.0 or abs(lon_f) > 180.0 or (lat_f == 0.0 and lon_f == 0.0):
+                continue
+            if lat_f == int(lat_f) or lon_f == int(lon_f):
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_gps", "精确GPS地理坐标(PII)")
+
+    # 4E-10. Date of Birth (DOB) with explicit birth context
+    if "dob_kw" in ctx.fast_tags:
+        for m in EN_DOB_LABELED_RE.finditer(scan_text):
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_dob", "个人出生日期DOB(PII)")
+
+    # 4E-11. Context-gated account/salutation username handles
+    if ("user_handle_kw" in ctx.fast_tags or "_" in scan_text) and not ctx.is_dev_code():
+        if "user_handle_kw" in ctx.fast_tags:
+            for m in EN_USERNAME_HANDLE_RE.finditer(scan_text):
+                hval = m.group(1).rstrip(".,;:!?")
+                if _is_plausible_pii_handle(hval):
+                    ctx.add_hit(
+                        ctx.out.pii_hits,
+                        m.start(1),
+                        m.start(1) + len(hval),
+                        "pii_username",
+                        "个人账号/用户名标识(PII)",
+                        locked=False,
+                    )
+        if "_" in scan_text:
+            for m in TITLE_UNDERSCORE_HANDLE_RE.finditer(scan_text):
+                ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_username", "个人账号/用户名标识(PII)", locked=False)
+
+
+def _scan_private_rfc1918_ip(ctx: _StructuredScanCtx) -> None:
+    if "priv_ip" not in ctx.fast_tags:
+        return
+    scan_text = ctx.scan_text
+    has_infra = bool(INFRA_CONTEXT_RE.search(scan_text))
+    if not (has_infra or ("://" in scan_text) or (":" in scan_text)):
+        return
+    for m in PRIVATE_IPV4_RE.finditer(scan_text):
+        if not has_infra:
+            pre3 = scan_text[max(0, m.start() - 3) : m.start()]
+            if pre3 != "://" and ":" not in m.group(0):
+                continue
+        ctx.add_hit(ctx.out.pii_hits, m.start(), m.end(), "pii_internal_ip", "内网私有IP地址(RFC1918, L0硬锁)")
+
+
 def scan_structured_secrets(
     text: str,
     *,
@@ -450,7 +842,6 @@ def scan_structured_secrets(
         scan_text, idx_map = text, None
     else:
         scan_text, idx_map = normalize_canonical_if_changed(text)
-    orig_len = len(text)
     scan_low_sec = scan_low if scan_low is not None else scan_text.lower()
 
     fast_tags: set[str] = set()
@@ -458,560 +849,37 @@ def scan_structured_secrets(
     for _, tag_tup in _STRUCT_FAST_AUTO.iter(scan_low_sec):
         ft_upd(tag_tup)
 
-    def _to_orig(s: int, e: int) -> tuple[int, int, str]:
-        if idx_map is None:
-            return s, e, scan_text[s:e]
-        os_ = idx_map[s] if s < len(idx_map) else orig_len
-        oe_ = (idx_map[e - 1] + 1) if (e > 0 and e - 1 < len(idx_map)) else os_
-        return os_, oe_, text[os_:oe_]
+    ctx = _StructuredScanCtx(
+        text=text,
+        scan_text=scan_text,
+        scan_low_sec=scan_low_sec,
+        idx_map=idx_map,
+        orig_len=len(text),
+        fast_tags=fast_tags,
+        seen=[],
+        out=out,
+    )
 
-    seen: list[tuple[int, int]] = []
-
-    def _overlaps(s: int, e: int) -> bool:
-        return any(not (e <= os_ or s >= oe_) for os_, oe_ in seen)
-
-    # 1. Irreversible hard-block secrets with zero-overhead single-pass C-level Aho-Corasick guards
-    checks: list[tuple[str, str, re.Pattern[str], bool]] = [
-        ("credential_private_key", "PEM完整私钥块(L0硬锁)", PEM_PRIVATE_KEY_RE, "pem" in fast_tags and "PRIVATE KEY" in scan_text),
-        ("credential_db_dsn", "含口令数据库连接串(L0硬锁)", DB_DSN_RE, "dsn" in fast_tags),
-        ("credential_jwt", "JWT签名令牌(L0硬锁)", JWT_RE, "jwt" in fast_tags and "eyJ" in scan_text),
-        (
-            "credential_api_key",
-            "云厂商/平台API密钥(L0硬锁)",
-            EXTENDED_KEY_RE,
-            "ext_key" in fast_tags,
-        ),
-    ]
-    for cat, detail, pat, needed in checks:
-        if not needed:
-            continue
-        for m in pat.finditer(scan_text):
-            if cat == "credential_db_dsn":
-                if _is_tutorial_local_dsn(m.group("user"), m.group("pwd"), m.group("host")):
-                    continue
-            os_, oe_, mval = _to_orig(m.start(), m.end())
-            if _overlaps(os_, oe_):
-                continue
-            seen.append((os_, oe_))
-            out.credential_hits.append(
-                HitSpan(
-                    start=os_,
-                    end=oe_,
-                    text=mval,
-                    category=cat,
-                    source="L1_ENTROPY",
-                    detail=detail,
-                    locked=True,
-                )
-            )
-
-    # 2. Context-gated Shannon entropy secret guard (C-level fast keyword + delimiter check avoids O(n) scan on 32K prose)
-    has_bearer_kw = "bearer" in fast_tags
-    has_secret_kw = ("secret_kw" in fast_tags) and ("=" in scan_text or ":" in scan_text or "：" in scan_text)
-    if entropy_enabled and (has_secret_kw or has_bearer_kw):
-        entropy_pats = []
-        if has_secret_kw:
-            entropy_pats.append(SECRET_ASSIGN_RE)
-        if has_bearer_kw:
-            entropy_pats.append(BEARER_TOKEN_RE)
-        for epat in entropy_pats:
-            for m in epat.finditer(scan_text):
-                val = m.group("val")
-                os_, oe_, mval = _to_orig(m.start("val"), m.end("val"))
-                if _overlaps(os_, oe_):
-                    continue
-                after_slice = scan_text[m.end("val") :].lstrip(" \t")
-                after_ch = after_slice[0] if after_slice else ""
-                ok, ent = _is_real_high_entropy_secret(val, after_ch)
-                if ok:
-                    seen.append((os_, oe_))
-                    out.credential_hits.append(
-                        HitSpan(
-                            start=os_,
-                            end=oe_,
-                            text=mval,
-                            category="credential_high_entropy",
-                            source="L1_ENTROPY",
-                            detail=f"高熵凭据(H={ent:.2f} bits/char, L0硬锁)",
-                            locked=True,
-                        )
-                    )
+    _scan_hard_credentials(ctx, entropy_enabled)
 
     # 2B. Vehicle-context Chinese license plates (placed BEFORE digit check so zero-digit plates like `车辆苏AMHBMB` match!)
     if not scan_text.isascii() and "veh_cn" in fast_tags:
         for m in CN_LICENSE_PLATE_CTX_RE.finditer(scan_text):
-            os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-            if _overlaps(os_, oe_):
-                continue
-            seen.append((os_, oe_))
-            out.pii_hits.append(
-                HitSpan(
-                    start=os_,
-                    end=oe_,
-                    text=mval,
-                    category="pii_license_plate_cn",
-                    source="L1_REGEX",
-                    detail="中国机动车号牌(车辆语境PII)",
-                    locked=True,
-                )
-            )
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_license_plate_cn", "中国机动车号牌(车辆语境PII)")
 
     # 3-5. Digit-bearing structured PII & RFC1918 IP checks (skip O(n) lookbehind sweeps when zero digits exist)
     if _HAS_DIGIT_RE.search(scan_text):
         has_long_digits = bool(_LONG_DIGIT_OR_CARD_RUN_RE.search(scan_text))
         if has_long_digits:
-            # 3. Checksum-verified Chinese Resident ID (GB 11643-1999)
-            for m in CN_ID_CANDIDATE_RE.finditer(scan_text):
-                val = m.group(1)
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                if verify_cn_resident_id(val):
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(
-                            start=os_,
-                            end=oe_,
-                            text=mval,
-                            category="pii_id_cn",
-                            source="L1_REGEX",
-                            detail="中国身份证号(MOD 11-2校验通过, L0硬锁)",
-                            locked=True,
-                        )
-                    )
-
-            # 4. Luhn + issuer-prefix verified Bank/Credit Card numbers (compute card context lazily only on match!)
-            has_card_ctx: bool | None = None
-            for m in BANK_CARD_CANDIDATE_RE.finditer(scan_text):
-                raw = m.group(0)
-                digits = re.sub(r"[ -]", "", raw)
-                os_, oe_, mval = _to_orig(m.start(), m.end())
-                if _overlaps(os_, oe_):
-                    continue
-                if has_card_ctx is None:
-                    has_card_ctx = bool(BANK_CARD_CONTEXT_RE.search(scan_text))
-                is_card_grouped = bool(re.fullmatch(r"\d{4}(?:[ -]\d{4}){2,3}(?:[ -]\d{3,4})?", raw))
-                prefix_ctx = scan_text[max(0, m.start() - 8) : m.start()]
-                is_explicit_card_prefix = bool(BANK_CARD_EXPLICIT_PREFIX_RE.search(prefix_ctx)) and (
-                    16 <= len(digits) <= 19 and digits.startswith(("62", "4", "51", "52", "53", "54", "55"))
-                )
-                if (verify_luhn(digits) and (has_card_ctx or is_card_grouped)) or is_explicit_card_prefix:
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(
-                            start=os_,
-                            end=oe_,
-                            text=mval,
-                            category="pii_bank_card",
-                            source="L1_REGEX",
-                            detail="银行/支付卡号(发卡行/Luhn校验, L0硬锁)",
-                            locked=True,
-                        )
-                    )
-
-        # 4B. Chinese Passport (when accompanied by passport/visa context)
-        if has_long_digits and "passport_cn" in fast_tags:
-            for m in CN_PASSPORT_RE.finditer(scan_text):
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(
-                        start=os_,
-                        end=oe_,
-                        text=mval,
-                        category="pii_passport_cn",
-                        source="L1_REGEX",
-                        detail="中国/电子护照号码(L0硬锁)",
-                        locked=True,
-                    )
-                )
-
-        # 4C. Mainland China License Plate (7-char fuel + 8-char EV; vehicle-context plates handled in 2B above)
-        if not scan_text.isascii():
-            for m in CN_LICENSE_PLATE_RE.finditer(scan_text):
-                if m.start(1) > 0 and scan_text[m.start(1) - 1].isascii() and scan_text[m.start(1) - 1].isalnum():
-                    continue
-                plate_val = m.group(1)
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if sum(ch.isdigit() for ch in plate_val) < 2 or _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(
-                        start=os_,
-                        end=oe_,
-                        text=mval,
-                        category="pii_license_plate_cn",
-                        source="L1_REGEX",
-                        detail="中国机动车号牌(PII)",
-                        locked=True,
-                    )
-                )
-
-        # 4D. Explicitly labeled Chinese residential/household street address
-        if "addr_cn" in fast_tags:
-            for m in CN_STREET_ADDRESS_RE.finditer(scan_text):
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(
-                        start=os_,
-                        end=oe_,
-                        text=mval,
-                        category="pii_address_cn",
-                        source="L1_REGEX",
-                        detail="个人详细住址/户籍地址(PII)",
-                        locked=False,
-                    )
-                )
-
-        # 4E. Universal bilingual & international structured PII (fast-guarded via single C-level AC pass)
-        is_dev_code_doc: bool | None = None
-
-        def _is_dev_code() -> bool:
-            nonlocal is_dev_code_doc
-            if is_dev_code_doc is None:
-                is_dev_code_doc = _is_structural_dev_code_text(scan_text) if (
-                    "dev_code" in fast_tags or "_" in scan_text or "<" in scan_text
-                ) else False
-            return is_dev_code_doc
-
-        # 4E-1. US SSN (SSA-validated, labeled or reference/patient/member-cued)
-        if "-" in scan_text and "ssn_kw" in fast_tags:
-            for m in US_SSN_LABELED_RE.finditer(scan_text):
-                val = m.group(1)
-                if not verify_us_ssn(val):
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_ssn", source="L1_REGEX", detail="SSN社会保障号(L0硬锁)", locked=True)
-                )
-
-        # 4E-2. ISO 13616 IBAN (MOD-97 checksum verified) & context-gated BIC/SWIFT
-        if _IBAN_FAST_RE.search(scan_text):
-            for m in IBAN_CAND_RE.finditer(scan_text):
-                val = m.group(1)
-                if not verify_iban(val):
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_iban", source="L1_REGEX", detail="国际银行账号IBAN(MOD-97校验, L0硬锁)", locked=True)
-                )
-        if "bic_kw" in fast_tags:
-            for m in BIC_LABELED_RE.finditer(scan_text):
-                val = m.group(1)
-                if not val.isupper():
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_bic", source="L1_REGEX", detail="BIC/SWIFT银行识别码(PII)", locked=True)
-                )
-
-        # 4E-3. International / US / UK / EU phone numbers (dot, space, hyphen, extension formats)
-        if "phone_en" in fast_tags:
-            for m in EN_LABELED_PHONE_RE.finditer(scan_text):
-                raw_ph = m.group(1).strip()
-                digits_only = "".join(ch for ch in raw_ph if ch.isdigit())
-                if not (9 <= len(digits_only) <= 15):
-                    continue
-                # Reject ISO dates (YYYY-MM-DD) or dotted 4-octet IPv4s
-                if re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", raw_ph) or raw_ph.count(".") >= 3:
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                mval = mval.strip()
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_phone_intl", source="L1_REGEX", detail="国际/欧美电话号码(PII)", locked=True)
-                )
-
-        # 4E-4. Full IPv6 & context-gated MAC address
-        if ":" in scan_text:
-            for m in IPV6_FULL_RE.finditer(scan_text):
-                os_, oe_, mval = _to_orig(m.start(), m.end())
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_ipv6", source="L1_REGEX", detail="完整IPv6地址(PII)", locked=True)
-                )
-        if ("mac_kw" in fast_tags) and (":" in scan_text or "-" in scan_text):
-            for m in MAC_ADDR_RE.finditer(scan_text):
-                mac_low = m.group(1).lower().replace("-", ":")
-                if mac_low in {"00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"}:
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_mac", source="L1_REGEX", detail="设备MAC地址(PII)", locked=True)
-                )
-
-        # 4E-5. Labeled IPv4 & context-gated unlabeled non-loopback public IPv4
-        has_ipv4_dots = ("." in scan_text) and bool(_IPV4_DOT_PRE_RE.search(scan_text))
-        if has_ipv4_dots and "ip_kw" in fast_tags:
-            for m in PUBLIC_LABELED_IPV4_RE.finditer(scan_text):
-                if _is_non_routable_or_doc_ipv4(m.group(1)):
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_ip", source="L1_REGEX", detail="显式标注IPv4地址(PII)", locked=True)
-                )
-        if has_ipv4_dots and "ip_ctx" in fast_tags and not _is_dev_code():
-            for m in UNLABELED_IPV4_RE.finditer(scan_text):
-                ip_val = m.group(1)
-                if _is_non_routable_or_doc_ipv4(ip_val):
-                    continue
-                # Skip RFC1918 private IPs here (handled in Step 5 with dedicated internal_ip label)
-                if ip_val.startswith(("10.", "192.168.")) or re.match(r"^172\.(?:1[6-9]|2\d|3[01])\.", ip_val):
-                    continue
-                pre = scan_text[max(0, m.start(1) - 14) : m.start(1)]
-                if _VERSION_IPV4_PREFIX_RE.search(pre):
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_ip", source="L1_REGEX", detail="上下文IPv4地址(PII)", locked=True)
-                )
-
-        # 4E-6. Crypto wallets (ETH 0x40, BTC Bech32, context-gated BTC/LTC Base58)
-        if "crypto_kw" in fast_tags and not _is_dev_code():
-            if "0x" in scan_low_sec:
-                for m in ETH_WALLET_RE.finditer(scan_text):
-                    hval = m.group(1)[2:]
-                    if not (any(ch.isdigit() for ch in hval) and any(ch.isalpha() for ch in hval)):
-                        continue
-                    os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_crypto_wallet", source="L1_REGEX", detail="加密钱包地址ETH(PII)", locked=True)
-                    )
-            if "bc1" in scan_low_sec:
-                for m in BTC_BECH32_RE.finditer(scan_text):
-                    os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_crypto_wallet", source="L1_REGEX", detail="加密钱包地址BTC(PII)", locked=True)
-                    )
-            for m in BTC_BASE58_RE.finditer(scan_text):
-                wval = m.group(1)
-                if not (any(c.islower() for c in wval) and any(c.isupper() for c in wval) and any(c.isdigit() for c in wval)):
-                    continue
-                if shannon_entropy(wval) < 3.8:
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_crypto_wallet", source="L1_REGEX", detail="加密钱包地址BTC/LTC(PII)", locked=True)
-                )
-
-        # 4E-7. English explicitly labeled / payment-context payment cards (supports synthetic/intl non-Luhn cards)
-        if has_long_digits and "card_en" in fast_tags and not _is_dev_code():
-            has_pay_ctx = bool(EN_PAYMENT_CARD_CONTEXT_RE.search(scan_text))
-            for m in EN_LABELED_CARD_RE.finditer(scan_text):
-                raw_c = m.group(1)
-                digits_c = re.sub(r"[ \-]", "", raw_c)
-                if not (13 <= len(digits_c) <= 19) or len(set(digits_c)) <= 2:
-                    continue
-                full_low = m.group(0).lower()
-                if ("use " in full_low or "please protect" in full_low) and not (has_pay_ctx and digits_c[0] in "3456"):
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_bank_card", source="L1_REGEX", detail="英文显式标注支付卡号(PII)", locked=True)
-                )
-
-        # 4E-7B. Context-gated personal passwords (8-32 char mixed-case+digit high-entropy secrets in PII prose)
-        if "pwd_en" in fast_tags and not _is_dev_code():
-            for m in EN_SHORT_PASSWORD_RE.finditer(scan_text):
-                pval = m.group(1)
-                if _PLACEHOLDER_SECRET_RE.search(pval):
-                    continue
-                if not (any(c.islower() for c in pval) and any(c.isupper() for c in pval) and any(c.isdigit() for c in pval)):
-                    continue
-                if shannon_entropy(pval) < 2.8:
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_password", source="L1_REGEX", detail="个人密码/口令(PII)", locked=True)
-                )
-
-        # 4E-8. Labeled sensitive IDs (CVV/Security Code/IMEI/MRN/Patient/Account/Routing/VIN/Biometric/License/Passport)
-        if "en_id_kw" in fast_tags and not _is_dev_code():
-            for m in LABELED_SENSITIVE_ID_RE.finditer(scan_text):
-                val = m.group(1).rstrip(".,;:)")
-                if not val or val.lower() in _SQL_ID_STOPLIST:
-                    continue
-                full_m_low = m.group(0).lower()
-                digit_cnt = sum(1 for ch in val if ch.isdigit())
-                if digit_cnt == 0:
-                    continue
-                # Account/patient numbers require stronger digit density so `"account 2FA"` or `"patient 1"` never misfire
-                if ("account" in full_m_low or "patient" in full_m_low) and digit_cnt < 5:
-                    continue
-                if "routing" in full_m_low and digit_cnt != 9:
-                    continue
-                if ("security code" in full_m_low or "cvv" in full_m_low or "cvc" in full_m_low) and not (3 <= len(val) <= 4 and val.isdigit()):
-                    continue
-                if ("license" in full_m_low or "licence" in full_m_low or "vehicle" in full_m_low or "biometric" in full_m_low or "passport" in full_m_low) and digit_cnt < 2:
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.start(1) + len(val))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_sensitive_id", source="L1_REGEX", detail="显式标注敏感编号(ID/Account/VIN/License)", locked=True)
-                )
-            # Standalone 17-char ISO 3779 VIN when vehicle/license/driver context is present
-            if any(w in scan_low_sec for w in ("vehicle", "vin", "license", "licence", "driver", "car ", "truck", "auto", "registration")):
-                for m in VIN_STANDALONE_RE.finditer(scan_text):
-                    vval = m.group(1)
-                    if sum(c.isdigit() for c in vval) < 4 or sum(c.isupper() for c in vval) < 3:
-                        continue
-                    os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_sensitive_id", source="L1_REGEX", detail="车辆识别代号VIN(PII)", locked=True)
-                    )
-
-        # 4E-9. English Street Address / Suite / Apt / House Number / Postal Code & GPS Coordinates
-        if "addr_en" in fast_tags and not _is_dev_code():
-            for apat in (EN_STREET_ADDR_RE, EN_SUITE_HOUSE_RE):
-                for m in apat.finditer(scan_text):
-                    os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_address_en", source="L1_REGEX", detail="英文街道/门牌地址(PII)", locked=False)
-                    )
-            if "zip" in scan_low_sec or "postal" in scan_low_sec or "postcode" in scan_low_sec:
-                for m in EN_POSTAL_LABELED_RE.finditer(scan_text):
-                    zval = m.group(1).strip()
-                    if sum(c.isdigit() for c in zval) < 2:
-                        continue
-                    os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_address_en", source="L1_REGEX", detail="邮政编码(PII)", locked=False)
-                    )
-        if "," in scan_text and "." in scan_text and not _is_dev_code():
-            for m in GPS_COORD_RE.finditer(scan_text):
-                raw_g = m.group(1)
-                lat_s, lon_s = [p.strip() for p in raw_g.split(",", 1)]
-                try:
-                    lat_f, lon_f = float(lat_s), float(lon_s)
-                except ValueError:
-                    continue
-                if abs(lat_f) > 90.0 or abs(lon_f) > 180.0 or (lat_f == 0.0 and lon_f == 0.0):
-                    continue
-                # Require non-zero fractional precision so rounded math pairs never misfire
-                if lat_f == int(lat_f) or lon_f == int(lon_f):
-                    continue
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_gps", source="L1_REGEX", detail="精确GPS地理坐标(PII)", locked=True)
-                )
-
-        # 4E-10. Date of Birth (DOB) with explicit birth context
-        if "dob_kw" in fast_tags:
-            for m in EN_DOB_LABELED_RE.finditer(scan_text):
-                os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                if _overlaps(os_, oe_):
-                    continue
-                seen.append((os_, oe_))
-                out.pii_hits.append(
-                    HitSpan(start=os_, end=oe_, text=mval, category="pii_dob", source="L1_REGEX", detail="个人出生日期DOB(PII)", locked=True)
-                )
-
-        # 4E-11. Context-gated account/salutation username handles (`Hello Laisha_Koss58`, `Julius_Barton44`, `username: jsmith_92`)
-        if ("user_handle_kw" in fast_tags or "_" in scan_text) and not _is_dev_code():
-            if "user_handle_kw" in fast_tags:
-                for m in EN_USERNAME_HANDLE_RE.finditer(scan_text):
-                    hval = m.group(1).rstrip(".,;:!?")
-                    if not _is_plausible_pii_handle(hval):
-                        continue
-                    os_, oe_, mval = _to_orig(m.start(1), m.start(1) + len(hval))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_username", source="L1_REGEX", detail="个人账号/用户名标识(PII)", locked=False)
-                    )
-            if "_" in scan_text:
-                for m in TITLE_UNDERSCORE_HANDLE_RE.finditer(scan_text):
-                    os_, oe_, mval = _to_orig(m.start(1), m.end(1))
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(start=os_, end=oe_, text=mval, category="pii_username", source="L1_REGEX", detail="个人账号/用户名标识(PII)", locked=False)
-                    )
-
-        # 5. Internal RFC1918 Private IPv4 (valid 0-255 octets) when accompanied by infra context, URL scheme, or :port
-        if "priv_ip" in fast_tags:
-            has_infra = bool(INFRA_CONTEXT_RE.search(scan_text))
-            has_url_or_port = ("://" in scan_text) or (":" in scan_text)
-            if has_infra or has_url_or_port:
-                for m in PRIVATE_IPV4_RE.finditer(scan_text):
-                    if not has_infra:
-                        pre3 = scan_text[max(0, m.start() - 3) : m.start()]
-                        if pre3 != "://" and ":" not in m.group(0):
-                            continue
-                    os_, oe_, mval = _to_orig(m.start(), m.end())
-                    if _overlaps(os_, oe_):
-                        continue
-                    seen.append((os_, oe_))
-                    out.pii_hits.append(
-                        HitSpan(
-                            start=os_,
-                            end=oe_,
-                            text=mval,
-                            category="pii_internal_ip",
-                            source="L1_REGEX",
-                            detail="内网私有IP地址(RFC1918, L0硬锁)",
-                            locked=True,
-                        )
-                    )
+            _scan_cn_id_and_bank_cards(ctx)
+        _scan_cn_passport_plate_addr(ctx, has_long_digits)
+        _scan_ssn_iban_bic(ctx)
+        _scan_phone_ip_mac(ctx)
+        _scan_crypto_wallets(ctx)
+        _scan_en_cards_and_passwords(ctx, has_long_digits)
+        _scan_labeled_ids_and_vin(ctx)
+        _scan_en_address_gps_dob_handles(ctx)
+        _scan_private_rfc1918_ip(ctx)
 
     out.elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
     return out

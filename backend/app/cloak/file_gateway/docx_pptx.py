@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import io
 import zipfile
+from dataclasses import dataclass, field
 from typing import Any
 
 import defusedxml.ElementTree as ET
 
 from app.cloak.file_gateway.common import (
     MAX_ZIP_UNCOMPRESSED_BYTES,
-    _CORE_PROP_TAGS,
     _OoxmlPackageMeta,
     _XML_SPACE_ATTR,
     _fast_l1_oss_scan,
@@ -18,16 +18,19 @@ from app.cloak.file_gateway.common import (
 )
 from app.cloak.file_gateway.ooxml_common import (
     _cloak_app_props,
+    _cloak_core_props,
     _cloak_custom_props,
     _cloak_drawing_or_chart_xml,
     _cloak_rels_external_targets,
     _extract_app_props,
+    _extract_core_props,
     _extract_custom_props,
     _extract_drawing_or_chart_texts,
     _extract_rels_external_targets,
     _safe_zip_read,
     _scan_ooxml_package_meta,
     _validate_zip_archive,
+    _write_rebuilt_zip,
 )
 from app.cloak.scaler import ConformalScaler
 from app.cloak.vault import SessionVault
@@ -57,6 +60,185 @@ def _own_paragraph_text_nodes(p_el: Any, *, target_local: str = "t") -> list[Any
             if children:
                 stack.extend(reversed(children))
     return out
+
+
+@dataclass
+class _DocxPptxCloakContext:
+    vault: SessionVault
+    scaler: ConformalScaler
+    decision_engine: PolicyDecisionEngine
+    policy: RuntimePolicy
+    cell_prof: NumericCloakProfile
+    scan_cache: dict[str, L1ScanOutput]
+
+    def cloak_scalar(self, text: str) -> tuple[str, list[CloakMappingItem]]:
+        l1 = _fast_l1_oss_scan(text, self.decision_engine, self.policy, self.scan_cache)
+        cr = self.scaler.cloak_text(
+            text,
+            l1,
+            self.vault,
+            numeric_profile=self.cell_prof,
+            append_delegation_brief=False,
+            policy=self.policy,
+            cross_session_budget_limit=0,
+        )
+        return cr.cloaked_text, cr.mappings
+
+
+@dataclass
+class _DocxPptxRebuildState:
+    mappings: list[CloakMappingItem] = field(default_factory=list)
+    preview_segs: list[str] = field(default_factory=list)
+    last_eff_prof: str = "wide_anonymous"
+    last_scale: float | None = None
+    last_tier: str = ""
+    any_rep: bool = False
+
+    def record_cloak_result(self, cr: Any) -> None:
+        self.preview_segs.append(cr.cloaked_text)
+        self.mappings.extend(cr.mappings)
+        self.last_eff_prof = cr.effective_profile
+        if cr.scale_factor is not None:
+            self.last_scale = cr.scale_factor
+        if cr.magnitude_tier:
+            self.last_tier = cr.magnitude_tier
+        if cr.reporting_intent:
+            self.any_rep = True
+
+
+def _cloak_paragraph_root(
+    root: Any,
+    ctx: _DocxPptxCloakContext,
+    state: _DocxPptxRebuildState,
+    *,
+    numeric_profile: NumericCloakProfile,
+    target_locals: tuple[str, ...],
+    require_namespaced_p: bool,
+) -> bool:
+    """Cloak paragraph text runs in-place without disturbing untouched paragraphs' run formatting."""
+    part_changed = False
+    for p_el in root.iter():
+        is_para = p_el.tag.endswith("}p") if require_namespaced_p else (p_el.tag.rsplit("}", 1)[-1] == "p")
+        if not is_para:
+            continue
+        for target_local in target_locals:
+            t_nodes = _own_paragraph_text_nodes(p_el, target_local=target_local)
+            orig = "".join(t.text or "" for t in t_nodes)
+            if not (orig.strip() and t_nodes):
+                continue
+            l1 = _fast_l1_oss_scan(orig, ctx.decision_engine, ctx.policy, ctx.scan_cache)
+            cr = ctx.scaler.cloak_text(
+                orig,
+                l1,
+                ctx.vault,
+                numeric_profile=numeric_profile,
+                append_delegation_brief=False,
+                policy=ctx.policy,
+            )
+            # Formatting preservation: NEVER collapse/touch runs when paragraph did NOT change!
+            if cr.cloaked_text != orig:
+                t_nodes[0].text = cr.cloaked_text
+                t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
+                for extra in t_nodes[1:]:
+                    extra.text = ""
+                part_changed = True
+            state.record_cloak_result(cr)
+    return part_changed
+
+
+def _cloak_paragraph_parts(
+    zin: zipfile.ZipFile,
+    part_names: list[str],
+    budget: list[int],
+    ctx: _DocxPptxCloakContext,
+    state: _DocxPptxRebuildState,
+    rebuilt_map: dict[str, bytes],
+    *,
+    numeric_profile: NumericCloakProfile,
+    target_locals: tuple[str, ...],
+    require_namespaced_p: bool,
+) -> None:
+    for name in part_names:
+        root = ET.fromstring(_safe_zip_read(zin, name, budget))
+        if _cloak_paragraph_root(
+            root,
+            ctx,
+            state,
+            numeric_profile=numeric_profile,
+            target_locals=target_locals,
+            require_namespaced_p=require_namespaced_p,
+        ):
+            rebuilt_map[name] = _serialize_ooxml(root)
+
+
+def _cloak_common_package_props(
+    zin: zipfile.ZipFile,
+    meta: _OoxmlPackageMeta,
+    budget: list[int],
+    ctx: _DocxPptxCloakContext,
+    rebuilt_map: dict[str, bytes],
+    mappings: list[CloakMappingItem],
+) -> None:
+    """Cloak OOXML docProps (core.xml, custom.xml, app.xml) shared across DOCX and PPTX."""
+    for part_name, cloaker in (
+        (meta.core_props_part, _cloak_core_props),
+        (meta.custom_props_part, _cloak_custom_props),
+        (meta.app_props_part, _cloak_app_props),
+    ):
+        if part_name is None:
+            continue
+        root = ET.fromstring(_safe_zip_read(zin, part_name, budget))
+        changed, p_maps = cloaker(
+            root, ctx.vault, ctx.scaler, ctx.decision_engine, ctx.policy, ctx.cell_prof, ctx.scan_cache
+        )
+        if changed:
+            mappings.extend(p_maps)
+            rebuilt_map[part_name] = _serialize_ooxml(root)
+
+
+def _cloak_chart_parts(
+    zin: zipfile.ZipFile,
+    chart_parts: list[str],
+    budget: list[int],
+    ctx: _DocxPptxCloakContext,
+    tier_label: str,
+    rebuilt_map: dict[str, bytes],
+    mappings: list[CloakMappingItem],
+) -> None:
+    for cp in chart_parts:
+        root = ET.fromstring(_safe_zip_read(zin, cp, budget))
+        changed, ch_maps = _cloak_drawing_or_chart_xml(
+            root,
+            ctx.vault,
+            ctx.scaler,
+            ctx.decision_engine,
+            ctx.policy,
+            ctx.cell_prof,
+            tier_label,
+            ctx.scan_cache,
+            default_chart_unit="亿元",
+        )
+        if changed:
+            mappings.extend(ch_maps)
+            rebuilt_map[cp] = _serialize_ooxml(root)
+
+
+def _cloak_rels_parts(
+    zin: zipfile.ZipFile,
+    rels_parts: list[str],
+    budget: list[int],
+    ctx: _DocxPptxCloakContext,
+    rebuilt_map: dict[str, bytes],
+    mappings: list[CloakMappingItem],
+) -> None:
+    for rp in rels_parts:
+        root = ET.fromstring(_safe_zip_read(zin, rp, budget))
+        changed, r_maps = _cloak_rels_external_targets(
+            root, ctx.vault, ctx.scaler, ctx.decision_engine, ctx.policy, ctx.cell_prof, ctx.scan_cache
+        )
+        if changed:
+            mappings.extend(r_maps)
+            rebuilt_map[rp] = _serialize_ooxml(root)
 
 
 # ---------------------------------------------------------------------------
@@ -116,10 +298,7 @@ def _extract_docx_info(raw: bytes) -> tuple[list[str], _OoxmlPackageMeta]:
 
         if meta.core_props_part is not None:
             root = ET.fromstring(_safe_zip_read(zf, meta.core_props_part, budget))
-            for el in root.iter():
-                local_tag = el.tag.rsplit("}", 1)[-1]
-                if local_tag in _CORE_PROP_TAGS and el.text and el.text.strip():
-                    segs.append(el.text)
+            segs.extend(_extract_core_props(root))
 
         if meta.custom_props_part is not None:
             root = ET.fromstring(_safe_zip_read(zf, meta.custom_props_part, budget))
@@ -152,13 +331,9 @@ def _rebuild_docx(
 ) -> tuple[bytes, list[CloakMappingItem], list[str], str, float | None, str, bool]:
     out_buf = io.BytesIO()
     budget = [MAX_ZIP_UNCOMPRESSED_BYTES]
-    mappings: list[CloakMappingItem] = []
-    cloaked_preview_segs: list[str] = []
-    last_eff_prof = "wide_anonymous"
-    last_scale: float | None = None
-    last_tier = ""
-    any_rep = False
     cell_prof: NumericCloakProfile = "same_magnitude" if eff_profile == "tier_symbolic" else eff_profile
+    ctx = _DocxPptxCloakContext(vault, scaler, decision_engine, policy, cell_prof, scan_cache)
+    state = _DocxPptxRebuildState()
 
     with zipfile.ZipFile(io.BytesIO(raw), "r") as zin, zipfile.ZipFile(
         out_buf, "w", compression=zipfile.ZIP_DEFLATED
@@ -167,120 +342,31 @@ def _rebuild_docx(
         meta, text_parts, chart_parts = _docx_discover_parts(zin, budget)
         rebuilt_map: dict[str, bytes] = dict(rebuilt_embeddings)
 
-        for name in text_parts:
-            root = ET.fromstring(_safe_zip_read(zin, name, budget))
-            part_changed = False
-            for p_el in root.iter():
-                if not p_el.tag.endswith("}p"):
-                    continue
-                for target_local in ("t", "delText"):
-                    t_nodes = _own_paragraph_text_nodes(p_el, target_local=target_local)
-                    orig = "".join(t.text or "" for t in t_nodes)
-                    if not (orig.strip() and t_nodes):
-                        continue
-                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(
-                        orig,
-                        l1,
-                        vault,
-                        numeric_profile=eff_profile,
-                        append_delegation_brief=False,
-                        policy=policy,
-                    )
-                    # Formatting preservation: NEVER collapse/touch runs when paragraph did NOT change!
-                    if cr.cloaked_text != orig:
-                        t_nodes[0].text = cr.cloaked_text
-                        t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
-                        for extra in t_nodes[1:]:
-                            extra.text = ""
-                        part_changed = True
-                    cloaked_preview_segs.append(cr.cloaked_text)
-                    mappings.extend(cr.mappings)
-                    last_eff_prof = cr.effective_profile
-                    if cr.scale_factor is not None:
-                        last_scale = cr.scale_factor
-                    if cr.magnitude_tier:
-                        last_tier = cr.magnitude_tier
-                    if cr.reporting_intent:
-                        any_rep = True
-            if part_changed:
-                rebuilt_map[name] = _serialize_ooxml(root)
+        _cloak_paragraph_parts(
+            zin,
+            text_parts,
+            budget,
+            ctx,
+            state,
+            rebuilt_map,
+            numeric_profile=eff_profile,
+            target_locals=("t", "delText"),
+            require_namespaced_p=True,
+        )
+        _cloak_common_package_props(zin, meta, budget, ctx, rebuilt_map, state.mappings)
+        _cloak_chart_parts(zin, chart_parts, budget, ctx, state.last_tier, rebuilt_map, state.mappings)
+        _cloak_rels_parts(zin, meta.rels_parts, budget, ctx, rebuilt_map, state.mappings)
+        _write_rebuilt_zip(zin, zout, rebuilt_map, budget)
 
-        if meta.core_props_part is not None:
-            root = ET.fromstring(_safe_zip_read(zin, meta.core_props_part, budget))
-            changed = False
-            for el in root.iter():
-                local_tag = el.tag.rsplit("}", 1)[-1]
-                if local_tag in _CORE_PROP_TAGS and el.text and el.text.strip():
-                    orig = el.text
-                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(
-                        orig,
-                        l1,
-                        vault,
-                        numeric_profile=cell_prof,
-                        append_delegation_brief=False,
-                        policy=policy,
-                        cross_session_budget_limit=0,
-                    )
-                    if cr.cloaked_text != orig:
-                        el.text = cr.cloaked_text
-                        mappings.extend(cr.mappings)
-                        changed = True
-            if changed:
-                rebuilt_map[meta.core_props_part] = _serialize_ooxml(root)
-
-        if meta.custom_props_part is not None:
-            root = ET.fromstring(_safe_zip_read(zin, meta.custom_props_part, budget))
-            changed, c_maps = _cloak_custom_props(
-                root, vault, scaler, decision_engine, policy, cell_prof, scan_cache
-            )
-            if changed:
-                mappings.extend(c_maps)
-                rebuilt_map[meta.custom_props_part] = _serialize_ooxml(root)
-
-        if meta.app_props_part is not None:
-            root = ET.fromstring(_safe_zip_read(zin, meta.app_props_part, budget))
-            changed, a_maps = _cloak_app_props(
-                root, vault, scaler, decision_engine, policy, cell_prof, scan_cache
-            )
-            if changed:
-                mappings.extend(a_maps)
-                rebuilt_map[meta.app_props_part] = _serialize_ooxml(root)
-
-        for cp in chart_parts:
-            root = ET.fromstring(_safe_zip_read(zin, cp, budget))
-            changed, ch_maps = _cloak_drawing_or_chart_xml(
-                root,
-                vault,
-                scaler,
-                decision_engine,
-                policy,
-                cell_prof,
-                last_tier,
-                scan_cache,
-                default_chart_unit="亿元",
-            )
-            if changed:
-                mappings.extend(ch_maps)
-                rebuilt_map[cp] = _serialize_ooxml(root)
-
-        for rp in meta.rels_parts:
-            root = ET.fromstring(_safe_zip_read(zin, rp, budget))
-            changed, r_maps = _cloak_rels_external_targets(
-                root, vault, scaler, decision_engine, policy, cell_prof, scan_cache
-            )
-            if changed:
-                mappings.extend(r_maps)
-                rebuilt_map[rp] = _serialize_ooxml(root)
-
-        for item in zin.infolist():
-            if item.filename in rebuilt_map:
-                zout.writestr(item, rebuilt_map[item.filename])
-            else:
-                zout.writestr(item, _safe_zip_read(zin, item.filename, budget))
-
-    return out_buf.getvalue(), mappings, cloaked_preview_segs, last_eff_prof, last_scale, last_tier, any_rep
+    return (
+        out_buf.getvalue(),
+        state.mappings,
+        state.preview_segs,
+        state.last_eff_prof,
+        state.last_scale,
+        state.last_tier,
+        state.any_rep,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -317,7 +403,10 @@ def _pptx_discover_parts(
         elif norm == "ppt/commentauthors.xml" or "presentationml.commentauthors+xml" in ct:
             if actual not in comment_author_parts:
                 comment_author_parts.append(actual)
-        elif (norm.startswith("ppt/charts/chart") and norm.endswith(".xml") and "/_rels/" not in norm) or "drawingml.chart+xml" in ct:
+        elif (
+            (norm.startswith("ppt/charts/chart") and norm.endswith(".xml") and "/_rels/" not in norm)
+            or "drawingml.chart+xml" in ct
+        ):
             if actual not in chart_parts:
                 chart_parts.append(actual)
 
@@ -361,9 +450,7 @@ def _extract_pptx_info(raw: bytes) -> tuple[list[str], _OoxmlPackageMeta]:
 
         if meta.core_props_part is not None:
             root = ET.fromstring(_safe_zip_read(zf, meta.core_props_part, budget))
-            for el in root.iter():
-                if el.tag.rsplit("}", 1)[-1] in _CORE_PROP_TAGS and el.text and el.text.strip():
-                    segs.append(el.text)
+            segs.extend(_extract_core_props(root))
 
         if meta.custom_props_part is not None:
             root = ET.fromstring(_safe_zip_read(zf, meta.custom_props_part, budget))
@@ -380,6 +467,55 @@ def _extract_pptx_info(raw: bytes) -> tuple[list[str], _OoxmlPackageMeta]:
     return segs, meta
 
 
+def _cloak_pptx_comment_parts(
+    zin: zipfile.ZipFile,
+    comment_parts: list[str],
+    budget: list[int],
+    ctx: _DocxPptxCloakContext,
+    rebuilt_map: dict[str, bytes],
+    mappings: list[CloakMappingItem],
+) -> None:
+    for cp in comment_parts:
+        root = ET.fromstring(_safe_zip_read(zin, cp, budget))
+        changed = False
+        for el in root.iter():
+            if el.tag.rsplit("}", 1)[-1] == "text" and el.text and el.text.strip():
+                orig = el.text
+                cloaked, c_maps = ctx.cloak_scalar(orig)
+                if cloaked != orig:
+                    el.text = cloaked
+                    mappings.extend(c_maps)
+                    changed = True
+        if changed:
+            rebuilt_map[cp] = _serialize_ooxml(root)
+
+
+def _cloak_pptx_comment_author_parts(
+    zin: zipfile.ZipFile,
+    comment_author_parts: list[str],
+    budget: list[int],
+    ctx: _DocxPptxCloakContext,
+    rebuilt_map: dict[str, bytes],
+    mappings: list[CloakMappingItem],
+) -> None:
+    for cap in comment_author_parts:
+        root = ET.fromstring(_safe_zip_read(zin, cap, budget))
+        changed = False
+        for el in root.iter():
+            if el.tag.rsplit("}", 1)[-1] != "cmAuthor":
+                continue
+            for attr in ("name", "initials"):
+                orig_a = el.attrib.get(attr, "")
+                if orig_a.strip():
+                    cloaked, a_maps = ctx.cloak_scalar(orig_a)
+                    if cloaked != orig_a:
+                        el.attrib[attr] = cloaked
+                        mappings.extend(a_maps)
+                        changed = True
+        if changed:
+            rebuilt_map[cap] = _serialize_ooxml(root)
+
+
 def _rebuild_pptx(
     raw: bytes,
     vault: SessionVault,
@@ -392,13 +528,9 @@ def _rebuild_pptx(
 ) -> tuple[bytes, list[CloakMappingItem], list[str], str, float | None, str, bool]:
     out_buf = io.BytesIO()
     budget = [MAX_ZIP_UNCOMPRESSED_BYTES]
-    mappings: list[CloakMappingItem] = []
-    cloaked_preview_segs: list[str] = []
-    last_eff_prof = "wide_anonymous"
-    last_scale: float | None = None
-    last_tier = ""
-    any_rep = False
     cell_prof: NumericCloakProfile = "same_magnitude" if eff_profile == "tier_symbolic" else eff_profile
+    ctx = _DocxPptxCloakContext(vault, scaler, decision_engine, policy, cell_prof, scan_cache)
+    state = _DocxPptxRebuildState()
 
     with zipfile.ZipFile(io.BytesIO(raw), "r") as zin, zipfile.ZipFile(
         out_buf, "w", compression=zipfile.ZIP_DEFLATED
@@ -407,160 +539,30 @@ def _rebuild_pptx(
         meta, slide_parts, comment_parts, comment_author_parts, chart_parts = _pptx_discover_parts(zin, budget)
         rebuilt_map: dict[str, bytes] = dict(rebuilt_embeddings)
 
-        for sp in slide_parts:
-            root = ET.fromstring(_safe_zip_read(zin, sp, budget))
-            part_changed = False
-            for el in root.iter():
-                if el.tag.rsplit("}", 1)[-1] == "p":
-                    t_nodes = _own_paragraph_text_nodes(el, target_local="t")
-                    orig = "".join(t.text or "" for t in t_nodes)
-                    if orig.strip() and t_nodes:
-                        l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                        cr = scaler.cloak_text(
-                            orig,
-                            l1,
-                            vault,
-                            numeric_profile=cell_prof,
-                            append_delegation_brief=False,
-                            policy=policy,
-                        )
-                        if cr.cloaked_text != orig:
-                            t_nodes[0].text = cr.cloaked_text
-                            t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
-                            for extra in t_nodes[1:]:
-                                extra.text = ""
-                            part_changed = True
-                        cloaked_preview_segs.append(cr.cloaked_text)
-                        mappings.extend(cr.mappings)
-                        last_eff_prof = cr.effective_profile
-                        if cr.scale_factor is not None:
-                            last_scale = cr.scale_factor
-                        if cr.magnitude_tier:
-                            last_tier = cr.magnitude_tier
-                        if cr.reporting_intent:
-                            any_rep = True
-            if part_changed:
-                rebuilt_map[sp] = _serialize_ooxml(root)
+        _cloak_paragraph_parts(
+            zin,
+            slide_parts,
+            budget,
+            ctx,
+            state,
+            rebuilt_map,
+            numeric_profile=cell_prof,
+            target_locals=("t",),
+            require_namespaced_p=False,
+        )
+        _cloak_pptx_comment_parts(zin, comment_parts, budget, ctx, rebuilt_map, state.mappings)
+        _cloak_pptx_comment_author_parts(zin, comment_author_parts, budget, ctx, rebuilt_map, state.mappings)
+        _cloak_chart_parts(zin, chart_parts, budget, ctx, state.last_tier, rebuilt_map, state.mappings)
+        _cloak_common_package_props(zin, meta, budget, ctx, rebuilt_map, state.mappings)
+        _cloak_rels_parts(zin, meta.rels_parts, budget, ctx, rebuilt_map, state.mappings)
+        _write_rebuilt_zip(zin, zout, rebuilt_map, budget)
 
-        for cp in comment_parts:
-            root = ET.fromstring(_safe_zip_read(zin, cp, budget))
-            changed = False
-            for el in root.iter():
-                if el.tag.rsplit("}", 1)[-1] == "text" and el.text and el.text.strip():
-                    orig = el.text
-                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(
-                        orig,
-                        l1,
-                        vault,
-                        numeric_profile=cell_prof,
-                        append_delegation_brief=False,
-                        policy=policy,
-                        cross_session_budget_limit=0,
-                    )
-                    if cr.cloaked_text != orig:
-                        el.text = cr.cloaked_text
-                        mappings.extend(cr.mappings)
-                        changed = True
-            if changed:
-                rebuilt_map[cp] = _serialize_ooxml(root)
-
-        for cap in comment_author_parts:
-            root = ET.fromstring(_safe_zip_read(zin, cap, budget))
-            changed = False
-            for el in root.iter():
-                if el.tag.rsplit("}", 1)[-1] == "cmAuthor":
-                    for attr in ("name", "initials"):
-                        orig_a = el.attrib.get(attr, "")
-                        if orig_a.strip():
-                            l1 = _fast_l1_oss_scan(orig_a, decision_engine, policy, scan_cache)
-                            cr = scaler.cloak_text(
-                                orig_a,
-                                l1,
-                                vault,
-                                numeric_profile=cell_prof,
-                                append_delegation_brief=False,
-                                policy=policy,
-                                cross_session_budget_limit=0,
-                            )
-                            if cr.cloaked_text != orig_a:
-                                el.attrib[attr] = cr.cloaked_text
-                                mappings.extend(cr.mappings)
-                                changed = True
-            if changed:
-                rebuilt_map[cap] = _serialize_ooxml(root)
-
-        for chp in chart_parts:
-            root = ET.fromstring(_safe_zip_read(zin, chp, budget))
-            changed, ch_maps = _cloak_drawing_or_chart_xml(
-                root,
-                vault,
-                scaler,
-                decision_engine,
-                policy,
-                cell_prof,
-                last_tier,
-                scan_cache,
-                default_chart_unit="亿元",
-            )
-            if changed:
-                mappings.extend(ch_maps)
-                rebuilt_map[chp] = _serialize_ooxml(root)
-
-        if meta.core_props_part is not None:
-            root = ET.fromstring(_safe_zip_read(zin, meta.core_props_part, budget))
-            changed = False
-            for el in root.iter():
-                if el.tag.rsplit("}", 1)[-1] in _CORE_PROP_TAGS and el.text and el.text.strip():
-                    orig = el.text
-                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(
-                        orig,
-                        l1,
-                        vault,
-                        numeric_profile=cell_prof,
-                        append_delegation_brief=False,
-                        policy=policy,
-                        cross_session_budget_limit=0,
-                    )
-                    if cr.cloaked_text != orig:
-                        el.text = cr.cloaked_text
-                        mappings.extend(cr.mappings)
-                        changed = True
-            if changed:
-                rebuilt_map[meta.core_props_part] = _serialize_ooxml(root)
-
-        if meta.custom_props_part is not None:
-            root = ET.fromstring(_safe_zip_read(zin, meta.custom_props_part, budget))
-            changed, c_maps = _cloak_custom_props(
-                root, vault, scaler, decision_engine, policy, cell_prof, scan_cache
-            )
-            if changed:
-                mappings.extend(c_maps)
-                rebuilt_map[meta.custom_props_part] = _serialize_ooxml(root)
-
-        if meta.app_props_part is not None:
-            root = ET.fromstring(_safe_zip_read(zin, meta.app_props_part, budget))
-            changed, a_maps = _cloak_app_props(
-                root, vault, scaler, decision_engine, policy, cell_prof, scan_cache
-            )
-            if changed:
-                mappings.extend(a_maps)
-                rebuilt_map[meta.app_props_part] = _serialize_ooxml(root)
-
-        for rp in meta.rels_parts:
-            root = ET.fromstring(_safe_zip_read(zin, rp, budget))
-            changed, r_maps = _cloak_rels_external_targets(
-                root, vault, scaler, decision_engine, policy, cell_prof, scan_cache
-            )
-            if changed:
-                mappings.extend(r_maps)
-                rebuilt_map[rp] = _serialize_ooxml(root)
-
-        for item in zin.infolist():
-            if item.filename in rebuilt_map:
-                zout.writestr(item, rebuilt_map[item.filename])
-            else:
-                zout.writestr(item, _safe_zip_read(zin, item.filename, budget))
-
-    return out_buf.getvalue(), mappings, cloaked_preview_segs, last_eff_prof, last_scale, last_tier, any_rep
+    return (
+        out_buf.getvalue(),
+        state.mappings,
+        state.preview_segs,
+        state.last_eff_prof,
+        state.last_scale,
+        state.last_tier,
+        state.any_rep,
+    )

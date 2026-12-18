@@ -157,6 +157,186 @@ class JsonToolCallRestorer:
         self._in_string = False
         self._str_restorer = None
 
+    def _commit_plain(
+        self,
+        plain_acc: list[str],
+        out: list[str],
+        traces: list[RestoreTrace],
+    ) -> None:
+        if plain_acc:
+            self._feed_decoded("".join(plain_acc), out, traces)
+            plain_acc.clear()
+
+    def _update_json_container_state(self, ch: str) -> None:
+        if ch == ":":
+            self._current_key = self._last_closed_str
+            self._expecting_value = True
+        elif ch == "{":
+            self._container_stack.append(("{", self._current_key))
+            self._current_key = ""
+            self._expecting_value = False
+        elif ch == "[":
+            self._container_stack.append(("[", self._current_key))
+            self._expecting_value = True
+        elif ch in ("}", "]"):
+            if self._container_stack:
+                self._container_stack.pop()
+            self._current_key = ""
+            self._expecting_value = False
+        elif ch == ",":
+            if self._container_stack and self._container_stack[-1][0] == "[":
+                self._expecting_value = True
+            else:
+                self._current_key = ""
+                self._expecting_value = False
+
+    def _handle_outside_string_char(
+        self,
+        ch: str,
+        out: list[str],
+        traces: list[RestoreTrace],
+    ) -> None:
+        if self._num_buf:
+            if ch in _JSON_NUM_CONT:
+                self._num_buf += ch
+                return
+            self._flush_num_buf(out, traces)
+
+        if ch in _JSON_NUM_START and (
+            self._expecting_value
+            or (self._container_stack and self._container_stack[-1][0] == "[")
+        ):
+            self._num_buf = ch
+            return
+
+        if ch == '"':
+            out.append(ch)
+            self._in_string = True
+            self._str_restorer = StreamRestorer(self.vault)
+            self._str_acc_for_key.clear()
+            self._esc_active = False
+            self._unicode_buf = None
+            self._pending_high_surrogate = None
+            return
+
+        self._update_json_container_state(ch)
+        out.append(_escape_unpaired_surrogates(ch))
+
+    def _commit_unicode_codepoint(
+        self,
+        code: int,
+        plain_acc: list[str],
+        out: list[str],
+        traces: list[RestoreTrace],
+    ) -> None:
+        if self._pending_high_surrogate is not None:
+            if 0xDC00 <= code <= 0xDFFF:
+                combined = (
+                    0x10000
+                    + ((self._pending_high_surrogate - 0xD800) << 10)
+                    + (code - 0xDC00)
+                )
+                self._pending_high_surrogate = None
+                plain_acc.append(chr(combined))
+                return
+            self._commit_plain(plain_acc, out, traces)
+            self._flush_pending_surrogate(out, traces)
+            if 0xD800 <= code <= 0xDBFF:
+                self._pending_high_surrogate = code
+            else:
+                plain_acc.append(chr(code))
+            return
+
+        if 0xD800 <= code <= 0xDBFF:
+            self._pending_high_surrogate = code
+        elif 0xDC00 <= code <= 0xDFFF:
+            # Unpaired low surrogate: emit safely escaped without crashing UTF-8!
+            self._commit_plain(plain_acc, out, traces)
+            self._emit_lone_surrogate(code, out, traces)
+        else:
+            plain_acc.append(chr(code))
+
+    def _handle_unicode_escape_char(
+        self,
+        ch: str,
+        plain_acc: list[str],
+        out: list[str],
+        traces: list[RestoreTrace],
+    ) -> None:
+        assert self._unicode_buf is not None
+        if ch in _HEX_DIGITS:
+            self._unicode_buf += ch
+            if len(self._unicode_buf) == 4:
+                code = int(self._unicode_buf, 16)
+                self._unicode_buf = None
+                self._commit_unicode_codepoint(code, plain_acc, out, traces)
+            return
+
+        self._commit_plain(plain_acc, out, traces)
+        self._flush_pending_surrogate(out, traces)
+        bad_seq = "\\u" + self._unicode_buf
+        self._unicode_buf = None
+        plain_acc.append(bad_seq)
+        if ch == '"':
+            self._commit_plain(plain_acc, out, traces)
+            self._close_string(out, traces)
+        elif ch == "\\":
+            self._esc_active = True
+        elif 0xD800 <= ord(ch) <= 0xDFFF:
+            self._commit_plain(plain_acc, out, traces)
+            self._emit_lone_surrogate(ord(ch), out, traces)
+        else:
+            plain_acc.append(ch)
+
+    def _handle_escape_char(
+        self,
+        ch: str,
+        plain_acc: list[str],
+        out: list[str],
+        traces: list[RestoreTrace],
+    ) -> None:
+        self._esc_active = False
+        if ch == "u":
+            self._unicode_buf = ""
+            return
+        if self._pending_high_surrogate is not None:
+            self._commit_plain(plain_acc, out, traces)
+            self._flush_pending_surrogate(out, traces)
+        if ch in _JSON_SIMPLE_ESCAPES:
+            plain_acc.append(_JSON_SIMPLE_ESCAPES[ch])
+        elif 0xD800 <= ord(ch) <= 0xDFFF:
+            self._commit_plain(plain_acc, out, traces)
+            self._emit_lone_surrogate(ord(ch), out, traces)
+        else:
+            plain_acc.append("\\" + ch)
+
+    def _handle_string_char(
+        self,
+        ch: str,
+        plain_acc: list[str],
+        out: list[str],
+        traces: list[RestoreTrace],
+    ) -> None:
+        if ch == "\\":
+            self._esc_active = True
+            return
+
+        if self._pending_high_surrogate is not None:
+            self._commit_plain(plain_acc, out, traces)
+            self._flush_pending_surrogate(out, traces)
+
+        if ch == '"':
+            self._commit_plain(plain_acc, out, traces)
+            self._close_string(out, traces)
+            return
+
+        if 0xD800 <= ord(ch) <= 0xDFFF:
+            self._commit_plain(plain_acc, out, traces)
+            self._emit_lone_surrogate(ord(ch), out, traces)
+            return
+
+        plain_acc.append(ch)
+
     def feed_with_traces(self, chunk: str) -> tuple[str, list[RestoreTrace]]:
         if not chunk:
             return "", []
@@ -165,153 +345,17 @@ class JsonToolCallRestorer:
         traces: list[RestoreTrace] = []
         plain_acc: list[str] = []
 
-        def _commit_plain() -> None:
-            if plain_acc:
-                self._feed_decoded("".join(plain_acc), out, traces)
-                plain_acc.clear()
-
         for ch in chunk:
             if not self._in_string:
-                if self._num_buf:
-                    if ch in _JSON_NUM_CONT:
-                        self._num_buf += ch
-                        continue
-                    self._flush_num_buf(out, traces)
+                self._handle_outside_string_char(ch, out, traces)
+            elif self._unicode_buf is not None:
+                self._handle_unicode_escape_char(ch, plain_acc, out, traces)
+            elif self._esc_active:
+                self._handle_escape_char(ch, plain_acc, out, traces)
+            else:
+                self._handle_string_char(ch, plain_acc, out, traces)
 
-                if ch in _JSON_NUM_START and (
-                    self._expecting_value
-                    or (self._container_stack and self._container_stack[-1][0] == "[")
-                ):
-                    self._num_buf = ch
-                    continue
-
-                if ch == '"':
-                    out.append(ch)
-                    self._in_string = True
-                    self._str_restorer = StreamRestorer(self.vault)
-                    self._str_acc_for_key.clear()
-                    self._esc_active = False
-                    self._unicode_buf = None
-                    self._pending_high_surrogate = None
-                    continue
-
-                if ch == ":":
-                    self._current_key = self._last_closed_str
-                    self._expecting_value = True
-                elif ch == "{":
-                    self._container_stack.append(("{", self._current_key))
-                    self._current_key = ""
-                    self._expecting_value = False
-                elif ch == "[":
-                    self._container_stack.append(("[", self._current_key))
-                    self._expecting_value = True
-                elif ch == "}":
-                    if self._container_stack:
-                        self._container_stack.pop()
-                    self._current_key = ""
-                    self._expecting_value = False
-                elif ch == "]":
-                    if self._container_stack:
-                        self._container_stack.pop()
-                    self._current_key = ""
-                    self._expecting_value = False
-                elif ch == ",":
-                    if self._container_stack and self._container_stack[-1][0] == "[":
-                        self._expecting_value = True
-                    else:
-                        self._current_key = ""
-                        self._expecting_value = False
-
-                out.append(_escape_unpaired_surrogates(ch))
-                continue
-
-            # Inside a JSON string literal
-            if self._unicode_buf is not None:
-                if ch in _HEX_DIGITS:
-                    self._unicode_buf += ch
-                    if len(self._unicode_buf) == 4:
-                        code = int(self._unicode_buf, 16)
-                        self._unicode_buf = None
-                        if self._pending_high_surrogate is not None:
-                            if 0xDC00 <= code <= 0xDFFF:
-                                combined = (
-                                    0x10000
-                                    + ((self._pending_high_surrogate - 0xD800) << 10)
-                                    + (code - 0xDC00)
-                                )
-                                self._pending_high_surrogate = None
-                                plain_acc.append(chr(combined))
-                            else:
-                                _commit_plain()
-                                self._flush_pending_surrogate(out, traces)
-                                if 0xD800 <= code <= 0xDBFF:
-                                    self._pending_high_surrogate = code
-                                else:
-                                    plain_acc.append(chr(code))
-                        elif 0xD800 <= code <= 0xDBFF:
-                            self._pending_high_surrogate = code
-                        elif 0xDC00 <= code <= 0xDFFF:
-                            # Unpaired low surrogate: emit safely escaped without crashing UTF-8!
-                            _commit_plain()
-                            self._emit_lone_surrogate(code, out, traces)
-                        else:
-                            plain_acc.append(chr(code))
-                else:
-                    _commit_plain()
-                    self._flush_pending_surrogate(out, traces)
-                    bad_seq = "\\u" + self._unicode_buf
-                    self._unicode_buf = None
-                    plain_acc.append(bad_seq)
-                    if ch == '"':
-                        _commit_plain()
-                        self._close_string(out, traces)
-                    elif ch == "\\":
-                        self._esc_active = True
-                    elif 0xD800 <= ord(ch) <= 0xDFFF:
-                        _commit_plain()
-                        self._emit_lone_surrogate(ord(ch), out, traces)
-                    else:
-                        plain_acc.append(ch)
-                continue
-
-            if self._esc_active:
-                self._esc_active = False
-                if ch == "u":
-                    self._unicode_buf = ""
-                    continue
-                if self._pending_high_surrogate is not None:
-                    _commit_plain()
-                    self._flush_pending_surrogate(out, traces)
-                if ch in _JSON_SIMPLE_ESCAPES:
-                    plain_acc.append(_JSON_SIMPLE_ESCAPES[ch])
-                elif 0xD800 <= ord(ch) <= 0xDFFF:
-                    _commit_plain()
-                    self._emit_lone_surrogate(ord(ch), out, traces)
-                else:
-                    plain_acc.append("\\" + ch)
-                continue
-
-            if ch == "\\":
-                self._esc_active = True
-                continue
-
-            if self._pending_high_surrogate is not None:
-                _commit_plain()
-                self._flush_pending_surrogate(out, traces)
-
-            if ch == '"':
-                _commit_plain()
-                self._close_string(out, traces)
-                continue
-
-            if 0xD800 <= ord(ch) <= 0xDFFF:
-                _commit_plain()
-                self._emit_lone_surrogate(ord(ch), out, traces)
-                continue
-
-            plain_acc.append(ch)
-
-        _commit_plain()
+        self._commit_plain(plain_acc, out, traces)
         return "".join(out), traces
 
     def flush_with_traces(self) -> tuple[str, list[RestoreTrace]]:

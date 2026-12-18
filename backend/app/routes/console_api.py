@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import time
 import uuid
+from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -255,6 +256,644 @@ async def api_v1_restore(
     }
 
 
+_DEFAULT_CONSOLE_SYSTEM_PROMPT = (
+    "你是企业级安全合规智能助手，擅长经营分析、技术研发与商业决策支持。"
+    "请基于用户提供的信息进行严谨、简洁的中文分析与数值计算，"
+    "保留用户使用的金额单位（如亿元、万元、元/W），给出清晰的分点结论。"
+)
+_TIER_SYMBOLIC_CONSOLE_SYSTEM_PROMPT = (
+    "你是企业级经营与战略汇报顾问。请严格结合用户报文中的“体量档位”与精确比率"
+    "撰写有区分度的管理层定性评价与建议；凡涉及具体金额处，请严格原样保留形如 [[FIN_1]]、"
+    "[[FIN_DIFF]]、[[FIN_DIFF_WAN]]、[[FIN_INC10]] 的占位符，切勿自行编造数字或改写占位符。"
+)
+
+
+def _clean_console_history(raw_history: list[Any] | None) -> list[dict[str, str]]:
+    clean_history: list[dict[str, str]] = []
+    for item in raw_history or []:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        content = item.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
+            clean_history.append({"role": role, "content": content})
+    return clean_history
+
+
+def _build_console_inspect_segments(
+    sys_raw: str,
+    clean_history: list[dict[str, str]],
+    prompt: str,
+) -> tuple[list[str], list[str], int | None, int, int]:
+    all_segments: list[str] = []
+    all_roles: list[str] = []
+    sys_seg_idx: int | None = None
+    if sys_raw:
+        sys_seg_idx = len(all_segments)
+        all_segments.append(sys_raw)
+        all_roles.append("system")
+    hist_start_idx = len(all_segments)
+    for h_turn in clean_history:
+        all_segments.append(h_turn["content"])
+        all_roles.append(h_turn["role"])
+    prompt_seg_idx = len(all_segments)
+    all_segments.append(prompt)
+    all_roles.append("user")
+    return all_segments, all_roles, sys_seg_idx, hist_start_idx, prompt_seg_idx
+
+
+def _build_console_inspect_payload(
+    inspect_res: Any,
+    session_id: str,
+    conformal_set: list[str],
+    conformal_abstained: bool,
+    conformal_alpha: float,
+) -> dict[str, Any]:
+    d = inspect_res.model_dump()
+    d["session_id"] = session_id
+    d["conformal_prediction_set"] = conformal_set
+    d["conformal_abstained"] = conformal_abstained
+    d["conformal_alpha"] = conformal_alpha
+    cost = compute_request_cost_metrics(inspect_res.latency.total_detect_ms)
+    d["cost_comparison"] = {
+        "gateway_cost_per_1k_usd": cost["gateway_cost_per_1k_usd"],
+        "llm_guard_cost_per_1k_usd": cost["llm_guard_cost_per_1k_usd"],
+        "savings_pct": cost["cost_savings_pct"],
+    }
+    return d
+
+
+@dataclass
+class _ConsoleCloakBundle:
+    send_sys: str
+    cloaked_prompt: str
+    cloaked_history: list[dict[str, str]]
+    cloak_payload_info: dict[str, Any]
+    restorer: StreamRestorer | None = None
+    fail_closed_zero: bool = False
+    cloak_ms_tot: float = 0.0
+    privacy_budget_escalated: bool = False
+    privacy_budget_max_exposures: int = 0
+    public_anchor_escalated: bool = False
+    fpe_token_count: int = 0
+
+
+@dataclass
+class _ConsoleCloakMeta:
+    scale_factor: float | None
+    effective_profile: str
+    magnitude_tier: str
+    privacy_budget_limit: int
+    reporting_intent: bool = False
+    privacy_budget_escalated: bool = False
+    privacy_budget_max_exposures: int = 0
+    public_anchor_escalated: bool = False
+    fpe_token_count: int = 0
+    cloak_ms_tot: float = 0.0
+    cloak_mappings: list[Any] = field(default_factory=list)
+
+    def absorb(self, cr: CloakResult) -> None:
+        if cr.effective_profile == "tier_symbolic":
+            self.scale_factor = None
+        elif cr.scale_factor is not None:
+            self.scale_factor = cr.scale_factor
+        self.effective_profile = cr.effective_profile
+        if cr.magnitude_tier:
+            self.magnitude_tier = cr.magnitude_tier
+        if cr.reporting_intent:
+            self.reporting_intent = True
+        if getattr(cr, "privacy_budget_escalated", False):
+            self.privacy_budget_escalated = True
+        self.privacy_budget_max_exposures = max(
+            self.privacy_budget_max_exposures,
+            int(getattr(cr, "privacy_budget_max_exposures", 0)),
+        )
+        self.privacy_budget_limit = int(getattr(cr, "privacy_budget_limit", self.privacy_budget_limit))
+        if getattr(cr, "public_anchor_escalated", False):
+            self.public_anchor_escalated = True
+        self.fpe_token_count += int(getattr(cr, "fpe_token_count", 0))
+        self.cloak_ms_tot += cr.cloak_ms
+
+
+def _has_l1_concrete_anchor(l1_out: Any) -> bool:
+    return bool(
+        l1_out.entity_hits
+        or l1_out.pii_hits
+        or l1_out.finance_num_hits
+        or l1_out.credential_hits
+        or l1_out.process_term_hits
+        or l1_out.process_unit_hits
+    )
+
+
+async def _cloak_console_history(
+    *,
+    rt: GatewayRuntime,
+    clean_history: list[dict[str, str]],
+    per_seg: list[tuple[Any, Any]],
+    hist_start_idx: int,
+    vault: Any,
+    eff_num_profile: NumericCloakProfile,
+    pol: Any,
+    meta: _ConsoleCloakMeta,
+) -> tuple[list[dict[str, str]], bool]:
+    new_hist: list[dict[str, str]] = []
+    for h_idx, h_turn in enumerate(clean_history):
+        h_res, l1_h = per_seg[hist_start_idx + h_idx]
+        if h_res.action != "CLOAK":
+            new_hist.append(h_turn)
+            continue
+        ch = await asyncio.to_thread(
+            _cloak_text_compat,
+            rt,
+            h_turn["content"],
+            l1_h,
+            vault,
+            numeric_profile=eff_num_profile,
+            append_delegation_brief=False,
+            policy=pol,
+        )
+        if len(ch.mappings) == 0:
+            if h_turn["role"] == "assistant" and not _has_l1_concrete_anchor(l1_h):
+                new_hist.append(
+                    {
+                        "role": "assistant",
+                        "content": "[历史助手回复含未锚定敏感语义，已由 PrismGuard 脱敏省略]",
+                    }
+                )
+                continue
+            return new_hist, True
+        meta.absorb(ch)
+        new_hist.append({"role": h_turn["role"], "content": ch.cloaked_text})
+    return new_hist, False
+
+
+async def _prepare_console_cloak_bundle(
+    *,
+    rt: GatewayRuntime,
+    req: ConsoleStreamRequest,
+    pol: Any,
+    inspect_res: Any,
+    per_seg: list[tuple[Any, Any]],
+    sys_raw: str,
+    sys_seg_idx: int | None,
+    clean_history: list[dict[str, str]],
+    hist_start_idx: int,
+    prompt_seg_idx: int,
+    session_id: str,
+    eff_mode: str,
+    eff_upstream: str,
+    shadow_would_action: str | None,
+    conformal_set: list[str],
+    conformal_abstained: bool,
+    preacquired_vault: Any,
+) -> _ConsoleCloakBundle:
+    eff_num_profile: NumericCloakProfile = req.numeric_profile or pol.numeric_cloak_profile
+    send_sys = sys_raw or _DEFAULT_CONSOLE_SYSTEM_PROMPT
+    base_payload: dict[str, Any] = {
+        "session_id": session_id,
+        "cloaked_text": req.prompt,
+        "scale_factor": None,
+        "mappings": [],
+        "upstream_mode": eff_upstream,
+        "numeric_profile": eff_num_profile,
+        "effective_profile": "wide_anonymous",
+        "magnitude_tier": "",
+        "reporting_intent": False,
+        "privacy_budget_escalated": False,
+        "privacy_budget_max_exposures": 0,
+        "privacy_budget_limit": pol.cross_session_budget_limit,
+        "public_anchor_escalated": False,
+        "fpe_token_count": 0,
+        "history_turns": len(clean_history),
+        "conformal_prediction_set": conformal_set,
+        "conformal_abstained": conformal_abstained,
+        **({"shadow_mode": True, "shadow_would_action": shadow_would_action} if eff_mode == "shadow" else {}),
+    }
+    if inspect_res.action != "CLOAK":
+        return _ConsoleCloakBundle(
+            send_sys=send_sys,
+            cloaked_prompt=req.prompt,
+            cloaked_history=list(clean_history),
+            cloak_payload_info=base_payload,
+        )
+
+    vault = preacquired_vault
+    meta = _ConsoleCloakMeta(
+        scale_factor=vault.scale_factor,
+        effective_profile=vault.numeric_profile,
+        magnitude_tier=vault.magnitude_tier,
+        privacy_budget_limit=pol.cross_session_budget_limit,
+    )
+    fail_closed_zero = False
+    cloaked_prompt = req.prompt
+    cloaked_history = list(clean_history)
+
+    # 1. Cloak system_prompt if flagged
+    if sys_seg_idx is not None:
+        sys_res, l1_sys = per_seg[sys_seg_idx]
+        if sys_res.action == "CLOAK":
+            csys = await asyncio.to_thread(
+                _cloak_text_compat,
+                rt,
+                sys_raw,
+                l1_sys,
+                vault,
+                numeric_profile=eff_num_profile,
+                append_delegation_brief=False,
+                policy=pol,
+            )
+            if len(csys.mappings) == 0:
+                fail_closed_zero = True
+            else:
+                send_sys = csys.cloaked_text
+                meta.absorb(csys)
+
+    # 2. Cloak multi-turn history preserving the exact same Vault scale factor k & aliases
+    if not fail_closed_zero and clean_history:
+        cloaked_history, fail_closed_zero = await _cloak_console_history(
+            rt=rt,
+            clean_history=clean_history,
+            per_seg=per_seg,
+            hist_start_idx=hist_start_idx,
+            vault=vault,
+            eff_num_profile=eff_num_profile,
+            pol=pol,
+            meta=meta,
+        )
+
+    # 3. Cloak current user prompt (attaching delegation brief only on current turn)
+    usr_res, l1_usr = per_seg[prompt_seg_idx]
+    if not fail_closed_zero and usr_res.action == "CLOAK":
+        cloak_res = await asyncio.to_thread(
+            _cloak_text_compat,
+            rt,
+            req.prompt,
+            l1_usr,
+            vault,
+            numeric_profile=eff_num_profile,
+            append_delegation_brief=True,
+            policy=pol,
+        )
+        if len(cloak_res.mappings) == 0:
+            fail_closed_zero = True
+        else:
+            cloaked_prompt = cloak_res.cloaked_text
+            meta.cloak_mappings = [m.model_dump() for m in cloak_res.mappings]
+            meta.absorb(cloak_res)
+
+    if fail_closed_zero:
+        return _ConsoleCloakBundle(
+            send_sys=send_sys,
+            cloaked_prompt=cloaked_prompt,
+            cloaked_history=cloaked_history,
+            cloak_payload_info=base_payload,
+            fail_closed_zero=True,
+            cloak_ms_tot=meta.cloak_ms_tot,
+        )
+
+    if not sys_raw and meta.effective_profile == "tier_symbolic":
+        send_sys = _TIER_SYMBOLIC_CONSOLE_SYSTEM_PROMPT
+
+    await asyncio.to_thread(rt.vaults.persist, vault)
+    inspect_res.latency.cloak_ms = round(meta.cloak_ms_tot, 3)
+    inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + meta.cloak_ms_tot, 3)
+    cloak_payload_info = {
+        "session_id": session_id,
+        "cloaked_text": cloaked_prompt,
+        "scale_factor": meta.scale_factor,
+        "mappings": meta.cloak_mappings,
+        "upstream_mode": eff_upstream,
+        "numeric_profile": eff_num_profile,
+        "effective_profile": meta.effective_profile,
+        "magnitude_tier": meta.magnitude_tier,
+        "reporting_intent": meta.reporting_intent,
+        "privacy_budget_escalated": meta.privacy_budget_escalated,
+        "privacy_budget_max_exposures": meta.privacy_budget_max_exposures,
+        "privacy_budget_limit": meta.privacy_budget_limit,
+        "public_anchor_escalated": meta.public_anchor_escalated,
+        "fpe_token_count": meta.fpe_token_count,
+        "history_turns": len(clean_history),
+        "conformal_prediction_set": conformal_set,
+        "conformal_abstained": conformal_abstained,
+    }
+    return _ConsoleCloakBundle(
+        send_sys=send_sys,
+        cloaked_prompt=cloaked_prompt,
+        cloaked_history=cloaked_history,
+        cloak_payload_info=cloak_payload_info,
+        restorer=StreamRestorer(vault),
+        cloak_ms_tot=meta.cloak_ms_tot,
+        privacy_budget_escalated=meta.privacy_budget_escalated,
+        privacy_budget_max_exposures=meta.privacy_budget_max_exposures,
+        public_anchor_escalated=meta.public_anchor_escalated,
+        fpe_token_count=meta.fpe_token_count,
+    )
+
+
+def _build_console_restore_verification(
+    restorer: StreamRestorer | None,
+    upstream_status: str,
+    expected_sym: list[str],
+    restored_full: str,
+    upstream_full: str,
+) -> dict[str, Any]:
+    if restorer is not None and upstream_status == "ok":
+        return restorer.verify_restoration_integrity(restored_full, upstream_text=upstream_full)
+    if upstream_status == "symbolic_slot_ignored":
+        return {
+            "verified": False,
+            "warning": "Upstream ignored all PAPILLON symbolic slots.",
+            "residual_tokens": [],
+            "checked_anchors": len(expected_sym),
+            "input_symbolic_slots": expected_sym,
+            "upstream_referenced_symbolic_slots": [],
+            "unreferenced_optional_slots": expected_sym,
+            "unrestored_symbolic_slots": expected_sym,
+            "symbolic_slots_missing": expected_sym,
+        }
+    return {
+        "verified": upstream_status == "ok",
+        "warning": "" if upstream_status == "ok" else f"Upstream status: {upstream_status}",
+        "residual_tokens": [],
+        "checked_anchors": 0,
+        "input_symbolic_slots": expected_sym,
+        "upstream_referenced_symbolic_slots": [],
+        "unreferenced_optional_slots": expected_sym,
+        "unrestored_symbolic_slots": [],
+        "symbolic_slots_missing": [],
+    }
+
+
+async def _emit_console_blocked_sse(
+    *,
+    rt: GatewayRuntime,
+    inspect_res: Any,
+    session_id: str,
+    prompt: str,
+    inspect_payload: dict[str, Any],
+    upstream_mode: str,
+    cloaked_preview: str,
+    cloak_ms: float = 0.0,
+    conformal_done_fields: dict[str, Any] | None = None,
+) -> AsyncIterator[str]:
+    await asyncio.to_thread(
+        audit_record_safe,
+        rt.audit,
+        req_id=inspect_res.request_id,
+        session_id=session_id,
+        mode=inspect_res.mode,
+        action="BLOCK",
+        risk_category=inspect_res.risk_category,
+        l1_ms=inspect_res.latency.l1_ms,
+        l2_ms=inspect_res.latency.l2_ms,
+        cloak_ms=round(cloak_ms, 3),
+        total_detect_ms=inspect_res.latency.total_detect_ms,
+        upstream_mode=upstream_mode,
+        prompt_preview=prompt,
+        cloaked_preview=cloaked_preview,
+        hits_summary=[h.model_dump() for h in inspect_res.hits],
+    )
+    yield _sse_event("inspect", inspect_payload)
+    yield _sse_event(
+        "blocked",
+        {
+            "request_id": inspect_res.request_id,
+            "session_id": session_id,
+            "reason": inspect_res.reason,
+            "egress_bytes": 0,
+        },
+    )
+    done_payload: dict[str, Any] = {
+        "request_id": inspect_res.request_id,
+        "session_id": session_id,
+        "restore_count": 0,
+    }
+    if conformal_done_fields:
+        done_payload.update(conformal_done_fields)
+    yield _sse_event("done", done_payload)
+
+
+async def _stream_console_sse(
+    *,
+    rt: GatewayRuntime,
+    request: Request,
+    req: ConsoleStreamRequest,
+    pol: Any,
+    inspect_res: Any,
+    per_seg: list[tuple[Any, Any]],
+    sys_raw: str,
+    sys_seg_idx: int | None,
+    clean_history: list[dict[str, str]],
+    hist_start_idx: int,
+    prompt_seg_idx: int,
+    session_id: str,
+    eff_mode: str,
+    eff_upstream: str,
+    safe_upstream_override: str | None,
+    shadow_would_action: str | None,
+    conformal_set: list[str],
+    conformal_abstained: bool,
+    conformal_alpha: float,
+    preacquired_vault: Any,
+) -> AsyncIterator[str]:
+    def _inspect_payload() -> dict[str, Any]:
+        return _build_console_inspect_payload(
+            inspect_res, session_id, conformal_set, conformal_abstained, conformal_alpha
+        )
+
+    if inspect_res.action == "BLOCK":
+        async for ev in _emit_console_blocked_sse(
+            rt=rt,
+            inspect_res=inspect_res,
+            session_id=session_id,
+            prompt=req.prompt,
+            inspect_payload=_inspect_payload(),
+            upstream_mode="none (blocked)",
+            cloaked_preview="[BLOCKED AT INGRESS - 0 BYTES EGRESS]",
+            conformal_done_fields={
+                "conformal_prediction_set": conformal_set,
+                "conformal_abstained": conformal_abstained,
+            },
+        ):
+            yield ev
+        return
+
+    bundle = await _prepare_console_cloak_bundle(
+        rt=rt,
+        req=req,
+        pol=pol,
+        inspect_res=inspect_res,
+        per_seg=per_seg,
+        sys_raw=sys_raw,
+        sys_seg_idx=sys_seg_idx,
+        clean_history=clean_history,
+        hist_start_idx=hist_start_idx,
+        prompt_seg_idx=prompt_seg_idx,
+        session_id=session_id,
+        eff_mode=eff_mode,
+        eff_upstream=eff_upstream,
+        shadow_would_action=shadow_would_action,
+        conformal_set=conformal_set,
+        conformal_abstained=conformal_abstained,
+        preacquired_vault=preacquired_vault,
+    )
+    if bundle.fail_closed_zero:
+        inspect_res.action = "BLOCK"
+        inspect_res.reason = "检出无明确替换锚点的改写商密，按 Fail-Closed 升级阻断（0 字节外发）"
+        async for ev in _emit_console_blocked_sse(
+            rt=rt,
+            inspect_res=inspect_res,
+            session_id=session_id,
+            prompt=req.prompt,
+            inspect_payload=_inspect_payload(),
+            upstream_mode="none (fail-closed)",
+            cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
+            cloak_ms=bundle.cloak_ms_tot,
+        ):
+            yield ev
+        return
+
+    messages: list[dict[str, Any]] = [{"role": "system", "content": bundle.send_sys}]
+    messages.extend(bundle.cloaked_history)
+    messages.append({"role": "user", "content": bundle.cloaked_prompt})
+
+    await asyncio.to_thread(
+        audit_record_safe,
+        rt.audit,
+        req_id=inspect_res.request_id,
+        session_id=session_id,
+        mode=inspect_res.mode,
+        action=inspect_res.action,
+        risk_category=inspect_res.risk_category,
+        l1_ms=inspect_res.latency.l1_ms,
+        l2_ms=inspect_res.latency.l2_ms,
+        cloak_ms=inspect_res.latency.cloak_ms,
+        total_detect_ms=inspect_res.latency.total_detect_ms,
+        upstream_mode=eff_upstream,
+        prompt_preview=req.prompt,
+        cloaked_preview=bundle.cloaked_prompt,
+        hits_summary=[h.model_dump() for h in inspect_res.hits],
+        shadow_would_action=shadow_would_action or None,
+    )
+
+    yield _sse_event("inspect", _inspect_payload())
+    yield _sse_event("cloaked_request", bundle.cloak_payload_info)
+
+    restorer = bundle.restorer
+    all_traces: list[RestoreTrace] = []
+    raw_chars = 0
+    restored_chars = 0
+    upstream_parts: list[str] = []
+    restored_parts: list[str] = []
+    upstream_t0 = time.perf_counter()
+    upstream_status = "ok"
+    upstream_error_msg: str | None = None
+    try:
+        try:
+            async for raw_delta in rt.upstream.stream_chat_deltas(
+                messages,
+                session_id=session_id,
+                upstream_mode_override=safe_upstream_override,
+                max_tokens=6144,
+                allow_fallback_mock=False,
+            ):
+                if await request.is_disconnected():
+                    break
+                raw_chars += len(raw_delta)
+                upstream_parts.append(raw_delta)
+                yield _sse_event("upstream_chunk", {"delta": raw_delta})
+                if restorer is not None:
+                    restored_delta, traces = restorer.feed(raw_delta)
+                    if traces:
+                        all_traces.extend(traces)
+                        yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
+                    if restored_delta:
+                        restored_chars += len(restored_delta)
+                        restored_parts.append(restored_delta)
+                        yield _sse_event("restored_chunk", {"delta": restored_delta})
+                else:
+                    restored_chars += len(raw_delta)
+                    restored_parts.append(raw_delta)
+                    yield _sse_event("restored_chunk", {"delta": raw_delta})
+        except UpstreamStreamError as uerr:
+            upstream_status = "error"
+            upstream_error_msg = str(uerr)
+            yield _sse_event(
+                "upstream_error",
+                {
+                    "request_id": inspect_res.request_id,
+                    "code": uerr.reason_code,
+                    "message": str(uerr),
+                    "reasoning_chars": uerr.reasoning_chars,
+                },
+            )
+
+        if restorer is not None and upstream_status == "ok":
+            rem, traces = restorer.flush()
+            if traces:
+                all_traces.extend(traces)
+                yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
+            if rem:
+                restored_chars += len(rem)
+                restored_parts.append(rem)
+                yield _sse_event("restored_chunk", {"delta": rem})
+
+        upstream_ms = round((time.perf_counter() - upstream_t0) * 1000.0, 2)
+        upstream_full = "".join(upstream_parts)
+        restored_full = "".join(restored_parts)
+        sym_restored = sorted({t.cloaked_text for t in all_traces if t.kind == "symbolic_slot"})
+        expected_sym = (
+            sorted(restorer.vault.symbolic_slots.keys())
+            if (restorer is not None and bundle.cloak_payload_info.get("effective_profile") == "tier_symbolic")
+            else []
+        )
+        if upstream_status == "ok" and expected_sym and not sym_restored:
+            upstream_status = "symbolic_slot_ignored"
+
+        restore_verification = _build_console_restore_verification(
+            restorer, upstream_status, expected_sym, restored_full, upstream_full
+        )
+        unique_restore_count = len({(t.cloaked_text, t.restored_text) for t in all_traces})
+        yield _sse_event(
+            "done",
+            {
+                "request_id": inspect_res.request_id,
+                "session_id": session_id,
+                "restore_count": len(all_traces),
+                "unique_restore_count": unique_restore_count,
+                "restore_verification": restore_verification,
+                "restoration_integrity": restore_verification,
+                "conformal_prediction_set": conformal_set,
+                "conformal_abstained": conformal_abstained,
+                "privacy_budget_escalated": bundle.privacy_budget_escalated,
+                "privacy_budget_max_exposures": bundle.privacy_budget_max_exposures,
+                "public_anchor_escalated": bundle.public_anchor_escalated,
+                "fpe_token_count": bundle.fpe_token_count,
+                "upstream_mode": eff_upstream,
+                "upstream_status": upstream_status,
+                "upstream_error": upstream_error_msg,
+                "upstream_ms": upstream_ms,
+                "raw_chars": raw_chars,
+                "restored_chars": restored_chars,
+                "symbolic_slots_expected": expected_sym,
+                "input_symbolic_slots": expected_sym,
+                "upstream_referenced_symbolic_slots": list(
+                    restore_verification.get("upstream_referenced_symbolic_slots", [])
+                ),
+                "unreferenced_optional_slots": list(restore_verification.get("unreferenced_optional_slots", [])),
+                "symbolic_slots_restored": sym_restored,
+                "symbolic_slots_missing": list(restore_verification.get("symbolic_slots_missing", [])),
+            },
+        )
+    finally:
+        if all_traces:
+            try:
+                await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, len(all_traces))
+            except Exception:
+                pass
+
+
 @router.post(
     "/api/console/stream",
     dependencies=[Depends(verify_console_auth), Depends(enforce_rate_limit)],
@@ -273,33 +912,10 @@ async def console_stream(
     safe_upstream_override = resolve_upstream_override(request, req.upstream_mode, pol)
 
     sys_raw = (req.system_prompt or "").strip()
-
-    # Validate multi-turn history entries (keep only valid user/assistant turns with non-empty content)
-    clean_history: list[dict[str, str]] = []
-    for item in req.history or []:
-        if not isinstance(item, dict):
-            continue
-        role = str(item.get("role") or "").strip().lower()
-        content = item.get("content")
-        if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
-            clean_history.append({"role": role, "content": content})
-
-    # Inspect system_prompt (if any) + full multi-turn history + current user prompt together!
-    # Running inspect_many_with_l1_async across history + prompt defeats 3-turn split-smuggling live in Console!
-    all_segments: list[str] = []
-    all_roles: list[str] = []
-    sys_seg_idx: int | None = None
-    if sys_raw:
-        sys_seg_idx = len(all_segments)
-        all_segments.append(sys_raw)
-        all_roles.append("system")
-    hist_start_idx = len(all_segments)
-    for h_turn in clean_history:
-        all_segments.append(h_turn["content"])
-        all_roles.append(h_turn["role"])
-    prompt_seg_idx = len(all_segments)
-    all_segments.append(req.prompt)
-    all_roles.append("user")
+    clean_history = _clean_console_history(req.history)
+    all_segments, all_roles, sys_seg_idx, hist_start_idx, prompt_seg_idx = _build_console_inspect_segments(
+        sys_raw, clean_history, req.prompt
+    )
 
     inspect_res, per_seg = await rt.decision.inspect_many_with_l1_async(
         all_segments,
@@ -343,448 +959,28 @@ async def console_stream(
                 },
             )
 
-    def _inspect_event_payload() -> dict[str, Any]:
-        d = inspect_res.model_dump()
-        d["session_id"] = session_id
-        d["conformal_prediction_set"] = conformal_set
-        d["conformal_abstained"] = conformal_abstained
-        d["conformal_alpha"] = conformal_alpha
-        cost = compute_request_cost_metrics(inspect_res.latency.total_detect_ms)
-        d["cost_comparison"] = {
-            "gateway_cost_per_1k_usd": cost["gateway_cost_per_1k_usd"],
-            "llm_guard_cost_per_1k_usd": cost["llm_guard_cost_per_1k_usd"],
-            "savings_pct": cost["cost_savings_pct"],
-        }
-        return d
-
-    async def _gen() -> AsyncIterator[str]:
-        if inspect_res.action == "BLOCK":
-            await asyncio.to_thread(
-                audit_record_safe,
-                rt.audit,
-                req_id=inspect_res.request_id,
-                session_id=session_id,
-                mode=inspect_res.mode,
-                action="BLOCK",
-                risk_category=inspect_res.risk_category,
-                l1_ms=inspect_res.latency.l1_ms,
-                l2_ms=inspect_res.latency.l2_ms,
-                cloak_ms=0.0,
-                total_detect_ms=inspect_res.latency.total_detect_ms,
-                upstream_mode="none (blocked)",
-                prompt_preview=req.prompt,
-                cloaked_preview="[BLOCKED AT INGRESS - 0 BYTES EGRESS]",
-                hits_summary=[h.model_dump() for h in inspect_res.hits],
-            )
-            yield _sse_event("inspect", _inspect_event_payload())
-            yield _sse_event(
-                "blocked",
-                {
-                    "request_id": inspect_res.request_id,
-                    "session_id": session_id,
-                    "reason": inspect_res.reason,
-                    "egress_bytes": 0,
-                },
-            )
-            yield _sse_event(
-                "done",
-                {
-                    "request_id": inspect_res.request_id,
-                    "session_id": session_id,
-                    "restore_count": 0,
-                    "conformal_prediction_set": conformal_set,
-                    "conformal_abstained": conformal_abstained,
-                },
-            )
-            return
-
-        eff_num_profile: NumericCloakProfile = req.numeric_profile or pol.numeric_cloak_profile
-        default_sys = (
-            "你是企业级安全合规智能助手，擅长经营分析、技术研发与商业决策支持。"
-            "请基于用户提供的信息进行严谨、简洁的中文分析与数值计算，"
-            "保留用户使用的金额单位（如亿元、万元、元/W），给出清晰的分点结论。"
-        )
-        send_sys = sys_raw or default_sys
-        restorer: StreamRestorer | None = None
-        cloaked_prompt = req.prompt
-        cloaked_history: list[dict[str, str]] = list(clean_history)
-        privacy_budget_escalated = False
-        privacy_budget_max_exposures = 0
-        privacy_budget_limit = pol.cross_session_budget_limit
-        public_anchor_escalated = False
-        fpe_token_count = 0
-
-        cloak_payload_info: dict[str, Any] = {
-            "session_id": session_id,
-            "cloaked_text": req.prompt,
-            "scale_factor": None,
-            "mappings": [],
-            "upstream_mode": eff_upstream,
-            "numeric_profile": eff_num_profile,
-            "effective_profile": "wide_anonymous",
-            "magnitude_tier": "",
-            "reporting_intent": False,
-            "privacy_budget_escalated": False,
-            "privacy_budget_max_exposures": 0,
-            "privacy_budget_limit": privacy_budget_limit,
-            "public_anchor_escalated": False,
-            "fpe_token_count": 0,
-            "history_turns": len(clean_history),
-            "conformal_prediction_set": conformal_set,
-            "conformal_abstained": conformal_abstained,
-            **({"shadow_mode": True, "shadow_would_action": shadow_would_action} if eff_mode == "shadow" else {}),
-        }
-
-        if inspect_res.action == "CLOAK":
-            vault = preacquired_vault
-
-            fail_closed_zero = False
-            cloak_ms_tot = 0.0
-            cloak_mappings: list[Any] = []
-            scale_factor_out: float | None = vault.scale_factor
-            effective_profile_out = vault.numeric_profile
-            magnitude_tier_out = vault.magnitude_tier
-            reporting_intent_out = False
-
-            def _absorb_cloak_meta(cr: CloakResult) -> None:
-                nonlocal scale_factor_out, effective_profile_out, magnitude_tier_out, reporting_intent_out
-                nonlocal privacy_budget_escalated, privacy_budget_max_exposures, privacy_budget_limit
-                nonlocal public_anchor_escalated, fpe_token_count
-                if cr.effective_profile == "tier_symbolic":
-                    scale_factor_out = None
-                else:
-                    scale_factor_out = cr.scale_factor if cr.scale_factor is not None else scale_factor_out
-                effective_profile_out = cr.effective_profile
-                if cr.magnitude_tier:
-                    magnitude_tier_out = cr.magnitude_tier
-                if cr.reporting_intent:
-                    reporting_intent_out = True
-                if getattr(cr, "privacy_budget_escalated", False):
-                    privacy_budget_escalated = True
-                privacy_budget_max_exposures = max(
-                    privacy_budget_max_exposures,
-                    int(getattr(cr, "privacy_budget_max_exposures", 0)),
-                )
-                privacy_budget_limit = int(getattr(cr, "privacy_budget_limit", privacy_budget_limit))
-                if getattr(cr, "public_anchor_escalated", False):
-                    public_anchor_escalated = True
-                fpe_token_count += int(getattr(cr, "fpe_token_count", 0))
-
-            # 1. Cloak system_prompt if flagged
-            if sys_seg_idx is not None:
-                sys_res, l1_sys = per_seg[sys_seg_idx]
-                if sys_res.action == "CLOAK":
-                    csys = await asyncio.to_thread(
-                        _cloak_text_compat,
-                        rt,
-                        sys_raw,
-                        l1_sys,
-                        vault,
-                        numeric_profile=eff_num_profile,
-                        append_delegation_brief=False,
-                        policy=pol,
-                    )
-                    if len(csys.mappings) == 0:
-                        fail_closed_zero = True
-                    else:
-                        send_sys = csys.cloaked_text
-                        cloak_ms_tot += csys.cloak_ms
-                        _absorb_cloak_meta(csys)
-
-            # 2. Cloak multi-turn history preserving the exact same Vault scale factor k & aliases
-            if not fail_closed_zero and clean_history:
-                new_hist: list[dict[str, str]] = []
-                for h_idx, h_turn in enumerate(clean_history):
-                    h_res, l1_h = per_seg[hist_start_idx + h_idx]
-                    if h_res.action != "CLOAK":
-                        new_hist.append(h_turn)
-                        continue
-                    ch = await asyncio.to_thread(
-                        _cloak_text_compat,
-                        rt,
-                        h_turn["content"],
-                        l1_h,
-                        vault,
-                        numeric_profile=eff_num_profile,
-                        append_delegation_brief=False,
-                        policy=pol,
-                    )
-                    if len(ch.mappings) == 0:
-                        has_anchor = bool(
-                            l1_h.entity_hits
-                            or l1_h.pii_hits
-                            or l1_h.finance_num_hits
-                            or l1_h.credential_hits
-                            or l1_h.process_term_hits
-                            or l1_h.process_unit_hits
-                        )
-                        if h_turn["role"] == "assistant" and not has_anchor:
-                            new_hist.append(
-                                {
-                                    "role": "assistant",
-                                    "content": "[历史助手回复含未锚定敏感语义，已由 PrismGuard 脱敏省略]",
-                                }
-                            )
-                            continue
-                        fail_closed_zero = True
-                        break
-                    cloak_ms_tot += ch.cloak_ms
-                    _absorb_cloak_meta(ch)
-                    new_hist.append({"role": h_turn["role"], "content": ch.cloaked_text})
-                cloaked_history = new_hist
-
-            # 3. Cloak current user prompt (attaching delegation brief only on current turn)
-            usr_res, l1_usr = per_seg[prompt_seg_idx]
-            if not fail_closed_zero and usr_res.action == "CLOAK":
-                cloak_res = await asyncio.to_thread(
-                    _cloak_text_compat,
-                    rt,
-                    req.prompt,
-                    l1_usr,
-                    vault,
-                    numeric_profile=eff_num_profile,
-                    append_delegation_brief=True,
-                    policy=pol,
-                )
-                if len(cloak_res.mappings) == 0:
-                    fail_closed_zero = True
-                else:
-                    cloaked_prompt = cloak_res.cloaked_text
-                    cloak_ms_tot += cloak_res.cloak_ms
-                    cloak_mappings = [m.model_dump() for m in cloak_res.mappings]
-                    _absorb_cloak_meta(cloak_res)
-
-            if fail_closed_zero:
-                inspect_res.action = "BLOCK"
-                inspect_res.reason = "检出无明确替换锚点的改写商密，按 Fail-Closed 升级阻断（0 字节外发）"
-                await asyncio.to_thread(
-                    audit_record_safe,
-                    rt.audit,
-                    req_id=inspect_res.request_id,
-                    session_id=session_id,
-                    mode=inspect_res.mode,
-                    action="BLOCK",
-                    risk_category=inspect_res.risk_category,
-                    l1_ms=inspect_res.latency.l1_ms,
-                    l2_ms=inspect_res.latency.l2_ms,
-                    cloak_ms=round(cloak_ms_tot, 3),
-                    total_detect_ms=inspect_res.latency.total_detect_ms,
-                    upstream_mode="none (fail-closed)",
-                    prompt_preview=req.prompt,
-                    cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
-                    hits_summary=[h.model_dump() for h in inspect_res.hits],
-                )
-                yield _sse_event("inspect", _inspect_event_payload())
-                yield _sse_event(
-                    "blocked",
-                    {
-                        "request_id": inspect_res.request_id,
-                        "session_id": session_id,
-                        "reason": inspect_res.reason,
-                        "egress_bytes": 0,
-                    },
-                )
-                yield _sse_event(
-                    "done",
-                    {"request_id": inspect_res.request_id, "session_id": session_id, "restore_count": 0},
-                )
-                return
-
-            if not sys_raw and effective_profile_out == "tier_symbolic":
-                send_sys = (
-                    "你是企业级经营与战略汇报顾问。请严格结合用户报文中的“体量档位”与精确比率"
-                    "撰写有区分度的管理层定性评价与建议；凡涉及具体金额处，请严格原样保留形如 [[FIN_1]]、"
-                    "[[FIN_DIFF]]、[[FIN_DIFF_WAN]]、[[FIN_INC10]] 的占位符，切勿自行编造数字或改写占位符。"
-                )
-
-            await asyncio.to_thread(rt.vaults.persist, vault)
-            inspect_res.latency.cloak_ms = round(cloak_ms_tot, 3)
-            inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms_tot, 3)
-            cloak_payload_info = {
-                "session_id": session_id,
-                "cloaked_text": cloaked_prompt,
-                "scale_factor": scale_factor_out,
-                "mappings": cloak_mappings,
-                "upstream_mode": eff_upstream,
-                "numeric_profile": eff_num_profile,
-                "effective_profile": effective_profile_out,
-                "magnitude_tier": magnitude_tier_out,
-                "reporting_intent": reporting_intent_out,
-                "privacy_budget_escalated": privacy_budget_escalated,
-                "privacy_budget_max_exposures": privacy_budget_max_exposures,
-                "privacy_budget_limit": privacy_budget_limit,
-                "public_anchor_escalated": public_anchor_escalated,
-                "fpe_token_count": fpe_token_count,
-                "history_turns": len(clean_history),
-                "conformal_prediction_set": conformal_set,
-                "conformal_abstained": conformal_abstained,
-            }
-            restorer = StreamRestorer(vault)
-
-        messages: list[dict[str, Any]] = [{"role": "system", "content": send_sys}]
-        messages.extend(cloaked_history)
-        messages.append({"role": "user", "content": cloaked_prompt})
-
-        await asyncio.to_thread(
-            audit_record_safe,
-            rt.audit,
-            req_id=inspect_res.request_id,
+    return StreamingResponse(
+        _stream_console_sse(
+            rt=rt,
+            request=request,
+            req=req,
+            pol=pol,
+            inspect_res=inspect_res,
+            per_seg=per_seg,
+            sys_raw=sys_raw,
+            sys_seg_idx=sys_seg_idx,
+            clean_history=clean_history,
+            hist_start_idx=hist_start_idx,
+            prompt_seg_idx=prompt_seg_idx,
             session_id=session_id,
-            mode=inspect_res.mode,
-            action=inspect_res.action,
-            risk_category=inspect_res.risk_category,
-            l1_ms=inspect_res.latency.l1_ms,
-            l2_ms=inspect_res.latency.l2_ms,
-            cloak_ms=inspect_res.latency.cloak_ms,
-            total_detect_ms=inspect_res.latency.total_detect_ms,
-            upstream_mode=eff_upstream,
-            prompt_preview=req.prompt,
-            cloaked_preview=cloaked_prompt,
-            hits_summary=[h.model_dump() for h in inspect_res.hits],
-            shadow_would_action=shadow_would_action or None,
-        )
-
-        yield _sse_event("inspect", _inspect_event_payload())
-        yield _sse_event("cloaked_request", cloak_payload_info)
-
-        all_traces: list[RestoreTrace] = []
-        raw_chars = 0
-        restored_chars = 0
-        upstream_parts: list[str] = []
-        restored_parts: list[str] = []
-        upstream_t0 = time.perf_counter()
-        upstream_status = "ok"
-        upstream_error_msg: str | None = None
-        try:
-            try:
-                async for raw_delta in rt.upstream.stream_chat_deltas(
-                    messages,
-                    session_id=session_id,
-                    upstream_mode_override=safe_upstream_override,
-                    max_tokens=6144,
-                    allow_fallback_mock=False,
-                ):
-                    if await request.is_disconnected():
-                        break
-                    raw_chars += len(raw_delta)
-                    upstream_parts.append(raw_delta)
-                    yield _sse_event("upstream_chunk", {"delta": raw_delta})
-                    if restorer is not None:
-                        restored_delta, traces = restorer.feed(raw_delta)
-                        if traces:
-                            all_traces.extend(traces)
-                            yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
-                        if restored_delta:
-                            restored_chars += len(restored_delta)
-                            restored_parts.append(restored_delta)
-                            yield _sse_event("restored_chunk", {"delta": restored_delta})
-                    else:
-                        restored_chars += len(raw_delta)
-                        restored_parts.append(raw_delta)
-                        yield _sse_event("restored_chunk", {"delta": raw_delta})
-            except UpstreamStreamError as uerr:
-                upstream_status = "error"
-                upstream_error_msg = str(uerr)
-                yield _sse_event(
-                    "upstream_error",
-                    {
-                        "request_id": inspect_res.request_id,
-                        "code": uerr.reason_code,
-                        "message": str(uerr),
-                        "reasoning_chars": uerr.reasoning_chars,
-                    },
-                )
-
-            if restorer is not None and upstream_status == "ok":
-                rem, traces = restorer.flush()
-                if traces:
-                    all_traces.extend(traces)
-                    yield _sse_event("restore_traces", {"traces": [t.model_dump() for t in traces]})
-                if rem:
-                    restored_chars += len(rem)
-                    restored_parts.append(rem)
-                    yield _sse_event("restored_chunk", {"delta": rem})
-
-            upstream_ms = round((time.perf_counter() - upstream_t0) * 1000.0, 2)
-            upstream_full = "".join(upstream_parts)
-            restored_full = "".join(restored_parts)
-            sym_restored = sorted({t.cloaked_text for t in all_traces if t.kind == "symbolic_slot"})
-            expected_sym = (
-                sorted(restorer.vault.symbolic_slots.keys())
-                if (restorer is not None and cloak_payload_info.get("effective_profile") == "tier_symbolic")
-                else []
-            )
-            if upstream_status == "ok" and expected_sym and not sym_restored:
-                upstream_status = "symbolic_slot_ignored"
-
-            if restorer is not None and upstream_status == "ok":
-                restore_verification = restorer.verify_restoration_integrity(
-                    restored_full,
-                    upstream_text=upstream_full,
-                )
-            elif upstream_status == "symbolic_slot_ignored":
-                restore_verification = {
-                    "verified": False,
-                    "warning": "Upstream ignored all PAPILLON symbolic slots.",
-                    "residual_tokens": [],
-                    "checked_anchors": len(expected_sym),
-                    "input_symbolic_slots": expected_sym,
-                    "upstream_referenced_symbolic_slots": [],
-                    "unreferenced_optional_slots": expected_sym,
-                    "unrestored_symbolic_slots": expected_sym,
-                    "symbolic_slots_missing": expected_sym,
-                }
-            else:
-                restore_verification = {
-                    "verified": upstream_status == "ok",
-                    "warning": "" if upstream_status == "ok" else f"Upstream status: {upstream_status}",
-                    "residual_tokens": [],
-                    "checked_anchors": 0,
-                    "input_symbolic_slots": expected_sym,
-                    "upstream_referenced_symbolic_slots": [],
-                    "unreferenced_optional_slots": expected_sym,
-                    "unrestored_symbolic_slots": [],
-                    "symbolic_slots_missing": [],
-                }
-            sym_missing = list(restore_verification.get("symbolic_slots_missing", []))
-            sym_referenced = list(restore_verification.get("upstream_referenced_symbolic_slots", []))
-            sym_unreferenced_optional = list(restore_verification.get("unreferenced_optional_slots", []))
-            unique_restore_count = len({(t.cloaked_text, t.restored_text) for t in all_traces})
-
-            yield _sse_event(
-                "done",
-                {
-                    "request_id": inspect_res.request_id,
-                    "session_id": session_id,
-                    "restore_count": len(all_traces),
-                    "unique_restore_count": unique_restore_count,
-                    "restore_verification": restore_verification,
-                    "restoration_integrity": restore_verification,
-                    "conformal_prediction_set": conformal_set,
-                    "conformal_abstained": conformal_abstained,
-                    "privacy_budget_escalated": privacy_budget_escalated,
-                    "privacy_budget_max_exposures": privacy_budget_max_exposures,
-                    "public_anchor_escalated": public_anchor_escalated,
-                    "fpe_token_count": fpe_token_count,
-                    "upstream_mode": eff_upstream,
-                    "upstream_status": upstream_status,
-                    "upstream_error": upstream_error_msg,
-                    "upstream_ms": upstream_ms,
-                    "raw_chars": raw_chars,
-                    "restored_chars": restored_chars,
-                    "symbolic_slots_expected": expected_sym,
-                    "input_symbolic_slots": expected_sym,
-                    "upstream_referenced_symbolic_slots": sym_referenced,
-                    "unreferenced_optional_slots": sym_unreferenced_optional,
-                    "symbolic_slots_restored": sym_restored,
-                    "symbolic_slots_missing": sym_missing,
-                },
-            )
-        finally:
-            if all_traces:
-                try:
-                    await asyncio.to_thread(rt.audit.update_restore_count, inspect_res.request_id, len(all_traces))
-                except Exception:
-                    pass
-
-    return StreamingResponse(_gen(), media_type="text/event-stream")
+            eff_mode=eff_mode,
+            eff_upstream=eff_upstream,
+            safe_upstream_override=safe_upstream_override,
+            shadow_would_action=shadow_would_action,
+            conformal_set=conformal_set,
+            conformal_abstained=conformal_abstained,
+            conformal_alpha=conformal_alpha,
+            preacquired_vault=preacquired_vault,
+        ),
+        media_type="text/event-stream",
+    )

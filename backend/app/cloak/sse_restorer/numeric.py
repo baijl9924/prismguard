@@ -48,6 +48,41 @@ _MD_SEP_CELL_RE = re.compile(r"^:?-{2,}:?$")
 _MD_PURE_NUM_CELL_RE = re.compile(
     r"^(?P<lpad>\s*(?:[*_`~]{1,3})?\s*)(?P<sign>-?)(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?P<rpad>\s*(?:[*_`~]{1,3})?\s*)$"
 )
+_DIV_LINE_RE = re.compile(r"(?:[÷/]|\\(?:div|frac)\b)")
+_LATEX_OP_BEFORE_RE = re.compile(r"(?:[=≈+\-−×*÷/(（{]\s*$|\\(?:times|div|cdot|frac)\s*$)")
+_PLAIN_OP_BEFORE_RE = re.compile(r"[=≈+\-−×*÷/(（]\s*$")
+_LATEX_OP_AFTER_RE = re.compile(r"^(?:\s*[=≈+\-−×*÷/)）}]|\s*\\(?:times|div|cdot)\b)")
+_PLAIN_OP_AFTER_RE = re.compile(r"^\s*[=≈+\-−×*÷/)）]")
+_MUL_BEFORE_RE = re.compile(r"(?:[×*]|\\times|\\cdot)\s*$")
+_MUL_AFTER_RE = re.compile(r"^\s*(?:[×*]|\\times\b|\\cdot\b)")
+_DIV_BEFORE_RE = re.compile(r"(?:[÷/]|\\div)\s*$")
+_LHS_MUL_NUM_RE = re.compile(r"(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:[×*]|\\times|\\cdot)\s*$")
+_AFTER_PAIR_OP_RE = re.compile(r"^\s*(?:[÷/+\-−]|\\div\b)")
+_AFTER_DIV_OP_RE = re.compile(r"^\s*(?:[÷/]|\\div\b)")
+_AFTER_PAIR_RHS_RE = re.compile(r"^\s*(?:[÷/+\-−]|\\div\b)\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)")
+_ONLY_WS_RE = re.compile(r"^\s*$")
+
+
+def _append_shifted_protected(
+    line_prot: list[tuple[int, int]],
+    out_offset: int,
+    updated_protected: list[tuple[int, int]],
+) -> None:
+    for ps, pe in line_prot:
+        updated_protected.append((out_offset + ps, out_offset + pe))
+
+
+def _extract_line_families(line: str) -> set[str]:
+    line_fams: set[str] = set()
+    for m in RESTORE_NUM_RE.finditer(line):
+        sp = lookup_unit_spec(m.group("unit"))
+        if sp:
+            line_fams.add(sp[0])
+    for m in RESTORE_LATEX_UNIT_RE.finditer(line):
+        sp = lookup_unit_spec(m.group("unit"))
+        if sp:
+            line_fams.add(sp[0])
+    return line_fams
 
 
 class _NumericRestorationMixin:
@@ -343,6 +378,142 @@ class _NumericRestorationMixin:
         )
         return restored, True
 
+    def _reset_md_table_state(self) -> None:
+        self._md_table_active = False
+        self._md_table_col_units = {}
+        self._md_table_immune_cols = set()
+
+    def _update_md_table_headers(self, raw_cells: list[str]) -> None:
+        col_units: dict[int, str] = {}
+        immune_cols: set[int] = set()
+        for col_i, cell in enumerate(raw_cells):
+            u, is_imm = infer_md_table_unit(cell)
+            if is_imm:
+                immune_cols.add(col_i)
+            elif u:
+                col_units[col_i] = u
+        self._md_table_col_units = col_units
+        self._md_table_immune_cols = immune_cols
+
+    def _restore_md_table_cell(
+        self,
+        cell_str: str,
+        eff_unit: str,
+        k: float,
+        traces: list[RestoreTrace],
+    ) -> tuple[str, bool]:
+        spec = lookup_unit_spec(eff_unit)
+        if spec is None or spec[0] not in self.vault.active_families:
+            return cell_str, False
+        fam, mult = spec
+        cm = _MD_PURE_NUM_CELL_RE.match(cell_str)
+        if not cm:
+            return cell_str, False
+
+        sign = cm.group("sign") or ""
+        raw_num = cm.group("num")
+        use_commas = "," in raw_num
+        clean_num = raw_num.replace(",", "")
+        decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+        llm_val = float(f"{sign}{clean_num}")
+        if llm_val == 0.0:
+            return cell_str, False
+
+        real_val = llm_val / k
+        real_base = real_val * mult
+        lpad, rpad = cm.group("lpad"), cm.group("rpad")
+
+        anchor = self.vault.snap_to_anchor(fam, real_base, tolerance=0.005)
+        if anchor is not None:
+            snapped_in_u = math.copysign(abs(anchor.orig_base) / mult, llm_val)
+            out_dec = _decimals_for_snapped_unit(snapped_in_u, anchor, eff_unit, decimals)
+            out_commas = use_commas or (anchor.orig_use_commas and abs(snapped_in_u) >= 1000.0)
+            fmt_num = _format_clean(snapped_in_u, out_dec, out_commas)
+            self._record_derived_surface(llm_val, snapped_in_u, out_dec, fam)
+            traces.append(
+                RestoreTrace(
+                    kind="exact_anchor",
+                    cloaked_text=f"{sign}{raw_num}",
+                    restored_text=fmt_num,
+                    factor=k,
+                    formula=f"Markdown表格列[{eff_unit}] {sign}{raw_num} ÷ {k:.4g} → 锚点吸附 {fmt_num}",
+                )
+            )
+            return f"{lpad}{fmt_num}{rpad}", True
+
+        snapped_b, snap_lbl, _prop_err = self.vault.snap_derived_provenance(fam, llm_val, k, decimals, mult)
+        if snapped_b is not None:
+            final_v = snapped_b / mult
+            out_dec = decimals if decimals > 0 else (2 if abs(final_v - round(final_v)) >= 1e-4 else 0)
+            fmt_num = _format_clean(final_v, out_dec, use_commas)
+            eb = total_restoration_error_bound(k, decimals, out_dec)
+            self._record_derived_surface(llm_val, round(final_v, out_dec), out_dec, fam)
+            traces.append(
+                RestoreTrace(
+                    kind="derived_numeric",
+                    cloaked_text=f"{sign}{raw_num}",
+                    restored_text=fmt_num,
+                    factor=k,
+                    formula=f"Markdown表格派生[{eff_unit}] {sign}{raw_num} ÷ {k:.4g} → 精度传播吸附[{snap_lbl}] → {fmt_num}",
+                    error_bound=eb,
+                )
+            )
+            return f"{lpad}{fmt_num}{rpad}", True
+
+        out_dec = decimals if decimals > 0 else (2 if abs(real_val) < 100 else 1)
+        if abs(real_val - round(real_val)) < 1e-4 and decimals == 0:
+            out_dec = 0
+        fmt_num = _format_restored(real_val, out_dec, use_commas)
+        eb = total_restoration_error_bound(k, decimals, out_dec)
+        self._record_derived_surface(llm_val, round(real_val, out_dec), out_dec, fam)
+        traces.append(
+            RestoreTrace(
+                kind="derived_numeric",
+                cloaked_text=f"{sign}{raw_num}",
+                restored_text=fmt_num,
+                factor=k,
+                formula=f"Markdown表格逆缩放[{eff_unit}] {sign}{raw_num} ÷ {k:.4g} → {fmt_num} (±{eb:.4f})",
+                error_bound=eb,
+            )
+        )
+        return f"{lpad}{fmt_num}{rpad}", True
+
+    def _restore_md_table_data_row(
+        self,
+        parts: list[str],
+        cell_indices: list[int],
+        raw_cells: list[str],
+        k: float,
+        traces: list[RestoreTrace],
+    ) -> tuple[list[str], list[tuple[int, int]], bool]:
+        row_unit, row_immune = infer_md_table_unit(raw_cells[0]) if raw_cells else (None, False)
+        changed_line = False
+        new_parts = list(parts)
+        cell_prot_ranges: list[tuple[int, int]] = []
+        cur_pos = len(parts[0]) + 1 if cell_indices and cell_indices[0] == 1 else 0
+
+        for col_i, part_idx in enumerate(cell_indices):
+            cell_str = parts[part_idx]
+            eff_unit: str | None = None
+            if not row_immune and col_i not in self._md_table_immune_cols:
+                if col_i in self._md_table_col_units:
+                    eff_unit = self._md_table_col_units[col_i]
+                elif col_i > 0 and row_unit is not None:
+                    eff_unit = row_unit
+
+            new_cell = cell_str
+            cell_changed = False
+            if eff_unit is not None:
+                new_cell, cell_changed = self._restore_md_table_cell(cell_str, eff_unit, k, traces)
+
+            new_parts[part_idx] = new_cell
+            if cell_changed:
+                changed_line = True
+                cell_prot_ranges.append((cur_pos, cur_pos + len(new_cell)))
+            cur_pos += len(new_cell) + 1
+
+        return new_parts, cell_prot_ranges, changed_line
+
     def _restore_markdown_table_lines(
         self,
         text: str,
@@ -352,9 +523,7 @@ class _NumericRestorationMixin:
         """Pass 2.5: Restore bare scaled numbers inside Markdown financial tables (column-wise & row-wise)."""
         if not self.vault.active_families or "|" not in text:
             if text.strip() and not text.lstrip().startswith("|"):
-                self._md_table_active = False
-                self._md_table_col_units = {}
-                self._md_table_immune_cols = set()
+                self._reset_md_table_state()
             return text, protected
 
         k = self.vault.scale_factor
@@ -374,30 +543,18 @@ class _NumericRestorationMixin:
             ]
 
             stripped = line.strip()
-            if not stripped:
+            if not stripped or not (stripped.startswith("|") and stripped.count("|") >= 2):
+                if stripped:
+                    self._reset_md_table_state()
                 out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_offset + ps, out_offset + pe))
+                _append_shifted_protected(line_prot, out_offset, updated_protected)
                 orig_offset = line_end
                 out_offset += line_len
                 continue
 
-            if not (stripped.startswith("|") and stripped.count("|") >= 2):
-                self._md_table_active = False
-                self._md_table_col_units = {}
-                self._md_table_immune_cols = set()
-                out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_offset + ps, out_offset + pe))
-                orig_offset = line_end
-                out_offset += line_len
-                continue
-
-            # Split keeping leading/trailing newline
             nl_suffix = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
             body = line[: len(line) - len(nl_suffix)]
             parts = body.split("|")
-            # For `| c0 | c1 |`, parts[0] == '' and parts[-1] == ''
             cell_indices = list(range(1, len(parts) - 1)) if len(parts) >= 3 else list(range(len(parts)))
             raw_cells = [parts[ci] for ci in cell_indices]
 
@@ -405,151 +562,321 @@ class _NumericRestorationMixin:
             if raw_cells and all(_MD_SEP_CELL_RE.match(c.strip()) for c in raw_cells if c.strip()):
                 self._md_table_active = True
                 out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_offset + ps, out_offset + pe))
+                _append_shifted_protected(line_prot, out_offset, updated_protected)
                 orig_offset = line_end
                 out_offset += line_len
                 continue
 
-            # Header row detection (before separator or when any non-numeric header cell announces financial units)
+            # Header row detection (before separator)
             if not self._md_table_active:
-                col_units: dict[int, str] = {}
-                immune_cols: set[int] = set()
-                for col_i, cell in enumerate(raw_cells):
-                    u, is_imm = infer_md_table_unit(cell)
-                    if is_imm:
-                        immune_cols.add(col_i)
-                    elif u:
-                        col_units[col_i] = u
-                self._md_table_col_units = col_units
-                self._md_table_immune_cols = immune_cols
+                self._update_md_table_headers(raw_cells)
                 out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_offset + ps, out_offset + pe))
+                _append_shifted_protected(line_prot, out_offset, updated_protected)
                 orig_offset = line_end
                 out_offset += line_len
                 continue
 
-            # Active data row: check row-wise metric label in Column 0 as fallback/override
-            row_unit: str | None = None
-            row_immune = False
-            if raw_cells:
-                row_unit, row_immune = infer_md_table_unit(raw_cells[0])
-
-            changed_line = False
-            new_parts = list(parts)
-            # Track character ranges of restored cells for protected spans
-            cell_prot_ranges: list[tuple[int, int]] = []
-            cur_pos = len(parts[0]) + 1 if cell_indices and cell_indices[0] == 1 else 0
-
-            for col_i, part_idx in enumerate(cell_indices):
-                cell_str = parts[part_idx]
-                eff_unit: str | None = None
-                if not row_immune and col_i not in self._md_table_immune_cols:
-                    if col_i in self._md_table_col_units:
-                        eff_unit = self._md_table_col_units[col_i]
-                    elif col_i > 0 and row_unit is not None:
-                        eff_unit = row_unit
-
-                new_cell = cell_str
-                cell_changed = False
-                if eff_unit is not None:
-                    spec = lookup_unit_spec(eff_unit)
-                    if spec is not None and spec[0] in self.vault.active_families:
-                        fam, mult = spec
-                        cm = _MD_PURE_NUM_CELL_RE.match(cell_str)
-                        if cm:
-                            sign = cm.group("sign") or ""
-                            raw_num = cm.group("num")
-                            use_commas = "," in raw_num
-                            clean_num = raw_num.replace(",", "")
-                            decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
-                            llm_val = float(f"{sign}{clean_num}")
-                            if llm_val != 0.0:
-                                real_val = llm_val / k
-                                real_base = real_val * mult
-                                anchor = self.vault.snap_to_anchor(fam, real_base, tolerance=0.005)
-                                if anchor is not None:
-                                    snapped_in_u = math.copysign(abs(anchor.orig_base) / mult, llm_val)
-                                    out_dec = _decimals_for_snapped_unit(snapped_in_u, anchor, eff_unit, decimals)
-                                    out_commas = use_commas or (anchor.orig_use_commas and abs(snapped_in_u) >= 1000.0)
-                                    fmt_num = _format_clean(snapped_in_u, out_dec, out_commas)
-                                    new_cell = f"{cm.group('lpad')}{fmt_num}{cm.group('rpad')}"
-                                    self._record_derived_surface(llm_val, snapped_in_u, out_dec, fam)
-                                    traces.append(
-                                        RestoreTrace(
-                                            kind="exact_anchor",
-                                            cloaked_text=f"{sign}{raw_num}",
-                                            restored_text=fmt_num,
-                                            factor=k,
-                                            formula=f"Markdown表格列[{eff_unit}] {sign}{raw_num} ÷ {k:.4g} → 锚点吸附 {fmt_num}",
-                                        )
-                                    )
-                                    cell_changed = True
-                                else:
-                                    snapped_b, snap_lbl, prop_err = self.vault.snap_derived_provenance(
-                                        fam, llm_val, k, decimals, mult
-                                    )
-                                    if snapped_b is not None:
-                                        final_v = snapped_b / mult
-                                        out_dec = decimals if decimals > 0 else (2 if abs(final_v - round(final_v)) >= 1e-4 else 0)
-                                        fmt_num = _format_clean(final_v, out_dec, use_commas)
-                                        eb = total_restoration_error_bound(k, decimals, out_dec)
-                                        new_cell = f"{cm.group('lpad')}{fmt_num}{cm.group('rpad')}"
-                                        self._record_derived_surface(llm_val, round(final_v, out_dec), out_dec, fam)
-                                        traces.append(
-                                            RestoreTrace(
-                                                kind="derived_numeric",
-                                                cloaked_text=f"{sign}{raw_num}",
-                                                restored_text=fmt_num,
-                                                factor=k,
-                                                formula=f"Markdown表格派生[{eff_unit}] {sign}{raw_num} ÷ {k:.4g} → 精度传播吸附[{snap_lbl}] → {fmt_num}",
-                                                error_bound=eb,
-                                            )
-                                        )
-                                        cell_changed = True
-                                    else:
-                                        out_dec = decimals if decimals > 0 else (2 if abs(real_val) < 100 else 1)
-                                        if abs(real_val - round(real_val)) < 1e-4 and decimals == 0:
-                                            out_dec = 0
-                                        fmt_num = _format_restored(real_val, out_dec, use_commas)
-                                        eb = total_restoration_error_bound(k, decimals, out_dec)
-                                        new_cell = f"{cm.group('lpad')}{fmt_num}{cm.group('rpad')}"
-                                        self._record_derived_surface(llm_val, round(real_val, out_dec), out_dec, fam)
-                                        traces.append(
-                                            RestoreTrace(
-                                                kind="derived_numeric",
-                                                cloaked_text=f"{sign}{raw_num}",
-                                                restored_text=fmt_num,
-                                                factor=k,
-                                                formula=f"Markdown表格逆缩放[{eff_unit}] {sign}{raw_num} ÷ {k:.4g} → {fmt_num} (±{eb:.4f})",
-                                                error_bound=eb,
-                                            )
-                                        )
-                                        cell_changed = True
-
-                new_parts[part_idx] = new_cell
-                if cell_changed:
-                    changed_line = True
-                    cell_prot_ranges.append((cur_pos, cur_pos + len(new_cell)))
-                cur_pos += len(new_cell) + 1
-
+            new_parts, cell_prot_ranges, changed_line = self._restore_md_table_data_row(
+                parts, cell_indices, raw_cells, k, traces
+            )
             if changed_line:
                 new_line = "|".join(new_parts) + nl_suffix
                 out_lines.append(new_line)
-                for ps, pe in cell_prot_ranges:
-                    updated_protected.append((out_offset + ps, out_offset + pe))
-                orig_offset = line_end
+                _append_shifted_protected(cell_prot_ranges, out_offset, updated_protected)
                 out_offset += len(new_line)
             else:
                 out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_offset + ps, out_offset + pe))
-                orig_offset = line_end
+                _append_shifted_protected(line_prot, out_offset, updated_protected)
                 out_offset += line_len
+            orig_offset = line_end
 
         updated_protected.sort()
         return "".join(out_lines), updated_protected
+
+    def _build_formula_line_context(self, line: str, line_idx: int) -> str:
+        """On line 0 of a streamed chunk, include same-line, same-clause rolling context."""
+        if line_idx == 0 and self._recent_context:
+            tail_ctx = self._recent_context.rsplit("\n", 1)[-1][-32:]
+            tail_clause = CLAUSE_BOUNDARY_RE.split(tail_ctx)[-1]
+            if tail_clause:
+                return tail_clause + line
+        return line
+
+    def _expand_division_anchor_families(self, allowed_fams: set[str], line_has_div: bool) -> set[str]:
+        """ONLY allow parent macro currency (`CNY`) on a `CNY_PER_W` division line."""
+        exact_anchor_fams = set(allowed_fams)
+        if line_has_div and (allowed_fams & UNIT_PRICE_FAMILIES):
+            for uf in allowed_fams & UNIT_PRICE_FAMILIES:
+                root_curr = uf.split("_", 1)[0]
+                if root_curr in self.vault.active_families:
+                    exact_anchor_fams.add(root_curr)
+        return exact_anchor_fams
+
+    def _probe_formula_operands(
+        self,
+        line: str,
+        line_prot: list[tuple[int, int]],
+        op_before_re: re.Pattern[str],
+        op_after_re: re.Pattern[str],
+        exact_anchor_fams: set[str],
+        allowed_fams: set[str],
+        has_temporal_cue: bool,
+    ) -> tuple[dict[str, int], int]:
+        line_len = len(line)
+        matched_by_fam: dict[str, int] = {}
+        total_matched = 0
+        for bm in BARE_NUM_RE.finditer(line):
+            bs, be = bm.start(), bm.end()
+            if any(not (be <= ps or bs >= pe) for ps, pe in line_prot):
+                continue
+            b_before = line[max(0, bs - 14) : bs]
+            b_after = line[be : min(line_len, be + 14)]
+            if IMMUNE_AFTER_RE.match(b_after):
+                continue
+            if not (op_before_re.search(b_before) or op_after_re.search(b_after)):
+                continue
+            bval = float(f"{bm.group('sign') or ''}{bm.group('num').replace(',', '')}")
+            if _MUL_BEFORE_RE.search(b_before) and (abs(bval) in DIMENSIONLESS_MULT_CONSTANTS or abs(bval) <= 2.0):
+                continue
+            if _MUL_AFTER_RE.match(b_after) and abs(bval) in DIMENSIONLESS_MULT_CONSTANTS:
+                continue
+            if _DIV_BEFORE_RE.search(b_before) and abs(bval) in DIMENSIONLESS_MULT_CONSTANTS and has_temporal_cue:
+                continue
+            anc_probe = self._match_anchor_in_families(bval, exact_anchor_fams, tolerance=0.005)
+            if anc_probe is not None:
+                matched_by_fam[anc_probe.family] = matched_by_fam.get(anc_probe.family, 0) + 1
+                total_matched += 1
+                continue
+            drv_probe = self._match_derived_surface(bval, tolerance=0.005, allowed_families=allowed_fams)
+            if drv_probe is not None:
+                dfam = drv_probe[2] or next(iter(allowed_fams))
+                matched_by_fam[dfam] = matched_by_fam.get(dfam, 0) + 1
+                total_matched += 1
+        return matched_by_fam, total_matched
+
+    def _is_protected_formula_operand(
+        self,
+        val: float,
+        before: str,
+        after: str,
+        line_prefix: str,
+        *,
+        is_rhs_of_mul: bool,
+        exact_anchor_fams: set[str],
+        allowed_fams: set[str],
+        has_temporal_cue: bool,
+    ) -> bool:
+        """Protect dimensionless multipliers (`× 10,000`, `× 0.85`, `12 × ...`) and calendar divisors (`÷ 12`)."""
+        if is_rhs_of_mul:
+            if abs(val) in DIMENSIONLESS_MULT_CONSTANTS:
+                return True
+            lhs_m = _LHS_MUL_NUM_RE.search(line_prefix)
+            if lhs_m:
+                lhs_v = float(lhs_m.group(1).replace(",", ""))
+                if (
+                    self._match_anchor_in_families(lhs_v, exact_anchor_fams, tolerance=0.005) is not None
+                    or self._match_derived_surface(lhs_v, tolerance=0.005, allowed_families=allowed_fams) is not None
+                    or abs(val) <= 2.0
+                ):
+                    return True
+        if _MUL_AFTER_RE.match(after) and abs(val) in DIMENSIONLESS_MULT_CONSTANTS:
+            return True
+        if _DIV_BEFORE_RE.search(before) and abs(val) in DIMENSIONLESS_MULT_CONSTANTS and has_temporal_cue:
+            return True
+        return False
+
+    def _try_restore_paired_formula_operand(
+        self,
+        match_text: str,
+        val: float,
+        decimals: int,
+        use_commas: bool,
+        after: str,
+        allowed_fams: set[str],
+        k: float,
+        traces: list[RestoreTrace],
+    ) -> tuple[str, bool]:
+        """Ratio/Difference fallback: paired with a known same-family scaled anchor via ÷ / − / +."""
+        if not _AFTER_PAIR_OP_RE.search(after):
+            return match_text, False
+        if _AFTER_DIV_OP_RE.match(after) and (abs(val) == 1.0 or abs(val) in CONVERSION_CONSTANTS):
+            return match_text, False
+        rm = _AFTER_PAIR_RHS_RE.search(after)
+        if not rm:
+            return match_text, False
+        rhs_val = float(rm.group(1).replace(",", ""))
+        rhs_anc = self._match_anchor_in_families(rhs_val, allowed_fams, tolerance=0.005)
+        if rhs_anc is None:
+            return match_text, False
+        real_v = val / k
+        out_dec = decimals if decimals > 0 else 2
+        restored = _format_clean(real_v, out_dec, use_commas)
+        eb = total_restoration_error_bound(k, decimals, out_dec)
+        self._record_derived_surface(val, real_v, out_dec, rhs_anc.family)
+        traces.append(
+            RestoreTrace(
+                kind="derived_numeric",
+                cloaked_text=match_text,
+                restored_text=restored,
+                factor=k,
+                formula=f"公式联动推导 {match_text} ÷ {k:.4g} → {restored}",
+                error_bound=eb,
+            )
+        )
+        return restored, True
+
+    def _restore_bare_formula_operand(
+        self,
+        match: re.Match[str],
+        line: str,
+        *,
+        k: float,
+        op_before_re: re.Pattern[str],
+        op_after_re: re.Pattern[str],
+        exact_anchor_fams: set[str],
+        allowed_fams: set[str],
+        has_temporal_cue: bool,
+        traces: list[RestoreTrace],
+    ) -> tuple[str, bool]:
+        s_idx, e_idx = match.start(), match.end()
+        before = line[max(0, s_idx - 14) : s_idx]
+        after = line[e_idx : min(len(line), e_idx + 14)]
+
+        if IMMUNE_AFTER_RE.match(after):
+            return match.group(0), False
+        if _ONLY_WS_RE.match(line[:s_idx]) and after.startswith((".", "、", ")")):
+            return match.group(0), False
+        if not (op_before_re.search(before) or op_after_re.search(after)):
+            return match.group(0), False
+
+        sign = match.group("sign") or ""
+        raw_num = match.group("num")
+        use_commas = "," in raw_num
+        clean_num = raw_num.replace(",", "")
+        decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
+        val = float(f"{sign}{clean_num}")
+
+        is_rhs_of_mul = bool(_MUL_BEFORE_RE.search(before))
+        if self._is_protected_formula_operand(
+            val,
+            before,
+            after,
+            line[:s_idx],
+            is_rhs_of_mul=is_rhs_of_mul,
+            exact_anchor_fams=exact_anchor_fams,
+            allowed_fams=allowed_fams,
+            has_temporal_cue=has_temporal_cue,
+        ):
+            return match.group(0), False
+
+        # 1. Exact match against input scaled surface anchors in allowed families
+        anc = self._match_anchor_in_families(val, exact_anchor_fams, tolerance=0.005)
+        if anc is not None and not (
+            is_rhs_of_mul and anc.family in UNIT_PRICE_FAMILIES and anc.family not in allowed_fams
+        ):
+            orig_disp_signed = math.copysign(abs(anc.orig_display), val) if val != 0 else 0.0
+            restored = _format_clean(orig_disp_signed, anc.orig_decimals, use_commas)
+            traces.append(
+                RestoreTrace(
+                    kind="exact_anchor",
+                    cloaked_text=match.group(0),
+                    restored_text=restored,
+                    factor=k,
+                    formula=f"公式锚点 {match.group(0)} ÷ {k:.4g} → {restored}",
+                )
+            )
+            return restored, True
+
+        # 2. Exact match against live discovered derived scaled values in allowed_fams
+        drv = self._match_derived_surface(val, tolerance=0.005, allowed_families=allowed_fams)
+        if drv is not None:
+            real_v, dec, _fam = drv
+            out_dec = (
+                0
+                if (decimals == 0 and abs(real_v - round(real_v)) < 1e-4)
+                else (decimals if decimals > 0 else dec)
+            )
+            restored = _format_clean(real_v, out_dec, use_commas)
+            eb = total_restoration_error_bound(k, decimals, out_dec)
+            traces.append(
+                RestoreTrace(
+                    kind="derived_numeric",
+                    cloaked_text=match.group(0),
+                    restored_text=restored,
+                    factor=k,
+                    formula=f"公式派生项 {match.group(0)} ÷ {k:.4g} → {restored}",
+                    error_bound=eb,
+                )
+            )
+            return restored, True
+
+        # 3. Ratio/Difference fallback
+        return self._try_restore_paired_formula_operand(
+            match.group(0), val, decimals, use_commas, after, allowed_fams, k, traces
+        )
+
+    def _restore_formula_line(
+        self,
+        line: str,
+        line_idx: int,
+        line_prot: list[tuple[int, int]],
+        k: float,
+        traces: list[RestoreTrace],
+    ) -> tuple[str, list[tuple[int, int]]]:
+        date_spans = [(dm.start(), dm.end()) for dm in DATE_TOKEN_RE.finditer(line)]
+        line_for_math_check = DATE_TOKEN_RE.sub("DATE", line) if date_spans else line
+        if not MATH_OP_RE.search(line_for_math_check):
+            return line, line_prot
+
+        if date_spans:
+            line_prot = sorted(line_prot + date_spans)
+
+        line_fams = _extract_line_families(line)
+        if line_fams:
+            allowed_fams = line_fams & self.vault.active_families
+            if not allowed_fams:
+                return line, line_prot
+        else:
+            allowed_fams = set(self.vault.active_families)
+
+        is_latex_line = bool(LATEX_MATH_CUE_RE.search(line))
+        line_has_div = bool(_DIV_LINE_RE.search(line_for_math_check))
+        ctx_line = self._build_formula_line_context(line, line_idx)
+        has_fin_unit = bool(line_fams & self.vault.active_families)
+        has_fin_cue = bool(
+            INTERNAL_DERIVATION_CUE_RE.search(ctx_line) or _FORMULA_FIN_CUE_RE.search(ctx_line)
+        )
+        has_temporal_cue = bool(_TEMPORAL_CUE_RE.search(ctx_line))
+
+        exact_anchor_fams = self._expand_division_anchor_families(allowed_fams, line_has_div)
+        op_before_re = _LATEX_OP_BEFORE_RE if is_latex_line else _PLAIN_OP_BEFORE_RE
+        op_after_re = _LATEX_OP_AFTER_RE if is_latex_line else _PLAIN_OP_AFTER_RE
+
+        matched_by_fam, total_matched = self._probe_formula_operands(
+            line, line_prot, op_before_re, op_after_re, exact_anchor_fams, allowed_fams, has_temporal_cue
+        )
+        has_same_fam_pair = any(cnt >= 2 for cnt in matched_by_fam.values())
+        if not (has_fin_unit or (has_fin_cue and total_matched >= 1) or has_same_fam_pair):
+            return line, line_prot
+
+        if not line_fams and len(matched_by_fam) == 1:
+            allowed_fams = set(matched_by_fam.keys())
+            exact_anchor_fams = set(allowed_fams)
+
+        def _rep_bare(match: re.Match[str]) -> tuple[str, bool]:
+            return self._restore_bare_formula_operand(
+                match,
+                line,
+                k=k,
+                op_before_re=op_before_re,
+                op_after_re=op_after_re,
+                exact_anchor_fams=exact_anchor_fams,
+                allowed_fams=allowed_fams,
+                has_temporal_cue=has_temporal_cue,
+                traces=traces,
+            )
+
+        return _sub_guarded(line, BARE_NUM_RE, _rep_bare, line_prot)
 
     def _restore_formula_unitless(
         self,
@@ -578,263 +905,9 @@ class _NumericRestorationMixin:
                 for ps, pe in prot
                 if pe > orig_line_offset and ps < line_end
             ]
-
-            # Protect hyphenated calendar dates (`2025-03`, `2026-04-15`) BEFORE checking MATH_OP_RE!
-            date_spans = [(dm.start(), dm.end()) for dm in DATE_TOKEN_RE.finditer(line)]
-            line_for_math_check = DATE_TOKEN_RE.sub("DATE", line) if date_spans else line
-
-            if not MATH_OP_RE.search(line_for_math_check):
-                out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_line_offset + ps, out_line_offset + pe))
-                orig_line_offset = line_end
-                out_line_offset += line_len
-                continue
-
-            if date_spans:
-                line_prot = sorted(line_prot + date_spans)
-
-            is_latex_line = bool(LATEX_MATH_CUE_RE.search(line))
-            line_has_div = bool(re.search(r"(?:[÷/]|\\(?:div|frac)\b)", line_for_math_check))
-
-            # Determine active dimension families explicitly present on this line
-            line_fams: set[str] = set()
-            for m in RESTORE_NUM_RE.finditer(line):
-                sp = lookup_unit_spec(m.group("unit"))
-                if sp:
-                    line_fams.add(sp[0])
-            for m in RESTORE_LATEX_UNIT_RE.finditer(line):
-                sp = lookup_unit_spec(m.group("unit"))
-                if sp:
-                    line_fams.add(sp[0])
-
-            if line_fams:
-                allowed_fams = line_fams & self.vault.active_families
-                if not allowed_fams:
-                    out_lines.append(line)
-                    for ps, pe in line_prot:
-                        updated_protected.append((out_line_offset + ps, out_line_offset + pe))
-                    orig_line_offset = line_end
-                    out_line_offset += line_len
-                    continue
-            else:
-                allowed_fams = set(self.vault.active_families)
-
-            # On line 0 of a streamed chunk, include same-line, same-clause rolling context
-            # so cues flushed just before an arithmetic formula (e.g. `单位占比` + `倒数 = 1 / 163`) stay visible.
-            ctx_line = line
-            if line_idx == 0 and self._recent_context:
-                tail_ctx = self._recent_context.rsplit("\n", 1)[-1][-32:]
-                tail_clause = CLAUSE_BOUNDARY_RE.split(tail_ctx)[-1]
-                if tail_clause:
-                    ctx_line = tail_clause + line
-
-            has_fin_unit = bool(line_fams & self.vault.active_families)
-            has_fin_cue = bool(
-                INTERNAL_DERIVATION_CUE_RE.search(ctx_line) or _FORMULA_FIN_CUE_RE.search(ctx_line)
-            )
-            has_temporal_cue = bool(_TEMPORAL_CUE_RE.search(ctx_line))
-
-            # Dimensional isolation: NEVER pull unit-price `CNY_PER_W` into a pure-`CNY` line (prevents `163 × 0.85` corruption)!
-            # ONLY allow parent macro currency (`CNY`) on a `CNY_PER_W` division line (e.g. `195.064 ÷ 147.064 ≈ 1.326元/W`).
-            exact_anchor_fams = set(allowed_fams)
-            if line_has_div and (allowed_fams & UNIT_PRICE_FAMILIES):
-                for uf in allowed_fams & UNIT_PRICE_FAMILIES:
-                    root_curr = uf.split("_", 1)[0]
-                    if root_curr in self.vault.active_families:
-                        exact_anchor_fams.add(root_curr)
-
-            op_before_re = (
-                r"(?:[=≈+\-−×*÷/(（{]\s*$|\\(?:times|div|cdot|frac)\s*$)"
-                if is_latex_line
-                else r"[=≈+\-−×*÷/(（]\s*$"
-            )
-            op_after_re = (
-                r"^(?:\s*[=≈+\-−×*÷/)）}]|\s*\\(?:times|div|cdot)\b)"
-                if is_latex_line
-                else r"^\s*[=≈+\-−×*÷/)）]"
-            )
-
-            matched_by_fam: dict[str, int] = {}
-            total_matched_operands = 0
-            for bm in BARE_NUM_RE.finditer(line):
-                bs, be = bm.start(), bm.end()
-                if any(not (be <= ps or bs >= pe) for ps, pe in line_prot):
-                    continue
-                b_before = line[max(0, bs - 14) : bs]
-                b_after = line[be : min(line_len, be + 14)]
-                if IMMUNE_AFTER_RE.match(b_after):
-                    continue
-                if not (re.search(op_before_re, b_before) or re.search(op_after_re, b_after)):
-                    continue
-                bval = float(f"{bm.group('sign') or ''}{bm.group('num').replace(',', '')}")
-                # Protect dimensionless right/left multipliers around × / * / \times
-                if (
-                    re.search(r"(?:[×*]|\\times|\\cdot)\s*$", b_before)
-                    and (abs(bval) in DIMENSIONLESS_MULT_CONSTANTS or abs(bval) <= 2.0)
-                ):
-                    continue
-                if (
-                    re.match(r"^\s*(?:[×*]|\\times\b|\\cdot\b)", b_after)
-                    and abs(bval) in DIMENSIONLESS_MULT_CONSTANTS
-                ):
-                    continue
-                if (
-                    re.search(r"(?:[÷/]|\\div)\s*$", b_before)
-                    and abs(bval) in DIMENSIONLESS_MULT_CONSTANTS
-                    and has_temporal_cue
-                ):
-                    continue
-                anc_probe = self._match_anchor_in_families(bval, exact_anchor_fams, tolerance=0.005)
-                if anc_probe is not None:
-                    matched_by_fam[anc_probe.family] = matched_by_fam.get(anc_probe.family, 0) + 1
-                    total_matched_operands += 1
-                    continue
-                drv_probe = self._match_derived_surface(bval, tolerance=0.005, allowed_families=allowed_fams)
-                if drv_probe is not None:
-                    dfam = drv_probe[2] or next(iter(allowed_fams))
-                    matched_by_fam[dfam] = matched_by_fam.get(dfam, 0) + 1
-                    total_matched_operands += 1
-
-            has_same_fam_pair = any(cnt >= 2 for cnt in matched_by_fam.values())
-            if not (has_fin_unit or (has_fin_cue and total_matched_operands >= 1) or has_same_fam_pair):
-                out_lines.append(line)
-                for ps, pe in line_prot:
-                    updated_protected.append((out_line_offset + ps, out_line_offset + pe))
-                orig_line_offset = line_end
-                out_line_offset += line_len
-                continue
-
-            if not line_fams and len(matched_by_fam) == 1:
-                allowed_fams = set(matched_by_fam.keys())
-                exact_anchor_fams = set(allowed_fams)
-
-            def _rep_bare(match: re.Match[str]) -> tuple[str, bool]:
-                s_idx, e_idx = match.start(), match.end()
-                before = line[max(0, s_idx - 14) : s_idx]
-                after = line[e_idx : min(len(line), e_idx + 14)]
-
-                if IMMUNE_AFTER_RE.match(after):
-                    return match.group(0), False
-
-                if re.match(r"^\s*$", line[:s_idx]) and after.startswith((".", "、", ")")):
-                    return match.group(0), False
-
-                has_op_before = bool(re.search(op_before_re, before))
-                has_op_after = bool(re.search(op_after_re, after))
-                if not (has_op_before or has_op_after):
-                    return match.group(0), False
-
-                sign = match.group("sign") or ""
-                raw_num = match.group("num")
-                use_commas = "," in raw_num
-                clean_num = raw_num.replace(",", "")
-                decimals = len(clean_num.split(".")[1]) if "." in clean_num else 0
-                val = float(f"{sign}{clean_num}")
-
-                # Dimensional physics: monetary * monetary does not exist!
-                # Protect right-hand dimensionless multipliers (`× 10,000`, `× 12`, `× 0.85` when LHS was monetary)
-                is_rhs_of_mul = bool(re.search(r"(?:[×*]|\\times|\\cdot)\s*$", before))
-                if is_rhs_of_mul:
-                    if abs(val) in DIMENSIONLESS_MULT_CONSTANTS:
-                        return match.group(0), False
-                    # Check if left operand of × is already a monetary anchor/derived value -> RHS MUST be dimensionless!
-                    lhs_m = re.search(r"(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:[×*]|\\times|\\cdot)\s*$", line[:s_idx])
-                    if lhs_m:
-                        lhs_v = float(lhs_m.group(1).replace(",", ""))
-                        if (
-                            self._match_anchor_in_families(lhs_v, exact_anchor_fams, tolerance=0.005) is not None
-                            or self._match_derived_surface(lhs_v, tolerance=0.005, allowed_families=allowed_fams) is not None
-                            or abs(val) <= 2.0
-                        ):
-                            return match.group(0), False
-
-                # Protect left-hand temporal / conversion multipliers (`12 × 120`, `4 × 40.75`, `100 × ...`)
-                if re.match(r"^\s*(?:[×*]|\\times\b|\\cdot\b)", after) and abs(val) in DIMENSIONLESS_MULT_CONSTANTS:
-                    return match.group(0), False
-
-                # Protect calendar divisors right after ÷ or / in temporal averaging (`÷ 12`)
-                if (
-                    re.search(r"(?:[÷/]|\\div)\s*$", before)
-                    and abs(val) in DIMENSIONLESS_MULT_CONSTANTS
-                    and has_temporal_cue
-                ):
-                    return match.group(0), False
-
-                # 1. Exact match against input scaled surface anchors in allowed families
-                anc = self._match_anchor_in_families(val, exact_anchor_fams, tolerance=0.005)
-                if anc is not None:
-                    # Do NOT match a unit-price anchor when preceded by × on a non-unit-price line
-                    if not (is_rhs_of_mul and anc.family in UNIT_PRICE_FAMILIES and anc.family not in allowed_fams):
-                        orig_disp_signed = math.copysign(abs(anc.orig_display), val) if val != 0 else 0.0
-                        restored = _format_clean(orig_disp_signed, anc.orig_decimals, use_commas)
-                        traces.append(
-                            RestoreTrace(
-                                kind="exact_anchor",
-                                cloaked_text=match.group(0),
-                                restored_text=restored,
-                                factor=k,
-                                formula=f"公式锚点 {match.group(0)} ÷ {k:.4g} → {restored}",
-                            )
-                        )
-                        return restored, True
-
-                # 2. Exact match against live discovered derived scaled values in allowed_fams
-                drv = self._match_derived_surface(val, tolerance=0.005, allowed_families=allowed_fams)
-                if drv is not None:
-                    real_v, dec, _fam = drv
-                    if decimals == 0 and abs(real_v - round(real_v)) < 1e-4:
-                        out_dec = 0
-                    else:
-                        out_dec = decimals if decimals > 0 else dec
-                    restored = _format_clean(real_v, out_dec, use_commas)
-                    eb = total_restoration_error_bound(k, decimals, out_dec)
-                    traces.append(
-                        RestoreTrace(
-                            kind="derived_numeric",
-                            cloaked_text=match.group(0),
-                            restored_text=restored,
-                            factor=k,
-                            formula=f"公式派生项 {match.group(0)} ÷ {k:.4g} → {restored}",
-                            error_bound=eb,
-                        )
-                    )
-                    return restored, True
-
-                # 3. Ratio/Difference fallback: paired with a known same-family scaled anchor via ÷ / − / +
-                # Protect reciprocal numerators (`1 / 163`, `1 ÷ 163`, `100 / 163`)!
-                if re.search(r"^\s*(?:[÷/+\-−]|\\div\b)", after):
-                    is_div_op = bool(re.match(r"^\s*(?:[÷/]|\\div\b)", after))
-                    if is_div_op and (abs(val) == 1.0 or abs(val) in CONVERSION_CONSTANTS):
-                        return match.group(0), False
-                    rm = re.search(r"^\s*(?:[÷/+\-−]|\\div\b)\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)", after)
-                    if rm:
-                        rhs_val = float(rm.group(1).replace(",", ""))
-                        rhs_anc = self._match_anchor_in_families(rhs_val, allowed_fams, tolerance=0.005)
-                        if rhs_anc is not None:
-                            real_v = val / k
-                            out_dec = decimals if decimals > 0 else 2
-                            restored = _format_clean(real_v, out_dec, use_commas)
-                            eb = total_restoration_error_bound(k, decimals, out_dec)
-                            self._record_derived_surface(val, real_v, out_dec, rhs_anc.family)
-                            traces.append(
-                                RestoreTrace(
-                                    kind="derived_numeric",
-                                    cloaked_text=match.group(0),
-                                    restored_text=restored,
-                                    factor=k,
-                                    formula=f"公式联动推导 {match.group(0)} ÷ {k:.4g} → {restored}",
-                                    error_bound=eb,
-                                )
-                            )
-                            return restored, True
-
-                return match.group(0), False
-
-            new_line, new_line_prot = _sub_guarded(line, BARE_NUM_RE, _rep_bare, line_prot)
+            new_line, new_line_prot = self._restore_formula_line(line, line_idx, line_prot, k, traces)
             out_lines.append(new_line)
-            for ps, pe in new_line_prot:
-                updated_protected.append((out_line_offset + ps, out_line_offset + pe))
+            _append_shifted_protected(new_line_prot, out_line_offset, updated_protected)
             orig_line_offset = line_end
             out_line_offset += len(new_line)
 

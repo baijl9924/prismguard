@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import settings
 from app.proxy.codecs import OPENAI_CHAT_CODEC
-from app.proxy.gateway import BlockedOutcome, IngressRequest
+from app.proxy.gateway import BlockedOutcome, IngressRequest, ProceedOutcome
 from app.proxy.upstream import UpstreamStreamError
 from app.routes.proxy_helpers import (
     VALID_NUMERIC_PROFILES,
@@ -54,6 +54,283 @@ def openai_list_models() -> dict[str, Any]:
         seen.add(mid)
         data.append({"id": mid, "object": "model", "created": now, "owned_by": "prismguard"})
     return {"object": "list", "data": data}
+
+
+def _openai_sse_chunk(
+    req_id: str,
+    created_ts: int,
+    resp_model: str,
+    choices: list[dict[str, Any]],
+    *,
+    usage: dict[str, Any] | None = None,
+    error: dict[str, Any] | None = None,
+) -> str:
+    chunk: dict[str, Any] = {
+        "id": f"chatcmpl-{req_id}",
+        "object": "chat.completion.chunk",
+        "created": created_ts,
+        "model": resp_model,
+        "choices": choices,
+    }
+    if usage is not None:
+        chunk["usage"] = usage
+    if error is not None:
+        chunk["error"] = error
+    return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+
+
+def _restore_stream_tool_call_delta(tc: dict[str, Any], egress: Any) -> dict[str, Any] | None:
+    idx = int(tc.get("index", 0) or 0)
+    out_tc: dict[str, Any] = {"index": idx}
+    if tc.get("id"):
+        out_tc["id"] = tc["id"]
+    if tc.get("type"):
+        out_tc["type"] = tc["type"]
+    fn = tc.get("function")
+    if isinstance(fn, dict):
+        out_fn: dict[str, Any] = {}
+        if fn.get("name") is not None:
+            out_fn["name"] = egress.restore_tool_name(str(fn["name"]))
+        if isinstance(fn.get("arguments"), str):
+            raw_arg = fn["arguments"]
+            if egress.is_active:
+                restored_arg = egress.feed_tool_args(idx, raw_arg)
+                if restored_arg or ("name" in out_fn) or ("id" in out_tc):
+                    out_fn["arguments"] = restored_arg
+            else:
+                out_fn["arguments"] = raw_arg
+        if out_fn:
+            out_tc["function"] = out_fn
+    return out_tc if len(out_tc) > 1 else None
+
+
+async def _stream_openai_chat_sse(
+    *,
+    rt: GatewayRuntime,
+    request: Request,
+    outcome: ProceedOutcome,
+    upstream_model_id: str,
+    resp_model: str,
+    created_ts: int,
+    temperature: float | None,
+    max_tokens: int | None,
+    extra_params: dict[str, Any],
+) -> AsyncIterator[str]:
+    req_id = outcome.inspect_result.request_id
+    saw_tool_calls = False
+    final_finish_reason = "stop"
+    upstream_usage: dict[str, Any] | None = None
+
+    async with outcome.egress.open() as egress:
+        yield _openai_sse_chunk(
+            req_id,
+            created_ts,
+            resp_model,
+            [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
+        )
+
+        try:
+            async for ev in rt.upstream.stream_chat_events(
+                outcome.forward_messages,
+                model=upstream_model_id,
+                session_id=outcome.session_id,
+                upstream_mode_override=outcome.upstream_override,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                allow_fallback_mock=False,
+                extra_params=extra_params,
+            ):
+                if await request.is_disconnected():
+                    break
+                if ev.type == "reasoning_delta" and ev.text:
+                    out_rc = egress.feed_reasoning(ev.text)
+                    if out_rc:
+                        yield _openai_sse_chunk(
+                            req_id,
+                            created_ts,
+                            resp_model,
+                            [{"index": 0, "delta": {"reasoning_content": out_rc}, "finish_reason": None}],
+                        )
+                elif ev.type == "content_delta" and ev.text:
+                    out_txt = egress.feed_text(ev.text)
+                    if out_txt:
+                        yield _openai_sse_chunk(
+                            req_id,
+                            created_ts,
+                            resp_model,
+                            [{"index": 0, "delta": {"content": out_txt}, "finish_reason": None}],
+                        )
+                elif ev.type == "tool_call_delta" and ev.tool_call is not None:
+                    saw_tool_calls = True
+                    out_tc = _restore_stream_tool_call_delta(ev.tool_call, egress)
+                    if out_tc is not None:
+                        yield _openai_sse_chunk(
+                            req_id,
+                            created_ts,
+                            resp_model,
+                            [{"index": 0, "delta": {"tool_calls": [out_tc]}, "finish_reason": None}],
+                        )
+                elif ev.type == "usage" and ev.usage is not None:
+                    upstream_usage = ev.usage
+                elif ev.type == "finish_reason" and ev.finish_reason:
+                    final_finish_reason = ev.finish_reason
+        except UpstreamStreamError as uerr:
+            yield _openai_sse_chunk(
+                req_id,
+                created_ts,
+                resp_model,
+                [{"index": 0, "delta": {}, "finish_reason": "error"}],
+                error={
+                    "type": "prismguard_upstream_error",
+                    "code": uerr.reason_code,
+                    "message": str(uerr),
+                },
+            )
+            yield "data: [DONE]\n\n"
+            return
+
+        rem_rc = egress.flush_reasoning()
+        if rem_rc:
+            yield _openai_sse_chunk(
+                req_id,
+                created_ts,
+                resp_model,
+                [{"index": 0, "delta": {"reasoning_content": rem_rc}, "finish_reason": None}],
+            )
+
+        rem = egress.flush_text()
+        if rem:
+            yield _openai_sse_chunk(
+                req_id,
+                created_ts,
+                resp_model,
+                [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
+            )
+
+        for idx, rem_arg in sorted(egress.iter_tool_arg_flushes()):
+            yield _openai_sse_chunk(
+                req_id,
+                created_ts,
+                resp_model,
+                [
+                    {
+                        "index": 0,
+                        "delta": {"tool_calls": [{"index": idx, "function": {"arguments": rem_arg}}]},
+                        "finish_reason": None,
+                    }
+                ],
+            )
+
+        stop_reason = "tool_calls" if (saw_tool_calls and final_finish_reason == "stop") else final_finish_reason
+        yield _openai_sse_chunk(
+            req_id,
+            created_ts,
+            resp_model,
+            [{"index": 0, "delta": {}, "finish_reason": stop_reason}],
+        )
+
+        if upstream_usage is not None:
+            yield _openai_sse_chunk(req_id, created_ts, resp_model, [], usage=upstream_usage)
+
+        yield "data: [DONE]\n\n"
+
+
+def _should_include_prismguard_meta(request: Request) -> bool:
+    strict_schema_hdr = request.headers.get("x-prismguard-strict-schema", "").strip().lower()
+    include_meta_hdr = request.headers.get("x-prismguard-include-meta", "").strip().lower()
+    if strict_schema_hdr in {"1", "true", "yes"} or include_meta_hdr in {"0", "false", "no"}:
+        return False
+    if include_meta_hdr in {"1", "true", "yes"}:
+        return True
+    return not settings.openai_strict_schema
+
+
+async def _complete_openai_chat(
+    *,
+    rt: GatewayRuntime,
+    request: Request,
+    outcome: ProceedOutcome,
+    upstream_model_id: str,
+    resp_model: str,
+    created_ts: int,
+    temperature: float | None,
+    max_tokens: int | None,
+    extra_params: dict[str, Any],
+) -> JSONResponse:
+    inspect_res = outcome.inspect_result
+    base_headers = outcome.headers
+    try:
+        comp = await rt.upstream.complete_chat_structured(
+            outcome.forward_messages,
+            model=upstream_model_id,
+            session_id=outcome.session_id,
+            upstream_mode_override=outcome.upstream_override,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            allow_fallback_mock=False,
+            extra_params=extra_params,
+        )
+    except UpstreamStreamError as uerr:
+        # V3.5: Pass through upstream 4xx status codes verbatim (400/401/403/404/422/429); 502 only for upstream 5xx/network
+        http_status = uerr.status_code if (uerr.status_code is not None and 400 <= uerr.status_code < 500) else 502
+        return JSONResponse(
+            status_code=http_status,
+            headers=base_headers,
+            content={
+                "error": {
+                    "type": "prismguard_upstream_error",
+                    "code": uerr.reason_code,
+                    "message": str(uerr),
+                    "request_id": inspect_res.request_id,
+                }
+            },
+        )
+
+    async with outcome.egress.open() as egress:
+        final_reply = egress.restore_text(comp.content)
+        final_reasoning = egress.restore_text(comp.reasoning_content)
+        restored_tcs = egress.restore_tool_calls(comp.tool_calls)
+
+    msg_obj: dict[str, Any] = {
+        "role": "assistant",
+        "content": final_reply if (final_reply or not restored_tcs) else None,
+    }
+    if final_reasoning:
+        msg_obj["reasoning_content"] = final_reasoning
+    if restored_tcs:
+        msg_obj["tool_calls"] = restored_tcs
+
+    finish_reason = "tool_calls" if (restored_tcs and comp.finish_reason == "stop") else (comp.finish_reason or "stop")
+    if comp.usage is not None:
+        usage_payload = comp.usage
+    else:
+        in_tok = max(1, outcome.input_char_count // 2)
+        out_tok = max(1, (len(final_reply) + len(json.dumps(restored_tcs, ensure_ascii=False))) // 2)
+        usage_payload = {"prompt_tokens": in_tok, "completion_tokens": out_tok, "total_tokens": in_tok + out_tok}
+
+    resp_body: dict[str, Any] = {
+        "id": f"chatcmpl-{inspect_res.request_id}",
+        "object": "chat.completion",
+        "created": created_ts,
+        "model": resp_model,
+        "choices": [
+            {
+                "index": 0,
+                "message": msg_obj,
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": usage_payload,
+    }
+    if _should_include_prismguard_meta(request):
+        resp_body["prismguard"] = {
+            "decision": inspect_res.action,
+            "detect_ms": inspect_res.latency.total_detect_ms,
+            "cloaked_request_preview": outcome.cloaked_preview,
+            "arbiter": inspect_res.arbiter.model_dump(),
+            **({"shadow_would_action": outcome.shadow_would_action} if outcome.effective_mode == "shadow" else {}),
+        }
+    return JSONResponse(headers=base_headers, content=resp_body)
 
 
 @router.post(
@@ -107,271 +384,38 @@ async def openai_chat_completions(
         if sk in outcome.schema_overrides and sk in extra_params:
             extra_params[sk] = outcome.schema_overrides[sk]
 
-    pol = outcome.policy
-    inspect_res = outcome.inspect_result
-    base_headers = outcome.headers
-    forward_messages = outcome.forward_messages
-    session_id = outcome.session_id
-    upstream_hdr = outcome.upstream_override
-    eff_mode = outcome.effective_mode
-    shadow_would_action = outcome.shadow_would_action
-    cloaked_preview = outcome.cloaked_preview
-
     created_ts = int(time.time())
-    resp_model = model or pol.upstream_model
-    upstream_model_id = resolve_upstream_model(model, pol.upstream_model)
+    resp_model = model or outcome.policy.upstream_model
+    upstream_model_id = resolve_upstream_model(model, outcome.policy.upstream_model)
 
     if stream:
-        async def _openai_sse_gen() -> AsyncIterator[str]:
-            saw_tool_calls = False
-            final_finish_reason = "stop"
-            upstream_usage: dict[str, Any] | None = None
-
-            async with outcome.egress.open() as egress:
-                init_chunk = {
-                    "id": f"chatcmpl-{inspect_res.request_id}",
-                    "object": "chat.completion.chunk",
-                    "created": created_ts,
-                    "model": resp_model,
-                    "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
-                }
-                yield f"data: {json.dumps(init_chunk, ensure_ascii=False)}\n\n"
-
-                try:
-                    async for ev in rt.upstream.stream_chat_events(
-                        forward_messages,
-                        model=upstream_model_id,
-                        session_id=session_id,
-                        upstream_mode_override=upstream_hdr,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        allow_fallback_mock=False,
-                        extra_params=extra_params,
-                    ):
-                        if await request.is_disconnected():
-                            break
-                        if ev.type == "reasoning_delta" and ev.text:
-                            out_rc = egress.feed_reasoning(ev.text)
-                            if out_rc:
-                                chunk = {
-                                    "id": f"chatcmpl-{inspect_res.request_id}",
-                                    "object": "chat.completion.chunk",
-                                    "created": created_ts,
-                                    "model": resp_model,
-                                    "choices": [{"index": 0, "delta": {"reasoning_content": out_rc}, "finish_reason": None}],
-                                }
-                                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                        elif ev.type == "content_delta" and ev.text:
-                            out_txt = egress.feed_text(ev.text)
-                            if out_txt:
-                                chunk = {
-                                    "id": f"chatcmpl-{inspect_res.request_id}",
-                                    "object": "chat.completion.chunk",
-                                    "created": created_ts,
-                                    "model": resp_model,
-                                    "choices": [{"index": 0, "delta": {"content": out_txt}, "finish_reason": None}],
-                                }
-                                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                        elif ev.type == "tool_call_delta" and ev.tool_call is not None:
-                            saw_tool_calls = True
-                            tc = ev.tool_call
-                            idx = int(tc.get("index", 0) or 0)
-                            out_tc: dict[str, Any] = {"index": idx}
-                            if tc.get("id"):
-                                out_tc["id"] = tc["id"]
-                            if tc.get("type"):
-                                out_tc["type"] = tc["type"]
-                            fn = tc.get("function")
-                            if isinstance(fn, dict):
-                                out_fn: dict[str, Any] = {}
-                                if fn.get("name") is not None:
-                                    out_fn["name"] = egress.restore_tool_name(str(fn["name"]))
-                                if isinstance(fn.get("arguments"), str):
-                                    raw_arg = fn["arguments"]
-                                    if egress.is_active:
-                                        restored_arg = egress.feed_tool_args(idx, raw_arg)
-                                        if restored_arg or ("name" in out_fn) or ("id" in out_tc):
-                                            out_fn["arguments"] = restored_arg
-                                    else:
-                                        out_fn["arguments"] = raw_arg
-                                if out_fn:
-                                    out_tc["function"] = out_fn
-                            if len(out_tc) > 1:
-                                chunk = {
-                                    "id": f"chatcmpl-{inspect_res.request_id}",
-                                    "object": "chat.completion.chunk",
-                                    "created": created_ts,
-                                    "model": resp_model,
-                                    "choices": [{"index": 0, "delta": {"tool_calls": [out_tc]}, "finish_reason": None}],
-                                }
-                                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                        elif ev.type == "usage" and ev.usage is not None:
-                            upstream_usage = ev.usage
-                        elif ev.type == "finish_reason" and ev.finish_reason:
-                            final_finish_reason = ev.finish_reason
-                except UpstreamStreamError as uerr:
-                    err_chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "error"}],
-                        "error": {
-                            "type": "prismguard_upstream_error",
-                            "code": uerr.reason_code,
-                            "message": str(uerr),
-                        },
-                    }
-                    yield f"data: {json.dumps(err_chunk, ensure_ascii=False)}\n\n"
-                    yield "data: [DONE]\n\n"
-                    return
-
-                rem_rc = egress.flush_reasoning()
-                if rem_rc:
-                    chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [{"index": 0, "delta": {"reasoning_content": rem_rc}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-                rem = egress.flush_text()
-                if rem:
-                    chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [{"index": 0, "delta": {"content": rem}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-                for idx, rem_arg in sorted(egress.iter_tool_arg_flushes()):
-                    chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [
-                            {
-                                "index": 0,
-                                "delta": {"tool_calls": [{"index": idx, "function": {"arguments": rem_arg}}]},
-                                "finish_reason": None,
-                            }
-                        ],
-                    }
-                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-                stop_reason = "tool_calls" if (saw_tool_calls and final_finish_reason == "stop") else final_finish_reason
-                stop_chunk = {
-                    "id": f"chatcmpl-{inspect_res.request_id}",
-                    "object": "chat.completion.chunk",
-                    "created": created_ts,
-                    "model": resp_model,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": stop_reason}],
-                }
-                yield f"data: {json.dumps(stop_chunk, ensure_ascii=False)}\n\n"
-
-                if upstream_usage is not None:
-                    usage_chunk = {
-                        "id": f"chatcmpl-{inspect_res.request_id}",
-                        "object": "chat.completion.chunk",
-                        "created": created_ts,
-                        "model": resp_model,
-                        "choices": [],
-                        "usage": upstream_usage,
-                    }
-                    yield f"data: {json.dumps(usage_chunk, ensure_ascii=False)}\n\n"
-
-                yield "data: [DONE]\n\n"
-
-        return StreamingResponse(_openai_sse_gen(), media_type="text/event-stream", headers=base_headers)
-
-    try:
-        comp = await rt.upstream.complete_chat_structured(
-            forward_messages,
-            model=upstream_model_id,
-            session_id=session_id,
-            upstream_mode_override=upstream_hdr,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            allow_fallback_mock=False,
-            extra_params=extra_params,
-        )
-    except UpstreamStreamError as uerr:
-        # V3.5: Pass through upstream 4xx status codes verbatim (400/401/403/404/422/429); 502 only for upstream 5xx/network
-        http_status = uerr.status_code if (uerr.status_code is not None and 400 <= uerr.status_code < 500) else 502
-        return JSONResponse(
-            status_code=http_status,
-            headers=base_headers,
-            content={
-                "error": {
-                    "type": "prismguard_upstream_error",
-                    "code": uerr.reason_code,
-                    "message": str(uerr),
-                    "request_id": inspect_res.request_id,
-                }
-            },
+        return StreamingResponse(
+            _stream_openai_chat_sse(
+                rt=rt,
+                request=request,
+                outcome=outcome,
+                upstream_model_id=upstream_model_id,
+                resp_model=resp_model,
+                created_ts=created_ts,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                extra_params=extra_params,
+            ),
+            media_type="text/event-stream",
+            headers=outcome.headers,
         )
 
-    async with outcome.egress.open() as egress:
-        final_reply = egress.restore_text(comp.content)
-        final_reasoning = egress.restore_text(comp.reasoning_content)
-        restored_tcs = egress.restore_tool_calls(comp.tool_calls)
-
-    msg_obj: dict[str, Any] = {
-        "role": "assistant",
-        "content": final_reply if (final_reply or not restored_tcs) else None,
-    }
-    if final_reasoning:
-        msg_obj["reasoning_content"] = final_reasoning
-    if restored_tcs:
-        msg_obj["tool_calls"] = restored_tcs
-
-    finish_reason = "tool_calls" if (restored_tcs and comp.finish_reason == "stop") else (comp.finish_reason or "stop")
-
-    if comp.usage is not None:
-        usage_payload = comp.usage
-    else:
-        in_tok = max(1, outcome.input_char_count // 2)
-        out_tok = max(1, (len(final_reply) + len(json.dumps(restored_tcs, ensure_ascii=False))) // 2)
-        usage_payload = {"prompt_tokens": in_tok, "completion_tokens": out_tok, "total_tokens": in_tok + out_tok}
-
-    strict_schema_hdr = request.headers.get("x-prismguard-strict-schema", "").strip().lower()
-    include_meta_hdr = request.headers.get("x-prismguard-include-meta", "").strip().lower()
-    if strict_schema_hdr in {"1", "true", "yes"} or include_meta_hdr in {"0", "false", "no"}:
-        include_meta = False
-    elif include_meta_hdr in {"1", "true", "yes"}:
-        include_meta = True
-    else:
-        include_meta = not settings.openai_strict_schema
-
-    resp_body: dict[str, Any] = {
-        "id": f"chatcmpl-{inspect_res.request_id}",
-        "object": "chat.completion",
-        "created": created_ts,
-        "model": resp_model,
-        "choices": [
-            {
-                "index": 0,
-                "message": msg_obj,
-                "finish_reason": finish_reason,
-            }
-        ],
-        "usage": usage_payload,
-    }
-    if include_meta:
-        resp_body["prismguard"] = {
-            "decision": inspect_res.action,
-            "detect_ms": inspect_res.latency.total_detect_ms,
-            "cloaked_request_preview": cloaked_preview,
-            "arbiter": inspect_res.arbiter.model_dump(),
-            **({"shadow_would_action": shadow_would_action} if eff_mode == "shadow" else {}),
-        }
-
-    return JSONResponse(headers=base_headers, content=resp_body)
+    return await _complete_openai_chat(
+        rt=rt,
+        request=request,
+        outcome=outcome,
+        upstream_model_id=upstream_model_id,
+        resp_model=resp_model,
+        created_ts=created_ts,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        extra_params=extra_params,
+    )
 
 
 @router.post(

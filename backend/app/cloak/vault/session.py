@@ -26,6 +26,19 @@ _FULL_PAIRWISE_PCT_ANCHOR_LIMIT = 12
 _TAIL_PAIRWISE_PCT_ANCHORS = 4
 _ITEM0 = operator.itemgetter(0)
 
+_PII_TEMPLATE_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("email",), "contact{idx}@example-partner.invalid"),
+    (("bank_card", "credit_card"), "622202000000{idx:04d}"),
+    (("ipv6",), "2001:db8:0:0:0:0:0:{idx:04x}"),
+    (("id_cn",), "11010119900101{idx:04d}"),
+    (("passport",), "E0000{idx:04d}"),
+    (("license_plate",), "京A00{idx:03d}"),
+    (("address",), "示例市示例区示例路{idx}号"),
+    (("ssn",), "900-00-{idx:04d}"),
+    (("sensitive_id",), "REF-MASK-{idx:04d}"),
+)
+_PII_DEFAULT_TEMPLATE = "联系人编号P{idx:02d}"
+
 
 @dataclass
 class NumericAnchor:
@@ -208,6 +221,27 @@ class SessionVault:
                 return preferred_short_alias
             return self.get_or_create_alias(short_original, category)
 
+    def _next_indexed_pii_alias(self, original: str, template: str) -> str:
+        alias = template.format(idx=self._pii_idx)
+        while alias in self.alias_to_entity or alias == original:
+            self._pii_idx += 1
+            alias = template.format(idx=self._pii_idx)
+        return alias
+
+    def _generate_pii_alias(self, original: str, category: str) -> str:
+        self._pii_idx += 1
+        if "phone" in category:
+            alias = f"1380000{secrets.randbelow(9000) + 1000:04d}"
+            while alias in self.alias_to_entity or alias == original:
+                alias = f"1380000{secrets.randbelow(9000) + 1000:04d}"
+            return alias
+        if "internal_ip" in category or "ip_address" in category or category == "pii_ip":
+            return self._next_cgnat_ip(original)
+        for tokens, template in _PII_TEMPLATE_RULES:
+            if any(tok in category for tok in tokens):
+                return self._next_indexed_pii_alias(original, template)
+        return self._next_indexed_pii_alias(original, _PII_DEFAULT_TEMPLATE)
+
     def get_or_create_alias(self, original: str, category: str) -> str:
         with self._lock:
             self.touch()
@@ -225,63 +259,7 @@ class SessionVault:
                     alias = f"{base_alias}{suffix}"
                     suffix += 1
             elif category.startswith("pii_"):
-                self._pii_idx += 1
-                if "phone" in category:
-                    alias = f"1380000{secrets.randbelow(9000) + 1000:04d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        alias = f"1380000{secrets.randbelow(9000) + 1000:04d}"
-                elif "email" in category:
-                    alias = f"contact{self._pii_idx}@example-partner.invalid"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"contact{self._pii_idx}@example-partner.invalid"
-                elif "bank_card" in category or "credit_card" in category:
-                    alias = f"622202000000{self._pii_idx:04d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"622202000000{self._pii_idx:04d}"
-                elif "internal_ip" in category or "ip_address" in category or category == "pii_ip":
-                    alias = self._next_cgnat_ip(original)
-                elif "ipv6" in category:
-                    alias = f"2001:db8:0:0:0:0:0:{self._pii_idx:04x}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"2001:db8:0:0:0:0:0:{self._pii_idx:04x}"
-                elif "id_cn" in category:
-                    alias = f"11010119900101{self._pii_idx:04d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"11010119900101{self._pii_idx:04d}"
-                elif "passport" in category:
-                    alias = f"E0000{self._pii_idx:04d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"E0000{self._pii_idx:04d}"
-                elif "license_plate" in category:
-                    alias = f"京A00{self._pii_idx:03d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"京A00{self._pii_idx:03d}"
-                elif "address" in category:
-                    alias = f"示例市示例区示例路{self._pii_idx}号"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"示例市示例区示例路{self._pii_idx}号"
-                elif "ssn" in category:
-                    alias = f"900-00-{self._pii_idx:04d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"900-00-{self._pii_idx:04d}"
-                elif "sensitive_id" in category:
-                    alias = f"REF-MASK-{self._pii_idx:04d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"REF-MASK-{self._pii_idx:04d}"
-                else:
-                    alias = f"联系人编号P{self._pii_idx:02d}"
-                    while alias in self.alias_to_entity or alias == original:
-                        self._pii_idx += 1
-                        alias = f"联系人编号P{self._pii_idx:02d}"
+                alias = self._generate_pii_alias(original, category)
             else:
                 alias = _generate_customer_pseudonym(self.alias_to_entity, original)
                 self._cust_idx += 1

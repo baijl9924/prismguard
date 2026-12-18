@@ -392,6 +392,331 @@ class OpenSourceNEREngine:
                     f"{source_label}-Fallback(PERSON)",
                 )
 
+    _SPACY_LABEL_MAP: dict[str, tuple[str, str]] = {
+        "PERSON": ("PERSON", "pii_person"),
+        "GPE": ("LOCATION", "pii_location"),
+        "LOC": ("LOCATION", "pii_location"),
+        "FAC": ("LOCATION", "pii_location"),
+        "ORG": ("ORGANIZATION", "customer_entity"),
+        "NORP": ("NRP", "pii_nrp"),
+    }
+
+    @staticmethod
+    def _compute_en_ner_ctx_flags(
+        scan_text: str,
+        *,
+        has_existing_private: bool,
+        has_conf_intent: bool,
+        is_paper_abstract_pre: bool,
+        is_dev_code_pre: bool,
+        has_presidio_contact_pii: bool = False,
+    ) -> dict[str, bool]:
+        has_personal_record_cue = bool(_PERSONAL_RECORD_CUE_RE.search(scan_text))
+        has_direct_personal_msg = bool(_DIRECT_PERSONAL_MSG_RE.search(scan_text))
+        no_priv_or_conf = (
+            (not has_presidio_contact_pii)
+            and (not has_existing_private)
+            and (not has_conf_intent)
+            and (not has_personal_record_cue)
+            and (not has_direct_personal_msg)
+        )
+        is_paper_abstract_ctx = no_priv_or_conf and is_paper_abstract_pre
+        is_dev_code_ctx = no_priv_or_conf and is_dev_code_pre
+        is_tech_qa_ctx = no_priv_or_conf and bool(_TECH_ENGINEERING_QA_RE.search(scan_text))
+        is_short_pubfin_qa = (
+            no_priv_or_conf
+            and (len(scan_text) <= 600 or "?" in scan_text or "press release" in scan_text.lower())
+            and bool(_PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text))
+        )
+        is_academic_or_pubfin = (
+            is_paper_abstract_ctx
+            or is_short_pubfin_qa
+            or is_tech_qa_ctx
+            or (no_priv_or_conf and bool(_PRESIDIO_ACADEMIC_CTX_RE.search(scan_text)))
+        )
+        return {
+            "no_priv_or_conf": no_priv_or_conf,
+            "is_paper_abstract_ctx": is_paper_abstract_ctx,
+            "is_dev_code_ctx": is_dev_code_ctx,
+            "is_tech_qa_ctx": is_tech_qa_ctx,
+            "is_short_pubfin_qa": is_short_pubfin_qa,
+            "is_academic_or_pubfin": is_academic_or_pubfin,
+        }
+
+    @staticmethod
+    def _filter_and_annotate_en_ner_entity(
+        ent_type: str,
+        snippet: str,
+        scan_text: str,
+        s_pos: int,
+        ctx: dict[str, bool],
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Return `(should_skip, extra_meta)` for a spaCy or Presidio EN NER candidate."""
+        if _is_code_or_tech_ner_noise(ent_type, snippet, full_text=scan_text, start_pos=s_pos):
+            return True, None
+        if ctx["is_dev_code_ctx"] and ent_type in {"PERSON", "LOCATION", "ORGANIZATION", "NRP"}:
+            return True, None
+        snip_low = snippet.strip().lower()
+        snip_no_art = re.sub(r"^(?:the|a|an)\s+", "", snip_low)
+        snip_parts = [p for p in re.split(r"[\s:/\-]+", snip_no_art) if p]
+        all_pub_acronyms = bool(snip_parts) and all(p in _PRESIDIO_PUBLIC_ACRONYMS for p in snip_parts)
+        if ent_type in {"ORGANIZATION", "PERSON", "LOCATION", "NRP"} and (
+            snip_low in _PRESIDIO_PUBLIC_ACRONYMS
+            or snip_no_art in _PRESIDIO_PUBLIC_ACRONYMS
+            or all_pub_acronyms
+            or _is_chemical_formula(snippet)
+            or (
+                ent_type in {"ORGANIZATION", "PERSON"}
+                and (
+                    snip_low in EN_GENERIC_ORG_STOPLIST
+                    or snip_no_art in EN_GENERIC_ORG_STOPLIST
+                    or _is_generic_en_physics_org(snip_no_art)
+                )
+            )
+        ):
+            return True, None
+
+        if ent_type in {"PERSON", "LOCATION", "NRP"} and ctx["is_academic_or_pubfin"]:
+            return False, {"presidio_bare_person_public_ctx": True, "is_public_entity": True}
+        if ent_type == "ORGANIZATION":
+            first_tok = snip_parts[0] if snip_parts else ""
+            is_pub_product_edition = bool(first_tok) and is_public_entity(first_tok)
+            if (
+                ctx["no_priv_or_conf"]
+                and _SHORT_ALLCAPS_TECH_ACRONYM_RE.fullmatch(snippet.strip())
+                and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet)
+                and (ctx["is_academic_or_pubfin"] or "?" in scan_text)
+            ):
+                return True, None
+            if (ctx["is_paper_abstract_ctx"] or ctx["is_short_pubfin_qa"] or ctx["is_tech_qa_ctx"]) and (
+                not _CORP_LEGAL_DESIGNATOR_RE.search(snippet) or is_pub_product_edition
+            ):
+                return False, {"presidio_academic_noncorp_org": True, "is_public_entity": True}
+        return False, None
+
+    def _has_contact_pii_in_segments(self, segments: list[tuple[int, str]]) -> bool:
+        if not self._presidio_contact_recognizers:
+            return False
+        for _off, seg_txt in segments:
+            if self._run_contact_only_recognizers(seg_txt, score_threshold=0.65):
+                return True
+        return False
+
+    def _run_direct_spacy_en_pass(
+        self,
+        scan_text: str,
+        base_segments: list[tuple[int, str]],
+        add_fn,
+        *,
+        has_existing_private: bool,
+        has_conf_intent: bool,
+        is_paper_abstract_pre: bool,
+        is_dev_code_pre: bool,
+        deadline_mono: float | None,
+        source_label: str,
+    ) -> None:
+        nlp = self._get_fast_spacy_nlp()
+        if nlp is None:
+            self._scan_en_person_fallback(
+                scan_text,
+                add_fn,
+                is_dev_code_pre=is_dev_code_pre,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                source_label=source_label,
+            )
+            return
+        if (is_paper_abstract_pre or is_dev_code_pre) and not self._has_contact_pii_in_segments(base_segments):
+            return
+
+        focused = _focus_en_ner_segments(scan_text) if len(scan_text) <= EN_NER_MAX_CHARS else base_segments
+        if not focused:
+            return
+        packed_text, packed_spans = _pack_focused_segments(focused)
+        doc, sla_shed = _SHARED_SPACY_BATCHER.run_one(nlp, packed_text, deadline_mono=deadline_mono)
+        if sla_shed or doc is None:
+            self._last_sla_guarded = True
+            self._scan_en_person_fallback(
+                scan_text,
+                add_fn,
+                is_dev_code_pre=is_dev_code_pre,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                source_label=source_label,
+            )
+            return
+
+        ctx = self._compute_en_ner_ctx_flags(
+            scan_text,
+            has_existing_private=has_existing_private,
+            has_conf_intent=has_conf_intent,
+            is_paper_abstract_pre=is_paper_abstract_pre,
+            is_dev_code_pre=is_dev_code_pre,
+        )
+        for ent in doc.ents:
+            mapped = self._SPACY_LABEL_MAP.get(ent.label_)
+            if mapped is None:
+                continue
+            orig_span = _map_packed_offset(ent.start_char, ent.end_char, packed_spans)
+            if orig_span is None:
+                continue
+            ent_type, cat = mapped
+            s_pos, e_pos = orig_span
+            snippet = scan_text[s_pos:e_pos]
+            skip, extra_meta = self._filter_and_annotate_en_ner_entity(ent_type, snippet, scan_text, s_pos, ctx)
+            if not skip:
+                add_fn(s_pos, e_pos, snippet, cat, f"{source_label}-spaCy({ent_type})", extra_meta=extra_meta)
+
+    def _run_presidio_en_pass(
+        self,
+        analyzer: Any,
+        scan_text: str,
+        segments: list[tuple[int, str]],
+        add_fn,
+        *,
+        has_existing_private: bool,
+        has_conf_intent: bool,
+        is_paper_abstract_pre: bool,
+        is_dev_code_pre: bool,
+        sla_budget_ms: float | None,
+        t0: float,
+        source_label: str,
+    ) -> bool:
+        try:
+            # Fast-path on verified scientific paper abstracts (`arXiv`) or verified dev code (`ood_dev_prompts`):
+            # Run <2ms contact-PII recognizers ONLY; if ZERO real contact PII found, skip 40ms spaCy tok2vec+ner!
+            if (is_paper_abstract_pre or is_dev_code_pre) and self._presidio_contact_recognizers:
+                if not self._has_contact_pii_in_segments(segments):
+                    return True
+
+            all_results: list[tuple[int, Any]] = []
+            for seg_off, seg_txt in segments:
+                if sla_budget_ms is not None:
+                    elapsed_so_far = (time.perf_counter() - t0) * 1000.0
+                    if (sla_budget_ms - elapsed_so_far) < 12.0 and all_results:
+                        self._last_sla_guarded = True
+                        break
+                seg_res = analyzer.analyze(
+                    text=seg_txt,
+                    language="en",
+                    entities=list(_PRESIDIO_STRICT_ENTITIES),
+                    score_threshold=0.65,
+                )
+                for r in seg_res:
+                    all_results.append((seg_off, r))
+
+            has_presidio_contact_pii = any(
+                r.entity_type in _PRESIDIO_CONTACT_PII_TYPES
+                and not _is_code_or_tech_ner_noise(
+                    r.entity_type,
+                    scan_text[off + r.start : off + r.end],
+                    full_text=scan_text,
+                    start_pos=off + r.start,
+                )
+                for off, r in all_results
+            )
+            ctx = self._compute_en_ner_ctx_flags(
+                scan_text,
+                has_existing_private=has_existing_private,
+                has_conf_intent=has_conf_intent,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                is_dev_code_pre=is_dev_code_pre,
+                has_presidio_contact_pii=has_presidio_contact_pii,
+            )
+            for seg_off, r in all_results:
+                s_pos = seg_off + r.start
+                e_pos = seg_off + r.end
+                snippet = scan_text[s_pos:e_pos]
+                skip, extra_meta = self._filter_and_annotate_en_ner_entity(
+                    r.entity_type, snippet, scan_text, s_pos, ctx
+                )
+                if skip:
+                    continue
+                cat = "customer_entity" if r.entity_type == "ORGANIZATION" else f"pii_{r.entity_type.lower()}"
+                add_fn(
+                    s_pos,
+                    e_pos,
+                    snippet,
+                    cat,
+                    f"{source_label}({r.entity_type}, score={r.score:.2f})",
+                    extra_meta=extra_meta,
+                )
+            return True
+        except Exception as exc:
+            self._presidio_last_error = f"{type(exc).__name__}: {exc}"
+            logger.warning("Presidio scan error: %s", self._presidio_last_error)
+            return False
+
+    def _run_fallback_spacy_en_pass(
+        self,
+        scan_text: str,
+        segments: list[tuple[int, str]],
+        add_fn,
+        *,
+        has_existing_private: bool,
+        has_conf_intent: bool,
+        is_paper_abstract_pre: bool,
+        is_dev_code_pre: bool,
+        deadline_mono: float | None,
+        source_label: str,
+    ) -> None:
+        nlp = self._get_fast_spacy_nlp()
+        if nlp is None:
+            self._scan_en_person_fallback(
+                scan_text,
+                add_fn,
+                is_dev_code_pre=is_dev_code_pre,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                source_label=source_label,
+            )
+            return
+        if is_paper_abstract_pre or is_dev_code_pre:
+            return
+        no_priv_or_conf = (not has_existing_private) and (not has_conf_intent)
+        is_academic_or_pubfin = no_priv_or_conf and bool(
+            _PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text)
+            or _PRESIDIO_ACADEMIC_CTX_RE.search(scan_text)
+            or _PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text)
+        )
+        focused_fb = _focus_en_ner_segments(scan_text) if len(scan_text) <= EN_NER_MAX_CHARS else segments
+        if not focused_fb:
+            return
+        packed_fb, packed_fb_spans = _pack_focused_segments(focused_fb)
+        doc_fb, shed_fb = _SHARED_SPACY_BATCHER.run_one(nlp, packed_fb, deadline_mono=deadline_mono)
+        if shed_fb or doc_fb is None:
+            self._last_sla_guarded = True
+            self._scan_en_person_fallback(
+                scan_text,
+                add_fn,
+                is_dev_code_pre=is_dev_code_pre,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                source_label=source_label,
+            )
+            return
+        for ent in doc_fb.ents:
+            mapped = self._SPACY_LABEL_MAP.get(ent.label_)
+            if mapped is None:
+                continue
+            orig_span = _map_packed_offset(ent.start_char, ent.end_char, packed_fb_spans)
+            if orig_span is None:
+                continue
+            ent_type, cat = mapped
+            s_pos, e_pos = orig_span
+            snippet = scan_text[s_pos:e_pos]
+            if _is_code_or_tech_ner_noise(ent_type, snippet):
+                continue
+            snip_low = snippet.strip().lower()
+            if snip_low in _PRESIDIO_PUBLIC_ACRONYMS or _is_chemical_formula(snippet):
+                continue
+            if ent_type == "ORGANIZATION" and (
+                snip_low in EN_GENERIC_ORG_STOPLIST or _is_generic_en_physics_org(snippet)
+            ):
+                continue
+            extra_meta = None
+            if ent_type in {"PERSON", "LOCATION", "NRP"} and is_academic_or_pubfin:
+                extra_meta = {"presidio_bare_person_public_ctx": True, "is_public_entity": True}
+            elif ent_type == "ORGANIZATION" and is_academic_or_pubfin and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet):
+                extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
+            add_fn(s_pos, e_pos, snippet, cat, f"{source_label}-spaCy({ent_type})", extra_meta=extra_meta)
+
     def _run_en_ner_pass(
         self,
         scan_text: str,
@@ -415,26 +740,23 @@ class OpenSourceNEREngine:
         )
 
         # Hard SLA budget guard: skip heavy EN NER cleanly if remaining budget < EN_NER_MIN_SLA_BUDGET_MS
-        if sla_budget_ms is not None:
-            elapsed_so_far = (time.perf_counter() - t0) * 1000.0
-            if (sla_budget_ms - elapsed_so_far) < EN_NER_MIN_SLA_BUDGET_MS:
-                self._last_sla_guarded = True
-                self._scan_en_person_fallback(
-                    scan_text,
-                    add_fn,
-                    is_dev_code_pre=is_dev_code_pre,
-                    is_paper_abstract_pre=is_paper_abstract_pre,
-                    source_label=source_label,
-                )
-                return
+        if sla_budget_ms is not None and (sla_budget_ms - (time.perf_counter() - t0) * 1000.0) < EN_NER_MIN_SLA_BUDGET_MS:
+            self._last_sla_guarded = True
+            self._scan_en_person_fallback(
+                scan_text,
+                add_fn,
+                is_dev_code_pre=is_dev_code_pre,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                source_label=source_label,
+            )
+            return
 
         # Enforce hard max_chars cap + proper-noun sentence focusing so long EN docs run in ~10-20ms!
         if len(scan_text) <= EN_NER_MAX_CHARS:
             base_segments: list[tuple[int, str]] = [(0, scan_text)]
         elif allow_window_truncate:
             head_len = 1500
-            tail_len = EN_NER_MAX_CHARS - head_len
-            tail_start = len(scan_text) - tail_len
+            tail_start = len(scan_text) - (EN_NER_MAX_CHARS - head_len)
             base_segments = [(0, scan_text[:head_len]), (tail_start, scan_text[tail_start:])]
         else:
             return
@@ -455,338 +777,47 @@ class OpenSourceNEREngine:
                 )
                 return
 
-        # Direct coalesced fast spaCy NER path (default for `builtin_zero_shot` auto-EN: 2.5x-4x faster!)
         if prefer_direct_spacy:
-            nlp = self._get_fast_spacy_nlp()
-            if nlp is None:
-                self._scan_en_person_fallback(
-                    scan_text,
-                    add_fn,
-                    is_dev_code_pre=is_dev_code_pre,
-                    is_paper_abstract_pre=is_paper_abstract_pre,
-                    source_label=source_label,
-                )
-                return
-            if is_paper_abstract_pre or is_dev_code_pre:
-                if self._presidio_contact_recognizers:
-                    contact_found = False
-                    for _off, seg_txt in base_segments:
-                        if self._run_contact_only_recognizers(seg_txt, score_threshold=0.65):
-                            contact_found = True
-                            break
-                    if not contact_found:
-                        return
-                else:
-                    return
-
-            focused = _focus_en_ner_segments(scan_text) if len(scan_text) <= EN_NER_MAX_CHARS else base_segments
-            if not focused:
-                return
-            packed_text, packed_spans = _pack_focused_segments(focused)
-            doc, sla_shed = _SHARED_SPACY_BATCHER.run_one(
-                nlp, packed_text, deadline_mono=deadline_mono
+            self._run_direct_spacy_en_pass(
+                scan_text,
+                base_segments,
+                add_fn,
+                has_existing_private=has_existing_private,
+                has_conf_intent=has_conf_intent,
+                is_paper_abstract_pre=is_paper_abstract_pre,
+                is_dev_code_pre=is_dev_code_pre,
+                deadline_mono=deadline_mono,
+                source_label=source_label,
             )
-            if sla_shed or doc is None:
-                self._last_sla_guarded = True
-                self._scan_en_person_fallback(
-                    scan_text,
-                    add_fn,
-                    is_dev_code_pre=is_dev_code_pre,
-                    is_paper_abstract_pre=is_paper_abstract_pre,
-                    source_label=source_label,
-                )
-                return
-
-            has_personal_record_cue = bool(_PERSONAL_RECORD_CUE_RE.search(scan_text))
-            has_direct_personal_msg = bool(_DIRECT_PERSONAL_MSG_RE.search(scan_text))
-            no_priv_or_conf = (
-                (not has_existing_private)
-                and (not has_conf_intent)
-                and (not has_personal_record_cue)
-                and (not has_direct_personal_msg)
-            )
-            is_paper_abstract_ctx = no_priv_or_conf and is_paper_abstract_pre
-            is_dev_code_ctx = no_priv_or_conf and is_dev_code_pre
-            is_tech_qa_ctx = no_priv_or_conf and bool(_TECH_ENGINEERING_QA_RE.search(scan_text))
-            is_short_pubfin_qa = (
-                no_priv_or_conf
-                and (len(scan_text) <= 600 or "?" in scan_text or "press release" in scan_text.lower())
-                and bool(_PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text))
-            )
-            is_academic_or_pubfin = is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx or (
-                no_priv_or_conf and bool(_PRESIDIO_ACADEMIC_CTX_RE.search(scan_text))
-            )
-            _spacy_map = {
-                "PERSON": ("PERSON", "pii_person"),
-                "GPE": ("LOCATION", "pii_location"),
-                "LOC": ("LOCATION", "pii_location"),
-                "FAC": ("LOCATION", "pii_location"),
-                "ORG": ("ORGANIZATION", "customer_entity"),
-                "NORP": ("NRP", "pii_nrp"),
-            }
-            for ent in doc.ents:
-                mapped = _spacy_map.get(ent.label_)
-                if mapped is None:
-                    continue
-                orig_span = _map_packed_offset(ent.start_char, ent.end_char, packed_spans)
-                if orig_span is None:
-                    continue
-                ent_type, cat = mapped
-                s_pos, e_pos = orig_span
-                snippet = scan_text[s_pos:e_pos]
-                if _is_code_or_tech_ner_noise(
-                    ent_type, snippet, full_text=scan_text, start_pos=s_pos
-                ):
-                    continue
-                if is_dev_code_ctx and ent_type in {"PERSON", "LOCATION", "ORGANIZATION", "NRP"}:
-                    continue
-                snip_low = snippet.strip().lower()
-                snip_no_art = re.sub(r"^(?:the|a|an)\s+", "", snip_low)
-                snip_parts = [p for p in re.split(r"[\s:/\-]+", snip_no_art) if p]
-                all_pub_acronyms = bool(snip_parts) and all(p in _PRESIDIO_PUBLIC_ACRONYMS for p in snip_parts)
-                if (
-                    snip_low in _PRESIDIO_PUBLIC_ACRONYMS
-                    or snip_no_art in _PRESIDIO_PUBLIC_ACRONYMS
-                    or all_pub_acronyms
-                    or _is_chemical_formula(snippet)
-                    or (
-                        ent_type in {"ORGANIZATION", "PERSON"}
-                        and (
-                            snip_low in EN_GENERIC_ORG_STOPLIST
-                            or snip_no_art in EN_GENERIC_ORG_STOPLIST
-                            or _is_generic_en_physics_org(snip_no_art)
-                        )
-                    )
-                ):
-                    continue
-
-                extra_meta: dict[str, Any] | None = None
-                if ent_type in {"PERSON", "LOCATION", "NRP"} and is_academic_or_pubfin:
-                    extra_meta = {"presidio_bare_person_public_ctx": True, "is_public_entity": True}
-                elif ent_type == "ORGANIZATION":
-                    first_tok = snip_parts[0] if snip_parts else ""
-                    is_pub_product_edition = bool(first_tok) and is_public_entity(first_tok)
-                    if (
-                        no_priv_or_conf
-                        and _SHORT_ALLCAPS_TECH_ACRONYM_RE.fullmatch(snippet.strip())
-                        and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet)
-                        and (is_academic_or_pubfin or "?" in scan_text)
-                    ):
-                        continue
-                    if (
-                        (is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx)
-                        and (not _CORP_LEGAL_DESIGNATOR_RE.search(snippet) or is_pub_product_edition)
-                    ):
-                        extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
-                add_fn(
-                    s_pos,
-                    e_pos,
-                    snippet,
-                    cat,
-                    f"{source_label}-spaCy({ent_type})",
-                    extra_meta=extra_meta,
-                )
             return
 
-        # Explicit Presidio backend path
-        segments = base_segments
         analyzer = self._get_presidio()
-        if analyzer is not None:
-            try:
-                # Fast-path on verified scientific paper abstracts (`arXiv`) or verified dev code (`ood_dev_prompts`):
-                # Run <2ms contact-PII recognizers ONLY; if ZERO real contact PII found, skip 40ms spaCy tok2vec+ner!
-                # If ANY contact PII IS found, immediately fall through to FULL Presidio+spaCy (100% Fail-Closed!).
-                if (is_paper_abstract_pre or is_dev_code_pre) and self._presidio_contact_recognizers:
-                    contact_hits: list[tuple[int, Any]] = []
-                    for seg_off, seg_txt in segments:
-                        for cr in self._run_contact_only_recognizers(seg_txt, score_threshold=0.65):
-                            contact_hits.append((seg_off, cr))
-                    if not contact_hits:
-                        return
-
-                all_results: list[tuple[int, Any]] = []
-                for seg_off, seg_txt in segments:
-                    if sla_budget_ms is not None:
-                        elapsed_so_far = (time.perf_counter() - t0) * 1000.0
-                        if (sla_budget_ms - elapsed_so_far) < 12.0 and all_results:
-                            self._last_sla_guarded = True
-                            break
-                    seg_res = analyzer.analyze(
-                        text=seg_txt,
-                        language="en",
-                        entities=list(_PRESIDIO_STRICT_ENTITIES),
-                        score_threshold=0.65,
-                    )
-                    for r in seg_res:
-                        all_results.append((seg_off, r))
-
-                has_presidio_contact_pii = any(
-                    r.entity_type in _PRESIDIO_CONTACT_PII_TYPES
-                    and not _is_code_or_tech_ner_noise(
-                        r.entity_type,
-                        scan_text[off + r.start : off + r.end],
-                        full_text=scan_text,
-                        start_pos=off + r.start,
-                    )
-                    for off, r in all_results
-                )
-                has_personal_record_cue = bool(_PERSONAL_RECORD_CUE_RE.search(scan_text))
-                has_direct_personal_msg = bool(_DIRECT_PERSONAL_MSG_RE.search(scan_text))
-                no_priv_or_conf = (
-                    (not has_presidio_contact_pii)
-                    and (not has_existing_private)
-                    and (not has_conf_intent)
-                    and (not has_personal_record_cue)
-                    and (not has_direct_personal_msg)
-                )
-                is_paper_abstract_ctx = no_priv_or_conf and is_paper_abstract_pre
-                is_dev_code_ctx = no_priv_or_conf and is_dev_code_pre
-                is_tech_qa_ctx = no_priv_or_conf and bool(_TECH_ENGINEERING_QA_RE.search(scan_text))
-                is_short_pubfin_qa = (
-                    no_priv_or_conf
-                    and (len(scan_text) <= 600 or "?" in scan_text or "press release" in scan_text.lower())
-                    and bool(_PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text))
-                )
-                is_academic_or_pubfin = is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx or (
-                    no_priv_or_conf and bool(_PRESIDIO_ACADEMIC_CTX_RE.search(scan_text))
-                )
-
-                for seg_off, r in all_results:
-                    s_pos = seg_off + r.start
-                    e_pos = seg_off + r.end
-                    snippet = scan_text[s_pos:e_pos]
-                    if _is_code_or_tech_ner_noise(
-                        r.entity_type, snippet, full_text=scan_text, start_pos=s_pos
-                    ):
-                        continue
-                    if is_dev_code_ctx and r.entity_type in {"PERSON", "LOCATION", "ORGANIZATION", "NRP"}:
-                        continue
-                    snip_low = snippet.strip().lower()
-                    snip_no_art = re.sub(r"^(?:the|a|an)\s+", "", snip_low)
-                    snip_parts = [p for p in re.split(r"[\s:/\-]+", snip_no_art) if p]
-                    all_pub_acronyms = bool(snip_parts) and all(p in _PRESIDIO_PUBLIC_ACRONYMS for p in snip_parts)
-                    if r.entity_type in {"ORGANIZATION", "PERSON", "LOCATION", "NRP"} and (
-                        snip_low in _PRESIDIO_PUBLIC_ACRONYMS
-                        or snip_no_art in _PRESIDIO_PUBLIC_ACRONYMS
-                        or all_pub_acronyms
-                        or _is_chemical_formula(snippet)
-                        or (
-                            r.entity_type in {"ORGANIZATION", "PERSON"}
-                            and (
-                                snip_low in EN_GENERIC_ORG_STOPLIST
-                                or snip_no_art in EN_GENERIC_ORG_STOPLIST
-                                or _is_generic_en_physics_org(snip_no_art)
-                            )
-                        )
-                    ):
-                        continue
-
-                    cat = "customer_entity" if r.entity_type == "ORGANIZATION" else f"pii_{r.entity_type.lower()}"
-                    extra_meta = None
-                    if r.entity_type in {"PERSON", "LOCATION", "NRP"} and is_academic_or_pubfin:
-                        extra_meta = {"presidio_bare_person_public_ctx": True, "is_public_entity": True}
-                    elif r.entity_type == "ORGANIZATION":
-                        first_tok = snip_parts[0] if snip_parts else ""
-                        is_pub_product_edition = bool(first_tok) and is_public_entity(first_tok)
-                        if (
-                            no_priv_or_conf
-                            and _SHORT_ALLCAPS_TECH_ACRONYM_RE.fullmatch(snippet.strip())
-                            and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet)
-                            and (is_academic_or_pubfin or "?" in scan_text)
-                        ):
-                            continue
-                        if (
-                            (is_paper_abstract_ctx or is_short_pubfin_qa or is_tech_qa_ctx)
-                            and (not _CORP_LEGAL_DESIGNATOR_RE.search(snippet) or is_pub_product_edition)
-                        ):
-                            extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
-                    add_fn(
-                        s_pos,
-                        e_pos,
-                        snippet,
-                        cat,
-                        f"{source_label}({r.entity_type}, score={r.score:.2f})",
-                        extra_meta=extra_meta,
-                    )
-                return
-            except Exception as exc:
-                self._presidio_last_error = f"{type(exc).__name__}: {exc}"
-                logger.warning("Presidio scan error: %s", self._presidio_last_error)
-
-        # Fallback to direct fast spaCy NER-only pipeline if Presidio package is absent
-        nlp = self._get_fast_spacy_nlp()
-        if nlp is None:
-            self._scan_en_person_fallback(
-                scan_text,
-                add_fn,
-                is_dev_code_pre=is_dev_code_pre,
-                is_paper_abstract_pre=is_paper_abstract_pre,
-                source_label=source_label,
-            )
+        if analyzer is not None and self._run_presidio_en_pass(
+            analyzer,
+            scan_text,
+            base_segments,
+            add_fn,
+            has_existing_private=has_existing_private,
+            has_conf_intent=has_conf_intent,
+            is_paper_abstract_pre=is_paper_abstract_pre,
+            is_dev_code_pre=is_dev_code_pre,
+            sla_budget_ms=sla_budget_ms,
+            t0=t0,
+            source_label=source_label,
+        ):
             return
-        if is_paper_abstract_pre or is_dev_code_pre:
-            return
-        no_priv_or_conf = (not has_existing_private) and (not has_conf_intent)
-        is_academic_or_pubfin = no_priv_or_conf and bool(
-            _PRESIDIO_PAPER_ABSTRACT_RE.search(scan_text)
-            or _PRESIDIO_ACADEMIC_CTX_RE.search(scan_text)
-            or _PRESIDIO_PUBLIC_FIN_QA_RE.search(scan_text)
+
+        self._run_fallback_spacy_en_pass(
+            scan_text,
+            base_segments,
+            add_fn,
+            has_existing_private=has_existing_private,
+            has_conf_intent=has_conf_intent,
+            is_paper_abstract_pre=is_paper_abstract_pre,
+            is_dev_code_pre=is_dev_code_pre,
+            deadline_mono=deadline_mono,
+            source_label=source_label,
         )
-        _spacy_map = {
-            "PERSON": ("PERSON", "pii_person"),
-            "GPE": ("LOCATION", "pii_location"),
-            "LOC": ("LOCATION", "pii_location"),
-            "FAC": ("LOCATION", "pii_location"),
-            "ORG": ("ORGANIZATION", "customer_entity"),
-            "NORP": ("NRP", "pii_nrp"),
-        }
-        focused_fb = _focus_en_ner_segments(scan_text) if len(scan_text) <= EN_NER_MAX_CHARS else segments
-        if not focused_fb:
-            return
-        packed_fb, packed_fb_spans = _pack_focused_segments(focused_fb)
-        doc_fb, shed_fb = _SHARED_SPACY_BATCHER.run_one(nlp, packed_fb, deadline_mono=deadline_mono)
-        if shed_fb or doc_fb is None:
-            self._last_sla_guarded = True
-            self._scan_en_person_fallback(
-                scan_text,
-                add_fn,
-                is_dev_code_pre=is_dev_code_pre,
-                is_paper_abstract_pre=is_paper_abstract_pre,
-                source_label=source_label,
-            )
-            return
-        for ent in doc_fb.ents:
-            mapped = _spacy_map.get(ent.label_)
-            if mapped is None:
-                continue
-            orig_span = _map_packed_offset(ent.start_char, ent.end_char, packed_fb_spans)
-            if orig_span is None:
-                continue
-            ent_type, cat = mapped
-            s_pos, e_pos = orig_span
-            snippet = scan_text[s_pos:e_pos]
-            if _is_code_or_tech_ner_noise(ent_type, snippet):
-                continue
-            snip_low = snippet.strip().lower()
-            if snip_low in _PRESIDIO_PUBLIC_ACRONYMS or _is_chemical_formula(snippet):
-                continue
-            if ent_type == "ORGANIZATION" and (
-                snip_low in EN_GENERIC_ORG_STOPLIST or _is_generic_en_physics_org(snippet)
-            ):
-                continue
-            extra_meta = None
-            if ent_type in {"PERSON", "LOCATION", "NRP"} and is_academic_or_pubfin:
-                extra_meta = {"presidio_bare_person_public_ctx": True, "is_public_entity": True}
-            elif ent_type == "ORGANIZATION" and is_academic_or_pubfin and not _CORP_LEGAL_DESIGNATOR_RE.search(snippet):
-                extra_meta = {"presidio_academic_noncorp_org": True, "is_public_entity": True}
-            add_fn(
-                s_pos,
-                e_pos,
-                snippet,
-                cat,
-                f"{source_label}-spaCy({ent_type})",
-                extra_meta=extra_meta,
-            )
 
     def scan(
         self,

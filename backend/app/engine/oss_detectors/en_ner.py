@@ -211,75 +211,64 @@ class _SpacyBatchCoalescer:
         self._max_batch_chars = max_batch_chars
         self._max_queue_chars = max_queue_chars
 
-    def run_one(self, nlp: Any, text: str, *, deadline_mono: float | None = None) -> tuple[Any | None, bool]:
-        """Return `(doc, sla_shed)`. When `sla_shed=True`, caller runs `<0.2ms` deterministic fallback."""
-        if not text:
-            return None, False
-        n_chars = len(text)
-        now = time.perf_counter()
-
-        if deadline_mono is not None:
-            rem_ms = (deadline_mono - now) * 1000.0
-            est_self_ms = 4.0 + 0.014 * n_chars
-            if rem_ms < min(12.0, est_self_ms):
-                return None, True
-
-        is_leader = False
-        req: _SpacyBatchReq | None = None
+    def _admit_or_enqueue(
+        self, text: str, n_chars: int, deadline_mono: float | None
+    ) -> tuple[bool, _SpacyBatchReq | None, bool]:
+        """Acquire leader slot or enqueue follower; returns `(is_leader, req, sla_shed)`."""
         with self._lock:
             if not self._leader_active:
                 self._leader_active = True
-                is_leader = True
-            else:
-                if deadline_mono is not None:
-                    rem_ms = (deadline_mono - time.perf_counter()) * 1000.0
-                    # Batched `nlp.pipe` throughput is ~0.032 ms/char + ~14ms contention base
-                    est_wait_ms = 14.0 + 0.032 * (self._queued_chars + n_chars)
-                    if self._queued_chars + n_chars > self._max_queue_chars or rem_ms < est_wait_ms:
-                        return None, True
-                req = _SpacyBatchReq(
-                    text=text,
-                    n_chars=n_chars,
-                    deadline_mono=deadline_mono,
-                    done=threading.Event(),
-                )
-                self._waiters.append(req)
-                self._queued_chars += n_chars
-
-        if not is_leader:
-            assert req is not None
+                return True, None, False
             if deadline_mono is not None:
-                wait_s = max(0.002, deadline_mono - time.perf_counter())
-                woke = req.done.wait(timeout=wait_s)
-                if not woke:
-                    with self._lock:
-                        if not req.done.is_set():
-                            req.cancelled = True
-                            try:
-                                self._waiters.remove(req)
-                                self._queued_chars = max(0, self._queued_chars - req.n_chars)
-                            except ValueError:
-                                pass
-                            return None, True
-                    req.done.wait(timeout=0.05)
-            else:
-                req.done.wait()
+                rem_ms = (deadline_mono - time.perf_counter()) * 1000.0
+                # Batched `nlp.pipe` throughput is ~0.032 ms/char + ~14ms contention base
+                est_wait_ms = 14.0 + 0.032 * (self._queued_chars + n_chars)
+                if self._queued_chars + n_chars > self._max_queue_chars or rem_ms < est_wait_ms:
+                    return False, None, True
+            req = _SpacyBatchReq(
+                text=text,
+                n_chars=n_chars,
+                deadline_mono=deadline_mono,
+                done=threading.Event(),
+            )
+            self._waiters.append(req)
+            self._queued_chars += n_chars
+            return False, req, False
 
-            if req.sla_shed:
-                return None, True
-            if not req.become_leader:
-                if req.error is not None:
-                    raise req.error
-                if req.doc is None:
-                    return None, True
-                return req.doc, False
-            # Promoted strictly FIFO to leader role!
+    def _wait_for_leader(
+        self, req: _SpacyBatchReq, deadline_mono: float | None
+    ) -> tuple[Any | None, bool, bool]:
+        """Wait as follower; returns `(doc, sla_shed, promoted_to_leader)`."""
+        if deadline_mono is not None:
+            wait_s = max(0.002, deadline_mono - time.perf_counter())
+            if not req.done.wait(timeout=wait_s):
+                with self._lock:
+                    if not req.done.is_set():
+                        req.cancelled = True
+                        try:
+                            self._waiters.remove(req)
+                            self._queued_chars = max(0, self._queued_chars - req.n_chars)
+                        except ValueError:
+                            pass
+                        return None, True, False
+                req.done.wait(timeout=0.05)
+        else:
+            req.done.wait()
 
-        # Leader: drain active non-cancelled followers up to batch cap and execute ONE `nlp.pipe()`!
+        if req.sla_shed:
+            return None, True, False
+        if req.become_leader:
+            return None, False, True
+        if req.error is not None:
+            raise req.error
+        if req.doc is None:
+            return None, True, False
+        return req.doc, False, False
+
+    def _drain_followers(self, text: str, n_chars: int) -> tuple[list[_SpacyBatchReq], list[str]]:
         followers: list[_SpacyBatchReq] = []
         batch_texts: list[str] = [text]
         batch_chars = n_chars
-
         with self._lock:
             now_l = time.perf_counter()
             while self._waiters and (1 + len(followers)) < self._max_batch_reqs:
@@ -302,38 +291,60 @@ class _SpacyBatchCoalescer:
                 followers.append(nxt)
                 batch_texts.append(nxt.text)
                 batch_chars += nxt.n_chars
+        return followers, batch_texts
 
+    def _promote_next_leader(self) -> None:
+        with self._lock:
+            promoted = False
+            now_p = time.perf_counter()
+            while self._waiters:
+                nxt_l = self._waiters.popleft()
+                self._queued_chars = max(0, self._queued_chars - nxt_l.n_chars)
+                if nxt_l.cancelled:
+                    continue
+                if nxt_l.deadline_mono is not None and (nxt_l.deadline_mono - now_p) * 1000.0 < (
+                    10.0 + 0.026 * nxt_l.n_chars
+                ):
+                    nxt_l.sla_shed = True
+                    nxt_l.done.set()
+                    continue
+                nxt_l.become_leader = True
+                nxt_l.done.set()
+                promoted = True
+                break
+            if not promoted:
+                self._leader_active = False
+
+    def run_one(self, nlp: Any, text: str, *, deadline_mono: float | None = None) -> tuple[Any | None, bool]:
+        """Return `(doc, sla_shed)`. When `sla_shed=True`, caller runs `<0.2ms` deterministic fallback."""
+        if not text:
+            return None, False
+        n_chars = len(text)
+        if deadline_mono is not None:
+            rem_ms = (deadline_mono - time.perf_counter()) * 1000.0
+            if rem_ms < min(12.0, 4.0 + 0.014 * n_chars):
+                return None, True
+
+        is_leader, req, shed = self._admit_or_enqueue(text, n_chars, deadline_mono)
+        if shed:
+            return None, True
+        if not is_leader:
+            assert req is not None
+            doc, f_shed, promoted = self._wait_for_leader(req, deadline_mono)
+            if not promoted:
+                return doc, f_shed
+
+        # Leader: drain active non-cancelled followers up to batch cap and execute ONE `nlp.pipe()`!
+        followers, batch_texts = self._drain_followers(text, n_chars)
         try:
-            if len(batch_texts) == 1:
-                all_docs = [nlp(batch_texts[0])]
-            else:
-                all_docs = list(nlp.pipe(batch_texts, batch_size=len(batch_texts)))
+            all_docs = [nlp(batch_texts[0])] if len(batch_texts) == 1 else list(nlp.pipe(batch_texts, batch_size=len(batch_texts)))
         except BaseException as exc:
             for fl in followers:
                 fl.error = exc
                 fl.done.set()
             raise
         finally:
-            with self._lock:
-                promoted = False
-                now_p = time.perf_counter()
-                while self._waiters:
-                    nxt_l = self._waiters.popleft()
-                    self._queued_chars = max(0, self._queued_chars - nxt_l.n_chars)
-                    if nxt_l.cancelled:
-                        continue
-                    if nxt_l.deadline_mono is not None and (nxt_l.deadline_mono - now_p) * 1000.0 < (
-                        10.0 + 0.026 * nxt_l.n_chars
-                    ):
-                        nxt_l.sla_shed = True
-                        nxt_l.done.set()
-                        continue
-                    nxt_l.become_leader = True
-                    nxt_l.done.set()
-                    promoted = True
-                    break
-                if not promoted:
-                    self._leader_active = False
+            self._promote_next_leader()
 
         for fl, fl_doc in zip(followers, all_docs[1:]):
             fl.doc = fl_doc

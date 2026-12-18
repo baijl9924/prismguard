@@ -13,6 +13,7 @@ from app.cloak.file_gateway.common import (
     MAX_ZIP_RATIO,
     MAX_ZIP_UNCOMPRESSED_BYTES,
     _APP_PROP_TEXT_TAGS,
+    _CORE_PROP_TAGS,
     _OoxmlPackageMeta,
     _PURE_NUMBER_RE,
     _XML_SPACE_ATTR,
@@ -121,6 +122,65 @@ def _scan_ooxml_package_meta(zf: zipfile.ZipFile, budget: list[int]) -> _OoxmlPa
             meta.media_parts.append(actual)
 
     return meta
+
+
+def _write_rebuilt_zip(
+    zin: zipfile.ZipFile,
+    zout: zipfile.ZipFile,
+    rebuilt_map: dict[str, bytes],
+    budget: list[int],
+    *,
+    skip_norm_paths: frozenset[str] = frozenset(),
+) -> None:
+    """Write rebuilt XML parts and stream-copy untouched archive members within the ZIP byte budget."""
+    for item in zin.infolist():
+        if skip_norm_paths and _norm_zip_path(item.filename) in skip_norm_paths:
+            continue
+        data = rebuilt_map.get(item.filename)
+        if data is None:
+            data = _safe_zip_read(zin, item.filename, budget)
+        zout.writestr(item, data)
+
+
+def _extract_core_props(root: Any) -> list[str]:
+    """Extract standard Dublin Core / OOXML metadata tags from `docProps/core.xml`."""
+    segs: list[str] = []
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] in _CORE_PROP_TAGS and el.text and el.text.strip():
+            segs.append(el.text)
+    return segs
+
+
+def _cloak_core_props(
+    root: Any,
+    vault: SessionVault,
+    scaler: ConformalScaler,
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    cell_prof: NumericCloakProfile,
+    scan_cache: dict[str, L1ScanOutput],
+) -> tuple[bool, list[CloakMappingItem]]:
+    """Cloak Dublin Core / OOXML metadata tags in `docProps/core.xml`."""
+    changed = False
+    maps: list[CloakMappingItem] = []
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] in _CORE_PROP_TAGS and el.text and el.text.strip():
+            orig = el.text
+            p_l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
+            cr = scaler.cloak_text(
+                orig,
+                p_l1,
+                vault,
+                numeric_profile=cell_prof,
+                append_delegation_brief=False,
+                policy=policy,
+                cross_session_budget_limit=0,
+            )
+            if cr.cloaked_text != orig:
+                el.text = cr.cloaked_text
+                maps.extend(cr.mappings)
+                changed = True
+    return changed, maps
 
 
 def _extract_app_props(root: Any) -> list[str]:
@@ -372,6 +432,98 @@ def _is_chart_numcache_immune(el: Any, parent_map: dict[Any, Any]) -> bool:
     return False
 
 
+def _cloak_ooxml_scalar(
+    text: str,
+    vault: SessionVault,
+    scaler: ConformalScaler,
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    cell_prof: NumericCloakProfile,
+    scan_cache: dict[str, L1ScanOutput],
+) -> tuple[str, list[CloakMappingItem]]:
+    l1 = _fast_l1_oss_scan(text, decision_engine, policy, scan_cache)
+    cr = scaler.cloak_text(
+        text,
+        l1,
+        vault,
+        numeric_profile=cell_prof,
+        append_delegation_brief=False,
+        policy=policy,
+        cross_session_budget_limit=0,
+    )
+    return cr.cloaked_text, cr.mappings
+
+
+def _cloak_drawing_paragraph(
+    el: Any,
+    vault: SessionVault,
+    scaler: ConformalScaler,
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    cell_prof: NumericCloakProfile,
+    scan_cache: dict[str, L1ScanOutput],
+    maps: list[CloakMappingItem],
+) -> bool:
+    t_nodes = [t for t in el.iter() if t.tag.rsplit("}", 1)[-1] == "t"]
+    orig = "".join(t.text or "" for t in t_nodes)
+    if not (orig.strip() and t_nodes):
+        return False
+    cloaked, p_maps = _cloak_ooxml_scalar(orig, vault, scaler, decision_engine, policy, cell_prof, scan_cache)
+    if cloaked == orig:
+        return False
+    t_nodes[0].text = cloaked
+    t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
+    for extra in t_nodes[1:]:
+        extra.text = ""
+    maps.extend(p_maps)
+    return True
+
+
+def _cloak_value_elements(
+    elements: Any,
+    vault: SessionVault,
+    scaler: ConformalScaler,
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    cell_prof: NumericCloakProfile,
+    scan_cache: dict[str, L1ScanOutput],
+    maps: list[CloakMappingItem],
+) -> bool:
+    changed = False
+    for v_el in elements:
+        if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
+            orig = v_el.text
+            cloaked, v_maps = _cloak_ooxml_scalar(
+                orig, vault, scaler, decision_engine, policy, cell_prof, scan_cache
+            )
+            if cloaked != orig:
+                v_el.text = cloaked
+                maps.extend(v_maps)
+                changed = True
+    return changed
+
+
+def _cloak_chart_numcache_values(
+    el: Any,
+    parent_map: dict[Any, Any],
+    default_chart_unit: str,
+    vault: SessionVault,
+    tier_label: str,
+    maps: list[CloakMappingItem],
+) -> bool:
+    if _is_chart_numcache_immune(el, parent_map):
+        return False
+    changed = False
+    for v_el in el.iter():
+        if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and _PURE_NUMBER_RE.match(v_el.text):
+            scaled_str, s_maps = _scale_pure_numeric_cell_fast(v_el.text, default_chart_unit, vault, tier_label)
+            if s_maps:
+                v_el.text = scaled_str.replace(",", "")
+                maps.extend(s_maps)
+                changed = True
+    return changed
+
+
 def _cloak_drawing_or_chart_xml(
     root: Any,
     vault: SessionVault,
@@ -392,77 +544,20 @@ def _cloak_drawing_or_chart_xml(
     for el in root.iter():
         local = el.tag.rsplit("}", 1)[-1]
         if local == "p":
-            t_nodes = [t for t in el.iter() if t.tag.rsplit("}", 1)[-1] == "t"]
-            orig = "".join(t.text or "" for t in t_nodes)
-            if orig.strip() and t_nodes:
-                l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                cr = scaler.cloak_text(
-                    orig,
-                    l1,
-                    vault,
-                    numeric_profile=cell_prof,
-                    append_delegation_brief=False,
-                    policy=policy,
-                    cross_session_budget_limit=0,
-                )
-                if cr.cloaked_text != orig:
-                    t_nodes[0].text = cr.cloaked_text
-                    t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
-                    for extra in t_nodes[1:]:
-                        extra.text = ""
-                    maps.extend(cr.mappings)
-                    changed = True
+            if _cloak_drawing_paragraph(el, vault, scaler, decision_engine, policy, cell_prof, scan_cache, maps):
+                changed = True
         elif local == "f" and renamed_sheets and el.text:
             rewritten = _rewrite_sheet_refs(el.text, renamed_sheets)
             if rewritten != el.text:
                 el.text = rewritten
                 changed = True
         elif local in {"strCache", "strLit"}:
-            for v_el in el.iter():
-                if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
-                    orig = v_el.text
-                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(
-                        orig,
-                        l1,
-                        vault,
-                        numeric_profile=cell_prof,
-                        append_delegation_brief=False,
-                        policy=policy,
-                        cross_session_budget_limit=0,
-                    )
-                    if cr.cloaked_text != orig:
-                        v_el.text = cr.cloaked_text
-                        maps.extend(cr.mappings)
-                        changed = True
+            if _cloak_value_elements(el.iter(), vault, scaler, decision_engine, policy, cell_prof, scan_cache, maps):
+                changed = True
         elif local == "tx":
-            for v_el in el:
-                if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and v_el.text.strip():
-                    orig = v_el.text
-                    l1 = _fast_l1_oss_scan(orig, decision_engine, policy, scan_cache)
-                    cr = scaler.cloak_text(
-                        orig,
-                        l1,
-                        vault,
-                        numeric_profile=cell_prof,
-                        append_delegation_brief=False,
-                        policy=policy,
-                        cross_session_budget_limit=0,
-                    )
-                    if cr.cloaked_text != orig:
-                        v_el.text = cr.cloaked_text
-                        maps.extend(cr.mappings)
-                        changed = True
+            if _cloak_value_elements(el, vault, scaler, decision_engine, policy, cell_prof, scan_cache, maps):
+                changed = True
         elif local in {"numCache", "numLit"} and default_chart_unit:
-            if _is_chart_numcache_immune(el, parent_map):
-                continue
-            for v_el in el.iter():
-                if v_el.tag.rsplit("}", 1)[-1] == "v" and v_el.text and _PURE_NUMBER_RE.match(v_el.text):
-                    scaled_str, s_maps = _scale_pure_numeric_cell_fast(
-                        v_el.text, default_chart_unit, vault, tier_label
-                    )
-                    if s_maps:
-                        v_el.text = scaled_str.replace(",", "")
-                        maps.extend(s_maps)
-                        changed = True
+            if _cloak_chart_numcache_values(el, parent_map, default_chart_unit, vault, tier_label, maps):
+                changed = True
     return changed, maps

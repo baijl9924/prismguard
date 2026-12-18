@@ -12,23 +12,41 @@ from __future__ import annotations
 
 from app.engine.oss_detectors.code_guard import (
     EN_AUTO_ROUTING_LATIN_RATIO,
-    _DIRECT_PERSONAL_MSG_RE,
-    _PERSONAL_RECORD_CUE_RE,
-    _PRESIDIO_CONFIDENTIAL_INTENT_RE,
-    _PRESIDIO_PUBLIC_FIN_QA_RE,
-    _is_code_or_tech_ner_noise,
-    _is_generic_en_biz_org,
-    _is_structural_dev_code_text,
     is_english_dominant_text,
     latin_non_ws_ratio,
+)
+from app.engine.oss_detectors.code_guard import (
+    _DIRECT_PERSONAL_MSG_RE as _DIRECT_PERSONAL_MSG_RE,
+)
+from app.engine.oss_detectors.code_guard import (
+    _PERSONAL_RECORD_CUE_RE as _PERSONAL_RECORD_CUE_RE,
+)
+from app.engine.oss_detectors.code_guard import (
+    _PRESIDIO_CONFIDENTIAL_INTENT_RE as _PRESIDIO_CONFIDENTIAL_INTENT_RE,
+)
+from app.engine.oss_detectors.code_guard import (
+    _PRESIDIO_PUBLIC_FIN_QA_RE as _PRESIDIO_PUBLIC_FIN_QA_RE,
+)
+from app.engine.oss_detectors.code_guard import (
+    _is_code_or_tech_ner_noise as _is_code_or_tech_ner_noise,
+)
+from app.engine.oss_detectors.code_guard import (
+    _is_generic_en_biz_org as _is_generic_en_biz_org,
+)
+from app.engine.oss_detectors.code_guard import (
+    _is_structural_dev_code_text as _is_structural_dev_code_text,
 )
 from app.engine.oss_detectors.en_ner import (
     EN_NER_MAX_CHARS,
     EN_NER_MIN_SLA_BUDGET_MS,
     EN_NER_SPACY_FOCUS_MAX_CHARS,
     EN_NER_SPACY_FOCUS_TRIGGER_CHARS,
-    _SpacyBatchCoalescer,
-    _focus_en_ner_segments,
+)
+from app.engine.oss_detectors.en_ner import (
+    _SpacyBatchCoalescer as _SpacyBatchCoalescer,
+)
+from app.engine.oss_detectors.en_ner import (
+    _focus_en_ner_segments as _focus_en_ner_segments,
 )
 from app.engine.oss_detectors.engine import OpenSourceNEREngine
 from app.engine.oss_detectors.secrets import (

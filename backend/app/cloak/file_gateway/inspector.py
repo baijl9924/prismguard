@@ -25,35 +25,59 @@ from app.engine.smuggling_guard import detect_encrypted_file, scan_smuggling_and
 from app.schemas import CloakMappingItem, InspectResult, PolicyMode
 
 
-def _inspect_document_segments(
+_ACTION_RANK: dict[str, int] = {"PASS": 0, "CLOAK": 1, "BLOCK": 2}
+_SMALL_SEGMENT_BATCH_LIMIT = 12
+_DEDUP_CHUNK_MAX_CHARS = 32_000
+
+
+def _pick_worse_result(current: InspectResult | None, candidate: InspectResult) -> InspectResult:
+    if current is None or _ACTION_RANK.get(candidate.action, 0) > _ACTION_RANK.get(current.action, 0):
+        return candidate
+    return current
+
+
+def _pad_l1_outputs(l1_list: list[L1ScanOutput], target_len: int) -> list[L1ScanOutput]:
+    while len(l1_list) < target_len:
+        l1_list.append(L1ScanOutput())
+    return l1_list
+
+
+def _has_cloakable_l1_hits(l1_out: L1ScanOutput) -> bool:
+    return bool(
+        l1_out.entity_hits
+        or l1_out.finance_trigger_hits
+        or l1_out.pii_hits
+        or (l1_out.finance_num_hits and l1_out.has_finance_context and not l1_out.has_public_exempt_cue)
+    )
+
+
+def _inspect_small_segment_batch(
     segments: list[str],
     decision_engine: PolicyDecisionEngine,
     policy: RuntimePolicy,
     mode_override: PolicyMode | None,
 ) -> tuple[InspectResult, list[L1ScanOutput]]:
-    """Inspect all document segments with zero missed threats and fast chunked L2 for large tables."""
-    if not segments:
-        res, _ = decision_engine.inspect("", policy, mode_override)
-        return res, []
-    rank = {"PASS": 0, "CLOAK": 1, "BLOCK": 2}
-    if len(segments) <= 12:
-        per_seg: list[tuple[InspectResult, L1ScanOutput]] = []
-        worst: InspectResult | None = None
-        for seg in segments:
-            res, l1_out = decision_engine.inspect(seg, policy, mode_override)
-            per_seg.append((res, l1_out))
-            if worst is None or rank.get(res.action, 0) > rank.get(worst.action, 0):
-                worst = res
-            if res.action == "BLOCK":
-                break
-        assert worst is not None
-        l1_list = [p[1] for p in per_seg]
-        while len(l1_list) < len(segments):
-            l1_list.append(L1ScanOutput())
-        return worst, l1_list
+    l1_list: list[L1ScanOutput] = []
+    worst: InspectResult | None = None
+    for seg in segments:
+        res, l1_out = decision_engine.inspect(seg, policy, mode_override)
+        l1_list.append(l1_out)
+        worst = _pick_worse_result(worst, res)
+        if res.action == "BLOCK":
+            break
+    assert worst is not None
+    return worst, _pad_l1_outputs(l1_list, len(segments))
 
-    l1_list = []
-    worst = None
+
+def _scan_large_batch_l1(
+    segments: list[str],
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    mode_override: PolicyMode | None,
+) -> tuple[InspectResult | None, InspectResult | None, str | None, list[L1ScanOutput]]:
+    """Run fast L1/OSS + smuggling pre-scan on every segment; immediately escalate hard blocks."""
+    l1_list: list[L1ScanOutput] = []
+    worst: InspectResult | None = None
     first_cloak_seg: str | None = None
 
     for seg in segments:
@@ -67,21 +91,21 @@ def _inspect_document_segments(
         if l1_out.short_circuit_block or smug.direct_encrypted_hits or smug.decoded_payloads:
             res, full_l1 = decision_engine.inspect(seg, policy, mode_override)
             l1_list[-1] = full_l1
-            if worst is None or rank.get(res.action, 0) > rank.get(worst.action, 0):
-                worst = res
+            worst = _pick_worse_result(worst, res)
             if res.action == "BLOCK":
-                while len(l1_list) < len(segments):
-                    l1_list.append(L1ScanOutput())
-                return res, l1_list
+                return res, worst, first_cloak_seg, _pad_l1_outputs(l1_list, len(segments))
 
-        if first_cloak_seg is None and (
-            l1_out.entity_hits
-            or l1_out.finance_trigger_hits
-            or l1_out.pii_hits
-            or (l1_out.finance_num_hits and l1_out.has_finance_context and not l1_out.has_public_exempt_cue)
-        ):
+        if first_cloak_seg is None and _has_cloakable_l1_hits(l1_out):
             first_cloak_seg = seg
 
+    return None, worst, first_cloak_seg, l1_list
+
+
+def _build_dedup_inspection_chunks(
+    segments: list[str],
+    max_chunk_chars: int = _DEDUP_CHUNK_MAX_CHARS,
+) -> list[list[str]]:
+    """Deduplicate structurally identical numeric rows and pack into bounded L2 inspection chunks."""
     dedup_segs: list[str] = []
     seen_templates: set[str] = set()
     for seg in segments:
@@ -97,7 +121,7 @@ def _inspect_document_segments(
     cur_chunk: list[str] = []
     cur_len = 0
     for st in dedup_segs:
-        if cur_chunk and cur_len + len(st) + 1 > 32000:
+        if cur_chunk and cur_len + len(st) + 1 > max_chunk_chars:
             chunks.append(cur_chunk)
             cur_chunk = []
             cur_len = 0
@@ -105,25 +129,58 @@ def _inspect_document_segments(
         cur_len += len(st) + 1
     if cur_chunk:
         chunks.append(cur_chunk)
+    return chunks
 
+
+def _inspect_dedup_chunks(
+    chunks: list[list[str]],
+    worst: InspectResult | None,
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    mode_override: PolicyMode | None,
+) -> tuple[InspectResult | None, InspectResult | None]:
+    """Run full L2 inspection over deduplicated chunks with single-line confirmation on L1 short-circuits."""
     for ch_lines in chunks:
-        joined = "\n".join(ch_lines)
-        c_res, _ = decision_engine.inspect(joined, policy, mode_override)
+        c_res, _ = decision_engine.inspect("\n".join(ch_lines), policy, mode_override)
         if c_res.action == "BLOCK":
             if c_res.l1_short_circuit:
                 for ln in ch_lines:
                     ln_res, _ = decision_engine.inspect(ln, policy, mode_override)
                     if ln_res.action == "BLOCK":
-                        return ln_res, l1_list
+                        return ln_res, worst
                 continue
-            return c_res, l1_list
-        if worst is None or rank.get(c_res.action, 0) > rank.get(worst.action, 0):
-            worst = c_res
+            return c_res, worst
+        worst = _pick_worse_result(worst, c_res)
+    return None, worst
+
+
+def _inspect_document_segments(
+    segments: list[str],
+    decision_engine: PolicyDecisionEngine,
+    policy: RuntimePolicy,
+    mode_override: PolicyMode | None,
+) -> tuple[InspectResult, list[L1ScanOutput]]:
+    """Inspect all document segments with zero missed threats and fast chunked L2 for large tables."""
+    if not segments:
+        res, _ = decision_engine.inspect("", policy, mode_override)
+        return res, []
+    if len(segments) <= _SMALL_SEGMENT_BATCH_LIMIT:
+        return _inspect_small_segment_batch(segments, decision_engine, policy, mode_override)
+
+    early_block, worst, first_cloak_seg, l1_list = _scan_large_batch_l1(
+        segments, decision_engine, policy, mode_override
+    )
+    if early_block is not None:
+        return early_block, l1_list
+
+    chunks = _build_dedup_inspection_chunks(segments)
+    chunk_block, worst = _inspect_dedup_chunks(chunks, worst, decision_engine, policy, mode_override)
+    if chunk_block is not None:
+        return chunk_block, l1_list
 
     if first_cloak_seg is not None and (worst is None or worst.action == "PASS"):
         clk_res, _ = decision_engine.inspect(first_cloak_seg, policy, mode_override)
-        if worst is None or rank.get(clk_res.action, 0) > rank.get(worst.action, 0):
-            worst = clk_res
+        worst = _pick_worse_result(worst, clk_res)
 
     if worst is None:
         worst, _ = decision_engine.inspect("", policy, mode_override)

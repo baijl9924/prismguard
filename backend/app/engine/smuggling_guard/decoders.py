@@ -8,6 +8,7 @@ import re
 import struct
 import zipfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image
@@ -72,6 +73,169 @@ def _decode_meta_bytes(raw: bytes) -> str:
     return ""
 
 
+def _push_kv_meta(kw: str, body: str, push: Callable[[str], None]) -> None:
+    if body:
+        push(body)
+        if kw:
+            push(f"{kw}: {body}")
+
+
+def _extract_png_text_chunk(ctype: bytes, cdata: bytes, push: Callable[[str], None]) -> bool:
+    """Process one PNG `tEXt`/`zTXt`/`iTXt` chunk; returns True if zlib decompression overflowed."""
+    if ctype == b"tEXt":
+        nul = cdata.find(b"\x00")
+        if nul >= 0:
+            _push_kv_meta(_decode_meta_bytes(cdata[:nul]), _decode_meta_bytes(cdata[nul + 1 :]), push)
+        else:
+            push(_decode_meta_bytes(cdata))
+        return False
+
+    if ctype == b"zTXt":
+        nul = cdata.find(b"\x00")
+        if nul >= 0 and nul + 2 <= len(cdata):
+            kw = _decode_meta_bytes(cdata[:nul])
+            decomp, ovf = _bounded_zlib_decompress(cdata[nul + 2 :])
+            if ovf:
+                return True
+            if decomp:
+                _push_kv_meta(kw, _decode_meta_bytes(decomp), push)
+        return False
+
+    if ctype == b"iTXt":
+        nul1 = cdata.find(b"\x00")
+        if nul1 < 0 or nul1 + 3 > len(cdata):
+            return False
+        kw = _decode_meta_bytes(cdata[:nul1])
+        comp_flag = cdata[nul1 + 1]
+        rest = cdata[nul1 + 3 :]
+        nul2 = rest.find(b"\x00")
+        if nul2 < 0:
+            return False
+        rest2 = rest[nul2 + 1 :]
+        nul3 = rest2.find(b"\x00")
+        if nul3 < 0:
+            return False
+        text_bytes = rest2[nul3 + 1 :]
+        if comp_flag == 1:
+            decomp, ovf = _bounded_zlib_decompress(text_bytes)
+            if ovf:
+                return True
+            text_bytes = decomp or b""
+        _push_kv_meta(kw, _decode_meta_bytes(text_bytes), push)
+    return False
+
+
+def _extract_png_metadata(raw_bytes: bytes, push: Callable[[str], None]) -> bool:
+    """Extract `tEXt`/`zTXt`/`iTXt` metadata from a PNG stream; returns True on decompression overflow."""
+    overflow = False
+    pos = 8
+    n = len(raw_bytes)
+    while pos + 12 <= n:
+        clen = struct.unpack(">I", raw_bytes[pos : pos + 4])[0]
+        ctype = raw_bytes[pos + 4 : pos + 8]
+        data_start = pos + 8
+        data_end = data_start + clen
+        if data_end + 4 > n:
+            break
+        cdata = raw_bytes[data_start:data_end]
+        pos = data_end + 4
+
+        if ctype in (b"tEXt", b"zTXt", b"iTXt"):
+            if _extract_png_text_chunk(ctype, cdata, push):
+                overflow = True
+        elif ctype == b"IEND":
+            break
+    return overflow
+
+
+def _extract_jpeg_app1_metadata(seg_data: bytes, push: Callable[[str], None]) -> None:
+    if seg_data.startswith(b"http://ns.adobe.com/xap/"):
+        push(_decode_meta_bytes(seg_data))
+        return
+    if not seg_data.startswith(b"Exif\x00\x00"):
+        return
+    payload = seg_data[6:]
+    # Try decoding UTF-8/ASCII runs inside raw EXIF payload (catches non-standard EXIF stego too)
+    for run_m in _EXIF_PRINTABLE_RUN_RE.finditer(payload):
+        run_s = run_m.group(0).decode("ascii", errors="ignore").strip()
+        if run_s and run_s not in {"ASCII", "UNICODE"}:
+            push(run_s)
+    # Also decode UTF-8 multi-byte runs (e.g. Chinese text stored directly in EXIF UserComment/ImageDescription)
+    try:
+        raw_utf8 = payload.decode("utf-8", errors="ignore")
+        for chunk in re.split(r"[\x00-\x08\x0b\x0c\x0e-\x1f]+", raw_utf8):
+            c_str = chunk.strip()
+            if len(c_str) >= 4 and any(ord(ch) > 127 for ch in c_str):
+                push(c_str)
+    except Exception:
+        pass
+
+
+def _extract_jpeg_pillow_exif(raw_bytes: bytes, push: Callable[[str], None]) -> None:
+    """Extract structured EXIF tags via Pillow (handles UTF-16LE XPComment, UserComment, ImageDescription, etc.)."""
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img_exif:
+            exif = img_exif.getexif()
+            if not exif:
+                return
+            for tag_id, val in exif.items():
+                if isinstance(val, str):
+                    push(val)
+                elif isinstance(val, bytes) and len(val) >= 4:
+                    _push_exif_bytes_tag(tag_id, val, push)
+    except Exception:
+        pass
+
+
+def _push_exif_bytes_tag(tag_id: int, val: bytes, push: Callable[[str], None]) -> None:
+    if val.startswith(b"ASCII\x00\x00\x00"):
+        push(_decode_meta_bytes(val[8:]))
+    elif val.startswith(b"UNICODE\x00"):
+        try:
+            push(val[8:].decode("utf-16", errors="ignore"))
+        except Exception:
+            pass
+    elif tag_id in {0x9C9B, 0x9C9C, 0x9C9D, 0x9C9E, 0x9C9F}:
+        try:
+            push(val.decode("utf-16le", errors="ignore"))
+        except Exception:
+            pass
+    else:
+        push(_decode_meta_bytes(val))
+
+
+def _extract_jpeg_metadata(raw_bytes: bytes, push: Callable[[str], None]) -> None:
+    pos = 2
+    n = len(raw_bytes)
+    while pos + 2 <= n:
+        if raw_bytes[pos] != 0xFF:
+            break
+        while pos < n and raw_bytes[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
+            break
+        mk = raw_bytes[pos]
+        pos += 1
+        if mk in (0xD9, 0xDA):  # EOI or SOS
+            break
+        if 0xD0 <= mk <= 0xD8 or mk == 0x01:
+            continue
+        if pos + 2 > n:
+            break
+        seg_len = struct.unpack(">H", raw_bytes[pos : pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > n:
+            break
+        seg_data = raw_bytes[pos + 2 : pos + seg_len]
+        pos += seg_len
+
+        if mk == 0xFE:  # COM comment
+            push(_decode_meta_bytes(seg_data))
+        elif mk == 0xE1:  # APP1 (EXIF or XMP)
+            _extract_jpeg_app1_metadata(seg_data, push)
+
+    _extract_jpeg_pillow_exif(raw_bytes, push)
+
+
 def extract_image_metadata_texts(raw_bytes: bytes) -> tuple[list[str], bool]:
     """Extract text metadata from PNG (`tEXt`/`iTXt`/`zTXt`) and JPEG (`COM`/`APP1` EXIF & XMP).
 
@@ -87,144 +251,10 @@ def extract_image_metadata_texts(raw_bytes: bytes) -> tuple[list[str], bool]:
             seen.add(cleaned)
             texts.append(cleaned)
 
-    # 1. PNG chunks: tEXt / zTXt / iTXt
     if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
-        pos = 8
-        n = len(raw_bytes)
-        while pos + 12 <= n:
-            clen = struct.unpack(">I", raw_bytes[pos : pos + 4])[0]
-            ctype = raw_bytes[pos + 4 : pos + 8]
-            data_start = pos + 8
-            data_end = data_start + clen
-            if data_end + 4 > n:
-                break
-            cdata = raw_bytes[data_start:data_end]
-            pos = data_end + 4
-
-            if ctype == b"tEXt":
-                nul = cdata.find(b"\x00")
-                if nul >= 0:
-                    kw = _decode_meta_bytes(cdata[:nul])
-                    body_raw = cdata[nul + 1 :]
-                    body = _decode_meta_bytes(body_raw)
-                    if body:
-                        _push(body)
-                        if kw:
-                            _push(f"{kw}: {body}")
-                else:
-                    _push(_decode_meta_bytes(cdata))
-            elif ctype == b"zTXt":
-                nul = cdata.find(b"\x00")
-                if nul >= 0 and nul + 2 <= len(cdata):
-                    kw = _decode_meta_bytes(cdata[:nul])
-                    comp_data = cdata[nul + 2 :]
-                    decomp, ovf = _bounded_zlib_decompress(comp_data)
-                    if ovf:
-                        overflow = True
-                    elif decomp:
-                        body = _decode_meta_bytes(decomp)
-                        if body:
-                            _push(body)
-                            if kw:
-                                _push(f"{kw}: {body}")
-            elif ctype == b"iTXt":
-                nul1 = cdata.find(b"\x00")
-                if nul1 >= 0 and nul1 + 3 <= len(cdata):
-                    kw = _decode_meta_bytes(cdata[:nul1])
-                    comp_flag = cdata[nul1 + 1]
-                    rest = cdata[nul1 + 3 :]
-                    nul2 = rest.find(b"\x00")
-                    if nul2 >= 0:
-                        rest2 = rest[nul2 + 1 :]
-                        nul3 = rest2.find(b"\x00")
-                        if nul3 >= 0:
-                            text_bytes = rest2[nul3 + 1 :]
-                            if comp_flag == 1:
-                                decomp, ovf = _bounded_zlib_decompress(text_bytes)
-                                if ovf:
-                                    overflow = True
-                                    text_bytes = b""
-                                else:
-                                    text_bytes = decomp or b""
-                            body = _decode_meta_bytes(text_bytes)
-                            if body:
-                                _push(body)
-                                if kw:
-                                    _push(f"{kw}: {body}")
-            elif ctype == b"IEND":
-                break
-
-    # 2. JPEG segments: COM (0xFFFE) and APP1 (0xFFE1 EXIF / XMP)
+        overflow = _extract_png_metadata(raw_bytes, _push)
     elif raw_bytes.startswith(b"\xff\xd8"):
-        pos = 2
-        n = len(raw_bytes)
-        while pos + 2 <= n:
-            if raw_bytes[pos] != 0xFF:
-                break
-            while pos < n and raw_bytes[pos] == 0xFF:
-                pos += 1
-            if pos >= n:
-                break
-            mk = raw_bytes[pos]
-            pos += 1
-            if mk in (0xD9, 0xDA):  # EOI or SOS
-                break
-            if 0xD0 <= mk <= 0xD8 or mk == 0x01:
-                continue
-            if pos + 2 > n:
-                break
-            seg_len = struct.unpack(">H", raw_bytes[pos : pos + 2])[0]
-            if seg_len < 2 or pos + seg_len > n:
-                break
-            seg_data = raw_bytes[pos + 2 : pos + seg_len]
-            pos += seg_len
-
-            if mk == 0xFE:  # COM comment
-                _push(_decode_meta_bytes(seg_data))
-            elif mk == 0xE1:  # APP1 (EXIF or XMP)
-                if seg_data.startswith(b"http://ns.adobe.com/xap/"):
-                    _push(_decode_meta_bytes(seg_data))
-                elif seg_data.startswith(b"Exif\x00\x00"):
-                    # Try decoding UTF-8/ASCII runs inside raw EXIF payload (catches non-standard EXIF stego too)
-                    for run_m in _EXIF_PRINTABLE_RUN_RE.finditer(seg_data[6:]):
-                        run_s = run_m.group(0).decode("ascii", errors="ignore").strip()
-                        if run_s and run_s not in {"ASCII", "UNICODE"}:
-                            _push(run_s)
-                    # Also decode UTF-8 multi-byte runs (e.g. Chinese text stored directly in EXIF UserComment/ImageDescription)
-                    try:
-                        raw_utf8 = seg_data[6:].decode("utf-8", errors="ignore")
-                        for chunk in re.split(r"[\x00-\x08\x0b\x0c\x0e-\x1f]+", raw_utf8):
-                            c_str = chunk.strip()
-                            if len(c_str) >= 4 and any(ord(ch) > 127 for ch in c_str):
-                                _push(c_str)
-                    except Exception:
-                        pass
-
-        # Also extract structured EXIF tags via Pillow (handles UTF-16LE XPComment, UserComment, ImageDescription, etc.)
-        try:
-            with Image.open(io.BytesIO(raw_bytes)) as img_exif:
-                exif = img_exif.getexif()
-                if exif:
-                    for tag_id, val in exif.items():
-                        if isinstance(val, str):
-                            _push(val)
-                        elif isinstance(val, bytes) and len(val) >= 4:
-                            if val.startswith(b"ASCII\x00\x00\x00"):
-                                _push(_decode_meta_bytes(val[8:]))
-                            elif val.startswith(b"UNICODE\x00"):
-                                try:
-                                    _push(val[8:].decode("utf-16", errors="ignore"))
-                                except Exception:
-                                    pass
-                            elif tag_id in {0x9C9B, 0x9C9C, 0x9C9D, 0x9C9E, 0x9C9F}:
-                                try:
-                                    _push(val.decode("utf-16le", errors="ignore"))
-                                except Exception:
-                                    pass
-                            else:
-                                _push(_decode_meta_bytes(val))
-        except Exception:
-            pass
+        _extract_jpeg_metadata(raw_bytes, _push)
 
     return texts, overflow
 

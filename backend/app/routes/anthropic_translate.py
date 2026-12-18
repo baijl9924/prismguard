@@ -57,6 +57,128 @@ def _translate_anthropic_tool_choice(raw_choice: Any) -> Any:
     return None
 
 
+def _translate_anthropic_assistant_blocks(content: list[Any]) -> dict[str, Any]:
+    text_parts: list[str] = []
+    thinking_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for part in content:
+        if isinstance(part, str):
+            if part:
+                text_parts.append(part)
+        elif isinstance(part, dict):
+            ptype = part.get("type")
+            if ptype == "text" and isinstance(part.get("text"), str):
+                text_parts.append(part["text"])
+            elif ptype == "thinking" and isinstance(part.get("thinking"), str):
+                thinking_parts.append(part["thinking"])
+            elif ptype == "tool_use":
+                raw_inp = part.get("input", {})
+                args_str = raw_inp if isinstance(raw_inp, str) else json.dumps(raw_inp, ensure_ascii=False)
+                tool_calls.append(
+                    {
+                        "id": str(part.get("id") or f"call_{uuid.uuid4().hex[:12]}"),
+                        "type": "function",
+                        "function": {
+                            "name": str(part.get("name", "")),
+                            "arguments": args_str,
+                        },
+                    }
+                )
+    msg_out: dict[str, Any] = {
+        "role": "assistant",
+        "content": "\n".join(text_parts) if text_parts else (None if tool_calls else ""),
+    }
+    if thinking_parts:
+        msg_out["reasoning_content"] = "\n".join(thinking_parts)
+    if tool_calls:
+        msg_out["tool_calls"] = tool_calls
+    return msg_out
+
+
+def _translate_anthropic_tool_result(part: dict[str, Any]) -> dict[str, Any]:
+    tr_text = _content_to_plain_text(part.get("content", ""))
+    if part.get("is_error"):
+        tr_text = f"[TOOL_ERROR] {tr_text}" if tr_text else "[TOOL_ERROR]"
+    tr_msg: dict[str, Any] = {
+        "role": "tool",
+        "tool_call_id": str(part.get("tool_use_id") or ""),
+        "content": tr_text,
+    }
+    if part.get("is_error"):
+        tr_msg["is_error"] = True
+    return tr_msg
+
+
+def _translate_anthropic_document_text(part: dict[str, Any]) -> str | None:
+    doc_txt = _extract_document_block_text(part)
+    title = str(part.get("title") or "").strip()
+    if title and doc_txt:
+        return f"[Document: {title}]\n{doc_txt}"
+    if doc_txt:
+        return doc_txt
+    if title:
+        return f"[Document: {title}]"
+    return None
+
+
+def _translate_anthropic_image_part(part: dict[str, Any]) -> dict[str, Any] | None:
+    src = part.get("source")
+    if not isinstance(src, dict):
+        return None
+    if src.get("type") == "base64":
+        mtype = str(src.get("media_type") or "image/png")
+        b64 = str(src.get("data") or "")
+        return {"type": "image_url", "image_url": {"url": f"data:{mtype};base64,{b64}"}}
+    if src.get("type") == "url" and src.get("url"):
+        return {"type": "image_url", "image_url": {"url": str(src["url"])}}
+    return None
+
+
+def _translate_anthropic_user_blocks(role: str, content: list[Any]) -> list[dict[str, Any]]:
+    tool_result_msgs: list[dict[str, Any]] = []
+    user_parts: list[dict[str, Any]] = []
+    has_image = False
+
+    for part in content:
+        if isinstance(part, str):
+            if part:
+                user_parts.append({"type": "text", "text": part})
+            continue
+        if not isinstance(part, dict):
+            continue
+        ptype = part.get("type")
+        if ptype == "tool_result":
+            tool_result_msgs.append(_translate_anthropic_tool_result(part))
+        elif ptype == "text":
+            user_parts.append({"type": "text", "text": str(part.get("text", ""))})
+        elif ptype == "document":
+            doc_line = _translate_anthropic_document_text(part)
+            if doc_line is not None:
+                user_parts.append({"type": "text", "text": doc_line})
+        elif ptype == "image":
+            img_part = _translate_anthropic_image_part(part)
+            if img_part is not None:
+                user_parts.append(img_part)
+                has_image = True
+        elif ptype == "image_url":
+            user_parts.append(part)
+            has_image = True
+        elif ptype == "thinking" and isinstance(part.get("thinking"), str):
+            user_parts.append({"type": "text", "text": part["thinking"]})
+        else:
+            txt = _content_to_plain_text(part)
+            if txt:
+                user_parts.append({"type": "text", "text": txt})
+
+    out = list(tool_result_msgs)
+    if user_parts:
+        if has_image:
+            out.append({"role": role, "content": user_parts})
+        else:
+            out.append({"role": role, "content": "\n".join(str(p.get("text", "")) for p in user_parts)})
+    return out
+
+
 def _translate_anthropic_messages_to_openai(forward_messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Translate cloaked Anthropic messages into native OpenAI messages preserving tool_use,
     tool_result (including is_error!), document text, thinking, & images cleanly."""
@@ -67,117 +189,14 @@ def _translate_anthropic_messages_to_openai(forward_messages: list[dict[str, Any
 
         if role == "system":
             oai_messages.append({"role": "system", "content": _content_to_plain_text(content)})
-            continue
-
-        if isinstance(content, str):
+        elif isinstance(content, str):
             oai_messages.append({"role": role, "content": content})
-            continue
-
-        if not isinstance(content, list):
+        elif not isinstance(content, list):
             oai_messages.append({"role": role, "content": _content_to_plain_text(content)})
-            continue
-
-        if role == "assistant":
-            text_parts: list[str] = []
-            thinking_parts: list[str] = []
-            tool_calls: list[dict[str, Any]] = []
-            for part in content:
-                if isinstance(part, str):
-                    if part:
-                        text_parts.append(part)
-                elif isinstance(part, dict):
-                    ptype = part.get("type")
-                    if ptype == "text" and isinstance(part.get("text"), str):
-                        text_parts.append(part["text"])
-                    elif ptype == "thinking" and isinstance(part.get("thinking"), str):
-                        thinking_parts.append(part["thinking"])
-                    elif ptype == "tool_use":
-                        raw_inp = part.get("input", {})
-                        args_str = raw_inp if isinstance(raw_inp, str) else json.dumps(raw_inp, ensure_ascii=False)
-                        tool_calls.append(
-                            {
-                                "id": str(part.get("id") or f"call_{uuid.uuid4().hex[:12]}"),
-                                "type": "function",
-                                "function": {
-                                    "name": str(part.get("name", "")),
-                                    "arguments": args_str,
-                                },
-                            }
-                        )
-            msg_out: dict[str, Any] = {
-                "role": "assistant",
-                "content": "\n".join(text_parts) if text_parts else (None if tool_calls else ""),
-            }
-            if thinking_parts:
-                msg_out["reasoning_content"] = "\n".join(thinking_parts)
-            if tool_calls:
-                msg_out["tool_calls"] = tool_calls
-            oai_messages.append(msg_out)
-            continue
-
-        # User (or other) message: extract Anthropic tool_result blocks into OpenAI role='tool' messages,
-        # handle document blocks cleanly (NEVER str(part)!), and preserve text & image blocks!
-        tool_result_msgs: list[dict[str, Any]] = []
-        user_parts: list[dict[str, Any]] = []
-        has_image = False
-
-        for part in content:
-            if isinstance(part, str):
-                if part:
-                    user_parts.append({"type": "text", "text": part})
-            elif isinstance(part, dict):
-                ptype = part.get("type")
-                if ptype == "tool_result":
-                    tr_text = _content_to_plain_text(part.get("content", ""))
-                    if part.get("is_error"):
-                        tr_text = f"[TOOL_ERROR] {tr_text}" if tr_text else "[TOOL_ERROR]"
-                    tr_msg: dict[str, Any] = {
-                        "role": "tool",
-                        "tool_call_id": str(part.get("tool_use_id") or ""),
-                        "content": tr_text,
-                    }
-                    if part.get("is_error"):
-                        tr_msg["is_error"] = True
-                    tool_result_msgs.append(tr_msg)
-                elif ptype == "text":
-                    user_parts.append({"type": "text", "text": str(part.get("text", ""))})
-                elif ptype == "document":
-                    doc_txt = _extract_document_block_text(part)
-                    title = str(part.get("title") or "").strip()
-                    if title and doc_txt:
-                        user_parts.append({"type": "text", "text": f"[Document: {title}]\n{doc_txt}"})
-                    elif doc_txt:
-                        user_parts.append({"type": "text", "text": doc_txt})
-                    elif title:
-                        user_parts.append({"type": "text", "text": f"[Document: {title}]"})
-                elif ptype == "image" and isinstance(part.get("source"), dict):
-                    src = part["source"]
-                    if src.get("type") == "base64":
-                        mtype = str(src.get("media_type") or "image/png")
-                        b64 = str(src.get("data") or "")
-                        user_parts.append({"type": "image_url", "image_url": {"url": f"data:{mtype};base64,{b64}"}})
-                        has_image = True
-                    elif src.get("type") == "url" and src.get("url"):
-                        user_parts.append({"type": "image_url", "image_url": {"url": str(src["url"])}})
-                        has_image = True
-                elif ptype == "image_url":
-                    user_parts.append(part)
-                    has_image = True
-                elif ptype == "thinking" and isinstance(part.get("thinking"), str):
-                    user_parts.append({"type": "text", "text": part["thinking"]})
-                else:
-                    txt = _content_to_plain_text(part)
-                    if txt:
-                        user_parts.append({"type": "text", "text": txt})
-
-        oai_messages.extend(tool_result_msgs)
-        if user_parts:
-            if has_image:
-                oai_messages.append({"role": role, "content": user_parts})
-            else:
-                oai_messages.append(
-                    {"role": role, "content": "\n".join(str(p.get("text", "")) for p in user_parts)}
-                )
+        elif role == "assistant":
+            oai_messages.append(_translate_anthropic_assistant_blocks(content))
+        else:
+            oai_messages.extend(_translate_anthropic_user_blocks(role, content))
 
     return oai_messages
 
