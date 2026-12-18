@@ -72,6 +72,7 @@ describe('Real benchmark JSON contract tests (prevent field-name drift forever)'
     const { container } = render(
       React.createElement(BenchmarkCharts, {
         report: realReport,
+        thirdParty: realThirdParty,
         pairedCommon: realReport.paired_common_subset?.common_sample_count ?? 125,
       }),
     )
@@ -83,6 +84,20 @@ describe('Real benchmark JSON contract tests (prevent field-name drift forever)'
     expect(latSvg).toHaveAttribute('role', 'img')
     expect(accSvg).toHaveAttribute('role', 'img')
     expect(latSvg.textContent).toContain('100 ms 红线')
+
+    // Defaults to external stratified real-web paired comparison (n=126), NOT 100% internal regression
+    expect(screen.getByTestId('chart-scope-real-web')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('chart-scope-badge')).toHaveTextContent('外部真实公网同集配对')
+    expect(accSvg.textContent).toContain('97.4%')
+    expect(accSvg.textContent).toContain('95.0%')
+    expect(accSvg.textContent).toContain('95.7%')
+    expect(accSvg.textContent).not.toContain('PrismGuardStrict')
+
+    // Switching to internal regression explicitly labels it as tuned / non-blind
+    fireEvent.click(screen.getByTestId('chart-scope-internal'))
+    expect(screen.getByTestId('chart-scope-internal')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('chart-scope-badge')).toHaveTextContent('内部开发回归集')
+    expect(accSvg.textContent).toContain('PrismGuardStrict')
 
     // If backend baseline says "Presidio not installed", chart MUST NOT falsely claim "Presidio 实测"
     const proxyName = (realReport.baselines.rule_pii_org_proxy?.name || '').toLowerCase()

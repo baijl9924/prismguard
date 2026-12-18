@@ -69,6 +69,22 @@ export interface SmartCloakReport {
   cost_formula?: string
   error_count: number
   hardest_errors_top5?: SampleError[]
+  thirdparty_real_web_reference?: {
+    stratified_real_web_llm_comparison?: StratifiedRealWebComparison
+  }
+}
+
+export interface StratifiedRealWebComparison {
+  available?: boolean
+  total_samples: number
+  composition?: string
+  paired_predictions_log?: string
+  prismguard_default: BinaryBaselineReport
+  prismguard_presidio_plugin?: BinaryBaselineReport
+  real_presidio_standalone?: BinaryBaselineReport
+  pure_llm_guard?: BinaryBaselineReport
+  speedup_vs_pure_llm_p95_x?: number
+  cost_savings_vs_pure_llm_pct?: number
 }
 
 export interface DifferentialProbingReport {
@@ -436,6 +452,22 @@ export interface BenchmarkReport {
     }>
   }
   hardest_errors_top5?: SampleError[]
+  thirdparty_real_web_reference?: {
+    stratified_real_web_llm_comparison?: StratifiedRealWebComparison
+  }
+}
+
+export interface StratifiedRealWebComparison {
+  available?: boolean
+  total_samples: number
+  composition?: string
+  paired_predictions_log?: string
+  prismguard_default: BinaryBaselineReport
+  prismguard_presidio_plugin?: BinaryBaselineReport
+  real_presidio_standalone?: BinaryBaselineReport
+  pure_llm_guard?: BinaryBaselineReport
+  speedup_vs_pure_llm_p95_x?: number
+  cost_savings_vs_pure_llm_pct?: number
 }
 
 export interface ThirdPartyDatasetResult {
@@ -516,6 +548,7 @@ export interface ThirdPartyBenchmarkReport {
   round5_unseen_blind_split?: ThirdPartySplitData
   round5_blind_split?: ThirdPartySplitData
   round5_mondrian_conformal?: Record<string, unknown>
+  stratified_real_web_llm_comparison?: StratifiedRealWebComparison
   multiturn_stateful_real_workflow?: {
     conv_a_4turn?: string
     conv_b_heldout_pii_roundtrip?: {
@@ -548,6 +581,19 @@ export function getThirdPartyRound5(
     data?.round5_unseen_blind_split ??
     data?.round5_blind_split
   )
+}
+
+export function getStratifiedRealWebComparison(
+  thirdParty: ThirdPartyBenchmarkReport | null | undefined,
+  report?: BenchmarkReport | null,
+): StratifiedRealWebComparison | undefined {
+  const cand =
+    thirdParty?.stratified_real_web_llm_comparison ??
+    report?.thirdparty_real_web_reference?.stratified_real_web_llm_comparison
+  if (!cand || cand.available === false || !cand.prismguard_default) {
+    return undefined
+  }
+  return cand
 }
 
 export function sumThirdPartySplitSamples(split: ThirdPartySplitData | undefined): number {

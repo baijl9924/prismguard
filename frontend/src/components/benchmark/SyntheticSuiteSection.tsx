@@ -69,12 +69,12 @@ export function SyntheticSuiteSection({
       >
         <Info className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
         <div className="min-w-0">
-          <span className="font-semibold text-[#92400E]">口径说明（内部仿真回归集）：</span>
-          上方主集（n={pairedCommon}）、红队对抗集、跨场景集与跨行业集均属于{' '}
+          <span className="font-semibold text-[#92400E]">口径说明（内部仿真回归基线）：</span>
+          本节内部主集（n={pairedCommon}）、红队对抗集、跨场景集与跨行业集均属于{' '}
           <strong className="font-semibold text-[#92400E]">
-            迭代开发与回归基线，非无偏零调参盲测
+            迭代开发与 CI 防退化基线，非无偏零调参盲测
           </strong>
-          ；下方已完整单列{' '}
+          ；无偏泛化请以上方独立光伏盲测及{' '}
           <button
             type="button"
             onClick={() => {
@@ -87,7 +87,7 @@ export function SyntheticSuiteSection({
           >
             {thirdPartyTotal > 0 ? `${thirdPartyTotal.toLocaleString()} 条` : ''}第三方公开真实网页语料评测
           </button>
-          ，如实披露未过滤真实场景下的召回率、误报率（FPR）与插件权衡。
+          为准，如实披露未过滤真实场景下的召回率、误报率（FPR）与插件权衡。
         </div>
       </div>
 

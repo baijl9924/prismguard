@@ -25,9 +25,10 @@ import {
 
 const BENCHMARK_SECTIONS = [
   { id: 'bench-live-proof', label: '云端联调' },
-  { id: 'bench-pv-blind', label: '盲测与基线' },
-  { id: 'bench-v40-proof', label: '算法与公网语料' },
-  { id: 'bench-long-doc', label: '长文并发与附录' },
+  { id: 'bench-pv-blind', label: '独立盲测与多基线' },
+  { id: 'bench-third-party', label: '真实公网语料' },
+  { id: 'bench-v40-proof', label: '算法证明' },
+  { id: 'bench-long-doc', label: '长文并发与回归基线' },
 ] as const
 
 export function BenchmarkPage() {
@@ -164,17 +165,18 @@ export function BenchmarkPage() {
               多基线实测基准报告
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#425066]">
+              <span data-testid="benchmark-header-corpus-counts">
+                真实网页第三方集（n=
+                {thirdPartyTotalSamples > 0 ? thirdPartyTotalSamples.toLocaleString() : '—'}）+ 跨行业集（n=
+                {xind?.total_samples ?? '—'}）
+              </span>
+              <span className="h-3 w-px bg-[#CBD5E1]" aria-hidden="true" />
               <span>
-                内部回归主集{' '}
+                内部回归基线{' '}
                 <span className="font-mono tabular-nums font-medium text-[#0B1220]">
                   {pairedCommon}/{totalSamples}
                 </span>{' '}
-                同集配对
-              </span>
-              <span className="h-3 w-px bg-[#CBD5E1]" aria-hidden="true" />
-              <span data-testid="benchmark-header-corpus-counts">
-                跨行业集（n={xind?.total_samples ?? '—'}）+ 真实网页第三方集（n=
-                {thirdPartyTotalSamples > 0 ? thirdPartyTotalSamples.toLocaleString() : '—'}）
+                （CI 防退化）
               </span>
               <span className="h-3 w-px bg-[#CBD5E1]" aria-hidden="true" />
               <span className="text-[#0D9488] font-medium">
@@ -234,27 +236,15 @@ export function BenchmarkPage() {
           <PvIndependentBlindCard data={pvBlind} />
         </div>
 
-        {/* 3. Synthetic Suite Disclaimer + KPI Strip + Boundary Summary & Charts */}
+        {/* 3. Multi-Baseline Latency & Accuracy Charts (defaults to External Stratified Real-Web n=126) */}
         <div
           id="bench-baselines"
           className="mt-6 scroll-mt-14 bg-white border border-[#E2E7EE] rounded-[8px] p-5 elevation-card"
         >
-          <SyntheticSuiteSection
-            report={report}
-            thirdParty={thirdParty}
-            pairedCommon={pairedCommon}
-            minZeroCueRecall={minZeroCueRecall}
-            minZeroCueDocLenK={minZeroCueDocLenK}
-          />
-          <BenchmarkCharts report={report} pairedCommon={pairedCommon} />
+          <BenchmarkCharts report={report} thirdParty={thirdParty} pairedCommon={pairedCommon} />
         </div>
 
-        {/* 3.5. V4.0 Conformal Risk Calibration & RootGuard Attack Defense Card */}
-        <div id="bench-v40-proof" className="scroll-mt-14 cv-auto">
-          <V40AlgorithmicProofCard report={report} thirdParty={thirdParty} />
-        </div>
-
-        {/* 4. Honest Dynamic-Sample Third-Party Real Public Web Corpus Evaluation */}
+        {/* 4. Honest Dynamic-Sample Third-Party Real Public Web Corpus Evaluation (n=1,897 / Round 5 n=427) */}
         <div id="bench-third-party" className="scroll-mt-14 cv-auto">
           <ThirdPartyRealWebPanel
             data={thirdParty}
@@ -263,9 +253,28 @@ export function BenchmarkPage() {
           />
         </div>
 
+        {/* 4.5. V4.0 Conformal Risk Calibration & RootGuard Attack Defense Card */}
+        <div id="bench-v40-proof" className="scroll-mt-14 cv-auto">
+          <V40AlgorithmicProofCard report={report} thirdParty={thirdParty} />
+        </div>
+
         {/* 5. Scientific Robustness, Long-Doc Sweep & Concurrency Stress */}
         <div id="bench-long-doc" className="scroll-mt-14 cv-auto">
           <SecurityAndLongDocCards report={report} minZeroCueRecall={minZeroCueRecall} />
+        </div>
+
+        {/* 5.5. Internal Synthetic Regression Baseline (n=125 — demoted below blind & real-web evidence) */}
+        <div
+          id="bench-internal-regression"
+          className="mt-6 scroll-mt-14 cv-auto bg-white border border-[#E2E7EE] rounded-[8px] p-5 elevation-card"
+        >
+          <SyntheticSuiteSection
+            report={report}
+            thirdParty={thirdParty}
+            pairedCommon={pairedCommon}
+            minZeroCueRecall={minZeroCueRecall}
+            minZeroCueDocLenK={minZeroCueDocLenK}
+          />
         </div>
 
         {/* 6. Transparent Error Disclosure & Cost Formula Appendix (collapsed by default) */}
