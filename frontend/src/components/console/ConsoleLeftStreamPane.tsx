@@ -498,8 +498,11 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
         </div>
       </div>
 
-      {/* Main Scrollable Intranet Canvas */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0 px-5 xl:px-8 py-5">
+      {/* Main Scrollable Intranet Canvas (safe right gutter for centered Prism Bridge Card) */}
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto min-h-0 px-5 lg:pl-6 lg:pr-[82px] xl:pl-8 xl:pr-[88px] py-5"
+      >
         <div className={`max-w-[740px] mx-auto ${turns.length === 0 ? 'min-h-full flex flex-col justify-center' : ''}`}>
           {turns.length === 0 ? (
             <div className="flex flex-col items-center text-center py-8 px-2">
@@ -990,7 +993,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
 
       {/* ALWAYS Bottom-Docked Composer + Empty-State Quick Chips + Whisper Status Line */}
       <div
-        className={`px-5 xl:px-8 pb-3.5 shrink-0 bg-white ${
+        className={`px-5 lg:pl-6 lg:pr-[82px] xl:pl-8 xl:pr-[88px] pb-3.5 shrink-0 bg-white ${
           turns.length > 0 ? 'pt-3 border-t border-[#E2E8F0]' : 'pt-1'
         }`}
       >
