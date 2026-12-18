@@ -2,6 +2,21 @@ import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, Play, ShieldAlert } from 'lucide-react'
 import { mcpCall, restoreText } from '../../api/client'
 
+const IS_TEST_ENV = import.meta.env.MODE === 'test'
+
+function formatClockMs(d = new Date()): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}`
+}
+
+interface McpWireTraceEntry {
+  seq: number
+  clock: string
+  action: string
+  status: number
+  ms: number
+  isError: boolean
+}
+
 export interface McpCallMeta {
   action: string
   status: number
@@ -233,11 +248,30 @@ export function McpWorkbench({ onMetaChange }: Props) {
   const [parsedView, setParsedView] = useState<ParsedMcpDisplay | null>(null)
   const [mcpViewMode, setMcpViewMode] = useState<'parsed' | 'raw'>('parsed')
   const [mcpMeta, setMcpMeta] = useState<McpCallMeta | null>(null)
+  const [callSeq, setCallSeq] = useState(0)
+  const [wireHistory, setWireHistory] = useState<McpWireTraceEntry[]>([])
 
   const updateMeta = useCallback(
     (next: McpCallMeta | null) => {
       setMcpMeta(next)
       onMetaChange(next)
+      if (next) {
+        setCallSeq((prev) => {
+          const seq = prev + 1
+          setWireHistory((hist) => [
+            {
+              seq,
+              clock: formatClockMs(),
+              action: next.action,
+              status: next.status,
+              ms: next.ms,
+              isError: Boolean(next.isError),
+            },
+            ...hist.slice(0, 4),
+          ])
+          return seq
+        })
+      }
     },
     [onMetaChange],
   )
@@ -361,9 +395,13 @@ export function McpWorkbench({ onMetaChange }: Props) {
               params: {},
             })
           }
-          className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] border border-[#D0D5DD] text-[12px] font-medium text-[#111827] flex items-center gap-1.5"
+          className={`h-8 px-2.5 rounded-[4px] border text-[12px] font-medium flex items-center gap-1.5 transition-colors ${
+            mcpMeta?.action === 'tools/list'
+              ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+              : 'bg-white hover:bg-[#F8FAFC] border-[#CBD5E1] text-[#0F172A]'
+          }`}
         >
-          <Play className="w-3 h-3 text-[#1B4FD8]" />
+          <Play className={`w-3 h-3 ${mcpMeta?.action === 'tools/list' ? 'text-white' : 'text-[#1D4ED8]'}`} />
           <span>1. tools/list</span>
         </button>
 
@@ -384,7 +422,11 @@ export function McpWorkbench({ onMetaChange }: Props) {
               },
             })
           }
-          className="h-8 px-2.5 rounded-[4px] bg-[#1B4FD8] hover:bg-[#1641B3] text-white text-[12px] font-medium flex items-center gap-1.5"
+          className={`h-8 px-2.5 rounded-[4px] border text-[12px] font-medium flex items-center gap-1.5 transition-colors ${
+            mcpMeta?.action === 'prism_cloak'
+              ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+              : 'bg-white hover:bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+          }`}
         >
           <Play className="w-3 h-3" />
           <span>2. prism_cloak 脱敏</span>
@@ -395,7 +437,11 @@ export function McpWorkbench({ onMetaChange }: Props) {
           disabled={mcpLoading || !mcpLastSession}
           data-testid="mcp-btn-restore"
           onClick={() => void runLocalRestore()}
-          className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#EFF4FF] disabled:opacity-50 border border-[#D0D5DD] text-[12px] font-medium text-[#1B4FD8] flex items-center gap-1.5"
+          className={`h-8 px-2.5 rounded-[4px] border disabled:opacity-50 text-[12px] font-medium flex items-center gap-1.5 transition-colors ${
+            mcpMeta?.action === 'local /api/v1/restore'
+              ? 'bg-[#0D9488] border-[#0D9488] text-white'
+              : 'bg-white hover:bg-[#F0FDFA] border-[#CBD5E1] text-[#0D9488]'
+          }`}
         >
           <Play className="w-3 h-3" />
           <span>3. 本地精确还原</span>
@@ -416,18 +462,44 @@ export function McpWorkbench({ onMetaChange }: Props) {
               },
             })
           }
-          className="h-8 px-2.5 rounded-[4px] bg-white hover:bg-[#FEF2F2] border border-[#FECACA] text-[12px] font-medium text-[#C81E1E] flex items-center gap-1.5"
+          className={`h-8 px-2.5 rounded-[4px] border text-[12px] font-medium flex items-center gap-1.5 transition-colors ${
+            mcpMeta?.action === 'prism_safe_read_file(.env)'
+              ? 'bg-[#DC2626] border-[#DC2626] text-white'
+              : 'bg-white hover:bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]'
+          }`}
         >
           <ShieldAlert className="w-3.5 h-3.5" />
           <span>4. 阻断 .env 越权</span>
         </button>
       </div>
 
+      {/* Live JSON-RPC Wire History Strip (proves fresh live stateful execution on every click) */}
+      {wireHistory.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-[#64748B]">
+          <span className="text-[#475569] font-sans font-medium">实时调用流水</span>
+          {wireHistory.map((item, idx) => (
+            <span
+              key={item.seq}
+              className={`px-1.5 py-0.5 rounded-[4px] border tabular-nums ${
+                idx === 0
+                  ? item.isError
+                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#DC2626] font-medium'
+                    : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8] font-medium'
+                  : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B]'
+              }`}
+            >
+              #{item.seq} {item.action} · {item.ms.toFixed(1)}ms ({item.clock})
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Scannable parsed summary bar */}
       {parsedView && parsedView.kind !== 'raw' && (
         <div
+          key={`mcp-summary-${callSeq}`}
           data-testid="mcp-summary-bar"
-          className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] text-[12px]"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 bg-[#F6F8FA] border border-[#E4E7EC] rounded-[4px] text-[12px] animate-stage-enter"
         >
           {parsedView.action && (
             <span>
@@ -494,7 +566,20 @@ export function McpWorkbench({ onMetaChange }: Props) {
               按需展开原始 JSON-RPC 帧
             </button>
           </div>
-          <div data-testid="mcp-response-pre" className="flex-1 p-3.5 bg-white overflow-auto">
+          <div className="h-[2px] w-full bg-[#E2E8F0] overflow-hidden">
+            <div
+              key={`mcp-rail-${callSeq}`}
+              className={`h-full w-full animate-trace-rail ${
+                mcpMeta?.isError ? 'bg-[#DC2626]' : 'bg-[#1D4ED8]'
+              }`}
+            />
+          </div>
+          <div
+            key={`mcp-body-${callSeq}`}
+            data-testid="mcp-response-pre"
+            style={IS_TEST_ENV ? undefined : { animationDelay: '75ms' }}
+            className="flex-1 p-3.5 bg-white overflow-auto animate-stage-enter"
+          >
               {parsedView?.kind === 'tools' && parsedView.tools ? (
                 <div
                   data-testid="mcp-tools-grid"

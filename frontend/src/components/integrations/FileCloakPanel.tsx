@@ -58,11 +58,19 @@ const OFFICE_FORMAT_MATRIX = [
   },
 ] as const
 
+const IS_TEST_ENV = import.meta.env.MODE === 'test'
+
+function formatClockMs(d = new Date()): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}`
+}
+
 export function FileCloakPanel() {
   const [docLoading, setDocLoading] = useState(false)
   const [docResult, setDocResult] = useState<DocCloakResponse | null>(null)
   const [docRestoredText, setDocRestoredText] = useState('')
   const [restoreError, setRestoreError] = useState<string | null>(null)
+  const [runSeq, setRunSeq] = useState(0)
+  const [runClock, setRunClock] = useState('')
   const [imgGuardDemo, setImgGuardDemo] = useState<{
     status: number
     decision: string
@@ -79,6 +87,8 @@ export function FileCloakPanel() {
     try {
       const res = await cloakFile(file)
       setDocResult(res)
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
     } catch (err) {
       setDocResult({
         filename: file.name,
@@ -86,6 +96,8 @@ export function FileCloakPanel() {
         detail: err instanceof Error ? err.message : '文档上传请求失败',
         http_status: 0,
       })
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
     } finally {
       setDocLoading(false)
     }
@@ -99,6 +111,8 @@ export function FileCloakPanel() {
     try {
       const res = await cloakFileInline(filename, contentText)
       setDocResult(res)
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
     } catch (err) {
       setDocResult({
         filename,
@@ -106,6 +120,8 @@ export function FileCloakPanel() {
         detail: err instanceof Error ? err.message : '在线文档脱敏请求失败',
         http_status: 0,
       })
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
     } finally {
       setDocLoading(false)
     }
@@ -216,6 +232,8 @@ export function FileCloakPanel() {
         message: `[编码/加密偷渡拦截] ${res.data?.reason || res.data?.detail || JSON.stringify(res.data)}`,
         ms,
       })
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
     } finally {
       setDocLoading(false)
     }
@@ -234,6 +252,8 @@ export function FileCloakPanel() {
       const res = await probeMultimodalImageBlock(fakePng)
       const ms = Number((performance.now() - t0).toFixed(2))
       setImgGuardDemo({ ...res, ms })
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
     } finally {
       setDocLoading(false)
     }
@@ -341,8 +361,9 @@ export function FileCloakPanel() {
       {/* Mutually Exclusive View A: Multimodal Image / Smuggling Fail-Closed Result */}
       {imgGuardDemo && !docResult && (
         <div
+          key={`img-guard-${runSeq}`}
           data-testid="multimodal-guard-result"
-          className="p-3.5 rounded-[5px] bg-[#FEF2F2] border border-[#FECACA] text-[12.5px] text-[#7F1D1D] space-y-2"
+          className="p-3.5 rounded-[5px] bg-[#FEF2F2] border border-[#FECACA] text-[12.5px] text-[#7F1D1D] space-y-2 animate-stage-enter"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -352,7 +373,7 @@ export function FileCloakPanel() {
               <span className="font-semibold text-[#991B1B]">Fail-Closed 门控拦截结果</span>
             </div>
             <span className="font-mono text-[12px] text-[#991B1B] tabular-nums">
-              {imgGuardDemo.ms} ms
+              {runClock ? `#${runSeq} · ${runClock} · ` : ''}{imgGuardDemo.ms} ms
             </span>
           </div>
           <div className="leading-relaxed break-words">{imgGuardDemo.message}</div>
@@ -361,7 +382,22 @@ export function FileCloakPanel() {
 
       {/* Mutually Exclusive View B: Document Cloak / Block / HTTP Error Verdict & Side-by-Side Diff */}
       {docResult && !imgGuardDemo && (
-        <div className="flex flex-col gap-2.5">
+        <div key={`doc-run-${runSeq}`} className="flex flex-col gap-2.5">
+          {!isHttpError && (
+            <div className="space-y-1">
+              <div className="h-1 w-full rounded-[3px] bg-[#E2E8F0] overflow-hidden">
+                <div
+                  className={`h-full w-full animate-trace-rail ${
+                    isPolicyBlock ? 'bg-[#DC2626]' : 'bg-[#1D4ED8]'
+                  }`}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-mono text-[#64748B]">
+                <span>① 原文分段解析 → ② {isPolicyBlock ? '高危工艺/密钥物理阻断' : '同会话随机因子保形脱敏'}</span>
+                {runClock && <span className="tabular-nums">#{runSeq} · {runClock}</span>}
+              </div>
+            </div>
+          )}
           {isHttpError ? (
             <div
               role="alert"
@@ -445,9 +481,12 @@ export function FileCloakPanel() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-2.5">
-                  <div className="border border-[#E4E7EC] rounded-[5px] overflow-hidden flex flex-col">
+                  <div
+                    style={IS_TEST_ENV ? undefined : { animationDelay: '40ms' }}
+                    className="border border-[#E4E7EC] rounded-[5px] overflow-hidden flex flex-col animate-stage-enter"
+                  >
                     <div className="h-7 px-2.5 bg-[#F6F8FA] border-b border-[#E4E7EC] flex items-center justify-between text-[12px] text-[#475467]">
-                      <span>内网原始文档预览</span>
+                      <span>① 内网原始文档预览</span>
                       <span className="font-mono">{docResult.file_format?.toUpperCase()}</span>
                     </div>
                     {docResult.file_format === 'csv' && docResult.preview_original ? (
@@ -487,9 +526,12 @@ export function FileCloakPanel() {
                     )}
                   </div>
 
-                  <div className="border border-[#BFDBFE] rounded-[6px] overflow-hidden flex flex-col bg-white">
+                  <div
+                    style={IS_TEST_ENV ? undefined : { animationDelay: '180ms' }}
+                    className="border border-[#BFDBFE] rounded-[6px] overflow-hidden flex flex-col bg-white animate-stage-enter"
+                  >
                     <div className="h-8 px-3 bg-[#EFF6FF] border-b border-[#DBEAFE] flex items-center justify-between text-[12px] text-[#1D4ED8]">
-                      <span className="font-semibold">可外发脱敏副本（全表同会话一致）</span>
+                      <span className="font-semibold">② 可外发脱敏副本（全表同会话一致）</span>
                       <span className="font-mono text-[#0D9488] font-medium">{docResult.cloak_ms ?? 0} ms</span>
                     </div>
                     {docResult.file_format === 'csv' && docResult.preview_cloaked ? (

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Lock, Play, Unlock } from 'lucide-react'
+import { Lock, Play, RotateCcw, Unlock } from 'lucide-react'
 import { inspectText } from '../../api/client'
 import { ArbiterMode, InspectResult } from '../../types'
+
+const IS_TEST_ENV = import.meta.env.MODE === 'test'
+
+function formatClockMs(d = new Date()): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}`
+}
 
 const ARBITER_PRESETS = [
   {
@@ -59,6 +65,8 @@ export function ArbiterPlayground() {
   const [simulateHallucination, setSimulateHallucination] = useState<boolean>(true)
   const [arbiterLoading, setArbiterLoading] = useState(false)
   const [arbiterResult, setArbiterResult] = useState<InspectResult | null>(null)
+  const [runSeq, setRunSeq] = useState(0)
+  const [runClock, setRunClock] = useState('')
 
   const runArbiterTest = useCallback(
     async (textOverride?: string, simOverride?: boolean, modeOverride?: ArbiterMode) => {
@@ -74,6 +82,8 @@ export function ArbiterPlayground() {
           simulate_hallucination_unlock: targetSim,
         })
         setArbiterResult(result)
+        setRunSeq((n) => n + 1)
+        setRunClock(formatClockMs())
       } catch {
         // ignore transient network errors
       } finally {
@@ -169,10 +179,49 @@ export function ArbiterPlayground() {
         </div>
       </div>
 
-      {/* Live Verdict + Skeleton Proof */}
+      {/* Live Verdict + Progressive 3-Step Skeleton Proof */}
       {arbiterResult && (
-        <div className="space-y-2.5 border-t border-[#E4E7EC] pt-3">
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <div key={`arbiter-run-${runSeq}`} className="space-y-2.5 border-t border-[#E2E8F0] pt-3">
+          {/* GPU-composited progressive scan rail */}
+          <div className="space-y-1">
+            <div className="h-1 w-full rounded-[3px] bg-[#E2E8F0] overflow-hidden">
+              <div
+                className={`h-full w-full animate-trace-rail ${
+                  arbiterResult.action === 'BLOCK'
+                    ? 'bg-[#DC2626]'
+                    : arbiterResult.action === 'CLOAK'
+                      ? 'bg-[#1D4ED8]'
+                      : 'bg-[#0D9488]'
+                }`}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#64748B]">
+              <span>① 敏感特征锁定 → ② 零真值骨架构造 → ③ 单调守卫终审</span>
+              <div className="flex items-center gap-2">
+                {runSeq > 0 && (
+                  <span className="tabular-nums">
+                    #{runSeq} · {runClock}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRunSeq((n) => n + 1)
+                    setRunClock(formatClockMs())
+                  }}
+                  className="inline-flex items-center gap-1 text-[#475569] hover:text-[#1D4ED8] transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>重放</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={IS_TEST_ENV ? undefined : { animationDelay: '40ms' }}
+            className="flex flex-wrap items-center gap-2 text-[12px] animate-stage-enter"
+          >
             <span
               data-testid="arbiter-final-action"
               className={`px-2 py-0.5 rounded-[4px] font-mono font-semibold border ${
@@ -207,14 +256,17 @@ export function ArbiterPlayground() {
             )}
 
             <span className="ml-auto font-mono text-[12px] text-[#667085] tabular-nums">
-              {arbiterResult.latency.total_detect_ms} ms
+              引擎实测 {arbiterResult.latency.total_detect_ms} ms
             </span>
           </div>
 
-          {/* Zero-Exposure Skeleton Preview */}
-          <div className="p-3 rounded-[5px] bg-[#F6F8FA] border border-[#E4E7EC]">
+          {/* Step 2: Zero-Exposure Skeleton Preview */}
+          <div
+            style={IS_TEST_ENV ? undefined : { animationDelay: '160ms' }}
+            className="p-3 rounded-[5px] bg-[#F6F8FA] border border-[#E4E7EC] animate-stage-enter"
+          >
             <div className="text-[12px] font-medium text-[#475467] mb-1.5 flex items-center justify-between">
-              <span>零真值暴露脱敏骨架（仅此骨架允许进入 AI 仲裁）</span>
+              <span>② 零真值暴露脱敏骨架（仅此骨架允许进入 AI 仲裁）</span>
               <span className="font-mono text-[12px] text-[#0F766E]">
                 LOCKED 永不解封 · GRAY 可评估放行
               </span>
@@ -228,13 +280,20 @@ export function ArbiterPlayground() {
             </div>
           </div>
 
-          <div className="text-[12px] text-[#344054] bg-white border border-[#E4E7EC] rounded-[5px] px-3 py-2">
-            <span className="font-medium text-[#111827]">单调守卫结论：</span>
+          {/* Step 3: Monotonic Guard Verdict */}
+          <div
+            style={IS_TEST_ENV ? undefined : { animationDelay: '280ms' }}
+            className="text-[12px] text-[#344054] bg-white border border-[#E4E7EC] rounded-[5px] px-3 py-2 animate-stage-enter"
+          >
+            <span className="font-medium text-[#111827]">③ 单调守卫结论：</span>
             {arbiterResult.arbiter?.reason || arbiterResult.reason}
           </div>
 
           {groupedHits.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              style={IS_TEST_ENV ? undefined : { animationDelay: '340ms' }}
+              className="flex flex-wrap gap-1.5 animate-stage-enter"
+            >
               {groupedHits.map((g, i) => (
                 <span
                   key={i}

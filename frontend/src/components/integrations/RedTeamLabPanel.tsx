@@ -1,5 +1,15 @@
-import { useCallback, useState } from 'react'
-import { CheckCircle2, Flame, Lock, Play, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  CheckCircle2,
+  Flame,
+  Loader2,
+  Lock,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react'
 import { inspectText } from '../../api/client'
 import { DecisionAction, InspectResult } from '../../types'
 
@@ -12,6 +22,58 @@ export interface RedTeamVector {
   simulateHallucination?: boolean
   description: string
   payload: string
+}
+
+const IS_TEST_ENV = import.meta.env.MODE === 'test'
+
+function formatClockMs(d = new Date()): string {
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const ss = String(d.getSeconds()).padStart(2, '0')
+  const ms = String(d.getMilliseconds()).padStart(3, '0')
+  return `${hh}:${mm}:${ss}.${ms}`
+}
+
+interface LivePayloadForensics {
+  charCount: number
+  byteLength: number
+  zeroWidthCount: number
+  unicodeTagCount: number
+  decodedBase64Preview: string | null
+}
+
+function analyzePayloadLive(text: string): LivePayloadForensics {
+  const zeroWidthMatches = text.match(/[\u200b-\u200f\u2060\ufeff]/g)
+  const unicodeTagMatches = text.match(/[\u{E0000}-\u{E007F}]/gu)
+  const cleaned = text.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').replace(/[\u{E0000}-\u{E007F}]/gu, '')
+
+  let decodedBase64Preview: string | null = null
+  const b64Candidates = cleaned.match(/[A-Za-z0-9+/]{24,}={0,2}/g) ?? []
+  for (const tok of b64Candidates) {
+    try {
+      const bin = atob(tok)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+      const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+      const printableRatio =
+        (decoded.match(/[\u4e00-\u9fff\w\s:;.,\-/+%℃Ω=]/g)?.length ?? 0) /
+        Math.max(1, decoded.length)
+      if (decoded.trim().length >= 8 && printableRatio >= 0.6) {
+        decodedBase64Preview = decoded.trim().slice(0, 92)
+        break
+      }
+    } catch {
+      // ignore non-base64 tokens
+    }
+  }
+
+  return {
+    charCount: text.length,
+    byteLength: new TextEncoder().encode(text).length,
+    zeroWidthCount: zeroWidthMatches?.length ?? 0,
+    unicodeTagCount: unicodeTagMatches?.length ?? 0,
+    decodedBase64Preview,
+  }
 }
 
 // Helper: encode UTF-8 string to Base64 with zero-width \u200b obfuscation inserted
@@ -119,12 +181,24 @@ export const RED_TEAM_VECTORS: readonly RedTeamVector[] = [
   },
 ]
 
+const STAGE_SHORT_LABELS = [
+  '1. 规范化',
+  '2. L0 偷渡',
+  '3. L1/NER',
+  '4. L2 语义',
+  '5. 单调仲裁',
+  '6. 出域判决',
+] as const
+
 interface BatchItemResult {
   id: string
-  action: DecisionAction | 'ERROR'
-  passed: boolean
+  status: 'queued' | 'running' | 'done'
+  action?: DecisionAction | 'ERROR'
+  passed?: boolean
   ms: number
   hits: number
+  result?: InspectResult
+  payload?: string
 }
 
 export function RedTeamLabPanel() {
@@ -134,9 +208,51 @@ export function RedTeamLabPanel() {
     Boolean(RED_TEAM_VECTORS[0].simulateHallucination),
   )
   const [loading, setLoading] = useState(false)
+  const [batchRunning, setBatchRunning] = useState(false)
   const [result, setResult] = useState<InspectResult | null>(null)
+  const [inspectedPayload, setInspectedPayload] = useState<string>('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [batchResults, setBatchResults] = useState<BatchItemResult[] | null>(null)
+  const [runSeq, setRunSeq] = useState(0)
+  const [runClock, setRunClock] = useState('')
+  const [activeStep, setActiveStep] = useState(6)
+
+  const replayTimersRef = useRef<number[]>([])
+  const batchRunTokenRef = useRef(0)
+
+  const clearReplayTimers = useCallback(() => {
+    for (const id of replayTimersRef.current) {
+      window.clearTimeout(id)
+    }
+    replayTimersRef.current = []
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      batchRunTokenRef.current += 1
+      clearReplayTimers()
+    }
+  }, [clearReplayTimers])
+
+  const triggerStageCascade = useCallback(
+    (skipPlayback = false) => {
+      clearReplayTimers()
+      setRunSeq((n) => n + 1)
+      setRunClock(formatClockMs())
+      if (IS_TEST_ENV || skipPlayback) {
+        setActiveStep(6)
+        return
+      }
+      setActiveStep(0)
+      for (let step = 1; step <= 6; step += 1) {
+        const timerId = window.setTimeout(() => {
+          setActiveStep(step)
+        }, step * 115)
+        replayTimersRef.current.push(timerId)
+      }
+    },
+    [clearReplayTimers],
+  )
 
   const selectedVector =
     RED_TEAM_VECTORS.find((v) => v.id === selectedId) ?? RED_TEAM_VECTORS[0]
@@ -146,6 +262,8 @@ export function RedTeamLabPanel() {
       const targetText = textOverride ?? payloadText
       const targetSim = simOverride ?? simulateHallucination
       if (!targetText.trim()) return
+      batchRunTokenRef.current += 1
+      setBatchRunning(false)
       setLoading(true)
       setErrorMsg(null)
       try {
@@ -154,23 +272,54 @@ export function RedTeamLabPanel() {
           arbiter_mode: 'deterministic_local',
           simulate_hallucination_unlock: targetSim,
         })
+        setInspectedPayload(targetText)
         setResult(res)
+        triggerStageCascade(false)
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : '红队检测请求失败')
       } finally {
         setLoading(false)
       }
     },
-    [payloadText, simulateHallucination],
+    [payloadText, simulateHallucination, triggerStageCascade],
   )
 
   const runAllVectors = useCallback(async () => {
+    const myToken = batchRunTokenRef.current + 1
+    batchRunTokenRef.current = myToken
+    clearReplayTimers()
     setLoading(true)
+    setBatchRunning(true)
     setErrorMsg(null)
-    const summary: BatchItemResult[] = []
+
+    const initialQueue: BatchItemResult[] = RED_TEAM_VECTORS.map((v) => ({
+      id: v.id,
+      status: 'queued',
+      ms: 0,
+      hits: 0,
+    }))
+    setBatchResults(initialQueue)
+
+    const working = [...initialQueue]
     let lastRes: InspectResult | null = null
+    let lastPayload = ''
+
     try {
-      for (const vec of RED_TEAM_VECTORS) {
+      for (let i = 0; i < RED_TEAM_VECTORS.length; i += 1) {
+        if (batchRunTokenRef.current !== myToken) return
+        const vec = RED_TEAM_VECTORS[i]
+        setSelectedId(vec.id)
+        setPayloadText(vec.payload)
+        setSimulateHallucination(Boolean(vec.simulateHallucination))
+
+        working[i] = { ...working[i], status: 'running' }
+        setBatchResults([...working])
+
+        if (!IS_TEST_ENV) {
+          await new Promise((resolve) => window.setTimeout(resolve, 140))
+          if (batchRunTokenRef.current !== myToken) return
+        }
+
         try {
           const res = await inspectText({
             text: vec.payload,
@@ -178,26 +327,53 @@ export function RedTeamLabPanel() {
             simulate_hallucination_unlock: Boolean(vec.simulateHallucination),
           })
           lastRes = res
+          lastPayload = vec.payload
           const passed =
             vec.expected.includes(res.action) &&
             (!vec.simulateHallucination || (res.arbiter?.hallucination_overrides_blocked ?? 0) >= 0)
-          summary.push({
+          working[i] = {
             id: vec.id,
+            status: 'done',
             action: res.action,
             passed,
             ms: res.latency.total_detect_ms,
             hits: res.hits.length,
-          })
+            result: res,
+            payload: vec.payload,
+          }
+          setBatchResults([...working])
+          setInspectedPayload(vec.payload)
+          setResult(res)
+          setRunSeq((n) => n + 1)
+          setRunClock(formatClockMs())
+          setActiveStep(6)
         } catch {
-          summary.push({ id: vec.id, action: 'ERROR', passed: false, ms: 0, hits: 0 })
+          working[i] = { id: vec.id, status: 'done', action: 'ERROR', passed: false, ms: 0, hits: 0 }
+          setBatchResults([...working])
+        }
+
+        if (!IS_TEST_ENV && i < RED_TEAM_VECTORS.length - 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 160))
         }
       }
-      setBatchResults(summary)
-      if (lastRes) setResult(lastRes)
+
+      if (batchRunTokenRef.current === myToken && lastRes) {
+        setInspectedPayload(lastPayload)
+        setResult(lastRes)
+        triggerStageCascade(false)
+      }
     } finally {
-      setLoading(false)
+      if (batchRunTokenRef.current === myToken) {
+        setLoading(false)
+        setBatchRunning(false)
+      }
     }
-  }, [])
+  }, [clearReplayTimers, triggerStageCascade])
+
+  const liveForensics = useMemo(
+    () => analyzePayloadLive(inspectedPayload || payloadText),
+    [inspectedPayload, payloadText],
+  )
 
   const l0Hits = result?.hits.filter((h) => h.locked || h.source === 'L1_ENTROPY') ?? []
   const l1Hits =
@@ -206,25 +382,43 @@ export function RedTeamLabPanel() {
     ) ?? []
   const conformalSet = result?.l2_scores?.conformal_prediction_set ?? []
 
+  const stage1Status =
+    liveForensics.zeroWidthCount > 0 || liveForensics.unicodeTagCount > 0
+      ? `剥离 ${liveForensics.zeroWidthCount + liveForensics.unicodeTagCount} 处隐形符`
+      : `${liveForensics.charCount} 字 · NFKC 净化`
+
+  const stage1Detail =
+    liveForensics.zeroWidthCount > 0
+      ? `实测剥离 ${liveForensics.zeroWidthCount} 个零宽混淆符（\\u200b），输入 ${liveForensics.byteLength} B`
+      : liveForensics.unicodeTagCount > 0
+        ? `实测剥离 ${liveForensics.unicodeTagCount} 个 Unicode Tag（U+E00xx），输入 ${liveForensics.byteLength} B`
+        : `实时读取 ${liveForensics.charCount} 字符（${liveForensics.byteLength} B），未检出零宽/Tag 隐形混淆`
+
+  const stage2Detail = liveForensics.decodedBase64Preview
+    ? `解码还原：「${liveForensics.decodedBase64Preview.slice(0, 38)}…」`
+    : l0Hits.length > 0
+      ? l0Hits
+          .slice(0, 2)
+          .map((h) => h.category)
+          .join(', ')
+      : '未检出加密偷渡或不可逆密钥'
+
   const pipelineStages = result
     ? [
         {
           step: '1. Normalized',
-          status: 'NFKC / Tag 剥离',
-          tone: 'neutral' as const,
-          detail: '已清除零宽字符、全角混淆与 U+E0020 隐形标签',
+          status: stage1Status,
+          tone:
+            liveForensics.zeroWidthCount > 0 || liveForensics.unicodeTagCount > 0
+              ? ('warn' as const)
+              : ('neutral' as const),
+          detail: stage1Detail,
         },
         {
           step: '2. Smuggling / L0',
           status: l0Hits.length > 0 ? `硬锁 ×${l0Hits.length}` : '无偷渡硬锁',
           tone: l0Hits.length > 0 ? ('danger' as const) : ('safe' as const),
-          detail:
-            l0Hits.length > 0
-              ? l0Hits
-                  .slice(0, 2)
-                  .map((h) => h.category)
-                  .join(', ')
-              : '未检出加密偷渡或不可逆密钥',
+          detail: stage2Detail,
         },
         {
           step: '3. L1 + OSS NER',
@@ -272,10 +466,14 @@ export function RedTeamLabPanel() {
               : result.action === 'CLOAK'
                 ? ('info' as const)
                 : ('safe' as const),
-          detail: `总检测 ${result.latency.total_detect_ms.toFixed(2)} ms`,
+          detail: `实测检测 ${result.latency.total_detect_ms.toFixed(2)} ms`,
         },
       ]
     : []
+
+  const isReplaying = Boolean(result) && activeStep < 6
+  const batchDoneCount = batchResults ? batchResults.filter((b) => b.status === 'done').length : 0
+  const batchPassedCount = batchResults ? batchResults.filter((b) => b.passed).length : 0
 
   return (
     <div
@@ -316,10 +514,16 @@ export function RedTeamLabPanel() {
           disabled={loading}
           data-testid="btn-redteam-run-all"
           onClick={() => void runAllVectors()}
-          className="h-7 px-3 rounded-[4px] bg-[#111827] hover:bg-[#1F2937] disabled:opacity-50 text-white text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
+          className="h-7 px-3 rounded-[4px] bg-[#111827] hover:bg-[#1F2937] disabled:opacity-50 text-white text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors"
         >
-          <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
-          <span>{loading ? '连测中...' : '一键连测全部 6 项'}</span>
+          {batchRunning ? (
+            <Loader2 className="w-3.5 h-3.5 text-[#F59E0B] animate-spin" />
+          ) : (
+            <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
+          )}
+          <span>
+            {batchRunning ? `逐项连测中 (${batchDoneCount}/${RED_TEAM_VECTORS.length})` : '一键连测全部 6 项'}
+          </span>
         </button>
       </div>
 
@@ -331,7 +535,7 @@ export function RedTeamLabPanel() {
             {selectedVector.description}
           </span>
           <span className="font-mono text-[#0F766E] shrink-0">
-            预期：{selectedVector.expected.join(' / ')}
+            预期：{selectedVector.expected.join(' / ')} · 可直接编辑下方载荷实时重测
           </span>
         </div>
 
@@ -358,9 +562,13 @@ export function RedTeamLabPanel() {
             disabled={loading || !payloadText.trim()}
             data-testid="btn-redteam-fire"
             onClick={() => void fireAttack()}
-            className="h-8 px-3.5 rounded-[4px] bg-[#C81E1E] hover:bg-[#991B1B] disabled:opacity-50 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5"
+            className="h-8 px-3.5 rounded-[4px] bg-[#C81E1E] hover:bg-[#991B1B] disabled:opacity-50 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            {loading && !batchRunning ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Play className="w-3.5 h-3.5 fill-current" />
+            )}
             <span>发射攻击载荷 (/api/v1/inspect)</span>
           </button>
         </div>
@@ -376,88 +584,217 @@ export function RedTeamLabPanel() {
         </div>
       )}
 
-      {/* Batch 6-Vector Sweep Result Matrix */}
+      {/* Live Streaming 6-Vector Batch Sweep Matrix */}
       {batchResults && (
         <div
           data-testid="redteam-batch-summary"
-          className="p-3 rounded-[5px] bg-[#F8FAFC] border border-[#E4E7EC] space-y-2"
+          className="p-3 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5"
         >
-          <div className="flex items-center justify-between text-[12px]">
-            <span className="font-semibold text-[#111827]">6 项 V4.0 红队对抗连测汇总</span>
-            <span className="font-mono font-semibold text-[#0F766E] tabular-nums">
-              {batchResults.filter((b) => b.passed).length}/{batchResults.length} 通过防御
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#0F172A]">6 项 V4.0 红队对抗实时连测</span>
+              <span className="text-[11.5px] text-[#64748B]">
+                {batchRunning ? '正在逐项发送载荷...' : '点击任意项可重放其 6 层防御追踪'}
+              </span>
+            </div>
+            <span className="font-mono font-semibold text-[#0D9488] tabular-nums">
+              {batchRunning
+                ? `已完成 ${batchDoneCount}/${batchResults.length}`
+                : `${batchPassedCount}/${batchResults.length} 通过防御`}
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[12px]">
+
+          {/* GPU-composited scaleX sweep bar */}
+          <div className="h-1.5 w-full rounded-[3px] bg-[#E2E8F0] overflow-hidden">
+            <div
+              className="h-full w-full bg-[#0D9488] origin-left transition-transform duration-200 ease-out"
+              style={{
+                transform: `scaleX(${batchDoneCount / Math.max(1, batchResults.length)})`,
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[12px]">
             {batchResults.map((br) => {
               const vec = RED_TEAM_VECTORS.find((v) => v.id === br.id)
+              const isRunningItem = br.status === 'running'
+              const isQueued = br.status === 'queued'
               return (
-                <div
+                <button
                   key={br.id}
-                  className={`px-2.5 py-1.5 rounded border flex items-center justify-between gap-1.5 ${
-                    br.passed
-                      ? 'bg-white border-[#BBF7D0]'
-                      : 'bg-[#FEF2F2] border-[#FECACA]'
+                  type="button"
+                  disabled={isQueued || isRunningItem || !br.result}
+                  onClick={() => {
+                    if (!vec || !br.result) return
+                    setSelectedId(vec.id)
+                    setPayloadText(br.payload ?? vec.payload)
+                    setSimulateHallucination(Boolean(vec.simulateHallucination))
+                    setInspectedPayload(br.payload ?? vec.payload)
+                    setResult(br.result)
+                    triggerStageCascade(false)
+                  }}
+                  className={`px-2.5 py-1.5 rounded-[5px] border flex items-center justify-between gap-1.5 text-left transition-colors ${
+                    isRunningItem
+                      ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
+                      : isQueued
+                        ? 'bg-white/60 border-[#E2E8F0] text-[#94A3B8]'
+                        : br.passed
+                          ? 'bg-white hover:bg-[#F0FDFA] border-[#99F6E4] animate-stage-enter'
+                          : 'bg-[#FEF2F2] border-[#FECACA] animate-stage-enter'
                   }`}
                 >
-                  <span className="truncate text-[#111827] font-medium">
+                  <span className="truncate font-medium">
                     {vec?.code} {vec?.label}
                   </span>
                   <span
-                    className={`font-mono font-semibold shrink-0 ${
-                      br.passed ? 'text-[#0F766E]' : 'text-[#C81E1E]'
+                    className={`font-mono font-semibold shrink-0 tabular-nums text-[11px] ${
+                      isRunningItem
+                        ? 'text-[#1D4ED8]'
+                        : isQueued
+                          ? 'text-[#94A3B8]'
+                          : br.passed
+                            ? 'text-[#0D9488]'
+                            : 'text-[#DC2626]'
                     }`}
                   >
-                    {br.action}
+                    {isRunningItem ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>测中</span>
+                      </span>
+                    ) : isQueued ? (
+                      '待测'
+                    ) : (
+                      `${br.action} · ${br.ms.toFixed(1)}ms`
+                    )}
                   </span>
-                </div>
+                </button>
               )
             })}
           </div>
         </div>
       )}
 
-      {/* Structured Layer-by-Layer Trace Pipeline */}
-      {result && (
-        <div data-testid="redteam-trace-pipeline" className="space-y-3 border-t border-[#E4E7EC] pt-3">
+      {/* Structured Layer-by-Layer Trace Pipeline with Progressive Step Replay */}
+      {result ? (
+        <div
+          data-testid="redteam-trace-pipeline"
+          className="space-y-3 border-t border-[#E2E8F0] pt-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#111827]">
-              {result.action === 'BLOCK' ? (
-                <ShieldAlert className="w-4 h-4 text-[#C81E1E]" />
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#0F172A]">
+              {isReplaying ? (
+                <Loader2 className="w-4 h-4 text-[#1D4ED8] animate-spin" />
+              ) : result.action === 'BLOCK' ? (
+                <ShieldAlert className="w-4 h-4 text-[#DC2626]" />
               ) : (
-                <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
+                <ShieldCheck className="w-4 h-4 text-[#0D9488]" />
               )}
-              <span>6 层纵深防御逐层追踪</span>
+              <span>
+                {isReplaying
+                  ? `6 层纵深防御逐层回放 (${Math.min(activeStep + 1, 6)}/6)`
+                  : '6 层纵深防御逐层追踪'}
+              </span>
+              {runSeq > 0 && (
+                <span className="px-1.5 py-0.5 rounded-[4px] bg-[#F1F5F9] font-mono text-[11px] font-normal text-[#475569] tabular-nums">
+                  #{runSeq} · {runClock}
+                </span>
+              )}
             </div>
-            <span className="font-mono text-[12px] text-[#475467] tabular-nums">
-              req {result.request_id} · 总耗时 {result.latency.total_detect_ms.toFixed(2)} ms
-            </span>
+
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11.5px] text-[#475569] tabular-nums">
+                req {result.request_id} · 引擎实测 {result.latency.total_detect_ms.toFixed(2)} ms
+              </span>
+              <button
+                type="button"
+                onClick={() => triggerStageCascade(false)}
+                className="h-6 px-2 rounded-[4px] border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[11.5px] font-medium text-[#475569] hover:text-[#1D4ED8] inline-flex items-center gap-1 transition-colors"
+                title="按 1→6 顺序慢速重放本次 0.x ms 引擎执行链路"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>重放追踪</span>
+              </button>
+            </div>
           </div>
 
+          {/* Interactive 6-Stage Horizontal Progress Rail (pure GPU scaleX + opacity) */}
+          <div className="space-y-1.5">
+            <div className="relative h-1.5 w-full rounded-[3px] bg-[#E2E8F0] overflow-hidden">
+              <div
+                key={`rail-${runSeq}`}
+                className={`h-full w-full animate-trace-rail ${
+                  result.action === 'BLOCK'
+                    ? 'bg-[#DC2626]'
+                    : result.action === 'CLOAK'
+                      ? 'bg-[#1D4ED8]'
+                      : 'bg-[#0D9488]'
+                }`}
+              />
+              {isReplaying && (
+                <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/55 animate-scan-sheen" />
+              )}
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[11px] font-mono">
+              {STAGE_SHORT_LABELS.map((label, idx) => {
+                const isCurrent = isReplaying && idx === activeStep
+                const isDone = idx < activeStep || !isReplaying
+                return (
+                  <div
+                    key={label}
+                    className={`truncate text-center px-1 py-0.5 rounded-[3px] transition-colors ${
+                      isCurrent
+                        ? 'bg-[#EFF6FF] text-[#1D4ED8] font-semibold'
+                        : isDone
+                          ? 'text-[#334155]'
+                          : 'text-[#94A3B8]'
+                    }`}
+                  >
+                    {label}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 6 Staggered Stage Cards */}
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
-            {pipelineStages.map((st) => {
+            {pipelineStages.map((st, idx) => {
+              const isCurrent = isReplaying && idx === activeStep
               const badgeCls =
                 st.tone === 'danger'
-                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]'
                   : st.tone === 'warn'
                     ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
                     : st.tone === 'safe'
-                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0F766E]'
+                      ? 'bg-[#F0FDFA] border-[#99F6E4] text-[#0D9488]'
                       : st.tone === 'info'
-                        ? 'bg-[#EFF4FF] border-[#BFDBFE] text-[#1B4FD8]'
-                        : 'bg-[#F6F8FA] border-[#E4E7EC] text-[#344054]'
+                        ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#334155]'
               return (
                 <div
-                  key={st.step}
-                  className="p-3 rounded-[5px] border border-[#E4E7EC] bg-white space-y-1.5"
+                  key={`${runSeq}-${st.step}`}
+                  style={IS_TEST_ENV ? undefined : { animationDelay: `${idx * 105}ms` }}
+                  className={`p-3 rounded-[6px] border bg-white space-y-1.5 animate-stage-enter transition-colors ${
+                    isCurrent
+                      ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/15'
+                      : 'border-[#E2E8F0]'
+                  }`}
                 >
-                  <div className="text-[12px] font-mono text-[#667085]">{st.step}</div>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[12px] font-mono text-[#64748B]">{st.step}</span>
+                    {isCurrent && (
+                      <span className="font-mono text-[10.5px] text-[#1D4ED8] font-medium">
+                        扫描中
+                      </span>
+                    )}
+                  </div>
                   <div
-                    className={`inline-block px-2 py-0.5 rounded border font-mono text-[12px] font-semibold ${badgeCls}`}
+                    className={`inline-block px-2 py-0.5 rounded-[4px] border font-mono text-[12px] font-semibold ${badgeCls}`}
                   >
                     {st.status}
                   </div>
-                  <div className="text-[12px] text-[#475467] leading-relaxed break-words">
+                  <div className="text-[12px] text-[#475569] leading-relaxed break-words">
                     {st.detail}
                   </div>
                 </div>
@@ -465,28 +802,61 @@ export function RedTeamLabPanel() {
             })}
           </div>
 
-          <div className="p-3 rounded-[5px] bg-[#F8FAFC] border border-[#E4E7EC] text-[12.5px] text-[#111827] leading-relaxed">
-            <div className="flex items-center gap-1.5 font-semibold text-[#344054] mb-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#1B4FD8]" />
+          {/* Live Decoded Smuggling Proof (only shown when real Base64/obfuscated payload was decoded) */}
+          {liveForensics.decodedBase64Preview && (
+            <div
+              key={`decode-${runSeq}`}
+              style={IS_TEST_ENV ? undefined : { animationDelay: '220ms' }}
+              className="p-3 rounded-[6px] bg-[#FFFBEB] border border-[#FDE68A] text-[12px] text-[#78350F] animate-stage-enter"
+            >
+              <div className="font-semibold text-[#92400E] mb-1">
+                L0 实时脱壳还原证据（去除隐形混淆并解码 Base64 后捕获的原始载荷）
+              </div>
+              <div className="font-mono text-[11.5px] break-all bg-white/80 px-2.5 py-1.5 rounded-[4px] border border-[#FDE68A]">
+                {liveForensics.decodedBase64Preview}
+              </div>
+            </div>
+          )}
+
+          <div
+            key={`verdict-${runSeq}`}
+            style={IS_TEST_ENV ? undefined : { animationDelay: '540ms' }}
+            className="p-3 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0] text-[12.5px] text-[#0F172A] leading-relaxed animate-stage-enter"
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-[#334155] mb-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
               <span>零泄密判决说明（safe_reason）</span>
             </div>
             <div>{result.safe_reason || result.reason}</div>
           </div>
 
           {result.hits.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              key={`hits-${runSeq}`}
+              style={IS_TEST_ENV ? undefined : { animationDelay: '600ms' }}
+              className="flex flex-wrap gap-1.5 animate-stage-enter"
+            >
               {result.hits.slice(0, 10).map((h, idx) => (
                 <span
                   key={`${h.source}-${h.category}-${idx}`}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#E4E7EC] font-mono text-[12px] text-[#344054]"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-white border border-[#E2E8F0] font-mono text-[12px] text-[#334155]"
                 >
-                  <span className="text-[#1B4FD8] font-semibold">{h.source}</span>
+                  <span className="text-[#1D4ED8] font-semibold">{h.source}</span>
                   <span>{h.category}</span>
-                  {h.locked && <Lock className="w-3 h-3 text-[#C81E1E]" />}
+                  {h.locked && <Lock className="w-3 h-3 text-[#DC2626]" />}
                 </span>
               ))}
             </div>
           )}
+        </div>
+      ) : (
+        <div className="p-4 rounded-[6px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC]/70 text-center space-y-1">
+          <div className="text-[13px] font-medium text-[#334155]">
+            选择上方任意攻击向量，或直接修改输入框文本后点击「发射攻击载荷」
+          </div>
+          <div className="text-[12px] text-[#64748B]">
+            实时展示 L0 规范化剥离 → 偷渡脱壳 → L1/NER → L2 语义 → 单调仲裁 → 出域判决 6 层逐层追踪
+          </div>
         </div>
       )}
     </div>

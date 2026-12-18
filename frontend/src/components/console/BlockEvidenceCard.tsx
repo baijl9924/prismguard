@@ -311,12 +311,27 @@ export const BlockWiretapTimeline = React.memo(function BlockWiretapTimeline({
 
       {/* 4-Step Vertical Interception Timeline */}
       <div className="bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden elevation-card">
-        <div className="px-4 py-2.5 bg-[#FAFBFD] border-b border-[#EEF2F6] text-[12px] font-semibold text-[#0F172A]">
-          入口熔断链路追踪
+        <div className="px-4 py-2.5 bg-[#FAFBFD] border-b border-[#EEF2F6] flex items-center justify-between gap-2 text-[12px]">
+          <span className="font-semibold text-[#0F172A]">入口熔断链路追踪</span>
+          <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+            实测 {(inspect?.latency.total_detect_ms ?? 0).toFixed(2)} ms
+          </span>
+        </div>
+        <div className="h-[2px] w-full bg-[#FEE2E2] overflow-hidden">
+          <div
+            key={`block-rail-${inspect?.request_id ?? 'idle'}`}
+            className="h-full w-full bg-[#DC2626] animate-trace-rail"
+          />
         </div>
         <ol className="p-4 space-y-3">
-          {steps.map((st) => (
-            <li key={st.num} className="flex items-start gap-2.5">
+          {steps.map((st, idx) => (
+            <li
+              key={`${inspect?.request_id ?? 'blk'}-${st.num}`}
+              style={
+                import.meta.env.MODE === 'test' ? undefined : { animationDelay: `${idx * 95}ms` }
+              }
+              className="flex items-start gap-2.5 animate-stage-enter"
+            >
               <span
                 className={`mt-0.5 w-5 h-5 rounded-[4px] text-[11.5px] font-mono font-semibold flex items-center justify-center shrink-0 tabular-nums border ${
                   st.critical

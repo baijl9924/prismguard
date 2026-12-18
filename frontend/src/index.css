@@ -146,6 +146,46 @@
   }
 }
 
+/* GPU-composited progressive pipeline trace animations (transform + opacity only) */
+@keyframes stage-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes trace-rail-sweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes scan-sheen {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  75% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(320%);
+    opacity: 0;
+  }
+}
+
 .animate-prism-beam {
   animation: prism-beam 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -162,6 +202,19 @@
   animation: backdrop-in 120ms ease-out both;
 }
 
+.animate-stage-enter {
+  animation: stage-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-trace-rail {
+  transform-origin: left center;
+  animation: trace-rail-sweep 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-scan-sheen {
+  animation: scan-sheen 950ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 summary.no-marker {
   list-style: none;
 }
@@ -174,7 +227,10 @@ summary.no-marker::-webkit-details-marker {
   .animate-prism-beam,
   .animate-restore-flash,
   .animate-surface-in,
-  .animate-backdrop-in {
+  .animate-backdrop-in,
+  .animate-stage-enter,
+  .animate-trace-rail,
+  .animate-scan-sheen {
     animation: none !important;
   }
 }
