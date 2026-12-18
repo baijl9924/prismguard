@@ -9,6 +9,27 @@ import pytest
 from app.config import PolicyUnavailableError, Settings, _compute_policy_digest
 
 
+@pytest.fixture(autouse=True)
+def _clear_ambient_policy_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep policy DB migration tests deterministic even when a developer `.env` is present."""
+    for key in (
+        "PRISM_DEFAULT_MODE",
+        "PRISM_MULTIMODAL_IMAGE_GUARD",
+        "PRISM_UPSTREAM_MODE",
+        "PRISM_NUMERIC_PROFILE",
+        "PRISM_PAPILLON_RATIO_MODE",
+        "PRISM_OSS_NER_BACKEND",
+        "PRISM_ARBITER_MODE",
+        "PRISM_CONFORMAL_ALPHA",
+        "PRISM_CROSS_SESSION_BUDGET_LIMIT",
+        "PRISM_FPE_ENABLED",
+        "UPSTREAM_BASE_URL",
+        "UPSTREAM_MODEL",
+        "UPSTREAM_API_KEY",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
 @pytest.mark.parametrize("fault", ["missing", "zero", "digest", "invalid", "write"])
 def test_cold_and_hot_integrity(tmp_path: Path, fault: str) -> None:
     db = tmp_path / "policy.db"

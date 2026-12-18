@@ -762,7 +762,7 @@ async def _dispatch_native_sse_frame(
             return _sse_stream_failure_events(
                 response_id, "incomplete_upstream_stream", "Upstream closed before a terminal response event"
             ), True
-        return ["data: [DONE]\\n\\n"], False
+        return ["data: [DONE]\n\n"], False
     try:
         ev_data = json.loads(raw_data)
         if not isinstance(ev_data, dict):
@@ -779,9 +779,11 @@ async def _dispatch_native_sse_frame(
     ev_type = str(ev_data.get("type") or ev_name or "")
     if ev_type in {"response.completed", "response.failed", "response.incomplete"}:
         terminal = ev_data.get("response")
+        expected_status = ev_type.split(".")[1]
         if (
-            not has_minimal_responses_structure(terminal)
-            or terminal.get("status") != ev_type.split(".")[1]
+            not isinstance(terminal, dict)
+            or not has_minimal_responses_structure(terminal)
+            or terminal.get("status", "completed") != expected_status
             or (ev_name and ev_name != ev_type)
         ):
             return _sse_stream_failure_events(

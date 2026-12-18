@@ -131,30 +131,47 @@ class VaultManager:
     def _claim_shared_factor(self, local: SessionVault, proposed: float, profile: str) -> tuple[float, str]:
         # Called with the local vault lock held. Never acquire the manager lock here.
         # Persist just the claim, not this request's uncommitted aliases/anchors.
-        with closing(sqlite3.connect(str(self._shared_db), isolation_level=None, timeout=10)) as conn:
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                "SELECT payload_json, version FROM shared_vaults WHERE session_id=? AND expires_at>=?",
-                (local.session_id, time.time()),
-            ).fetchone()
-            if not row:
-                raise VaultConflict("Expired vault")
-            remote = self._deserialize_vault(row[0], db_version=row[1], expected_session_id=local.session_id)
-            self._check_identity(local, remote)
-            if not remote.factor_locked:
-                remote.scale_factor = proposed
-                remote.factor_locked = True
-                remote.numeric_profile = profile
-                payload = self._encrypt_payload(self._serialize_vault(remote), local.session_id)
-                conn.execute(
-                    "UPDATE shared_vaults SET payload_json=?,version=version+1 WHERE session_id=?",
-                    (payload, local.session_id),
-                )
-            if remote.numeric_profile == "tier_symbolic":
-                raise VaultConflict("Scaling profile changed")
-            conn.commit()
-            return remote.scale_factor, remote.numeric_profile
+        for attempt in range(6):
+            try:
+                with closing(sqlite3.connect(str(self._shared_db), isolation_level=None, timeout=10.0)) as conn:
+                    conn.execute("PRAGMA busy_timeout=10000;")
+                    conn.execute("PRAGMA synchronous=NORMAL;")
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        row = conn.execute(
+                            "SELECT payload_json, version FROM shared_vaults WHERE session_id=? AND expires_at>=?",
+                            (local.session_id, time.time()),
+                        ).fetchone()
+                        if not row:
+                            raise VaultConflict("Expired vault")
+                        remote = self._deserialize_vault(
+                            row[0], db_version=row[1], expected_session_id=local.session_id
+                        )
+                        self._check_identity(local, remote)
+                        if not remote.factor_locked:
+                            remote.scale_factor = proposed
+                            remote.factor_locked = True
+                            remote.numeric_profile = profile
+                            payload = self._encrypt_payload(self._serialize_vault(remote), local.session_id)
+                            conn.execute(
+                                "UPDATE shared_vaults SET payload_json=?,version=version+1 WHERE session_id=?",
+                                (payload, local.session_id),
+                            )
+                        if remote.numeric_profile == "tier_symbolic":
+                            raise VaultConflict("Scaling profile changed")
+                        conn.execute("COMMIT")
+                        return remote.scale_factor, remote.numeric_profile
+                    except Exception:
+                        if conn.in_transaction:
+                            conn.execute("ROLLBACK")
+                        raise
+            except sqlite3.OperationalError as exc:
+                if _is_sqlite_lock_error(exc) and attempt < 5:
+                    backoff = min(0.4, 0.03 * (1.6**attempt)) + (secrets.randbelow(20) / 1000.0)
+                    time.sleep(backoff)
+                    continue
+                raise
+        raise VaultConflict("Vault factor claim timed out")
 
     def reload_committed(self, previous: SessionVault) -> SessionVault:
         """Discard a failed render. A recycled session requires fresh authorization."""

@@ -241,7 +241,12 @@ class _ResponseSessionLinkStore:
         if len(raw_bytes) > _RESP_HISTORY_MAX_BYTES:
             raw_bytes = _history_bytes(_truncate_oversized_history(recent, _RESP_HISTORY_MAX_BYTES))
             if len(raw_bytes) > _RESP_HISTORY_MAX_BYTES:
-                raise ValueError("History metadata exceeds storage budget")
+                logger.warning(
+                    "Responses history metadata for %s exceeded %d bytes after compaction; storing empty history",
+                    response_id,
+                    _RESP_HISTORY_MAX_BYTES,
+                )
+                return ""
         nonce = os.urandom(12)
         aad = f"resp-hist:{tenant_ns}:{response_id}".encode("utf-8")
         ct = self._cipher.encrypt(nonce, raw_bytes, aad)

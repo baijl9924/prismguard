@@ -27,7 +27,7 @@ def test_window_reserves_current_messages_and_whole_turns() -> None:
     current = [{"role": "system", "content": "Respond in Spanish."}, {"role": "user", "content": "Why?"}]
     msgs = _merge_prior_chat_history(prior, current, current_has_instructions=True)
     assert msgs == current[:1] + prior[2:] + current[1:]
-    turn = [
+    turn: list[dict[str, Any]] = [
         {"role": "user"},
         {"role": "assistant", "tool_calls": [{"id": "c"}]},
         {"role": "tool", "tool_call_id": "c"},
@@ -74,7 +74,7 @@ async def test_done_waits_for_valid_terminal() -> None:
     assert "[DONE]" not in "".join(frames)
     adapter.saw_terminal_event = True
     frames, failed = await _dispatch_native_sse_frame(adapter, "", "[DONE]", None, "r", bind)
-    assert not failed and "[DONE]" in frames[0]
+    assert not failed and frames == ["data: [DONE]\n\n"]
     assert not has_minimal_responses_structure({"status": "completed"})
     assert not has_minimal_responses_structure({"id": " ", "output": []})
     assert not has_minimal_responses_structure({"id": "r", "output": [1]})
