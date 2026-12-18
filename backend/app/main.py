@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import APP_VERSION, FRONTEND_DIST_DIR, settings
+from app.config import APP_VERSION, FRONTEND_DIST_DIR, PolicyUnavailableError, settings
 from app.routes import (
     admin_api,
     anthropic_proxy,
@@ -263,6 +263,8 @@ def create_app(
             "X-PrismGuard-Request-Id",
             "X-PrismGuard-Decision",
             "X-PrismGuard-Mode",
+            "X-PrismGuard-Policy-Version",
+            "X-PrismGuard-Policy-Digest",
             "X-PrismGuard-Session",
             "X-PrismGuard-Numeric-Profile",
             "X-PrismGuard-Multimodal-Images",
@@ -277,6 +279,20 @@ def create_app(
 
     for router in _MODULAR_ROUTERS:
         fastapi_app.include_router(router)
+
+    @fastapi_app.exception_handler(PolicyUnavailableError)
+    async def policy_unavailable_handler(_request: Request, exc: PolicyUnavailableError):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": str(exc),
+                "error": {
+                    "type": "prismguard_policy_unavailable",
+                    "code": "policy_unavailable",
+                    "message": str(exc),
+                },
+            },
+        )
 
     @fastapi_app.api_route("/v1/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     async def v1_not_found_fallback(rest: str, request: Request):

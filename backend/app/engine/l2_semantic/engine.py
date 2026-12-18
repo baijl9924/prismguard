@@ -232,6 +232,7 @@ class L2SemanticEngine:
         self._peak_queue_waiters: int = 0
         self._total_inferences: int = 0
         self._queued_inferences: int = 0
+        self._dropped_requests: int = 0
         self._coalesced_batches: int = 0
         self._coalesced_requests: int = 0
         self._adaptive_batch_splits: int = 0
@@ -312,6 +313,7 @@ class L2SemanticEngine:
                 "peak_queue_waiters": self._peak_queue_waiters,
                 "total_inferences": total,
                 "queued_inferences": self._queued_inferences,
+                "dropped_requests": self._dropped_requests,
                 "coalesced_batches": self._coalesced_batches,
                 "coalesced_requests": self._coalesced_requests,
                 "adaptive_batch_splits": self._adaptive_batch_splits,

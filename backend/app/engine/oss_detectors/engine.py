@@ -423,6 +423,13 @@ class OpenSourceNEREngine:
         is_paper_abstract_ctx = no_priv_or_conf and is_paper_abstract_pre
         is_dev_code_ctx = no_priv_or_conf and is_dev_code_pre
         is_tech_qa_ctx = no_priv_or_conf and bool(_TECH_ENGINEERING_QA_RE.search(scan_text))
+        is_pub_geo_qa = no_priv_or_conf and bool(
+            re.search(
+                r"(?i)\b(?:what\s+is\s+the\s+capital\s+of|capital\s+(?:city\s+)?of|population\s+of|"
+                r"largest\s+city\s+in|geography\s+of|official\s+language\s+of)\b",
+                scan_text,
+            )
+        )
         is_short_pubfin_qa = (
             no_priv_or_conf
             and (len(scan_text) <= 600 or "?" in scan_text or "press release" in scan_text.lower())
@@ -432,6 +439,7 @@ class OpenSourceNEREngine:
             is_paper_abstract_ctx
             or is_short_pubfin_qa
             or is_tech_qa_ctx
+            or is_pub_geo_qa
             or (no_priv_or_conf and bool(_PRESIDIO_ACADEMIC_CTX_RE.search(scan_text)))
         )
         return {

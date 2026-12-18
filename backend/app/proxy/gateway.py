@@ -23,7 +23,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from app.cloak.sse_restorer import StreamRestorer
-from app.cloak.vault import SessionVault
+from app.cloak.vault import SessionVault, apply_alias_remaps_to_payload
 from app.config import RuntimePolicy
 from app.routes.proxy_helpers import (
     VALID_NUMERIC_PROFILES,
@@ -383,7 +383,10 @@ class GovernanceGateway:
         request = ingress.request
         body = ingress.raw_body
         unified_messages = ingress.unified_messages
-        pol = rt.settings.get_policy_snapshot()
+        pol_snap = rt.settings.ensure_policy_usable()
+        pol = pol_snap.policy
+        pol_ver = pol_snap.version
+        pol_digest = pol_snap.digest
 
         # Step 1: Context, policy strictness gating, and single-point session header sanitization
         if ingress.linked_session_id:
@@ -421,6 +424,8 @@ class GovernanceGateway:
                     session_id=session_id,
                     safe_session_hdr=safe_session_hdr,
                     eff_mode=eff_mode,
+                    pol_ver=pol_ver,
+                    pol_digest=pol_digest,
                     reason=BlockReason.MEDIA_ENCRYPTED_DOC,
                     risk_category="encrypted_file_bypass",
                     message=enc_doc_reason,
@@ -443,6 +448,8 @@ class GovernanceGateway:
                     session_id=session_id,
                     safe_session_hdr=safe_session_hdr,
                     eff_mode=eff_mode,
+                    pol_ver=pol_ver,
+                    pol_digest=pol_digest,
                     reason=BlockReason.MEDIA_FORGED_OR_STEGO,
                     risk_category="encoded_smuggling_bypass",
                     message=forged_img_reason,
@@ -462,6 +469,8 @@ class GovernanceGateway:
                     session_id=session_id,
                     safe_session_hdr=safe_session_hdr,
                     eff_mode=eff_mode,
+                    pol_ver=pol_ver,
+                    pol_digest=pol_digest,
                     reason=BlockReason.MEDIA_MULTIMODAL_BLOCKED,
                     risk_category="multimodal_image_bypass",
                     message=(
@@ -507,13 +516,14 @@ class GovernanceGateway:
             else rt.upstream.effective_mode(upstream_hdr)
         )
 
-        # Step 4: Canonical `X-PrismGuard-*` response headers & Policy BLOCK
+        # Step 4: Canonical `X-PrismGuard-*` response headers & Policy BLOCK (stamped from ingress snapshot!)
         base_headers: dict[str, str] = {
             **codec.extra_headers(inspect_res.request_id),
             "X-PrismGuard-Request-Id": inspect_res.request_id,
             "X-PrismGuard-Decision": inspect_res.action,
             "X-PrismGuard-Mode": inspect_res.mode,
-            "X-PrismGuard-Policy-Version": str(getattr(rt.settings, "_policy_version", 0)),
+            "X-PrismGuard-Policy-Version": str(pol_ver),
+            "X-PrismGuard-Policy-Digest": pol_digest,
             "X-PrismGuard-Session": safe_session_hdr,
             "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
         }
@@ -642,7 +652,9 @@ class GovernanceGateway:
                     headers=base_headers,
                 )
 
-            await asyncio.to_thread(rt.vaults.persist, vault)
+            forward_messages, schema_overrides = await self._persist_and_remap_vault(
+                vault, forward_messages, schema_overrides
+            )
             inspect_res.latency.cloak_ms = cloak_ms
             inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms, 3)
             base_headers["X-PrismGuard-Detect-Ms"] = str(inspect_res.latency.total_detect_ms)
@@ -712,6 +724,19 @@ class GovernanceGateway:
             ),
         )
 
+    async def _persist_and_remap_vault(
+        self,
+        vault: SessionVault,
+        forward_messages: list[dict[str, Any]],
+        schema_overrides: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        remaps = await asyncio.to_thread(self._rt.vaults.persist, vault)
+        if not remaps:
+            return forward_messages, schema_overrides
+        remapped_msgs = apply_alias_remaps_to_payload(forward_messages, remaps)
+        remapped_schema = apply_alias_remaps_to_payload(schema_overrides, remaps) if schema_overrides else schema_overrides
+        return remapped_msgs, remapped_schema
+
     async def _emit_media_block(
         self,
         *,
@@ -719,6 +744,8 @@ class GovernanceGateway:
         session_id: str,
         safe_session_hdr: str,
         eff_mode: PolicyMode,
+        pol_ver: int,
+        pol_digest: str,
         reason: BlockReason,
         risk_category: str,
         message: str,
@@ -752,6 +779,8 @@ class GovernanceGateway:
             "X-PrismGuard-Request-Id": req_id,
             "X-PrismGuard-Decision": "BLOCK",
             "X-PrismGuard-Mode": eff_mode,
+            "X-PrismGuard-Policy-Version": str(pol_ver),
+            "X-PrismGuard-Policy-Digest": pol_digest,
             "X-PrismGuard-Session": safe_session_hdr,
             "X-PrismGuard-Detect-Ms": str(detect_ms),
         }

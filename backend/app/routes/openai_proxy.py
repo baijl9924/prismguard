@@ -10,6 +10,7 @@ from typing import Any, AsyncIterator
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from app.cloak.vault import apply_alias_remaps_to_text
 from app.config import settings
 from app.proxy.codecs import OPENAI_CHAT_CODEC
 from app.proxy.gateway import BlockedOutcome, IngressRequest, ProceedOutcome
@@ -352,6 +353,18 @@ async def openai_chat_completions(
         )
 
     messages: list[dict[str, Any]] = body.get("messages") or []
+    raw_n = body.get("n")
+    if raw_n is not None and (isinstance(raw_n, bool) or not isinstance(raw_n, int) or raw_n != 1):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "unsupported_n_choices",
+                    "message": "PrismGuard stateful conformal restoration currently supports only n=1; multi-choice n>1 is rejected explicitly instead of truncating choices.",
+                }
+            },
+        )
     if not isinstance(messages, list):
         return JSONResponse(
             status_code=400,
@@ -427,7 +440,8 @@ async def openai_embeddings(
     rt: GatewayRuntime = Depends(require_runtime),
 ):
     """Inspected & Conformal-Cloaked OpenAI-Compatible POST /v1/embeddings proxy."""
-    pol = settings.get_policy_snapshot()
+    pol_snap = rt.settings.ensure_policy_usable()
+    pol = pol_snap.policy
     try:
         body = await request.json()
         if not isinstance(body, dict):
@@ -494,6 +508,8 @@ async def openai_embeddings(
         "X-PrismGuard-Request-Id": inspect_res.request_id,
         "X-PrismGuard-Decision": inspect_res.action,
         "X-PrismGuard-Mode": inspect_res.mode,
+        "X-PrismGuard-Policy-Version": str(pol_snap.version),
+        "X-PrismGuard-Policy-Digest": pol_snap.digest,
         "X-PrismGuard-Session": safe_session_hdr,
         "X-PrismGuard-Detect-Ms": str(inspect_res.latency.total_detect_ms),
     }
@@ -629,7 +645,11 @@ async def openai_embeddings(
                 total_maps += len(cu.mappings)
                 forward_user = cu.cloaked_text
 
-        await asyncio.to_thread(rt.vaults.persist, vault)
+        remaps = await asyncio.to_thread(rt.vaults.persist, vault)
+        if remaps:
+            cloaked_items = [apply_alias_remaps_to_text(x, remaps) for x in cloaked_items]
+            if forward_user is not None:
+                forward_user = apply_alias_remaps_to_text(forward_user, remaps)
         forward_inputs = cloaked_items
         inspect_res.latency.cloak_ms = round(cloak_ms, 3)
         inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms, 3)

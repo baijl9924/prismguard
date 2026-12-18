@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 T = TypeVar("T")
 
@@ -68,11 +68,13 @@ class SqliteWalStore:
         *,
         timeout_sec: float = 5.0,
         max_retries: int = 6,
+        synchronous: Literal["NORMAL", "FULL"] = "NORMAL",
     ) -> None:
         self.db_path = Path(db_path)
         self._timeout_sec = max(1.0, float(timeout_sec))
         self._busy_timeout_ms = int(self._timeout_sec * 1000)
         self._max_retries = max(1, int(max_retries))
+        self._synchronous: Literal["NORMAL", "FULL"] = "FULL" if synchronous == "FULL" else "NORMAL"
         self._lock = threading.RLock()
 
     def connect(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
@@ -82,7 +84,7 @@ class SqliteWalStore:
             isolation_level=isolation_level,  # type: ignore[arg-type]
         )
         conn.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms};")
-        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute(f"PRAGMA synchronous={self._synchronous};")
         return conn
 
     def _backoff_seconds(self, attempt: int) -> float:
@@ -104,7 +106,7 @@ class SqliteWalStore:
                         cur_jm = conn.execute("PRAGMA journal_mode;").fetchone()
                         if not cur_jm or str(cur_jm[0]).lower() != "wal":
                             conn.execute("PRAGMA journal_mode=WAL;")
-                        conn.execute("PRAGMA synchronous=NORMAL;")
+                        conn.execute(f"PRAGMA synchronous={self._synchronous};")
                         for stmt in ddl_statements:
                             conn.execute(stmt)
                         conn.commit()

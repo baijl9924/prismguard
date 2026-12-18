@@ -45,7 +45,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request as StarletteRequest
 
 from app.cloak.vault import SessionVault
-from app.config import RuntimePolicy, Settings, _load_dotenv, _load_or_create_session_hmac_secret, settings
+from app.config import Settings, _load_dotenv, _load_or_create_session_hmac_secret, settings
 from app.engine import public_entities as public_entities_mod
 from app.main import app, get_runtime
 from app.mcp_server import (
@@ -63,13 +63,12 @@ from app.routes.proxy_helpers import (
     _derive_conversation_session_id,
     _extract_message_inspect_segments,
     _extract_tools_and_schema_segments,
-    acquire_vault_checked,
     detect_forged_image_in_messages,
     restore_tool_calls,
 )
 from app.routes.responses_proxy import _ResponseSessionLinkStore
 from app.routes.security import TokenBucketRateLimiter, _rate_limit_bucket_key, rate_limiter
-from app.schemas import AuditRecord, ConsoleStreamRequest
+from app.schemas import ConsoleStreamRequest
 
 
 # ---------------------------------------------------------------------------

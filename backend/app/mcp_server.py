@@ -396,7 +396,11 @@ class PrismMCPDispatcher:
                 is_error=True,
             )
 
-        await asyncio.to_thread(self.rt.vaults.persist, vault)
+        remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
+        if remaps:
+            from app.cloak.vault import apply_alias_remaps_to_text
+
+            cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
         res.latency.cloak_ms = cloak_res.cloak_ms
         res.latency.total_detect_ms = round(res.latency.total_detect_ms + cloak_res.cloak_ms, 3)
         await asyncio.to_thread(
@@ -543,7 +547,11 @@ class PrismMCPDispatcher:
                     },
                     is_error=True,
                 )
-            await asyncio.to_thread(self.rt.vaults.persist, vault)
+            remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
+            if remaps:
+                from app.cloak.vault import apply_alias_remaps_to_text
+
+                cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
             res.latency.cloak_ms = cloak_res.cloak_ms
             res.latency.total_detect_ms = round(res.latency.total_detect_ms + cloak_res.cloak_ms, 3)
             await asyncio.to_thread(
@@ -651,7 +659,12 @@ class PrismMCPDispatcher:
             send_text = cusr.cloaked_text
             cloak_ms_total += cusr.cloak_ms
 
-        await asyncio.to_thread(self.rt.vaults.persist, vault)
+        remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
+        if remaps:
+            from app.cloak.vault import apply_alias_remaps_to_text
+
+            send_sys = apply_alias_remaps_to_text(send_sys, remaps)
+            send_text = apply_alias_remaps_to_text(send_text, remaps)
         res.latency.cloak_ms = round(cloak_ms_total, 3)
         res.latency.total_detect_ms = round(res.latency.total_detect_ms + cloak_ms_total, 3)
         return send_sys, send_text, None

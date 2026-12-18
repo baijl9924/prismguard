@@ -1,6 +1,6 @@
 ﻿# PrismGuard（棱镜护盾）V4.0 架构与运维交接手册
 
-- **版本与验证基线**：V4.2（V4.0.0 契约兼容；260/260 后端 pytest、37/37 前端 Vitest 与 24/24 Playwright E2E，93 个后端源文件 Ruff 含 `C901 <= 25` 0 忽略项 + Mypy 0 错误）
+- **版本与验证基线**：V4.2（V4.0.0 契约兼容；273/273 后端 pytest、37/37 前端 Vitest 与 24/24 Playwright E2E，93 个后端源文件 Ruff 含 `C901 <= 25` 0 忽略项 + Mypy 0 错误）
 - **默认本地地址**：`http://127.0.0.1:8080`（生产环境替换为 `http://<your-server-ip>:8080` 或 HTTPS 反向代理域名）
 - **开源许可**：[MIT License](LICENSE)
 
@@ -26,7 +26,7 @@
 
 ### 1.4 Web 控制台与自动化测试
 - **控制台**（`frontend/src/`）：双域光学棱镜布局（浅色 `#FFFFFF / #F1F5F9` 双域镜像、中轴实时流向桥卡、底置对话栏 + 4 快捷场景 + 常驻示例菜单、顶栏 3 主标签 + 独立「评测报告」入口）与自研响应式 SVG 图表（零 ECharts 依赖），包含 `1,897` 条公网 Round 4/5 切换、光伏独立盲测卡、双厂商云端 Live Proof 对比面板、4 线程长文并发卡、6 向量红队逐层追踪、SHA-256 哈希链验签、Shadow 看板与统一规则词库目录。
-- **自动化验证**：后端 93 个源文件 Ruff（含 `C901 <= 25` 0 忽略项）0 违规 + Mypy 0 错误 + 后端 pytest 260/260 + 前端 Vitest 37/37 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，V4.2 优化测试见 `backend/tests/test_v42_adaptive_and_context.py`）。
+- **自动化验证**：后端 93 个源文件 Ruff（含 `C901 <= 25` 0 忽略项）0 违规 + Mypy 0 错误 + 后端 pytest 273/273 + 前端 Vitest 37/37 + Playwright E2E 24/24（隔离夹具见 `backend/tests/conftest.py`，V4.2 优化测试见 `backend/tests/test_v42_adaptive_and_context.py`）。
 
 ### 1.5 评测与交付门禁
 - **盲测与回归摘要**：
@@ -140,7 +140,7 @@
 │   │       ├── codecs.py                       # 无状态协议适配器（OpenAIChatCodec / OpenAIResponsesCodec / AnthropicMessagesCodec）
 │   │       ├── upstream/                       # protocol, mock_simulator, client (含公开 build_headers，零 ReadTimeout 重复计费重试)
 │   │       └── audit.py                        # SQLite WAL 单调 Counter + SHA-256 哈希链 (含 upstream_mode)
-│   └── tests/                                  # 260 项自动化 pytest（含 conftest.py 隔离夹具、test_engineering_hardening 与 test_v42_adaptive_and_context）
+│   └── tests/                                  # 273 项自动化 pytest（含 conftest.py 隔离夹具、test_engineering_hardening 与 test_v42_adaptive_and_context）
 ├── frontend/
 │   ├── src/                                    # 双域光学棱镜控制台（多轮 Console、红队逐层追踪、哈希链验签、评测报告）
 │   ├── src/__tests__/                          # 5 套件 37 项 Vitest 契约与组件测试
@@ -215,7 +215,7 @@ PYTHONUTF8=1 .venv/bin/python benchmarks/run_eval.py
 PYTHONUTF8=1 .venv/bin/python benchmarks/run_thirdparty_web_eval.py
 .venv/bin/python scripts/generate_release_manifest.py --pytest-passed 251 --vitest-passed 37 --vitest-total 37 --sync-docs
 .venv/bin/python scripts/sync_readme_metrics.py
-.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "260/260" --vitest-summary "37/37" --playwright-summary "24/24"
+.venv/bin/python scripts/build_competition_pdf.py --pytest-summary "273/273" --vitest-summary "37/37" --playwright-summary "24/24"
 
 # 4. 前端类型检查、Vitest 37/37 契约测试与生产构建
 cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build

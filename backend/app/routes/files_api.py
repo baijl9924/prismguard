@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 
 from app.cloak.file_gateway import encode_cloaked_download_b64, process_document_cloak
 from app.cloak.vault import SessionVault
-from app.config import settings
 from app.routes.proxy_helpers import (
     VALID_NUMERIC_PROFILES,
     acquire_vault_checked,
@@ -100,7 +99,8 @@ async def api_v1_files_cloak(
     restore_token: str | None = Form(default=None),
     rt: GatewayRuntime = Depends(require_runtime),
 ):
-    pol = settings.get_policy_snapshot()
+    pol_snap = rt.settings.ensure_policy_usable()
+    pol = pol_snap.policy
     raw = await _read_upload_bounded(file, MAX_FILE_CLOAK_BYTES)
     eff_mode = resolve_effective_mode(request, mode, pol.mode)
     prof_ov: NumericCloakProfile | None = (
@@ -190,7 +190,8 @@ async def api_v1_files_cloak_inline(
     request: Request,
     rt: GatewayRuntime = Depends(require_runtime),
 ):
-    pol = settings.get_policy_snapshot()
+    pol_snap = rt.settings.ensure_policy_usable()
+    pol = pol_snap.policy
     raw = req.content_text.encode("utf-8")
     if len(raw) > MAX_FILE_CLOAK_BYTES:
         raise HTTPException(status_code=413, detail="Payload Too Large: inline document exceeds 8 MB safety limit")

@@ -988,10 +988,10 @@ def run_long_doc_concurrency_audit(
                 "pool_size": ps,
                 "max_queue_wait_ms": float(getattr(l2_obj, "max_queue_wait_ms", 0.0) or 0.0),
                 "backpressure_events": int(getattr(l2_obj, "backpressure_events", 0) or 0),
-                "dropped_requests": 0,
+                "dropped_requests": getattr(l2_obj, "_dropped_requests", "unknown"),
             }
-    if pool_tel:
-        pool_tel.setdefault("dropped_requests", 0)
+    if pool_tel and "dropped_requests" not in pool_tel:
+        pool_tel["dropped_requests"] = "unknown"
 
     return {
         "concurrency_threads": concurrency,

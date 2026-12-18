@@ -55,7 +55,6 @@ from app.cloak.fpe import (
     fpe_decrypt_token,
     fpe_encrypt_token,
 )
-from app.cloak.privacy_budget import PrivacyBudgetAccountant
 from app.cloak.scaler import ConformalScaler, _detect_mixed_public_anchor_contamination
 from app.cloak.sse_restorer import JsonToolCallRestorer, StreamRestorer, total_restoration_error_bound
 from app.cloak.sse_restorer.stream import verify_restoration_integrity
@@ -65,7 +64,7 @@ from app.cloak.vault import (
     VaultManager,
     classify_magnitude_tier,
 )
-from app.cloak.vault.crypto import _VAULT_KDF_SALT, _derive_legacy_v2_key_bytes
+from app.cloak.vault.crypto import _derive_legacy_v2_key_bytes
 from app.cloak.vault.scales import _REAL_COMPANY_STEM_BLOCKLIST, _generate_customer_pseudonym
 from app.config import RuntimePolicy
 from app.engine.decision import PolicyDecisionEngine

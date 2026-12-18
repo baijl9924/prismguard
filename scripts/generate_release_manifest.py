@@ -285,6 +285,7 @@ def sync_docs_from_manifest(
         md = README_PATH.read_text(encoding="utf-8")
         md = re.sub(r"Vitest\s+\d+/\d+\s*·\s*Playwright\s+\d+/\d+", f"Vitest {vt_s} · Playwright {pw_s}", md)
         md = re.sub(r"全量后端\s+pytest（\d+/\d+\s*全绿", f"全量后端 pytest（{pt_s} 全绿", md)
+        md = re.sub(r"后端\s+`pytest`\s+\*\*`\d+/\d+`\*\*", f"后端 `pytest` **`{pt_s}`**", md)
         md = re.sub(r"Vitest\s+\d+/\d+\s*契约测试", f"Vitest {vt_s} 契约测试", md)
         md = re.sub(
             r"(?:零调参\s+OOD|企业零魔法词回归集)/竞品/[\d,]+\s*公网（含全新未触碰\s+Round\s+\d+\s+盲测\s+n=\d+）评测体系",

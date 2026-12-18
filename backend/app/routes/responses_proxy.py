@@ -22,8 +22,9 @@ import logging
 import os
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -51,6 +52,9 @@ from app.routes.responses_helpers import (
     build_responses_chat_extra,
     build_responses_upstream_error_json,
     complete_translated_responses,
+    extract_native_assistant_turn,
+    has_minimal_responses_structure,
+    preflight_native_responses_stream,
     stream_native_responses_sse,
     stream_translated_responses_sse,
 )
@@ -67,8 +71,16 @@ router = APIRouter()
 _RESP_SESSION_TTL_SEC = 7200.0
 _RESP_SESSION_MAX_ROWS = 4096
 _RESP_HISTORY_MAX_MSGS = 32
-_RESP_HISTORY_MAX_BYTES = 65536
+_RESP_HISTORY_MAX_BYTES = 262_144
 _RESP_ENC_PREFIX = "enc:resp1:"
+_HistoryStatus = Literal["none", "ok", "missing", "expired", "tenant_mismatch", "decrypt_failed", "empty_history"]
+
+
+@dataclass(frozen=True)
+class _HistoryResolution:
+    session_id: str | None
+    history: list[dict[str, Any]]
+    status: _HistoryStatus
 _RESP_DDL = (
     """
     CREATE TABLE IF NOT EXISTS response_sessions (
@@ -87,23 +99,60 @@ def _response_tenant_ns(request: Request) -> str:
     return resolve_scoped_tenant_ns(request, purpose="resp-ip")
 
 
+def _strip_ephemeral_instructions(
+    chat_messages: list[dict[str, Any]],
+    provenance: list[tuple[str, int]],
+) -> list[dict[str, Any]]:
+    """Drop Turn-N top-level `instructions` before persisting history (per OpenAI Responses API spec)."""
+    return [
+        m
+        for idx, m in enumerate(chat_messages)
+        if not (idx < len(provenance) and provenance[idx][0] == "instructions")
+    ]
+
+
 def _merge_prior_chat_history(
     prior: list[dict[str, Any]],
     current: list[dict[str, Any]],
+    *,
+    current_has_instructions: bool = False,
 ) -> list[dict[str, Any]]:
-    """Prepend decrypted prior cloaked turns before the current turn when downgrading to Chat Completions."""
+    """Prepend decrypted prior cloaked turns before the current turn without inheriting Turn 1 `instructions`."""
     if not prior:
         return list(current)
-    cur_has_sys = bool(current and current[0].get("role") == "system")
     merged: list[dict[str, Any]] = []
-    if cur_has_sys:
+    if current_has_instructions and current:
         merged.append(current[0])
-        merged.extend(m for m in prior if m.get("role") != "system")
+        merged.extend(prior)
         merged.extend(current[1:])
     else:
         merged.extend(prior)
         merged.extend(current)
     return merged[-_RESP_HISTORY_MAX_MSGS:]
+
+
+def _truncate_oversized_history(trimmed: list[dict[str, Any]], max_bytes: int) -> list[dict[str, Any]]:
+    """Preserve recent turn context when serialized history exceeds `max_bytes` instead of wiping history to empty."""
+    msgs = [dict(m) for m in trimmed]
+    raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    while len(raw_bytes) > max_bytes and len(msgs) > 2:
+        msgs = msgs[1:]
+        raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw_bytes) <= max_bytes:
+        return msgs
+    # Still oversized (e.g. single 300KB assistant reply): truncate longest string content deterministically
+    suffix = "\n...[truncated for history budget]"
+    per_msg_budget = max(2048, (max_bytes // max(1, len(msgs))) - 512)
+    for m in msgs:
+        c = m.get("content")
+        if isinstance(c, str) and len(c.encode("utf-8")) > per_msg_budget:
+            enc = c.encode("utf-8")[:per_msg_budget]
+            m["content"] = enc.decode("utf-8", errors="ignore") + suffix
+    raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    while len(raw_bytes) > max_bytes and len(msgs) > 1:
+        msgs = msgs[1:]
+        raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return msgs
 
 
 def _append_assistant_turn(
@@ -145,11 +194,8 @@ class _ResponseSessionLinkStore:
     def _encrypt_history(self, response_id: str, tenant_ns: str, history: list[dict[str, Any]] | None) -> str:
         if not history:
             return ""
-        trimmed = history[-_RESP_HISTORY_MAX_MSGS:]
+        trimmed = _truncate_oversized_history(history[-_RESP_HISTORY_MAX_MSGS:], _RESP_HISTORY_MAX_BYTES)
         raw_bytes = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        while len(raw_bytes) > _RESP_HISTORY_MAX_BYTES and len(trimmed) > 2:
-            trimmed = trimmed[1:]
-            raw_bytes = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(raw_bytes) > _RESP_HISTORY_MAX_BYTES:
             return ""
         nonce = os.urandom(12)
@@ -157,21 +203,33 @@ class _ResponseSessionLinkStore:
         ct = self._cipher.encrypt(nonce, raw_bytes, aad)
         return _RESP_ENC_PREFIX + base64.b64encode(nonce + ct).decode("ascii")
 
-    def _decrypt_history(self, response_id: str, tenant_ns: str, blob: str | None) -> list[dict[str, Any]]:
-        if not blob or not blob.startswith(_RESP_ENC_PREFIX):
-            return []
+    def _decrypt_history_with_status(
+        self,
+        response_id: str,
+        tenant_ns: str,
+        blob: str | None,
+    ) -> tuple[list[dict[str, Any]], _HistoryStatus]:
+        if not blob:
+            return [], "empty_history"
+        if not blob.startswith(_RESP_ENC_PREFIX):
+            return [], "decrypt_failed"
         try:
             raw = base64.b64decode(blob[len(_RESP_ENC_PREFIX) :].encode("ascii"))
             if len(raw) < 28:
-                return []
+                return [], "decrypt_failed"
             aad = f"resp-hist:{tenant_ns}:{response_id}".encode("utf-8")
             plain = self._cipher.decrypt(raw[:12], raw[12:], aad)
             parsed = json.loads(plain.decode("utf-8"))
             if isinstance(parsed, list):
-                return [m for m in parsed if isinstance(m, dict)]
+                items = [m for m in parsed if isinstance(m, dict)]
+                return (items, "ok") if items else ([], "empty_history")
         except Exception:
-            return []
-        return []
+            return [], "decrypt_failed"
+        return [], "decrypt_failed"
+
+    def _decrypt_history(self, response_id: str, tenant_ns: str, blob: str | None) -> list[dict[str, Any]]:
+        items, _ = self._decrypt_history_with_status(response_id, tenant_ns, blob)
+        return items
 
     def bind(
         self,
@@ -215,26 +273,35 @@ class _ResponseSessionLinkStore:
         except Exception as exc:
             logger.warning("Responses session bind failed (%s): %s", response_id, exc)
 
-    def resolve_with_history(self, response_id: str, tenant_ns: str) -> tuple[str | None, list[dict[str, Any]]]:
+    def resolve_with_history_status(self, response_id: str, tenant_ns: str) -> _HistoryResolution:
         now = time.time()
 
-        def _query(conn: sqlite3.Connection) -> tuple[str | None, str]:
+        def _query(conn: sqlite3.Connection) -> tuple[str | None, str, _HistoryStatus]:
             row = conn.execute(
                 "SELECT tenant_ns, session_id, expires_at, history_blob FROM response_sessions WHERE response_id = ?",
                 (response_id,),
             ).fetchone()
-            if row is None or float(row[2]) <= now or str(row[0]) != tenant_ns:
-                return None, ""
-            return str(row[1]), str(row[3] or "")
+            if row is None:
+                return None, "", "missing"
+            if float(row[2]) <= now:
+                return None, "", "expired"
+            if str(row[0]) != tenant_ns:
+                return None, "", "tenant_mismatch"
+            return str(row[1]), str(row[3] or ""), "ok"
 
         try:
-            sid, blob = self._wal.read(_query)
+            sid, blob, q_status = self._wal.read(_query)
             if sid is None:
-                return None, []
-            return sid, self._decrypt_history(response_id, tenant_ns, blob)
+                return _HistoryResolution(session_id=None, history=[], status=q_status)
+            hist, h_status = self._decrypt_history_with_status(response_id, tenant_ns, blob)
+            return _HistoryResolution(session_id=sid, history=hist, status=h_status)
         except Exception as exc:
             logger.warning("Responses session resolve failed (%s): %s", response_id, exc)
-            return None, []
+            return _HistoryResolution(session_id=None, history=[], status="decrypt_failed")
+
+    def resolve_with_history(self, response_id: str, tenant_ns: str) -> tuple[str | None, list[dict[str, Any]]]:
+        res = self.resolve_with_history_status(response_id, tenant_ns)
+        return res.session_id, res.history
 
     def resolve(self, response_id: str, tenant_ns: str) -> str | None:
         sid, _ = self.resolve_with_history(response_id, tenant_ns)
@@ -253,6 +320,7 @@ async def _try_native_responses_nonstream(
     upstream_model_id: str,
     response_id: str,
     tenant_ns: str,
+    persistable_base_history: list[dict[str, Any]],
 ) -> JSONResponse | None:
     native_payload = _rebuild_native_responses_payload(
         body, outcome.forward_messages, provenance, outcome.schema_overrides, upstream_model_id
@@ -283,18 +351,27 @@ async def _try_native_responses_nonstream(
     if r_up.status_code == 200:
         try:
             raw_resp = r_up.json()
-            if not isinstance(raw_resp, dict):
-                raise ValueError("Upstream Responses API JSON root must be an object")
+            if not has_minimal_responses_structure(raw_resp):
+                raise ValueError("Upstream Responses API JSON missing required response fields")
         except Exception:
             return build_responses_upstream_error_json(
                 status_code=502,
                 base_headers=outcome.headers,
                 request_id=outcome.inspect_result.request_id,
                 code="invalid_upstream_json",
-                message="Upstream Responses API returned invalid JSON (not retried to prevent duplicate billing)",
+                message="Upstream Responses API returned invalid or empty JSON (not retried to prevent duplicate billing)",
             )
         up_resp_id = str(raw_resp.get("id") or response_id)
-        await asyncio.to_thread(_resp_session_links.bind, up_resp_id, tenant_ns, outcome.session_id)
+        # Persist cloaked conversational history BEFORE restoration so a later fallback turn never loses context!
+        raw_asst_txt, raw_asst_tcs = extract_native_assistant_turn(raw_resp)
+        updated_hist = _append_assistant_turn(persistable_base_history, raw_asst_txt, raw_asst_tcs)
+        await asyncio.to_thread(
+            _resp_session_links.bind, up_resp_id, tenant_ns, outcome.session_id, history=updated_hist
+        )
+        if up_resp_id != response_id:
+            await asyncio.to_thread(
+                _resp_session_links.bind, response_id, tenant_ns, outcome.session_id, history=updated_hist
+            )
         async with outcome.egress.open() as egress:
             restored_obj, total_restores = _restore_responses_object(raw_resp, egress.vault)
             egress.add_restores(total_restores)
@@ -320,6 +397,7 @@ async def _try_native_responses_stream(
     upstream_model_id: str,
     response_id: str,
     tenant_ns: str,
+    persistable_base_history: list[dict[str, Any]],
 ) -> StreamingResponse | JSONResponse | None:
     native_payload = _rebuild_native_responses_payload(
         body, outcome.forward_messages, provenance, outcome.schema_overrides, upstream_model_id
@@ -349,8 +427,31 @@ async def _try_native_responses_stream(
         )
 
     if r_up.status_code == 200:
-        async def _bind_upstream_resp(up_resp_id: str) -> None:
-            await asyncio.to_thread(_resp_session_links.bind, up_resp_id, tenant_ns, outcome.session_id)
+        err_code, err_msg, first_ev, line_iter = await preflight_native_responses_stream(r_up)
+        if err_code is not None:
+            try:
+                await native_cm.__aexit__(None, None, None)
+            except Exception:
+                pass
+            return build_responses_upstream_error_json(
+                status_code=502,
+                base_headers=outcome.headers,
+                request_id=outcome.inspect_result.request_id,
+                code=err_code,
+                message=err_msg or "Upstream Responses API returned invalid SSE stream",
+            )
+
+        async def _bind_upstream_resp(
+            up_resp_id: str, raw_txt: str, raw_tcs: list[dict[str, Any]]
+        ) -> None:
+            updated_hist = _append_assistant_turn(persistable_base_history, raw_txt, raw_tcs)
+            await asyncio.to_thread(
+                _resp_session_links.bind, up_resp_id, tenant_ns, outcome.session_id, history=updated_hist
+            )
+            if up_resp_id != response_id:
+                await asyncio.to_thread(
+                    _resp_session_links.bind, response_id, tenant_ns, outcome.session_id, history=updated_hist
+                )
 
         return StreamingResponse(
             stream_native_responses_sse(
@@ -360,6 +461,8 @@ async def _try_native_responses_stream(
                 native_cm=native_cm,
                 response_id=response_id,
                 bind_response_fn=_bind_upstream_resp,
+                prefetched_event=first_ev,
+                line_iter=line_iter,
             ),
             media_type="text/event-stream",
             headers=outcome.headers,
@@ -422,11 +525,12 @@ async def openai_responses_proxy(
     # Link `previous_response_id` to its tenant-scoped Vault session_id AND encrypted cloaked multi-turn history!
     tenant_ns = _response_tenant_ns(request)
     if prev_resp_id:
-        linked_sid, prior_history = await asyncio.to_thread(
-            _resp_session_links.resolve_with_history, prev_resp_id, tenant_ns
+        hist_res = await asyncio.to_thread(
+            _resp_session_links.resolve_with_history_status, prev_resp_id, tenant_ns
         )
     else:
-        linked_sid, prior_history = None, []
+        hist_res = _HistoryResolution(session_id=None, history=[], status="none")
+    linked_sid, prior_history = hist_res.session_id, hist_res.history
 
     outcome = await rt.gateway.admit(
         IngressRequest(
@@ -451,6 +555,13 @@ async def openai_responses_proxy(
     created_ts = int(time.time())
     upstream_model_id = resolve_upstream_model(model, pol.upstream_model)
 
+    current_has_instructions = bool(provenance and provenance[0][0] == "instructions")
+    current_chat_messages = _translate_responses_messages_to_chat(outcome.forward_messages)
+    persistable_current_msgs = _strip_ephemeral_instructions(current_chat_messages, provenance)
+    persistable_base_history = _merge_prior_chat_history(
+        prior_history, persistable_current_msgs, current_has_instructions=False
+    )
+
     # Try native upstream POST /v1/responses when in live mode (and not monkey-patched),
     # transparently falling back to translated /v1/chat/completions on HTTP 404/405/501!
     can_try_native_responses = (
@@ -469,6 +580,7 @@ async def openai_responses_proxy(
                 upstream_model_id=upstream_model_id,
                 response_id=response_id,
                 tenant_ns=tenant_ns,
+                persistable_base_history=persistable_base_history,
             )
             if stream
             else await _try_native_responses_nonstream(
@@ -479,17 +591,53 @@ async def openai_responses_proxy(
                 upstream_model_id=upstream_model_id,
                 response_id=response_id,
                 tenant_ns=tenant_ns,
+                persistable_base_history=persistable_base_history,
             )
         )
         if native_resp is not None:
             return native_resp
 
-    current_chat_messages = _translate_responses_messages_to_chat(outcome.forward_messages)
-    chat_messages = _merge_prior_chat_history(prior_history, current_chat_messages)
-    chat_extra = build_responses_chat_extra(body, outcome.schema_overrides)
+    # Chat Completions fallback: fail explicitly if `previous_response_id` cannot be reconstructed locally
+    if prev_resp_id and hist_res.status != "ok":
+        return JSONResponse(
+            status_code=400,
+            headers=outcome.headers,
+            content={
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": f"previous_response_{hist_res.status}",
+                    "message": (
+                        f"Cannot reconstruct conversation history for previous_response_id '{prev_resp_id}' "
+                        f"on Chat Completions fallback (reason: {hist_res.status}). "
+                        "Resend full conversation items in `input` or use a native Responses upstream."
+                    ),
+                    "request_id": outcome.inspect_result.request_id,
+                }
+            },
+        )
+
+    chat_messages = _merge_prior_chat_history(
+        prior_history, current_chat_messages, current_has_instructions=current_has_instructions
+    )
+    try:
+        chat_extra = build_responses_chat_extra(body, outcome.schema_overrides)
+    except ValueError as exc:
+        return JSONResponse(
+            status_code=400,
+            headers=outcome.headers,
+            content={
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "unsupported_fallback_constraint",
+                    "message": str(exc),
+                    "request_id": outcome.inspect_result.request_id,
+                }
+            },
+        )
 
     async def _save_turn_history(raw_content: str, raw_tool_calls: list[dict[str, Any]]) -> None:
-        updated_hist = _append_assistant_turn(chat_messages, raw_content, raw_tool_calls)
+        # Persist ONLY conversational turns (never Turn N's ephemeral top-level `instructions`)
+        updated_hist = _append_assistant_turn(persistable_base_history, raw_content, raw_tool_calls)
         await asyncio.to_thread(
             _resp_session_links.bind,
             response_id,

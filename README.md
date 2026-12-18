@@ -220,7 +220,7 @@ flowchart LR
 | **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n=80) | 均长 **139.1 字**<br>(39–353 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`100.00%`**（0 误报），P95 `17.29ms` |
 
 - **算法与对比要点**：静态 `[REDACTED]` 打码算术/格式保留率为 **`0%` / `0%`**，本方案保形与 Prϵϵmpt FPE 为 **`100%` / `100%`**（P95 `0.0650 ms`）；RootGuard 200 次跨会话探测中 **`198/200`** 自动切 PAPILLON（精确外发 `0 B`）；双进程 SQLite WAL 并发压测 **`80/80` 一致**（0 锁冲突）；千次检测成本 **`$0.0001`**，较纯云端 LLM（`$0.0652`）降本 **`99.8%`**。
-- **验收与环境**：后端 `pytest` **`251/251`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
+- **验收与环境**：后端 `pytest` **`273/273`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · 复测环境 `Windows 11 (AMD64)` / `8C/16T` / `Python 3.12.6` / `onnxruntime 1.32.0` / `presidio-analyzer 2.2.366`。
 - **完整评测报表**：各数据集分切片明细、Presidio/Higress/纯 LLM 配对表、Mondrian 共形曲线、全窗 Oracle 对比、60K 位置扫描、71 项红队回归与透明成本公式见 **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。
 <!-- METRICS_END -->
 
@@ -240,14 +240,28 @@ flowchart LR
 2. **财务拆分上下文单位继承与无损还原（`scaler/candidates.py`、`sse_restorer/numeric.py`）**：识别 `合计成本 0.14 元/W，其中人工 0.021、折旧 0.038、水电 0.024、辅材 0.031、其他 0.026` 类裸分项数字并继承主单位参与同一因子 `k` 缩放；对 `<0.1` 的高精度小额单瓦分项自适应保留 5–6 位小数并在流式响应中无损还原。
 3. **显式上下文对公/银行账号检测与 Prϵϵmpt FPE（`oss_detectors/secrets.py`、`cloak/fpe.py`）**：在「对公账号 / 银行账户 / 收款账号 / 回款账号 / bank account」等显式上下文下精准检出 10–24 位非 Luhn 对公银行账号并执行 6 轮 HMAC-Feistel 双射脱敏与无损还原，同时隔离 `ORDER_ID`、`INVOICE_ID` 与裸时间戳避免误报。
 
-### V4.3 生产级可靠性加固与真实 TCP HTTP 并发压测
+### V4.3 → V4.4 多 Worker 强一致性、协议保真与双语结构化 PII 加固
 
-针对真实企业多 Worker 与生产网关接入场景，V4.3 完成以下可靠性修复与架构升级（详见 [`backend/tests/test_v43_production_hardening.py`](backend/tests/test_v43_production_hardening.py) 与 [`benchmarks/run_http_e2e_bench.py`](benchmarks/run_http_e2e_bench.py)）：
+针对多 Worker 并发、容器重部署与端到端协议兼容场景，V4.3–V4.4 完成两轮深度工程审计与架构加固（详见 [`backend/tests/test_v43_production_hardening.py`](backend/tests/test_v43_production_hardening.py)、[`backend/tests/test_v44_multiworker_and_protocol.py`](backend/tests/test_v44_multiworker_and_protocol.py) 与 [`benchmarks/run_http_e2e_bench.py`](benchmarks/run_http_e2e_bench.py)）：
 
-- **Fail-Closed 策略持久化与多 Worker 一致性（参考 Envoy xDS / OPA Decision Logs）**：`PUT /api/policy` 在 SQLite 持久化失败时严格 Fail-Closed 返回 `HTTP 503` 且绝不修改内存态，避免多 Worker 脑裂；`.env` 覆盖项在持久化卷重启后可准确生效（除非管理员显式锁定），所有网关响应附带 `X-PrismGuard-Policy-Version` 头，`/api/v1/inspect` 与 `/api/v1/cloak` 输出结构化 `protection_receipt`（含检出槽位、替换数、零明文残留核验与覆盖边界诚实声明）。
-- **严格 `/readyz` 真实写探针与 `/v1/responses` 防重计费**：`/readyz` 对策略库、密库、审计库执行真实 `BEGIN IMMEDIATE` 写探针，只读或损坏 DB 严格返回 `HTTP 503`；`/v1/responses` 仅在明确 `404/405/501` 时降级 `/v1/chat/completions`（超时返回 `504`、非法 JSON 返回 `502`，杜绝上游重复计费），并在降级路径下通过 AES-256-GCM 加密的脱敏历史自动回放 `previous_response_id` 多轮上下文；单配 `UPSTREAM_ANTHROPIC_API_KEY` 自动进入原生 Anthropic `live` 模式。
-- **纯 CPU 并发性能与通用 PII 召回加固**：启动阶段固定 OpenBLAS/OpenMP 单线程以消除与 ONNX Runtime 线程池争用，全量 SQLite WAL 连接下沉 `PRAGMA synchronous=NORMAL` 消除逐条 `fsync`；新增零明文加盐 `blake2b` L2 分段向量 LRU 缓存（参考 vLLM Prefix Caching）及 NIST SP 800-122 / GDPR 通用 USPS ZIP+4、Browser User-Agent 指纹与国际 E.164 电话识别（零特定数据集过拟合）。
-- **单 Worker 真实回环 TCP HTTP/1.1 实测（`benchmarks/http_e2e_bench_latest.json`）**：短文本 `/api/v1/inspect` 1T `64.0 QPS` (P95 `24.05 ms`) / 4T `138.2 QPS` (P95 `34.90 ms`) / 8T `153.1 QPS` (P95 `58.55 ms`，RSS `365.4 MB`)；中长光伏文本（均长 `871.8` 字）4T `104.8 QPS` (P95 `53.96 ms`)；端到端 `/v1/chat/completions` 含本地回环 TCP 上游 1T `31.6 QPS` (P50 `24.17 ms` / P95 `87.24 ms`) / 4T `60.6 QPS` (P50 `51.81 ms` / P95 `149.55 ms`)。
+- **多 Worker 策略与密库强一致（参考 OPA Bundles / LiteLLM 共享状态）**：
+  - 策略启动合并与管理员更新统一采用版本条件 CAS（`WHERE id = 1 AND version = ?`）与 `policy_digest` 摘要校验，杜绝并发覆盖管理员策略；控制面策略库保留 `WAL + synchronous=FULL` 断电耐久语义，数据面密库/审计库/就绪探针统一 `WAL + synchronous=NORMAL`；
+  - 策略库损坏、缺行或表写入故障时 `/readyz` 与冷启动业务入口均严格 Fail-Closed 返回 `HTTP 503`（绝不降级默认策略放行），修复后自动自愈恢复；单次请求在单把锁内原子捕获 `PolicySnapshot(policy, version, digest)`，贯穿执行与回执（所有 `/api/v1/inspect`、`/api/v1/cloak` 与代理路由在 PASS/CLOAK/BLOCK 下均一致返回 `policy_version`、`policy_digest`、`protection_receipt` 与 `X-PrismGuard-Policy-Version/Digest` 头）；
+  - `docker-compose.yml` 透传 `PRISM_UPSTREAM_MODE` 并将所有管理面可变项改为空默认 `${VAR:-}`，容器重启不再覆盖管理员持久化的 `strict`/`block` 策略；
+  - 同会话多 Worker 并发脱敏改为会话密钥化确定性假名派生 + `BEGIN IMMEDIATE` 已提交胜出合并与自动冲突重映射（`persist()` 返回 `remaps` 并在出域前完成单趟重写），零别名覆盖与丢失。
+- **OpenAI Responses / Chat / MCP / Office 协议保真与无表 FPE 修复**：
+  - `/v1/responses` 仅在明确 `404/405/501` 降级 `/v1/chat/completions`（超时 `504`、非法 JSON/非 SSE/空流 `502` 杜绝重复计费）；原生 200（流式与非流式）同步落盘加密脱敏历史以支持跨协议续接，超长历史优雅截断而非清空，未知 `previous_response_id` 降级显式返回 `400`；遵循 OpenAI 规范不继承上轮顶层 `instructions`；降级完整透传 `tools[].strict`、嵌套 `tool_choice` 与 `text.format → response_format`；原生流中途畸形 JSON 或缺失终止事件输出 `event: error` + `response.failed`；
+  - `/v1/chat/completions` 对未支持的 `n != 1` 显式返回 `HTTP 400`；`/mcp` 随 SQLite 会话持久化协商版本并在 `MCP-Protocol-Version` 响应头中一致回显；DOCX/PPTX 跨 Run 替换改为偏移映射保留未改动加粗/斜体样式；
+  - 修复 `fpe.py` 国际电话无表双射分区漂移（`+1`/`+44`/`+61`/`+86` 等 10 类 × 100 密钥共 `1,000/1,000` 次往返 `0` 失败）。
+- **纯 CPU 运行时线程控制与通用双语 PII 覆盖**：
+  - `app/__init__.py` 新增运行时 `ctypes` OpenBLAS 线程限制，即使在 `numpy` 先于 `app` 导入时仍可压至 `1` 线程（同时尊重显式 `OPENBLAS_NUM_THREADS` 覆盖）；`L2SemanticEngine.get_pool_telemetry()` 暴露真实 `dropped_requests` 计数；
+  - 补齐 `+86` 全跨度手机、显式标注中文姓名/座机/生日/工号/微信号/邮编、双语工号与显式卡号 Luhn 识别，并排除 `Email`/`Phone` 等表单标签 `PERSON` 误报与纯地理百科问句误改写（独立光伏盲测 `n=120` 保持 Smart F1 `99.17%` 零漂移）。
+- **单 Worker 真实回环 TCP HTTP/1.1 分离负载实测（`benchmarks/http_e2e_bench_latest.json`，含真实上游调用计数）**：
+  - 短文本 `/api/v1/inspect`（均长 `51.2` 字）：1T `65.4 QPS` (P95 `24.66 ms`) / 4T `130.8 QPS` (P95 `36.87 ms`) / 8T `132.2 QPS` (P95 `81.44 ms`，RSS `364.9 MB`)；
+  - 中长光伏 `/api/v1/inspect`（均长 `871.8` 字）：1T `35.2 QPS` (P95 `38.29 ms`) / 4T `95.6 QPS` (P95 `63.43 ms`)；
+  - `/v1/chat/completions` 全放行 `200` 转发（80/80 真实本地 TCP 上游调用）：1T `29.8 QPS` (P95 `40.23 ms`) / 4T **`78.4 QPS`** (P95 **`83.81 ms`**)；
+  - `/v1/chat/completions` 全量保形脱敏+还原 `200` 转发（80/80 真实上游调用）：1T `15.8 QPS` (P95 `78.15 ms`) / 4T **`31.1 QPS`** (P95 `167.45 ms`)；
+  - `/v1/chat/completions` 混合策略负载（4T 共 80 请求含 70 次入口 `403` 阻断 + 10 次 `200` 上游转发）：总吞吐 `60.8 QPS`、`200` 转发吞吐 `7.6 QPS`（RSS `369.3 MB`）。
 
 ### 安全边界与生产调优建议
 

@@ -1187,7 +1187,6 @@ def test_round3_p1_immune_units_never_corrupted_and_cursor_lockstep_preserved():
        and '15%' inside an L2-only secret MUST NOT prevent Fail-Closed BLOCK.
     2) data:image/ inside a text block MUST NOT desynchronize the per-segment cloaking cursor."""
     rt = get_runtime()
-    pol = RuntimePolicy(mode="smart_cloak")
 
     # 1. P1-1a: FC18 & ARBITER_PRESETS[1] keep 182mm & 26.8% intact in cloaked_text!
     for prompt, must_keep in [

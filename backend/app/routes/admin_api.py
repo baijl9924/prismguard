@@ -60,11 +60,14 @@ def _probe_sqlite_writable(
     table_query: str,
     *,
     expected_configured: bool = False,
+    synchronous: str = "NORMAL",
 ) -> bool:
     if db_path is None:
         return not expected_configured
+    sync_mode = "FULL" if str(synchronous).upper() == "FULL" else "NORMAL"
     with closing(sqlite3.connect(str(db_path), timeout=3.0, isolation_level=None)) as conn:
         conn.execute("PRAGMA busy_timeout=3000;")
+        conn.execute(f"PRAGMA synchronous={sync_mode};")
         conn.execute("BEGIN IMMEDIATE")
         try:
             conn.execute(
@@ -187,7 +190,6 @@ async def readyz(request: Request):
     try:
         rt = require_runtime(request)
         rt_settings = rt.settings
-        pol = rt_settings.get_policy_snapshot()
         kb_count = len(await asyncio.to_thread(rt.kb.list_entries))
         checks["kb_loaded"] = kb_count > 0
         checks["kb_entries"] = kb_count
@@ -214,14 +216,39 @@ async def readyz(request: Request):
         )
         checks["vault_ready"] = bool(rt.vaults is not None and checks["vault_sqlite_writable"])
 
-        policy_db = getattr(rt_settings, "_policy_db_path", None)
-        policy_cfg = bool(getattr(rt_settings, "_policy_db_configured", policy_db is not None))
-        checks["policy_sqlite_writable"] = await _safe_probe(
-            _probe_sqlite_writable,
-            policy_db,
-            "SELECT version FROM policy_meta WHERE id = 1",
-            expected_configured=policy_cfg,
-        )
+        policy_probe_fn = getattr(rt_settings, "probe_policy_ready", None)
+        if callable(policy_probe_fn):
+            pol_ok, pol_detail = await asyncio.to_thread(policy_probe_fn)
+            checks["policy_sqlite_writable"] = bool(pol_ok)
+            checks["policy_valid"] = bool(pol_detail.get("valid_policy", False))
+            checks["policy_version"] = int(pol_detail.get("version", 0)) if pol_ok else int(getattr(rt_settings, "_policy_version", 0))
+            if pol_detail.get("digest"):
+                checks["policy_digest"] = str(pol_detail["digest"])
+            if not pol_ok and pol_detail.get("error"):
+                checks["policy_error"] = str(pol_detail["error"])
+        else:
+            policy_db = getattr(rt_settings, "_policy_db_path", None)
+            policy_cfg = bool(getattr(rt_settings, "_policy_db_configured", policy_db is not None))
+            checks["policy_sqlite_writable"] = await _safe_probe(
+                _probe_sqlite_writable,
+                policy_db,
+                "SELECT version FROM policy_meta WHERE id = 1",
+                expected_configured=policy_cfg,
+                synchronous="FULL",
+            )
+            checks["policy_valid"] = bool(checks["policy_sqlite_writable"])
+
+        # Refresh snapshot AFTER policy probe so mode/version reflect latest recovered state
+        snap_fn = getattr(rt_settings, "get_policy_snapshot_with_meta", None)
+        if callable(snap_fn):
+            pol_snap = snap_fn()
+            pol = pol_snap.policy
+            pol_ver = pol_snap.version
+            pol_digest = pol_snap.digest
+        else:
+            pol = rt_settings.get_policy_snapshot()
+            pol_ver = int(getattr(rt_settings, "_policy_version", 0))
+            pol_digest = str(getattr(rt_settings, "_policy_digest", ""))
 
         if pol.l2_enabled:
             l2_session = getattr(rt.l2, "_session", None)
@@ -234,11 +261,20 @@ async def readyz(request: Request):
             and checks["vault_ready"]
             and checks["audit_ready"]
             and checks["policy_sqlite_writable"]
+            and checks["policy_valid"]
             and checks["l2_onnx_ready"]
         )
         if not all_ok:
             return JSONResponse(status_code=503, content={"status": "not_ready", "checks": checks})
-        return {"status": "ready", "version": APP_VERSION, "build_sha": BUILD_SHA, "mode": pol.mode, "checks": checks}
+        return {
+            "status": "ready",
+            "version": APP_VERSION,
+            "build_sha": BUILD_SHA,
+            "mode": pol.mode,
+            "policy_version": pol_ver,
+            "policy_digest": pol_digest,
+            "checks": checks,
+        }
     except Exception as exc:
         return JSONResponse(
             status_code=503,

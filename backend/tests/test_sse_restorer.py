@@ -155,7 +155,6 @@ def test_boundary_8_zero_drop_flush_at_stream_end():
 def test_property_based_1000_random_chunk_splits():
     """Property-based stress test: 1,000 randomized factor + multi-unit + derived-value + random chunk-split trials."""
     import random
-    from app.cloak.vault import generate_secure_scale_factor
 
     rng = random.Random(20261225)
     kb = KnowledgeBaseStore()

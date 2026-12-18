@@ -96,7 +96,7 @@ def _normalize_responses_input_to_messages(
 
 
 def _translate_responses_tools_to_chat(raw_tools: Any) -> list[dict[str, Any]] | None:
-    """Translate Responses API flat function tools into OpenAI Chat Completions `tools[]` format."""
+    """Translate Responses API flat function tools (preserving `strict`) into OpenAI Chat Completions `tools[]`."""
     if not isinstance(raw_tools, list) or not raw_tools:
         return None
     out: list[dict[str, Any]] = []
@@ -104,15 +104,99 @@ def _translate_responses_tools_to_chat(raw_tools: Any) -> list[dict[str, Any]] |
         if not isinstance(t, dict):
             continue
         if t.get("type") == "function" and isinstance(t.get("function"), dict):
-            out.append(t)
+            fn_copy = dict(t["function"])
+            if "strict" in t and "strict" not in fn_copy:
+                fn_copy["strict"] = bool(t["strict"])
+            out.append({**t, "function": fn_copy})
         elif t.get("type") == "function" and isinstance(t.get("name"), str):
             fn: dict[str, Any] = {"name": t["name"]}
             if isinstance(t.get("description"), str):
                 fn["description"] = t["description"]
             if isinstance(t.get("parameters"), dict):
                 fn["parameters"] = t["parameters"]
+            if "strict" in t:
+                fn["strict"] = bool(t["strict"])
             out.append({"type": "function", "function": fn})
     return out or None
+
+
+def _translate_responses_tool_choice_to_chat(raw_tc: Any) -> Any:
+    """Translate Responses API flat `tool_choice` (`{"type":"function","name":...}`) to Chat nested form."""
+    if isinstance(raw_tc, str):
+        return raw_tc
+    if isinstance(raw_tc, dict):
+        if raw_tc.get("type") == "function":
+            if isinstance(raw_tc.get("function"), dict):
+                return raw_tc
+            if isinstance(raw_tc.get("name"), str) and raw_tc["name"]:
+                return {"type": "function", "function": {"name": raw_tc["name"]}}
+        return raw_tc
+    return raw_tc
+
+
+def _translate_responses_text_format_to_chat(body: dict[str, Any]) -> dict[str, Any] | None:
+    """Translate Responses API `text.format` (`json_object`/`json_schema`) to Chat `response_format`."""
+    text_cfg = body.get("text")
+    if not isinstance(text_cfg, dict):
+        return None
+    fmt = text_cfg.get("format")
+    if not isinstance(fmt, dict):
+        return None
+    ftype = str(fmt.get("type") or "").strip().lower()
+    if not ftype or ftype == "text":
+        return None
+    if ftype == "json_object":
+        return {"type": "json_object"}
+    if ftype == "json_schema":
+        if isinstance(fmt.get("json_schema"), dict):
+            return {"type": "json_schema", "json_schema": dict(fmt["json_schema"])}
+        js: dict[str, Any] = {"name": str(fmt.get("name") or "response_schema")}
+        if isinstance(fmt.get("schema"), dict):
+            js["schema"] = fmt["schema"]
+        if isinstance(fmt.get("description"), str):
+            js["description"] = fmt["description"]
+        if "strict" in fmt:
+            js["strict"] = bool(fmt["strict"])
+        return {"type": "json_schema", "json_schema": js}
+    raise ValueError(f"Unsupported Responses API text.format type '{ftype}' on Chat Completions fallback")
+
+
+def has_minimal_responses_structure(raw_resp: Any) -> bool:
+    """Return True iff `raw_resp` is a non-empty Responses API JSON object with canonical response fields."""
+    if not isinstance(raw_resp, dict) or not raw_resp:
+        return False
+    return any(k in raw_resp for k in ("id", "output", "output_text", "status"))
+
+
+def extract_native_assistant_turn(raw_resp: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """Extract raw (still-cloaked!) assistant text and tool_calls from a native `/v1/responses` object."""
+    texts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    output_items = raw_resp.get("output")
+    if isinstance(output_items, list):
+        for idx, item in enumerate(output_items):
+            if not isinstance(item, dict):
+                continue
+            itype = item.get("type")
+            if itype == "message" and isinstance(item.get("content"), list):
+                for part in item["content"]:
+                    if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"]:
+                        texts.append(part["text"])
+            elif itype == "function_call":
+                call_id = str(item.get("call_id") or item.get("id") or f"call_{idx}")
+                name = str(item.get("name") or "")
+                args = item.get("arguments", "{}")
+                args_str = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+                tool_calls.append(
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {"name": name, "arguments": args_str},
+                    }
+                )
+    if not texts and isinstance(raw_resp.get("output_text"), str) and raw_resp["output_text"]:
+        texts.append(raw_resp["output_text"])
+    return "".join(texts), tool_calls
 
 
 def _translate_responses_messages_to_chat(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -288,10 +372,12 @@ def build_responses_chat_extra(
     chat_tools = _translate_responses_tools_to_chat(schema_overrides.get("tools", body.get("tools")))
     if chat_tools is not None:
         chat_extra["tools"] = chat_tools
-    if "tool_choice" in schema_overrides:
-        chat_extra["tool_choice"] = schema_overrides["tool_choice"]
-    elif body.get("tool_choice") is not None:
-        chat_extra["tool_choice"] = body["tool_choice"]
+    raw_tc = schema_overrides["tool_choice"] if "tool_choice" in schema_overrides else body.get("tool_choice")
+    if raw_tc is not None:
+        chat_extra["tool_choice"] = _translate_responses_tool_choice_to_chat(raw_tc)
+    resp_fmt = _translate_responses_text_format_to_chat(body)
+    if resp_fmt is not None:
+        chat_extra["response_format"] = resp_fmt
     if body.get("top_p") is not None:
         chat_extra["top_p"] = _safe_float(body.get("top_p"), 1.0)
     if "user" in schema_overrides:
@@ -335,6 +421,9 @@ class _NativeResponsesSseAdapter:
         self.response_id = response_id
         self.request_id = request_id
         self.tool_restorers: dict[str, ToolCallStreamRestorerAdapter] = {}
+        self.saw_terminal_event: bool = False
+        self.raw_text_parts: list[str] = []
+        self.raw_tool_calls: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _item_key(ev_d: dict[str, Any]) -> str:
@@ -344,6 +433,8 @@ class _NativeResponsesSseAdapter:
         return f"idx_{ev_d.get('output_index', 0)}"
 
     def _on_output_text_delta(self, emit_name: str, ev_data: dict[str, Any], egress: Any) -> list[str]:
+        if ev_data["delta"]:
+            self.raw_text_parts.append(ev_data["delta"])
         if egress.is_active and ev_data["delta"]:
             out_d = egress.feed_text(ev_data["delta"])
             if not out_d:
@@ -376,15 +467,25 @@ class _NativeResponsesSseAdapter:
     def _on_output_item_added(self, emit_name: str, ev_data: dict[str, Any], egress: Any) -> list[str]:
         item = dict(ev_data["item"])
         if item.get("type") == "function_call":
+            ikey = str(item.get("id") or f"idx_{ev_data.get('output_index', 0)}")
+            raw_name = str(item.get("name") or "")
+            self.raw_tool_calls[ikey] = {
+                "id": str(item.get("call_id") or ikey),
+                "type": "function",
+                "function": {"name": raw_name, "arguments": ""},
+            }
             if isinstance(item.get("name"), str):
                 item["name"] = egress.restore_tool_name(item["name"])
             if egress.vault is not None:
-                ikey = str(item.get("id") or f"idx_{ev_data.get('output_index', 0)}")
                 self.tool_restorers[ikey] = make_tool_call_restorer(egress.vault)
         ev_data["item"] = item
         return [_sse_event(emit_name, ev_data)]
 
     def _on_fn_args_delta(self, emit_name: str, ev_data: dict[str, Any], egress: Any) -> list[str]:
+        if ev_data["delta"]:
+            ikey = self._item_key(ev_data)
+            if ikey in self.raw_tool_calls:
+                self.raw_tool_calls[ikey]["function"]["arguments"] += ev_data["delta"]
         if egress.vault is not None and ev_data["delta"]:
             ikey = self._item_key(ev_data)
             t_rest = self.tool_restorers.get(ikey)
@@ -455,8 +556,9 @@ class _NativeResponsesSseAdapter:
         emit_name: str,
         ev_data: dict[str, Any],
         egress: Any,
-        bind_response_fn: Callable[[str], Awaitable[None]],
+        bind_response_fn: Callable[[str, str, list[dict[str, Any]]], Awaitable[None]],
     ) -> list[str]:
+        self.saw_terminal_event = True
         evs: list[str] = []
         rem = egress.flush_text()
         if rem:
@@ -488,9 +590,15 @@ class _NativeResponsesSseAdapter:
                     )
                 )
         self.tool_restorers.clear()
-        up_resp_id = str(ev_data["response"].get("id") or self.response_id)
-        await bind_response_fn(up_resp_id)
-        restored_obj, _ = _restore_responses_object(ev_data["response"], egress.vault)
+        raw_resp_obj = ev_data["response"]
+        up_resp_id = str(raw_resp_obj.get("id") or self.response_id)
+        raw_txt, raw_tcs = extract_native_assistant_turn(raw_resp_obj)
+        if not raw_txt and self.raw_text_parts:
+            raw_txt = "".join(self.raw_text_parts)
+        if not raw_tcs and self.raw_tool_calls:
+            raw_tcs = list(self.raw_tool_calls.values())
+        await bind_response_fn(up_resp_id, raw_txt, raw_tcs)
+        restored_obj, _ = _restore_responses_object(raw_resp_obj, egress.vault)
         ev_data["response"] = restored_obj
         evs.append(_sse_event(emit_name, ev_data))
         return evs
@@ -501,7 +609,7 @@ class _NativeResponsesSseAdapter:
         ev_type: str,
         ev_data: dict[str, Any],
         egress: Any,
-        bind_response_fn: Callable[[str], Awaitable[None]],
+        bind_response_fn: Callable[[str, str, list[dict[str, Any]]], Awaitable[None]],
     ) -> list[str]:
         if ev_type == "response.output_text.delta" and isinstance(ev_data.get("delta"), str):
             return self._on_output_text_delta(emit_name, ev_data, egress)
@@ -519,7 +627,175 @@ class _NativeResponsesSseAdapter:
             return self._on_output_item_done(emit_name, ev_data, egress)
         if ev_type == "response.completed" and isinstance(ev_data.get("response"), dict):
             return await self._on_response_completed(emit_name, ev_data, egress, bind_response_fn)
+        if ev_type in {"response.incomplete", "response.failed"}:
+            self.saw_terminal_event = True
         return [_sse_event(emit_name, ev_data)]
+
+
+def _sse_stream_failure_events(response_id: str, code: str, message: str) -> list[str]:
+    err_obj = {"type": "prismguard_upstream_error", "code": code, "message": message}
+    return [
+        _sse_event("error", {"type": "error", "error": err_obj}),
+        _sse_event(
+            "response.failed",
+            {
+                "type": "response.failed",
+                "response": {
+                    "id": response_id,
+                    "object": "response",
+                    "status": "failed",
+                    "error": err_obj,
+                },
+            },
+        ),
+    ]
+
+
+async def preflight_native_responses_stream(
+    r_up: Any,
+) -> tuple[str | None, str | None, tuple[str, str] | None, Any]:
+    """Validate media type and first SSE frame BEFORE emitting HTTP 200 headers to the client."""
+    ct = str(r_up.headers.get("content-type") or "").strip().lower()
+    if ct and "text/event-stream" not in ct:
+        return (
+            "invalid_upstream_content_type",
+            f"Upstream Responses API returned non-SSE Content-Type ({ct}) for stream=true",
+            None,
+            None,
+        )
+    line_iter = r_up.aiter_lines().__aiter__()
+    cur_event_name = ""
+    data_buf: list[str] = []
+    try:
+        while True:
+            try:
+                raw_line = await line_iter.__anext__()
+            except StopAsyncIteration:
+                if data_buf:
+                    raw_data = "\n".join(data_buf)
+                    try:
+                        parsed = json.loads(raw_data)
+                        if isinstance(parsed, dict):
+                            return None, None, (cur_event_name, raw_data), line_iter
+                    except json.JSONDecodeError:
+                        return (
+                            "invalid_upstream_sse",
+                            "Upstream Responses API emitted malformed JSON in SSE payload",
+                            None,
+                            None,
+                        )
+                return (
+                    "empty_upstream_stream",
+                    "Upstream Responses API returned an empty SSE stream",
+                    None,
+                    None,
+                )
+            if raw_line.startswith(":"):
+                continue
+            if raw_line.startswith("event:"):
+                cur_event_name = raw_line[6:].strip()
+                continue
+            if raw_line.startswith("data:"):
+                data_buf.append(raw_line[5:].strip())
+                continue
+            if raw_line.startswith(("id:", "retry:")):
+                continue
+            if raw_line.strip() == "":
+                if not data_buf:
+                    cur_event_name = ""
+                    continue
+                raw_data = "\n".join(data_buf)
+                if raw_data == "[DONE]":
+                    return (
+                        "empty_upstream_stream",
+                        "Upstream Responses API closed stream with [DONE] before any response event",
+                        None,
+                        None,
+                    )
+                try:
+                    parsed = json.loads(raw_data)
+                    if not isinstance(parsed, dict):
+                        raise ValueError("SSE data JSON must be an object")
+                except Exception:
+                    return (
+                        "invalid_upstream_sse",
+                        "Upstream Responses API emitted invalid JSON in initial SSE event",
+                        None,
+                        None,
+                    )
+                return None, None, (cur_event_name, raw_data), line_iter
+            # Unexpected non-SSE line (e.g. raw JSON error or HTML body with missing/forged Content-Type)
+            return (
+                "invalid_upstream_sse",
+                "Upstream Responses API returned non-SSE content for stream=true",
+                None,
+                None,
+            )
+    except Exception as exc:
+        return (
+            "upstream_stream_error",
+            f"Upstream Responses API stream preflight failed: {type(exc).__name__}",
+            None,
+            None,
+        )
+
+
+async def _dispatch_native_sse_frame(
+    adapter: _NativeResponsesSseAdapter,
+    ev_name: str,
+    raw_data: str,
+    egress: Any,
+    response_id: str,
+    bind_response_fn: Callable[[str, str, list[dict[str, Any]]], Awaitable[None]],
+) -> tuple[list[str], bool]:
+    if raw_data == "[DONE]":
+        return ["data: [DONE]\n\n"], False
+    try:
+        ev_data = json.loads(raw_data)
+        if not isinstance(ev_data, dict):
+            raise ValueError("SSE data JSON must be an object")
+    except Exception:
+        return (
+            _sse_stream_failure_events(
+                response_id,
+                "malformed_upstream_sse",
+                "Upstream Responses API emitted malformed SSE JSON frame",
+            ),
+            True,
+        )
+    ev_type = str(ev_data.get("type") or ev_name or "")
+    emit_name = ev_name or ev_type or "message"
+    return await adapter.process_event(emit_name, ev_type, ev_data, egress, bind_response_fn), False
+
+
+def _build_incomplete_stream_events(
+    egress: Any,
+    request_id: str,
+    response_id: str,
+) -> list[str]:
+    evs: list[str] = []
+    rem = egress.flush_text()
+    if rem:
+        evs.append(
+            _sse_event(
+                "response.output_text.delta",
+                {
+                    "type": "response.output_text.delta",
+                    "item_id": f"msg_{request_id}",
+                    "output_index": 0,
+                    "content_index": 0,
+                    "delta": rem,
+                },
+            )
+        )
+    evs.extend(
+        _sse_stream_failure_events(
+            response_id,
+            "incomplete_upstream_stream",
+            "Upstream Responses API stream ended without a terminal completed/incomplete/failed event",
+        )
+    )
+    return evs
 
 
 async def stream_native_responses_sse(
@@ -529,17 +805,35 @@ async def stream_native_responses_sse(
     r_up: Any,
     native_cm: Any,
     response_id: str,
-    bind_response_fn: Callable[[str], Awaitable[None]],
+    bind_response_fn: Callable[[str, str, list[dict[str, Any]]], Awaitable[None]],
+    prefetched_event: tuple[str, str] | None = None,
+    line_iter: Any = None,
 ) -> AsyncIterator[str]:
     adapter = _NativeResponsesSseAdapter(response_id=response_id, request_id=outcome.inspect_result.request_id)
     cur_event_name = ""
     data_buf: list[str] = []
+    client_disconnected = False
+    emitted_failure = False
 
     async with outcome.egress.open() as egress:
         try:
-            async for raw_line in r_up.aiter_lines():
+            if prefetched_event is not None:
+                out_evs, failed = await _dispatch_native_sse_frame(
+                    adapter, prefetched_event[0], prefetched_event[1], egress, response_id, bind_response_fn
+                )
+                for ev_s in out_evs:
+                    yield ev_s
+                if failed:
+                    emitted_failure = True
+                    return
+
+            it = line_iter if line_iter is not None else r_up.aiter_lines().__aiter__()
+            async for raw_line in it:
                 if await request.is_disconnected():
+                    client_disconnected = True
                     break
+                if raw_line.startswith(":"):
+                    continue
                 if raw_line.startswith("event:"):
                     cur_event_name = raw_line[6:].strip()
                     continue
@@ -553,34 +847,37 @@ async def stream_native_responses_sse(
                     continue
                 raw_data = "\n".join(data_buf)
                 data_buf = []
-                if raw_data == "[DONE]":
-                    yield "data: [DONE]\n\n"
-                    cur_event_name = ""
-                    continue
-                try:
-                    ev_data = json.loads(raw_data)
-                except json.JSONDecodeError:
-                    yield f"event: {cur_event_name}\ndata: {raw_data}\n\n" if cur_event_name else f"data: {raw_data}\n\n"
-                    cur_event_name = ""
-                    continue
-
-                ev_type = str(ev_data.get("type") or cur_event_name or "")
-                emit_name = cur_event_name or ev_type or "message"
+                frame_name = cur_event_name
                 cur_event_name = ""
-                for out_ev in await adapter.process_event(emit_name, ev_type, ev_data, egress, bind_response_fn):
-                    yield out_ev
+                out_evs, failed = await _dispatch_native_sse_frame(
+                    adapter, frame_name, raw_data, egress, response_id, bind_response_fn
+                )
+                for ev_s in out_evs:
+                    yield ev_s
+                if failed:
+                    emitted_failure = True
+                    return
+
+            if data_buf and not client_disconnected and not emitted_failure:
+                out_evs, failed = await _dispatch_native_sse_frame(
+                    adapter, cur_event_name, "\n".join(data_buf), egress, response_id, bind_response_fn
+                )
+                for ev_s in out_evs:
+                    yield ev_s
+                if failed:
+                    emitted_failure = True
+                    return
+
+            if not client_disconnected and not emitted_failure and not adapter.saw_terminal_event:
+                for ev_s in _build_incomplete_stream_events(egress, outcome.inspect_result.request_id, response_id):
+                    yield ev_s
         except Exception:
-            yield _sse_event(
-                "error",
-                {
-                    "type": "error",
-                    "error": {
-                        "type": "prismguard_upstream_error",
-                        "code": "upstream_stream_interrupted",
-                        "message": "Upstream Responses API stream interrupted",
-                    },
-                },
-            )
+            for ev_s in _sse_stream_failure_events(
+                response_id,
+                "upstream_stream_interrupted",
+                "Upstream Responses API stream interrupted",
+            ):
+                yield ev_s
         finally:
             if native_cm is not None:
                 try:

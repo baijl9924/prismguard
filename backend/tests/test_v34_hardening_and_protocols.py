@@ -22,7 +22,6 @@ import re
 import sqlite3
 import struct
 import time
-import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile

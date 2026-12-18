@@ -23,7 +23,6 @@ import re
 import sqlite3
 import struct
 import time
-import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from pathlib import Path
@@ -41,12 +40,12 @@ from app.cloak.vault import VaultManager
 from app.config import RuntimePolicy, Settings, settings
 from app.engine.decision import PolicyDecisionEngine
 from app.engine.kb_store import KnowledgeBaseStore
-from app.engine.l1_scanner import FINANCE_NUM_RE, L1Scanner
+from app.engine.l1_scanner import L1Scanner
 from app.engine.l2_semantic import L2SemanticEngine
 from app.engine.normalizer import normalize_canonical
 from app.engine.public_entities import is_public_entity
 from app.engine.skeleton_arbiter import MonotonicSkeletonArbiter
-from app.engine.smuggling_guard import detect_encrypted_file, scan_smuggling_and_encryption
+from app.engine.smuggling_guard import detect_encrypted_file
 from app.main import app, get_runtime
 from app.proxy.audit import AuditStore
 from app.proxy.upstream import UpstreamProxy, UpstreamStreamError
@@ -1161,7 +1160,7 @@ def test_v35_papillon_symbolic_no_absurd_sum_no_cross_region_and_cross_unit_pair
     # 1. Revenue + Cost + Profit -> MUST NOT compute absurd FIN_SUM = 200亿
     v1 = vm.get_or_create("pap_no_200", force_new_factor=True)
     t1 = "未公开财务汇报：营收100亿元，营业成本60亿元，毛利40亿元，请撰写董事会总结。"
-    c1 = scaler.cloak_text(t1, l1.scan(t1), v1, numeric_profile="tier_symbolic")
+    scaler.cloak_text(t1, l1.scan(t1), v1, numeric_profile="tier_symbolic")
     assert all("200" not in str(val) for val in v1.symbolic_slots.values()), (
         f"PAPILLON absurdly summed revenue+cost+profit into 200亿: {v1.symbolic_slots}"
     )

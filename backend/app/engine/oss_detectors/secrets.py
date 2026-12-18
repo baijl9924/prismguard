@@ -11,6 +11,7 @@ import ahocorasick
 
 from app.engine.normalizer import normalize_canonical_if_changed
 from app.engine.oss_detectors.code_guard import _CODE_FILENAME_RE, _is_structural_dev_code_text
+from app.engine.public_entities import is_public_entity
 from app.schemas import HitSpan
 
 # ---------------------------------------------------------------------------
@@ -119,7 +120,7 @@ def _is_real_high_entropy_secret(val: str, after_char: str) -> tuple[bool, float
     return (ent >= 3.70 and char_classes >= 2), ent
 BANK_CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ -]?){14,18}\d(?!\d)")
 BANK_CARD_CONTEXT_RE = re.compile(r"(卡号|银行卡|信用卡|账户|账号|收款|付款|对公|支付|card|visa|mastercard|unionpay|amex)", re.IGNORECASE)
-BANK_CARD_EXPLICIT_PREFIX_RE = re.compile(r"(?:卡号|银行卡号?|信用卡号?)[：:\s]{0,3}$")
+BANK_CARD_EXPLICIT_PREFIX_RE = re.compile(r"(?:卡号|银行卡号?|信用卡号?)(?:为|是|[：:\s]){1,3}$")
 CN_BANK_ACCOUNT_LABELED_RE = re.compile(
     r"(?:银行账号|银行账户|对公账号|对公账户|公司账号|公司账户|企业账号|企业账户|"
     r"收款账号|收款账户|付款账号|付款账户|打款账号|打款账户|回款账号|回款账户|汇款账号|汇款账户|"
@@ -189,10 +190,39 @@ EN_LABELED_PHONE_RE = re.compile(
 LABELED_SENSITIVE_ID_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_])(?:cvv(?:\s+code)?|cvc(?:\s+code)?|security\s+code|imei|medical\s+record\s+number|"
     r"patient(?:\s+(?:id|number|no\.?|#))?|customer\s*(?:id|number|no\.?|#)|policy\s*(?:number|no\.?|#)|"
+    r"employee\s*(?:id|number|no\.?|#)|staff\s*(?:id|number|no\.?|#)|badge\s*(?:id|number|no\.?|#)|"
     r"biometric\s*(?:id|identifier|number|no\.?|#)|vehicle\s*(?:id|identifier|number|no\.?|#)|"
     r"(?:driver'?s?\s+)?licen[cs]e\s*(?:plate|number|no\.?|#)|passport\s*(?:number|no\.?|#)|"
     r"routing\s*(?:number|no\.?|#)|account(?:\s*\(?\s*(?:number|no\.?|#|id)\s*\)?)?|\bvin\b)"
     r"(?:\*{0,2})\s*(?:is\s+|:\s*|#\s*|-\s*|\s+)(?:\*{0,2})([A-Za-z0-9][A-Za-z0-9.\-]{2,24})(?![A-Za-z0-9_])"
+)
+CN_LANDLINE_LABELED_RE = re.compile(
+    r"(?:座机|固话|固定电话|办公电话|联系电话|传真)(?:号码?)?(?:[：:是为\s]){1,3}(0\d{2,3}[\-\s]?\d{7,8})(?!\d)"
+)
+CN_PERSON_LABELED_RE = re.compile(
+    r"(?:患者姓名|客户姓名|员工姓名|联系人姓名|收件人姓名|寄件人姓名|法人姓名|实名|姓名)(?:[：:是为\s]){1,3}"
+    r"([\u4e00-\u9fff]{2,4})(?=[，。！？；：、\s,.;:!?）)》」】]|$)"
+)
+_CN_PERSON_NON_NAME_WORDS: frozenset[str] = frozenset(
+    {
+        "先生", "女士", "经理", "总监", "主任", "博士", "教授", "老师",
+        "公司", "企业", "客户", "患者", "员工", "未知", "暂无", "本人", "不详", "保密", "匿名",
+    }
+)
+CN_DOB_LABELED_RE = re.compile(
+    r"(?:出生日期|出生年月|生日)(?:[：:是为\s]){1,3}"
+    r"((?:19|20)\d{2}(?:年\d{1,2}月\d{1,2}[日号]?|[-/.]\d{1,2}[-/.]\d{1,2}))"
+)
+CN_EMP_ID_LABELED_RE = re.compile(
+    r"(?:员工工号|工号|员工编号|职员编号|警号|学号)(?:[：:是为\s]){1,3}([A-Za-z]{0,4}\d{4,12})(?![A-Za-z0-9])"
+)
+CN_IM_HANDLE_LABELED_RE = re.compile(
+    r"(?:微信号?|微信账号|WeChat(?:\s*ID)?|QQ号?)(?:[：:是为\s]){1,3}"
+    r"([A-Za-z][A-Za-z0-9_\-]{4,31}|\d{5,12})(?![A-Za-z0-9_\-])",
+    re.IGNORECASE,
+)
+CN_POSTAL_LABELED_RE = re.compile(
+    r"(?:邮政编码|邮编)(?:[：:是为\s]){1,3}(\d{6})(?!\d)"
 )
 EN_LABELED_CARD_RE = re.compile(
     r"(?i)(?:(?:credit|debit|payment|bank|pay\s+by)?\s*card(?:\s+(?:number|no\.?|#))?|mastercard|visa|maestro|amex|discover|"
@@ -241,7 +271,7 @@ _ZIP4_NON_POSTAL_PREFIX_RE = re.compile(
     r"(?i)(?:iso|iec|ieee|gb/t|rfc|astm|part|sku|item|order|invoice|ticket|model|serial|version|id|code|ref|case)[\s:\-#]{0,3}$"
 )
 _ZIP4_LOC_CONTEXT_RE = re.compile(
-    r"(?i)\b(?:live\s+in|lives?\s+at|residing|resident|address|postal|zip|mail|ship|deliver|located|"
+    r"(?i)\b(?:live\s+in|lives?\s+at|residing|resident|home|address|postal|zip|mail|mailing|ship|shipping|deliver|billing|located|"
     r"customer|client|patient|intern|employee|applicant|member|clinic|hospital|icu|office|branch|street|ave|road|apt|suite)\b"
 )
 USER_AGENT_FINGERPRINT_RE = re.compile(
@@ -296,6 +326,21 @@ def shannon_entropy(s: str) -> float:
     return -sum((c / n) * math.log2(c / n) for c in freq.values())
 
 
+def _luhn_mod10(digits: str) -> bool:
+    if not digits.isdigit():
+        return False
+    total = 0
+    rev = digits[::-1]
+    for i, ch in enumerate(rev):
+        d = int(ch)
+        if i % 2 == 1:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return total % 10 == 0
+
+
 def verify_luhn(digits: str) -> bool:
     if not digits.isdigit() or not (15 <= len(digits) <= 19):
         return False
@@ -308,16 +353,7 @@ def verify_luhn(digits: str) -> bool:
         or (len(digits) >= 4 and 2221 <= int(digits[:4]) <= 2720)
     ):
         return False
-    total = 0
-    rev = digits[::-1]
-    for i, ch in enumerate(rev):
-        d = int(ch)
-        if i % 2 == 1:
-            d *= 2
-            if d > 9:
-                d -= 9
-        total += d
-    return total % 10 == 0
+    return _luhn_mod10(digits)
 
 
 def verify_cn_resident_id(id18: str) -> bool:
@@ -452,7 +488,9 @@ for _stag, _swords in (
     ("bank_acct_cn", ("银行账号", "银行账户", "对公账号", "对公账户", "公司账号", "公司账户", "企业账号", "企业账户", "收款账号", "收款账户", "付款账号", "付款账户", "打款账号", "打款账户", "回款账号", "回款账户", "汇款账号", "汇款账户", "结算账号", "结算账户", "开户账号", "开户账户", "基本户", "基本存款账户", "一般户", "专户", "专用账户", "银行卡", "借记卡", "储蓄卡")),
     ("bank_acct_ctx", ("开户行", "支行", "分行", "营业部", "联行号", "公户", "对公", "打款", "汇款", "转账", "收款", "付款", "结算", "银行")),
     ("bank_acct_en", ("bank account", "corporate account", "settlement account", "beneficiary account")),
-    ("en_id_kw", ("cvv", "cvc", "security code", "imei", "medical record", "patient", "customer", "policy", "biometric", "vehicle", "vin ", "vin:", "license", "licence", "passport", "driver", "routing", "account")),
+    ("en_id_kw", ("cvv", "cvc", "security code", "imei", "medical record", "patient", "customer", "employee", "staff", "badge", "policy", "biometric", "vehicle", "vin ", "vin:", "license", "licence", "passport", "driver", "routing", "account")),
+    ("cn_labeled_pii", ("座机", "固话", "固定电话", "办公电话", "联系电话", "传真", "姓名", "出生日期", "出生年月", "生日", "工号", "员工编号", "职员编号", "微信号", "微信账号", "wechat", "qq号", "邮政编码", "邮编")),
+    ("zip4_ctx", ("live in", "lives at", "residing", "resident", "home", "address", "postal", "zip", "mail", "ship", "deliver", "billing", "located", "customer", "client", "patient", "intern", "employee", "applicant", "member", "clinic", "hospital", "icu", "office", "branch", "street", "ave", "road", "apt", "suite")),
     ("bic_kw", ("bic", "swift")),
     ("mac_kw", ("mac ", "mac:", "mac-", "hardware address", "eth0", "wlan", "interface", "router", "device", "network")),
     ("crypto_kw", ("0x", "bc1", "bitcoin", "btc", "litecoin", "ltc", "ethereum", "wallet", "crypto", "blockchain", "transact", "balance", "transfer", "deposit", "payment")),
@@ -624,9 +662,12 @@ def _scan_cn_id_and_bank_cards(ctx: _StructuredScanCtx) -> None:
         if has_card_ctx is None:
             has_card_ctx = bool(BANK_CARD_CONTEXT_RE.search(scan_text))
         is_card_grouped = bool(re.fullmatch(r"\d{4}(?:[ -]\d{4}){2,3}(?:[ -]\d{3,4})?", raw))
-        prefix_ctx = scan_text[max(0, m.start() - 8) : m.start()]
-        is_explicit_card_prefix = bool(BANK_CARD_EXPLICIT_PREFIX_RE.search(prefix_ctx)) and (
-            16 <= len(digits) <= 19 and digits.startswith(("62", "4", "51", "52", "53", "54", "55"))
+        prefix_ctx = scan_text[max(0, m.start() - 12) : m.start()]
+        is_explicit_card_prefix = (
+            bool(BANK_CARD_EXPLICIT_PREFIX_RE.search(prefix_ctx))
+            and 16 <= len(digits) <= 19
+            and digits.startswith(("62", "4", "51", "52", "53", "54", "55"))
+            and len(set(digits)) >= 2
         )
         if (verify_luhn(digits) and (has_card_ctx or is_card_grouped)) or is_explicit_card_prefix:
             ctx.seen.append((os_, oe_))
@@ -786,9 +827,12 @@ def _scan_en_cards_and_passwords(ctx: _StructuredScanCtx, has_long_digits: bool)
         has_pay_ctx = bool(EN_PAYMENT_CARD_CONTEXT_RE.search(scan_text))
         for m in EN_LABELED_CARD_RE.finditer(scan_text):
             digits_c = re.sub(r"[ \-]", "", m.group(1))
-            if not (13 <= len(digits_c) <= 19) or len(set(digits_c)) <= 2:
+            if not (13 <= len(digits_c) <= 19) or len(set(digits_c)) <= 1:
                 continue
             full_low = m.group(0).lower()
+            is_explicit_card_lbl = any(k in full_low for k in ("credit card", "debit card", "bank card", "payment card", "card number"))
+            if len(set(digits_c)) == 2 and not (is_explicit_card_lbl and _luhn_mod10(digits_c)):
+                continue
             if ("use " in full_low or "please protect" in full_low) and not (has_pay_ctx and digits_c[0] in "3456"):
                 continue
             ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_bank_card", "英文显式标注支付卡号(PII)")
@@ -852,12 +896,35 @@ def _scan_labeled_ids_and_vin(ctx: _StructuredScanCtx) -> None:
                 ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_sensitive_id", "车辆识别代号VIN(PII)")
 
 
+def _scan_cn_labeled_pii(ctx: _StructuredScanCtx) -> None:
+    """Detect explicitly labeled Chinese personal PII fields (name, landline, DOB, employee ID, WeChat/QQ, postal code)."""
+    if "cn_labeled_pii" not in ctx.fast_tags or ctx.is_dev_code():
+        return
+    scan_text = ctx.scan_text
+    if "姓名" in scan_text or "实名" in scan_text:
+        for m in CN_PERSON_LABELED_RE.finditer(scan_text):
+            val = m.group(1)
+            if val in _CN_PERSON_NON_NAME_WORDS or is_public_entity(val):
+                continue
+            ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_person", "显式标注中文姓名(PII)", locked=False)
+    for m in CN_LANDLINE_LABELED_RE.finditer(scan_text):
+        ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_phone_cn", "显式标注座机/办公电话(PII)", locked=False)
+    for m in CN_DOB_LABELED_RE.finditer(scan_text):
+        ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_dob", "显式标注出生日期/生日(PII)", locked=False)
+    for m in CN_EMP_ID_LABELED_RE.finditer(scan_text):
+        ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_sensitive_id", "显式标注员工工号/编号(PII)", locked=False)
+    for m in CN_IM_HANDLE_LABELED_RE.finditer(scan_text):
+        ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_username", "显式标注微信/社交账号(PII)", locked=False)
+    for m in CN_POSTAL_LABELED_RE.finditer(scan_text):
+        ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_address_cn", "显式标注邮政编码(PII)", locked=False)
+
+
 def _scan_zip4_and_user_agent(ctx: _StructuredScanCtx) -> None:
     """Detect NIST SP 800-122 USPS ZIP+4 postal codes and GDPR Art. 4 browser User-Agent fingerprints."""
     scan_text = ctx.scan_text
     if ctx.is_dev_code():
         return
-    if "-" in scan_text and _ZIP4_LOC_CONTEXT_RE.search(scan_text):
+    if "-" in scan_text and "zip4_ctx" in ctx.fast_tags and _ZIP4_LOC_CONTEXT_RE.search(scan_text):
         for m in US_ZIP_PLUS4_RE.finditer(scan_text):
             if _ZIP4_NON_POSTAL_PREFIX_RE.search(scan_text[max(0, m.start(1) - 18) : m.start(1)]):
                 continue
@@ -975,6 +1042,10 @@ def scan_structured_secrets(
     if not scan_text.isascii() and "veh_cn" in fast_tags:
         for m in CN_LICENSE_PLATE_CTX_RE.finditer(scan_text):
             ctx.add_hit(ctx.out.pii_hits, m.start(1), m.end(1), "pii_license_plate_cn", "中国机动车号牌(车辆语境PII)")
+
+    # 2C. Explicitly labeled Chinese personal PII (includes digit-free fields such as `患者姓名为...`)
+    if "cn_labeled_pii" in fast_tags:
+        _scan_cn_labeled_pii(ctx)
 
     # 3-5. Digit-bearing structured PII & RFC1918 IP checks (skip O(n) lookbehind sweeps when zero digits exist)
     if _HAS_DIGIT_RE.search(scan_text):

@@ -26,17 +26,19 @@ services:
       PRISM_ROOT: "/app"
       PRISM_HOST: "0.0.0.0"
       PRISM_PORT: "8080"
-      # shadow | smart_cloak | strict
-      PRISM_DEFAULT_MODE: "${PRISM_DEFAULT_MODE:-smart_cloak}"
-      PRISM_NUMERIC_PROFILE: "${PRISM_NUMERIC_PROFILE:-auto_intent}"
-      PRISM_PAPILLON_RATIO_MODE: "${PRISM_PAPILLON_RATIO_MODE:-exact}"
+      # shadow | smart_cloak | strict (leave unset in .env so Admin API persisted policy survives restarts)
+      PRISM_DEFAULT_MODE: "${PRISM_DEFAULT_MODE:-}"
+      # live | mock (leave unset in .env to auto-promote offline mock -> live once a live API key is provided)
+      PRISM_UPSTREAM_MODE: "${PRISM_UPSTREAM_MODE:-}"
+      PRISM_NUMERIC_PROFILE: "${PRISM_NUMERIC_PROFILE:-}"
+      PRISM_PAPILLON_RATIO_MODE: "${PRISM_PAPILLON_RATIO_MODE:-}"
       PRISM_RULE_PACKS: "${PRISM_RULE_PACKS:-}"
-      PRISM_MULTIMODAL_IMAGE_GUARD: "${PRISM_MULTIMODAL_IMAGE_GUARD:-audit}"
-      PRISM_OSS_NER_BACKEND: "${PRISM_OSS_NER_BACKEND:-builtin_zero_shot}"
-      PRISM_ARBITER_MODE: "${PRISM_ARBITER_MODE:-deterministic_local}"
-      PRISM_CONFORMAL_ALPHA: "${PRISM_CONFORMAL_ALPHA:-0.05}"
-      PRISM_CROSS_SESSION_BUDGET_LIMIT: "${PRISM_CROSS_SESSION_BUDGET_LIMIT:-3}"
-      PRISM_FPE_ENABLED: "${PRISM_FPE_ENABLED:-true}"
+      PRISM_MULTIMODAL_IMAGE_GUARD: "${PRISM_MULTIMODAL_IMAGE_GUARD:-}"
+      PRISM_OSS_NER_BACKEND: "${PRISM_OSS_NER_BACKEND:-}"
+      PRISM_ARBITER_MODE: "${PRISM_ARBITER_MODE:-}"
+      PRISM_CONFORMAL_ALPHA: "${PRISM_CONFORMAL_ALPHA:-}"
+      PRISM_CROSS_SESSION_BUDGET_LIMIT: "${PRISM_CROSS_SESSION_BUDGET_LIMIT:-}"
+      PRISM_FPE_ENABLED: "${PRISM_FPE_ENABLED:-}"
       PRISM_MAX_JSON_BODY_BYTES: "${PRISM_MAX_JSON_BODY_BYTES:-2097152}"
       PRISM_MAX_UPLOAD_BODY_BYTES: "${PRISM_MAX_UPLOAD_BODY_BYTES:-16777216}"
       # Strongly recommended for non-loopback / containerized deployments:
@@ -57,9 +59,9 @@ services:
       PRISM_ALLOW_INSECURE_PUBLIC_ADMIN: "${PRISM_ALLOW_INSECURE_PUBLIC_ADMIN:-false}"
       PRISM_RATE_LIMIT_RPM: "${PRISM_RATE_LIMIT_RPM:-0}"
       # Leave UPSTREAM_API_KEY empty for offline high-fidelity Mock SSE mode
-      UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-https://api.openai.com/v1}"
+      UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-}"
       UPSTREAM_API_KEY: "${UPSTREAM_API_KEY:-}"
-      UPSTREAM_MODEL: "${UPSTREAM_MODEL:-gpt-4o-mini}"
+      UPSTREAM_MODEL: "${UPSTREAM_MODEL:-}"
       UPSTREAM_ANTHROPIC_BASE_URL: "${UPSTREAM_ANTHROPIC_BASE_URL:-}"
       UPSTREAM_ANTHROPIC_API_KEY: "${UPSTREAM_ANTHROPIC_API_KEY:-}"
     volumes:

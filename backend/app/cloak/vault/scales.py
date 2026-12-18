@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import bisect
+import hashlib
+import hmac
 import re
 import secrets
 
@@ -246,35 +248,73 @@ PSEUDONYM_PATTERN_RE: re.Pattern[str] = re.compile(
 )
 
 
-def _generate_customer_pseudonym(existing: dict[str, str], original: str) -> str:
-    for _ in range(128):
-        c1 = secrets.choice(_CUST_HEAD_CHARS)
-        c2 = secrets.choice(_CUST_TAIL_CHARS)
+def _generate_customer_pseudonym(
+    existing: dict[str, str],
+    original: str,
+    *,
+    seed_key: bytes | None = None,
+) -> str:
+    n_head = len(_CUST_HEAD_CHARS)
+    n_tail = len(_CUST_TAIL_CHARS)
+    n_suf = len(_CUST_SUFFIXES)
+    for attempt in range(128):
+        if seed_key:
+            dig = hmac.new(seed_key, f"cust\x00{original}\x00{attempt}".encode("utf-8"), hashlib.sha256).digest()
+            c1 = _CUST_HEAD_CHARS[int.from_bytes(dig[0:4], "big") % n_head]
+            c2 = _CUST_TAIL_CHARS[int.from_bytes(dig[4:8], "big") % n_tail]
+            suf = _CUST_SUFFIXES[int.from_bytes(dig[8:12], "big") % n_suf]
+        else:
+            c1 = secrets.choice(_CUST_HEAD_CHARS)
+            c2 = secrets.choice(_CUST_TAIL_CHARS)
+            suf = secrets.choice(_CUST_SUFFIXES)
         if c1 == c2:
             continue
         stem = f"{c1}{c2}"
         if stem in _REAL_COMPANY_STEM_BLOCKLIST:
             continue
-        suf = secrets.choice(_CUST_SUFFIXES)
         cand = f"{stem}{suf}"
         if cand != original and cand not in existing:
             return cand
+    if seed_key:
+        tag = hmac.new(seed_key, f"cust_fb\x00{original}".encode("utf-8"), hashlib.sha256).hexdigest()[:6].upper()
+        cand_fb = f"星澜伙伴{tag}集团"
+        if cand_fb != original and cand_fb not in existing:
+            return cand_fb
     return f"星澜伙伴{secrets.token_hex(3).upper()}集团"
 
 
-def _generate_project_pseudonym(existing: dict[str, str], original: str) -> str:
-    for _ in range(128):
-        c1 = secrets.choice(_PROJ_HEAD_CHARS)
-        c2 = secrets.choice(_PROJ_TAIL_CHARS)
+def _generate_project_pseudonym(
+    existing: dict[str, str],
+    original: str,
+    *,
+    seed_key: bytes | None = None,
+) -> str:
+    n_head = len(_PROJ_HEAD_CHARS)
+    n_tail = len(_PROJ_TAIL_CHARS)
+    n_suf = len(_PROJ_SUFFIXES)
+    for attempt in range(128):
+        if seed_key:
+            dig = hmac.new(seed_key, f"proj\x00{original}\x00{attempt}".encode("utf-8"), hashlib.sha256).digest()
+            c1 = _PROJ_HEAD_CHARS[int.from_bytes(dig[0:4], "big") % n_head]
+            c2 = _PROJ_TAIL_CHARS[int.from_bytes(dig[4:8], "big") % n_tail]
+            suf = _PROJ_SUFFIXES[int.from_bytes(dig[8:12], "big") % n_suf]
+        else:
+            c1 = secrets.choice(_PROJ_HEAD_CHARS)
+            c2 = secrets.choice(_PROJ_TAIL_CHARS)
+            suf = secrets.choice(_PROJ_SUFFIXES)
         if c1 == c2:
             continue
         stem = f"{c1}{c2}"
         if stem in _REAL_COMPANY_STEM_BLOCKLIST:
             continue
-        suf = secrets.choice(_PROJ_SUFFIXES)
         cand = f"{stem}{suf}"
         if cand != original and cand not in existing:
             return cand
+    if seed_key:
+        tag = hmac.new(seed_key, f"proj_fb\x00{original}".encode("utf-8"), hashlib.sha256).hexdigest()[:6].upper()
+        cand_fb = f"星云专案{tag}工程"
+        if cand_fb != original and cand_fb not in existing:
+            return cand_fb
     return f"星云专案{secrets.token_hex(3).upper()}工程"
 
 

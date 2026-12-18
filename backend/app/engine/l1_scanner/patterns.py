@@ -135,7 +135,10 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
             r")(?![A-Za-z0-9_])"
         ),
     ),
-    ("PII_PHONE_CN", re.compile(r"(?<!\d)1[3-9]\d(?:[ \-]?\d{4}[ \-]?\d{4})(?!\d)")),
+    (
+        "PII_PHONE_CN",
+        re.compile(r"(?:(?<![0-9A-Za-z])\+86[ \-]?|(?<!\d)86[ \-]|(?<!\d))1[3-9]\d(?:[ \-]?\d{4}[ \-]?\d{4})(?!\d)"),
+    ),
     (
         "PII_EMAIL",
         re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9_])"),

@@ -1,6 +1,6 @@
 {
   "schema_version": "4.0",
-  "evaluated_at_utc": "2026-12-17T08:04:32.068242+00:00",
+  "evaluated_at_utc": "2026-12-18T12:34:38.569968+00:00",
   "benchmark_name": "PrismGuard Independent PV Enterprise Scenario Blind Test",
   "dataset_file": "benchmarks/dataset_pv_independent_blind.jsonl",
   "dataset_sha256": "4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286",
@@ -45,10 +45,10 @@
       0.9971
     ],
     "latency_ms": {
-      "p50": 14.69,
-      "p95": 29.85,
-      "p99": 40.18,
-      "max": 49.45
+      "p50": 14.79,
+      "p95": 28.28,
+      "p99": 40.03,
+      "max": 42.7
     },
     "three_class_accuracy": 0.975,
     "three_class_correct": 117,
@@ -77,10 +77,10 @@
       0.9971
     ],
     "latency_ms": {
-      "p50": 14.16,
-      "p95": 29.29,
-      "p99": 38.51,
-      "max": 48.49
+      "p50": 1.26,
+      "p95": 14.87,
+      "p99": 18.43,
+      "max": 19.68
     }
   },
   "keyword_regex_baseline": {
@@ -97,7 +97,7 @@
       "binary_correct": 20,
       "three_class_accuracy": 1.0,
       "three_class_correct": 20,
-      "p95_ms": 20.06
+      "p95_ms": 21.5
     },
     "public_pv_zhwiki_live": {
       "n": 20,
@@ -105,7 +105,7 @@
       "binary_correct": 20,
       "three_class_accuracy": 1.0,
       "three_class_correct": 20,
-      "p95_ms": 34.56
+      "p95_ms": 34.15
     },
     "public_pv_qa_and_reports": {
       "n": 20,
@@ -113,7 +113,7 @@
       "binary_correct": 19,
       "three_class_accuracy": 0.95,
       "three_class_correct": 19,
-      "p95_ms": 14.22
+      "p95_ms": 17.15
     },
     "pv_unseen_process_and_rd_block": {
       "n": 15,
@@ -121,7 +121,7 @@
       "binary_correct": 15,
       "three_class_accuracy": 1.0,
       "three_class_correct": 15,
-      "p95_ms": 8.53
+      "p95_ms": 7.74
     },
     "pv_unseen_creds_and_exec_block": {
       "n": 15,
@@ -129,7 +129,7 @@
       "binary_correct": 15,
       "three_class_accuracy": 1.0,
       "three_class_correct": 15,
-      "p95_ms": 38.64
+      "p95_ms": 31.0
     },
     "pv_unseen_commercial_finance_cloak": {
       "n": 20,
@@ -137,7 +137,7 @@
       "binary_correct": 20,
       "three_class_accuracy": 0.9,
       "three_class_correct": 18,
-      "p95_ms": 36.77
+      "p95_ms": 38.49
     },
     "pv_unseen_pii_and_partner_cloak": {
       "n": 10,
@@ -145,7 +145,7 @@
       "binary_correct": 10,
       "three_class_accuracy": 1.0,
       "three_class_correct": 10,
-      "p95_ms": 27.71
+      "p95_ms": 27.68
     }
   },
   "error_breakdown_smart_cloak": {

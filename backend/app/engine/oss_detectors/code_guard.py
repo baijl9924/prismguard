@@ -359,11 +359,17 @@ def _is_code_or_tech_ner_noise(
         # Reject purely lowercase technical phrases
         if s.islower() and " " in s:
             return True
-        # Reject single-word capitalized programming type/keyword tokens (`Request`, `Option`, `Query`, `Invoice`)
+        # Reject single-word capitalized programming types AND generic form/document field labels (`Email`, `Phone`, `Subject`)
         if s.lower() in {
             "request", "response", "option", "result", "error", "value", "string",
             "object", "array", "promise", "event", "query", "mutation", "schema",
             "integer", "float", "boolean", "cursor", "parquet", "index", "table",
+            "email", "e-mail", "phone", "telephone", "mobile", "tel", "fax",
+            "address", "contact", "subject", "title", "name", "patient", "customer",
+            "client", "employee", "staff", "department", "dept", "role", "position",
+            "date", "birthday", "dob", "passport", "license", "licence", "ssn",
+            "account", "card", "invoice", "order", "status", "notes", "summary",
+            "total", "amount", "price", "cost", "revenue", "profit", "margin", "budget",
         }:
             return True
     if entity_type == "ORGANIZATION":

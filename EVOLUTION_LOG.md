@@ -267,3 +267,21 @@
    - 启动期固定 `OPENBLAS_NUM_THREADS=1 / OMP_NUM_THREADS=1 / MKL_NUM_THREADS=1` 消除 OpenBLAS 与 ONNX Runtime 线程池争用，全量 SQLite WAL 连接下沉 `PRAGMA synchronous=NORMAL` 消除逐条 `fsync`；
    - 新增零明文加盐 `blake2b` L2 分段向量 LRU 缓存、NIST SP 800-122 / GDPR 通用 USPS ZIP+4 / User-Agent 指纹 / 国际 E.164 电话识别、网关统一响应头 `X-PrismGuard-Policy-Version` 与 `/api/v1/inspect` / `/api/v1/cloak` 诚实 `protection_receipt`；
    - 新增真实回环 TCP HTTP/1.1 并发压测脚本 `benchmarks/run_http_e2e_bench.py`（结果落盘 `benchmarks/http_e2e_bench_latest.json`，单 Worker 8T `/api/v1/inspect` `153.1 QPS` / P95 `58.55 ms`）与 9 项生产加固回归测试（`backend/tests/test_v43_production_hardening.py`），全量回归达到 **Ruff 0 违规 + Mypy 0 错误 + 后端 pytest `260/260` + 前端 Vitest `37/37` + Playwright E2E `24/24`**，独立光伏盲测保持 `F1 = 99.17%` 零漂移。
+
+
+---
+
+## V4.3 → V4.4（多 Worker 原子 CAS / 防碰撞密库、Responses 协议保真、无表 FPE 与双语结构化 PII 加固，273/273 pytest）
+1. `[多 Worker 强一致与容器部署修复（H1–H4 / M5 / M8 / L4）]`：
+   - 策略启动覆盖合并升级为版本条件 CAS（`WHERE id = 1 AND version = ?`）+ `policy_digest` 校验，彻底消除启动进程与并发 Admin API 写入同版本脑裂；
+   - 密库改为会话密钥化确定性假名派生 + `BEGIN IMMEDIATE` 已提交胜出合并并回传 `remaps` 在出域前重写报文，彻底消除同会话多 Worker 并发别名碰撞与丢失；
+   - `/readyz` 与所有业务路由（`ensure_policy_usable()`）在策略库缺行、JSON 损坏或表写入故障时均严格 Fail-Closed 返回 `HTTP 503`，修复后自动自愈；单次请求在单把锁内捕获不可变 `PolicySnapshot`，统一输出 `policy_version`、`policy_digest`、`protection_receipt` 与 `X-PrismGuard-Policy-Version/Digest` 头；
+   - `docker-compose.yml` 透传 `PRISM_UPSTREAM_MODE` 并将管理面可变字段改为空默认 `${VAR:-}`，保证管理员持久化策略在容器重启后零覆盖；明确区分控制面策略库（`WAL + FULL`）与数据面密库/审计库/探针（`WAL + NORMAL`）。
+2. `[OpenAI Responses / Chat / MCP / Office 协议保真与 FPE 修复（M1–M4 / M6 / L1–L3）]`：
+   - `/v1/responses` 原生 200（流式与非流式）同步加密落盘脱敏历史以支持跨协议降级续接，超长历史按 256KB 预算优雅尾截断，未知/过期 `previous_response_id` 降级显式返回 `HTTP 400`；遵循 OpenAI 规范不继承上轮 `instructions`；降级完整转换 `tools[].strict`、嵌套 `tool_choice` 与 `text.format → response_format`；原生流发头前核验 `Content-Type` 与首帧有效 SSE JSON，发头后畸形帧或缺少终止事件输出 `event: error` + `response.failed`；
+   - `/v1/chat/completions` 对 `n != 1` 显式返回 `HTTP 400`；`/mcp` 持久化会话协商 `protocol_version` 并在 `MCP-Protocol-Version` 响应头中一致回显；DOCX/PPTX 跨 Run 替换改为偏移映射保留未改动加粗/斜体样式；
+   - 重构 `fpe.py` 电话分区为严格格式不变量+循环游走双射，`+1`/`+44`/`+61`/`+86` 等 10 类格式 × 100 密钥共 `1,000/1,000` 次往返 `0` 失败。
+3. `[运行时 OpenBLAS 限制、双语结构化 PII 与分离式 TCP 压测（M7 / M9–M11 / L5–L6）]`：
+   - `app/__init__.py` 新增运行时 `ctypes` OpenBLAS 线程限制，即使 `numpy` 先于 `app` 导入仍可压至 `1` 线程（同时尊重显式外部设定）；`L2SemanticEngine.get_pool_telemetry()` 输出真实 `dropped_requests` 计数；
+   - 补齐 `+86` 全跨度手机、显式标注中文姓名/座机/生日/工号/微信号/邮编、双语工号与显式卡号 Luhn 识别，排除 `Email`/`Phone` 等英文表单标签 `PERSON` 误报与纯地理问答误改写（40 条中英定向样本 12/12 + 12/12 全命中且 0/16 对照误报，光伏独立盲测 `n=120` 维持 Smart F1 **`99.17%`** 零漂移）；
+   - `benchmarks/run_http_e2e_bench.py` 分离全放行 `200`（4T **`78.4 QPS`** / P95 `83.81 ms`）、全脱敏 `200`（4T **`31.1 QPS`** / 1T P95 `78.15 ms`）与混合 `403/200` 负载并统计真实上游调用数；新增 13 项回归测试（`backend/tests/test_v44_multiworker_and_protocol.py`），全量回归达到 **Ruff 0 违规 + Mypy 0 错误 + 后端 pytest `273/273` + 4T 14K 独立进程 5/5 全绿 + 前端 Vitest `37/37`**。

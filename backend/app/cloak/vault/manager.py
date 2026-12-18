@@ -31,7 +31,7 @@ from app.cloak.vault.crypto import (
 from app.cloak.vault.scales import (
     generate_secure_scale_factor,
 )
-from app.cloak.vault.session import NumericAnchor, SessionVault
+from app.cloak.vault.session import NumericAnchor, SessionVault, _infer_category_from_alias
 
 
 class VaultManager:
@@ -241,6 +241,7 @@ class VaultManager:
                     "last_used_at": v.last_used_at,
                     "entity_to_alias": v.entity_to_alias,
                     "alias_to_entity": v.alias_to_entity,
+                    "entity_categories": dict(v.entity_categories),
                     "fpe_aliases": sorted(v.fpe_aliases),
                     "fpe_token_categories": dict(v.fpe_token_categories),
                     "active_families": sorted(v.active_families),
@@ -299,6 +300,7 @@ class VaultManager:
             last_used_at=d["last_used_at"],
             entity_to_alias=d["entity_to_alias"],
             alias_to_entity=d["alias_to_entity"],
+            entity_categories=dict(d.get("entity_categories") or {}),
             fpe_aliases=set(d.get("fpe_aliases") or []),
             fpe_token_categories=dict(d.get("fpe_token_categories") or {}),
             active_families=set(d["active_families"]),
@@ -322,20 +324,86 @@ class VaultManager:
         )
         return self._attach_runtime_refs(v)
 
+    @staticmethod
+    def _merge_entity_tables_committed_wins(
+        base: SessionVault,
+        incoming: SessionVault,
+    ) -> dict[str, str]:
+        """Reconcile entity/alias bijections so `incoming` (already committed in SQLite) ALWAYS wins.
+
+        Any colliding local entity in `base` is re-allocated to a guaranteed unique non-colliding alias
+        and recorded in `remaps` (`old_local_alias -> final_committed_alias`) so callers can rewrite
+        outgoing text BEFORE sending anything upstream. Zero committed mappings are ever lost!
+        """
+        remaps: dict[str, str] = {}
+        local_pairs = list(base.entity_to_alias.items())
+        local_cats = dict(base.entity_categories)
+        local_fpe_aliases = set(base.fpe_aliases)
+        local_fpe_cats = dict(base.fpe_token_categories)
+
+        # Start from authoritative committed `incoming` bijections
+        base.entity_to_alias = dict(incoming.entity_to_alias)
+        base.alias_to_entity = dict(incoming.alias_to_entity)
+        base.entity_categories = dict(incoming.entity_categories)
+        base.fpe_aliases = set(incoming.fpe_aliases)
+        base.fpe_token_categories = dict(incoming.fpe_token_categories)
+
+        for orig, local_alias in local_pairs:
+            if orig in base.entity_to_alias:
+                winner_alias = base.entity_to_alias[orig]
+                if winner_alias != local_alias:
+                    remaps[local_alias] = winner_alias
+                continue
+            if local_alias not in base.alias_to_entity:
+                base.entity_to_alias[orig] = local_alias
+                base.alias_to_entity[local_alias] = orig
+                if orig in local_cats:
+                    base.entity_categories[orig] = local_cats[orig]
+                if local_alias in local_fpe_aliases:
+                    base.fpe_aliases.add(local_alias)
+                if local_alias in local_fpe_cats:
+                    base.fpe_token_categories[local_alias] = local_fpe_cats[local_alias]
+                continue
+            # Collision: `local_alias` is already owned by a different entity in committed `incoming`!
+            cat = local_cats.get(orig) or local_fpe_cats.get(local_alias) or _infer_category_from_alias(local_alias)
+            if local_alias in local_fpe_aliases and local_alias in local_fpe_cats:
+                new_alias, _ = base.get_or_create_fpe_alias(orig, local_fpe_cats[local_alias])
+            else:
+                new_alias = base.get_or_create_alias(orig, cat)
+            remaps[local_alias] = new_alias
+
+        # Reconcile symbolic slots with the same committed-wins invariant
+        local_slots = list(base.symbolic_slots.items())
+        base.symbolic_slots = dict(incoming.symbolic_slots)
+        for slot, real_val in local_slots:
+            if slot not in base.symbolic_slots:
+                base.symbolic_slots[slot] = real_val
+            elif base.symbolic_slots[slot] != real_val:
+                new_slot = base.allocate_symbolic_slot(real_val, prefix="FIN")
+                if new_slot != slot:
+                    remaps[slot] = new_slot
+
+        return remaps
+
     def _merge_vault_state(
         self,
         base: SessionVault,
         incoming: SessionVault,
         *,
         adopt_incoming_winner: bool = False,
-    ) -> None:
-        """Merge mappings/anchors from another worker.
+    ) -> dict[str, str]:
+        """Merge mappings/anchors from committed `incoming` into `base`, returning any alias remaps.
 
-        When `adopt_incoming_winner=True` (first-winner creation race), `incoming`'s committed
-        `scale_factor`, `restore_token`, `created_at`, `numeric_profile`, `factor_locked`, and
-        `numeric_anchors` win unconditionally so Worker 2 NEVER destroys Worker 1's committed session!
+        Committed `incoming` ALWAYS retains ownership of its aliases so concurrent workers NEVER
+        drop or overwrite each other's mappings.
         """
         with base._lock, incoming._lock:
+            base._cust_idx = max(base._cust_idx, incoming._cust_idx)
+            base._proj_idx = max(base._proj_idx, incoming._proj_idx)
+            base._pii_idx = max(base._pii_idx, incoming._pii_idx)
+            base._ip_idx = max(base._ip_idx, incoming._ip_idx)
+            base._sym_idx = max(base._sym_idx, incoming._sym_idx)
+
             if adopt_incoming_winner and abs(base.scale_factor - incoming.scale_factor) > 1e-6:
                 base.scale_factor = incoming.scale_factor
                 base.restore_token = incoming.restore_token
@@ -347,43 +415,16 @@ class VaultManager:
                 base.active_families = set(incoming.active_families)
                 base.numeric_anchors = list(incoming.numeric_anchors)
                 base._derived_cache.clear()
-                # Incoming entity mappings take precedence on collision
-                for orig, alias in incoming.entity_to_alias.items():
-                    old_alias = base.entity_to_alias.get(orig)
-                    if old_alias and old_alias != alias:
-                        base.alias_to_entity.pop(old_alias, None)
-                        base.fpe_aliases.discard(old_alias)
-                        base.fpe_token_categories.pop(old_alias, None)
-                    base.entity_to_alias[orig] = alias
-                    base.alias_to_entity[alias] = orig
-                    if alias in incoming.fpe_aliases:
-                        base.fpe_aliases.add(alias)
-                    if alias in incoming.fpe_token_categories:
-                        base.fpe_token_categories[alias] = incoming.fpe_token_categories[alias]
-                for slot, real_val in incoming.symbolic_slots.items():
-                    base.symbolic_slots[slot] = real_val
+                remaps = self._merge_entity_tables_committed_wins(base, incoming)
                 for p in incoming.user_pct_hints:
                     base.record_pct_hint(p)
-                base._cust_idx = max(base._cust_idx, incoming._cust_idx)
-                base._proj_idx = max(base._proj_idx, incoming._proj_idx)
-                base._pii_idx = max(base._pii_idx, incoming._pii_idx)
-                base._ip_idx = max(base._ip_idx, incoming._ip_idx)
-                base._sym_idx = max(base._sym_idx, incoming._sym_idx)
-                return
+                return remaps
 
             if abs(base.scale_factor - incoming.scale_factor) > 1e-6:
-                return
-            for orig, alias in incoming.entity_to_alias.items():
-                if orig not in base.entity_to_alias and alias not in base.alias_to_entity:
-                    base.entity_to_alias[orig] = alias
-                    base.alias_to_entity[alias] = orig
-                    if alias in incoming.fpe_aliases:
-                        base.fpe_aliases.add(alias)
-                    if alias in incoming.fpe_token_categories:
-                        base.fpe_token_categories[alias] = incoming.fpe_token_categories[alias]
+                return {}
+
+            remaps = self._merge_entity_tables_committed_wins(base, incoming)
             base.active_families.update(incoming.active_families)
-            for slot, real_val in incoming.symbolic_slots.items():
-                base.symbolic_slots.setdefault(slot, real_val)
             for p in incoming.user_pct_hints:
                 base.record_pct_hint(p)
             # Monotonic security profile merge: tier_symbolic NEVER downgrades
@@ -408,11 +449,7 @@ class VaultManager:
                     from_external_cue=anc.from_external_cue,
                     unit_inherited=anc.unit_inherited,
                 )
-            base._cust_idx = max(base._cust_idx, incoming._cust_idx)
-            base._proj_idx = max(base._proj_idx, incoming._proj_idx)
-            base._pii_idx = max(base._pii_idx, incoming._pii_idx)
-            base._ip_idx = max(base._ip_idx, incoming._ip_idx)
-            base._sym_idx = max(base._sym_idx, incoming._sym_idx)
+            return remaps
 
     def _enforce_sqlite_cap_locked(self, conn: sqlite3.Connection, now: float) -> None:
         """Prune expired vaults (throttled) and strictly cap SQLite rows at `self._max_sessions` (anti-DoS)."""
@@ -440,10 +477,11 @@ class VaultManager:
                     (overflow,),
                 )
 
-    def persist(self, vault: SessionVault) -> None:
+    def persist(self, vault: SessionVault) -> dict[str, str]:
+        """Atomically persist vault state inside `BEGIN IMMEDIATE`, returning any reconciled alias remaps."""
         if self._shared_db is None:
             vault._dirty = False
-            return
+            return {}
         max_attempts = 6
         for attempt in range(max_attempts):
             backoff: float | None = None
@@ -457,6 +495,7 @@ class VaultManager:
                         conn.execute("PRAGMA synchronous=NORMAL;")
                         conn.execute("BEGIN IMMEDIATE")
                         try:
+                            remaps: dict[str, str] = {}
                             row = conn.execute(
                                 "SELECT payload_json, version FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
                                 (vault.session_id, now),
@@ -471,7 +510,7 @@ class VaultManager:
                                     )
                                     # First-winner guarantee on concurrent creation (vault._db_version == 0)
                                     adopt_winner = vault._db_version == 0
-                                    self._merge_vault_state(
+                                    remaps = self._merge_vault_state(
                                         vault, remote, adopt_incoming_winner=adopt_winner
                                     )
                                 next_ver = max(db_ver, vault._db_version) + 1
@@ -489,7 +528,7 @@ class VaultManager:
                             conn.execute("COMMIT")
                             vault._db_version = next_ver
                             vault._dirty = False
-                            return
+                            return remaps
                         except Exception:
                             if conn.in_transaction:
                                 conn.execute("ROLLBACK")
@@ -501,6 +540,7 @@ class VaultManager:
                         raise
             if backoff is not None:
                 time.sleep(backoff)
+        return {}
 
     def _create_shared_atomic(
         self,
@@ -609,6 +649,7 @@ class VaultManager:
             try:
                 with closing(sqlite3.connect(str(self._shared_db), timeout=10.0)) as conn:
                     conn.execute("PRAGMA busy_timeout=10000;")
+                    conn.execute("PRAGMA synchronous=NORMAL;")
                     row = conn.execute(
                         "SELECT payload_json, version, expires_at FROM shared_vaults WHERE session_id = ? AND expires_at >= ?",
                         (session_id, now),

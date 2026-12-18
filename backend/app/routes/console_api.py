@@ -13,7 +13,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.cloak.sse_restorer import StreamRestorer
-from app.config import settings
+from app.cloak.vault import (
+    apply_alias_remaps_to_mappings,
+    apply_alias_remaps_to_payload,
+    apply_alias_remaps_to_text,
+)
+from app.config import PolicySnapshot
 from app.proxy.audit import compute_request_cost_metrics
 from app.proxy.upstream import UpstreamStreamError
 from app.routes.proxy_helpers import (
@@ -70,6 +75,43 @@ def _cloak_text_compat(
     )
 
 
+def _policy_response_headers(pol_snap: PolicySnapshot, decision: str) -> dict[str, str]:
+    return {
+        "X-PrismGuard-Decision": decision,
+        "X-PrismGuard-Policy-Version": str(pol_snap.version),
+        "X-PrismGuard-Policy-Digest": pol_snap.digest,
+    }
+
+
+def _build_protection_receipt(
+    *,
+    decision: str,
+    pol_snap: PolicySnapshot,
+    detected_spans: int,
+    replaced_mappings: int,
+    residual_plaintext_count: int | None,
+    conformal_abstained: bool,
+    detect_ms: float,
+) -> dict[str, Any]:
+    receipt: dict[str, Any] = {
+        "decision": decision,
+        "policy_version": pol_snap.version,
+        "policy_digest": pol_snap.digest,
+        "detected_spans": detected_spans,
+        "replaced_mappings": replaced_mappings,
+        "conformal_abstained": conformal_abstained,
+        "detect_ms": detect_ms,
+        "coverage_scope": (
+            "Verifies detected-field replacement and zero residual plaintext across known replaced mappings only; "
+            "unknown novel entities remain subject to L2/conformal risk bounds."
+        ),
+    }
+    if residual_plaintext_count is not None:
+        receipt["residual_plaintext_check_passed"] = residual_plaintext_count == 0
+        receipt["residual_plaintext_count"] = residual_plaintext_count
+    return receipt
+
+
 @router.post(
     "/api/v1/inspect",
     dependencies=[Depends(verify_client_auth), Depends(enforce_rate_limit)],
@@ -78,8 +120,9 @@ async def api_v1_inspect(
     req: DirectInspectRequest,
     request: Request,
     rt: GatewayRuntime = Depends(require_runtime),
-) -> dict[str, Any]:
-    pol = rt.settings.get_policy_snapshot()
+):
+    pol_snap = rt.settings.ensure_policy_usable()
+    pol = pol_snap.policy
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     res, _ = await rt.decision.inspect_async(
         req.text,
@@ -91,20 +134,23 @@ async def api_v1_inspect(
     )
     res, _ = apply_shadow_mode(res, eff_mode)
     data = res.model_dump()
-    data["policy_version"] = int(getattr(rt.settings, "_policy_version", 0))
-    data["protection_receipt"] = {
-        "decision": res.action,
-        "detected_spans": len(res.hits),
-        "conformal_abstained": bool(getattr(res.l2_scores, "conformal_abstained", False)),
-        "detect_ms": res.latency.total_detect_ms,
-        "coverage_scope": "Measures detected-field coverage under active policy; unknown novel entities remain subject to L2/conformal risk bounds.",
-    }
+    data["policy_version"] = pol_snap.version
+    data["policy_digest"] = pol_snap.digest
+    data["protection_receipt"] = _build_protection_receipt(
+        decision=res.action,
+        pol_snap=pol_snap,
+        detected_spans=len(res.hits),
+        replaced_mappings=0,
+        residual_plaintext_count=None,
+        conformal_abstained=bool(getattr(res.l2_scores, "conformal_abstained", False)),
+        detect_ms=res.latency.total_detect_ms,
+    )
     # P0 Information Disclosure defense: strip confidential internal KB prototype text for non-admin callers
     if not is_valid_admin_token(request):
         l2_obj = data.get("l2_scores")
         if isinstance(l2_obj, dict) and "top_matched_prototype" in l2_obj:
             l2_obj["top_matched_prototype"] = ""
-    return data
+    return JSONResponse(content=data, headers=_policy_response_headers(pol_snap, res.action))
 
 
 @router.post(
@@ -116,7 +162,8 @@ async def api_v1_cloak(
     request: Request,
     rt: GatewayRuntime = Depends(require_runtime),
 ):
-    pol = settings.get_policy_snapshot()
+    pol_snap = rt.settings.ensure_policy_usable()
+    pol = pol_snap.policy
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     raw_sid = req.session_id or f"api_{uuid.uuid4().hex[:10]}"
     session_id = namespace_session_id(request, raw_sid)
@@ -126,33 +173,57 @@ async def api_v1_cloak(
         req.text, pol, eff_mode, async_client=rt.upstream.get_async_client()
     )
     res, shadow_would_action = apply_shadow_mode(res, eff_mode)
+    conformal_abstained = bool(getattr(res.l2_scores, "conformal_abstained", False))
 
     if res.action == "BLOCK":
         return JSONResponse(
             status_code=403,
+            headers=_policy_response_headers(pol_snap, "BLOCK"),
             content={
                 "action": "BLOCK",
+                "policy_version": pol_snap.version,
+                "policy_digest": pol_snap.digest,
                 "request_id": res.request_id,
                 "risk_category": res.risk_category,
                 "egress_bytes": 0,
                 "reason": res.safe_reason,
                 "arbiter": res.arbiter.model_dump(),
+                "protection_receipt": _build_protection_receipt(
+                    decision="BLOCK",
+                    pol_snap=pol_snap,
+                    detected_spans=len(res.hits),
+                    replaced_mappings=0,
+                    residual_plaintext_count=0,
+                    conformal_abstained=conformal_abstained,
+                    detect_ms=res.latency.total_detect_ms,
+                ),
             },
         )
     if res.action == "PASS":
         payload: dict[str, Any] = {
             "action": "PASS",
+            "policy_version": pol_snap.version,
+            "policy_digest": pol_snap.digest,
             "session_id": session_id,
             "cloaked_text": req.text,
             "scale_factor": None,
             "mappings": [],
             "latency": res.latency.model_dump(),
             "arbiter": res.arbiter.model_dump(),
+            "protection_receipt": _build_protection_receipt(
+                decision="PASS",
+                pol_snap=pol_snap,
+                detected_spans=len(res.hits),
+                replaced_mappings=0,
+                residual_plaintext_count=None,
+                conformal_abstained=conformal_abstained,
+                detect_ms=res.latency.total_detect_ms,
+            ),
         }
         if eff_mode == "shadow":
             payload["shadow_mode"] = True
             payload["shadow_would_action"] = shadow_would_action or "PASS"
-        return payload
+        return JSONResponse(content=payload, headers=_policy_response_headers(pol_snap, "PASS"))
 
     eff_num_profile: NumericCloakProfile = req.numeric_profile or pol.numeric_cloak_profile
     try:
@@ -178,15 +249,30 @@ async def api_v1_cloak(
     if len(cloak_res.mappings) == 0:
         return JSONResponse(
             status_code=403,
+            headers=_policy_response_headers(pol_snap, "BLOCK"),
             content={
                 "action": "BLOCK",
+                "policy_version": pol_snap.version,
+                "policy_digest": pol_snap.digest,
                 "request_id": res.request_id,
                 "risk_category": res.risk_category,
                 "egress_bytes": 0,
                 "reason": "改写机密无明确替换锚点，按 Fail-Closed 阻断外发（0 字节）",
+                "protection_receipt": _build_protection_receipt(
+                    decision="BLOCK",
+                    pol_snap=pol_snap,
+                    detected_spans=len(res.hits),
+                    replaced_mappings=0,
+                    residual_plaintext_count=0,
+                    conformal_abstained=conformal_abstained,
+                    detect_ms=res.latency.total_detect_ms,
+                ),
             },
         )
-    await asyncio.to_thread(rt.vaults.persist, vault)
+    remaps = await asyncio.to_thread(rt.vaults.persist, vault)
+    if remaps:
+        cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
+        apply_alias_remaps_to_mappings(cloak_res.mappings, remaps)
     residual_hits = [
         m.original
         for m in cloak_res.mappings
@@ -194,7 +280,8 @@ async def api_v1_cloak(
     ]
     resp_out: dict[str, Any] = {
         "action": "CLOAK",
-        "policy_version": int(getattr(rt.settings, "_policy_version", 0)),
+        "policy_version": pol_snap.version,
+        "policy_digest": pol_snap.digest,
         "session_id": session_id,
         "cloaked_text": cloak_res.cloaked_text,
         "scale_factor": cloak_res.scale_factor,
@@ -210,21 +297,20 @@ async def api_v1_cloak(
         "mappings": [m.model_dump() for m in cloak_res.mappings],
         "latency": res.latency.model_dump(),
         "arbiter": res.arbiter.model_dump(),
-        "protection_receipt": {
-            "decision": "CLOAK",
-            "detected_spans": len(res.hits),
-            "replaced_mappings": len(cloak_res.mappings),
-            "residual_plaintext_check_passed": len(residual_hits) == 0,
-            "residual_plaintext_count": len(residual_hits),
-            "conformal_abstained": bool(getattr(res.l2_scores, "conformal_abstained", False)),
-            "detect_ms": res.latency.total_detect_ms,
-            "coverage_scope": "Verifies zero residual plaintext across detected/replaced fields; unknown novel entities remain subject to L2/conformal bounds.",
-        },
+        "protection_receipt": _build_protection_receipt(
+            decision="CLOAK",
+            pol_snap=pol_snap,
+            detected_spans=len(res.hits),
+            replaced_mappings=len(cloak_res.mappings),
+            residual_plaintext_count=len(residual_hits),
+            conformal_abstained=conformal_abstained,
+            detect_ms=res.latency.total_detect_ms,
+        ),
     }
     # Emit restore_token ONLY on newly created Vault!
     if is_new:
         resp_out["restore_token"] = vault.restore_token
-    return resp_out
+    return JSONResponse(content=resp_out, headers=_policy_response_headers(pol_snap, "CLOAK"))
 
 
 @router.post(
@@ -579,7 +665,14 @@ async def _prepare_console_cloak_bundle(
     if not sys_raw and meta.effective_profile == "tier_symbolic":
         send_sys = _TIER_SYMBOLIC_CONSOLE_SYSTEM_PROMPT
 
-    await asyncio.to_thread(rt.vaults.persist, vault)
+    remaps = await asyncio.to_thread(rt.vaults.persist, vault)
+    if remaps:
+        send_sys = apply_alias_remaps_to_text(send_sys, remaps)
+        cloaked_prompt = apply_alias_remaps_to_text(cloaked_prompt, remaps)
+        cloaked_history = apply_alias_remaps_to_payload(cloaked_history, remaps)
+        for m_item in meta.cloak_mappings:
+            if isinstance(m_item, dict) and m_item.get("cloaked") in remaps:
+                m_item["cloaked"] = remaps[m_item["cloaked"]]
     inspect_res.latency.cloak_ms = round(meta.cloak_ms_tot, 3)
     inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + meta.cloak_ms_tot, 3)
     cloak_payload_info = {
@@ -927,7 +1020,8 @@ async def console_stream(
     request: Request,
     rt: GatewayRuntime = Depends(require_runtime),
 ):
-    pol = settings.get_policy_snapshot()
+    pol_snap = rt.settings.ensure_policy_usable()
+    pol = pol_snap.policy
     eff_mode = resolve_effective_mode(request, req.mode, pol.mode)
     raw_sid = req.session_id or f"console_{uuid.uuid4().hex[:8]}"
     session_id = namespace_session_id(request, raw_sid)

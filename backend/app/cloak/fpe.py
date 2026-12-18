@@ -213,7 +213,37 @@ def _fpe_card(raw: str, key: bytes, tweak: bytes, *, decrypt: bool) -> str:
     return _apply_digits_to_template(raw, positions, prefix + new_mid + str(new_last))
 
 
+_E164_TWO_DIGIT_CCS: frozenset[str] = frozenset(
+    {
+        "20", "27", "30", "31", "32", "33", "34", "36", "39",
+        "40", "41", "43", "44", "45", "46", "47", "48", "49",
+        "51", "52", "53", "54", "55", "56", "57", "58",
+        "60", "61", "62", "63", "64", "65", "66",
+        "81", "82", "84", "86", "90", "91", "92", "93", "94", "95", "98",
+    }
+)
+
+
+def _is_cn86_mobile_digits(digits: str) -> bool:
+    return len(digits) == 13 and digits.startswith("861") and "3" <= digits[3] <= "9"
+
+
+def _is_cn11_mobile_digits(digits: str) -> bool:
+    return len(digits) == 11 and digits[0] == "1" and "3" <= digits[1] <= "9"
+
+
+def _e164_country_code_len(digits: str) -> int:
+    if len(digits) <= 4:
+        return 1
+    if digits[0] in {"1", "7"}:
+        return 1
+    if digits[:2] in _E164_TWO_DIGIT_CCS:
+        return 2
+    return 3 if len(digits) > 5 else 2
+
+
 def _fpe_phone(raw: str, key: bytes, tweak: bytes, *, decrypt: bool) -> str:
+    """Strictly bijective phone FPE with disjoint, format-invariant partitions across CN & E.164 international phones."""
     digits, positions = _extract_digits_with_template(raw)
     n = len(digits)
     if n < 6:
@@ -221,9 +251,10 @@ def _fpe_phone(raw: str, key: bytes, tweak: bytes, *, decrypt: bool) -> str:
 
     fn = feistel_fpe_decrypt if decrypt else feistel_fpe_encrypt
     sig = _format_signature(raw)
+    has_plus = raw.lstrip().startswith("+")
 
-    # CN mobile with +86 / 86 prefix: 86 + 1[3-9] + 9 digits (13 digits total)
-    if n == 13 and digits.startswith("861") and "3" <= digits[3] <= "9":
+    # Partition 1: CN mobile with +86 or 86 prefix (`861[3-9]...`, 13 digits) — invariant under encrypt & decrypt
+    if _is_cn86_mobile_digits(digits):
         d3 = int(digits[3]) - 3
         rest = int(digits[4:])
         val = d3 * (10**9) + rest
@@ -232,8 +263,26 @@ def _fpe_phone(raw: str, key: bytes, tweak: bytes, *, decrypt: bool) -> str:
         new_digits = f"861{out_d3 + 3}{out_rest:09d}"
         return _apply_digits_to_template(raw, positions, new_digits)
 
-    # Standard 11-digit CN mobile: 1[3-9]X-XXXX-XXXX -> preserve leading '1', valid [3-9] carrier range & separators
-    if n == 11 and digits[0] == "1" and "3" <= digits[1] <= "9":
+    # Partition 2: International E.164 (`+`-prefixed, excluding Partition 1) — preserve country calling code so
+    # decrypt ALWAYS classifies into the exact same E.164 partition regardless of encrypted subscriber digits!
+    if has_plus:
+        cc_len = _e164_country_code_len(digits)
+        cc = digits[:cc_len]
+        sub = digits[cc_len:]
+        sub_len = len(sub)
+        if sub_len >= 4:
+            domain = 10**sub_len
+            sub_tweak = b"phone_e164:" + cc.encode("ascii") + b":" + sig + tweak
+            cur = int(sub)
+            while True:
+                cur = fn(cur, domain, key, sub_tweak)
+                cand_digits = f"{cc}{cur:0{sub_len}d}"
+                # Cycle-walk out of Partition 1 (+86 1[3-9]...) when encrypting non-mobile +86 13-digit numbers
+                if not _is_cn86_mobile_digits(cand_digits):
+                    return _apply_digits_to_template(raw, positions, cand_digits)
+
+    # Partition 3: Domestic 11-digit CN mobile (`1[3-9]...`, no leading '+') — invariant under encrypt & decrypt
+    if not has_plus and _is_cn11_mobile_digits(digits):
         d1 = int(digits[1]) - 3
         rest = int(digits[2:])
         val = d1 * (10**9) + rest
@@ -242,17 +291,15 @@ def _fpe_phone(raw: str, key: bytes, tweak: bytes, *, decrypt: bool) -> str:
         new_digits = f"1{out_d1 + 3}{out_rest:09d}"
         return _apply_digits_to_template(raw, positions, new_digits)
 
-    # International / US / landline phone: preserve leading country code '1' if 11 digits starting with '+'
-    if n >= 11 and raw.lstrip().startswith("+") and digits[0] == "1":
-        domain = 10 ** (n - 1)
-        out_val = fn(int(digits[1:]), domain, key, b"phone_intl1:" + sig + tweak)
-        new_digits = f"1{out_val:0{n - 1}d}"
-        return _apply_digits_to_template(raw, positions, new_digits)
-
+    # Partition 4: Generic landline / domestic non-mobile phone — cycle-walk strictly outside Partitions 1 & 3
     domain = 10**n
-    out_val = fn(int(digits), domain, key, b"phone_gen:" + sig + tweak)
-    new_digits = f"{out_val:0{n}d}"
-    return _apply_digits_to_template(raw, positions, new_digits)
+    gen_tweak = b"phone_gen:" + sig + tweak
+    cur = int(digits)
+    while True:
+        cur = fn(cur, domain, key, gen_tweak)
+        cand_digits = f"{cur:0{n}d}"
+        if not _is_cn86_mobile_digits(cand_digits) and (has_plus or not _is_cn11_mobile_digits(cand_digits)):
+            return _apply_digits_to_template(raw, positions, cand_digits)
 
 
 def _fpe_cn_id(raw: str, key: bytes, tweak: bytes, *, decrypt: bool) -> str:

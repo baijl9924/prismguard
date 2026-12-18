@@ -385,6 +385,7 @@ class PrivacyBudgetAccountant:
         try:
             with closing(sqlite3.connect(str(self._db_path), timeout=5.0)) as conn:
                 conn.execute("PRAGMA busy_timeout=5000;")
+                conn.execute("PRAGMA synchronous=NORMAL;")
                 row = conn.execute(
                     """
                     SELECT

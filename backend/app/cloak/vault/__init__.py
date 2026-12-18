@@ -35,6 +35,9 @@ from app.cloak.vault.session import (
     MAX_NUMERIC_ANCHORS,
     NumericAnchor,
     SessionVault,
+    apply_alias_remaps_to_mappings,
+    apply_alias_remaps_to_payload,
+    apply_alias_remaps_to_text,
 )
 
 __all__ = [
@@ -57,6 +60,9 @@ __all__ = [
     "NumericAnchor",
     "SessionVault",
     "VaultManager",
+    "apply_alias_remaps_to_mappings",
+    "apply_alias_remaps_to_payload",
+    "apply_alias_remaps_to_text",
     "classify_magnitude_tier",
     "detect_reporting_intent",
     "generate_same_magnitude_scale_factor",

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import bisect
+import hashlib
+import hmac
 import operator
+import re
 import secrets
 import threading
 import time
@@ -26,18 +29,66 @@ _FULL_PAIRWISE_PCT_ANCHOR_LIMIT = 12
 _TAIL_PAIRWISE_PCT_ANCHORS = 4
 _ITEM0 = operator.itemgetter(0)
 
-_PII_TEMPLATE_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("email",), "contact{idx}@example-partner.invalid"),
-    (("bank_card", "credit_card", "bank_account"), "622202000000{idx:04d}"),
-    (("ipv6",), "2001:db8:0:0:0:0:0:{idx:04x}"),
-    (("id_cn",), "11010119900101{idx:04d}"),
-    (("passport",), "E0000{idx:04d}"),
-    (("license_plate",), "京A00{idx:03d}"),
-    (("address",), "示例市示例区示例路{idx}号"),
-    (("ssn",), "900-00-{idx:04d}"),
-    (("sensitive_id",), "REF-MASK-{idx:04d}"),
-)
-_PII_DEFAULT_TEMPLATE = "联系人编号P{idx:02d}"
+_PLATE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def apply_alias_remaps_to_text(text: str, remaps: dict[str, str]) -> str:
+    """Single-pass longest-first replacement of remapped aliases after multi-worker merge reconciliation."""
+    if not text or not remaps:
+        return text
+    pat = re.compile("|".join(re.escape(k) for k in sorted(remaps.keys(), key=len, reverse=True)))
+    return pat.sub(lambda m: remaps[m.group(0)], text)
+
+
+def apply_alias_remaps_to_payload(obj: Any, remaps: dict[str, str]) -> Any:
+    """Recursively apply alias remaps to JSON-like dict/list/str payloads before upstream egress."""
+    if not remaps:
+        return obj
+    if isinstance(obj, str):
+        return apply_alias_remaps_to_text(obj, remaps)
+    if isinstance(obj, list):
+        return [apply_alias_remaps_to_payload(item, remaps) for item in obj]
+    if isinstance(obj, dict):
+        return {k: apply_alias_remaps_to_payload(v, remaps) for k, v in obj.items()}
+    return obj
+
+
+def apply_alias_remaps_to_mappings(mappings: list[Any], remaps: dict[str, str]) -> None:
+    """Update CloakMappingItem `.cloaked` values in-place when `VaultManager.persist` reconciled an alias."""
+    if not remaps or not mappings:
+        return
+    for item in mappings:
+        cur = getattr(item, "cloaked", None)
+        if isinstance(cur, str) and cur in remaps:
+            item.cloaked = remaps[cur]
+
+
+def _infer_category_from_alias(alias: str) -> str:
+    if "@" in alias and "example-partner.invalid" in alias:
+        return "pii_email"
+    if alias.startswith("100.") and alias.count(".") == 3:
+        return "pii_internal_ip"
+    if alias.startswith("2001:db8:"):
+        return "pii_ipv6"
+    if alias.startswith("62220200") and len(alias) == 16 and alias.isdigit():
+        return "pii_bank_card"
+    if alias.startswith("11010119") and len(alias) == 18 and alias.isdigit():
+        return "pii_id_cn"
+    if alias.startswith("900-") and len(alias) == 11:
+        return "pii_ssn"
+    if alias.startswith("REF-MASK-"):
+        return "pii_sensitive_id"
+    if alias.startswith("示例市示例区示例路"):
+        return "pii_address"
+    if alias.startswith("京A") and len(alias) == 7:
+        return "pii_license_plate"
+    if alias.startswith("E") and len(alias) == 9 and alias[1:].isdigit():
+        return "pii_passport"
+    if alias.startswith("138") and len(alias) == 11 and alias.isdigit():
+        return "pii_phone"
+    if alias.startswith("联系人"):
+        return "pii_person"
+    return "customer"
 
 
 @dataclass
@@ -63,6 +114,7 @@ class SessionVault:
     last_used_at: float = field(default_factory=time.time)
     entity_to_alias: dict[str, str] = field(default_factory=dict)
     alias_to_entity: dict[str, str] = field(default_factory=dict)
+    entity_categories: dict[str, str] = field(default_factory=dict)
     fpe_aliases: set[str] = field(default_factory=set)
     fpe_token_categories: dict[str, str] = field(default_factory=dict)
     active_families: set[str] = field(default_factory=set)
@@ -118,16 +170,20 @@ class SessionVault:
                 master = b"prismguard-ephemeral-fpe-master-key"
         return derive_session_fpe_key(master, self.session_id)
 
+    def _derive_alias_digest(self, category: str, original: str, attempt: int) -> bytes:
+        skey = self._resolve_fpe_session_key()
+        return hmac.new(skey, f"{category}\x00{original}\x00{attempt}".encode("utf-8"), hashlib.sha256).digest()
+
     def _next_cgnat_ip(self, original: str) -> str:
-        """Allocate a valid RFC 6598 CGNAT IPv4 address in 100.64.0.0/10 (4.16M capacity, zero invalid suffixes)."""
-        for _ in range(1024):
-            self._ip_idx += 1
-            n = self._ip_idx - 1
-            o4 = (n % 254) + 1
-            o3 = (n // 254) % 256
-            o2 = 64 + ((n // (254 * 256)) % 64)
+        """Allocate a deterministic session-keyed RFC 6598 CGNAT IPv4 in 100.64.0.0/10 (4.16M space, zero cross-worker clash)."""
+        for attempt in range(1024):
+            dig = self._derive_alias_digest("pii_ip", original, attempt)
+            o2 = 64 + (dig[0] & 0x3F)
+            o3 = dig[1]
+            o4 = 1 + (dig[2] % 254)
             cand = f"100.{o2}.{o3}.{o4}"
             if cand != original and cand not in self.alias_to_entity:
+                self._ip_idx += 1
                 return cand
         while True:
             o2 = 64 + secrets.randbelow(64)
@@ -135,6 +191,7 @@ class SessionVault:
             o4 = 1 + secrets.randbelow(254)
             cand = f"100.{o2}.{o3}.{o4}"
             if cand != original and cand not in self.alias_to_entity:
+                self._ip_idx += 1
                 return cand
 
     def allocate_symbolic_slot(self, real_text: str, prefix: str = "FIN") -> str:
@@ -199,6 +256,7 @@ class SessionVault:
 
             self.entity_to_alias[original] = cand
             self.alias_to_entity[cand] = original
+            self.entity_categories[original] = category
             self.fpe_aliases.add(cand)
             self.fpe_token_categories[cand] = category
             self._dirty = True
@@ -218,30 +276,54 @@ class SessionVault:
             ):
                 self.entity_to_alias[short_original] = preferred_short_alias
                 self.alias_to_entity[preferred_short_alias] = short_original
+                self.entity_categories[short_original] = category
                 self._dirty = True
                 return preferred_short_alias
             return self.get_or_create_alias(short_original, category)
 
-    def _next_indexed_pii_alias(self, original: str, template: str) -> str:
-        alias = template.format(idx=self._pii_idx)
-        while alias in self.alias_to_entity or alias == original:
-            self._pii_idx += 1
-            alias = template.format(idx=self._pii_idx)
-        return alias
+    @staticmethod
+    def _format_pii_candidate(category: str, dig: bytes) -> str:
+        n1 = int.from_bytes(dig[0:4], "big")
+        n2 = int.from_bytes(dig[4:8], "big")
+        h6 = dig[0:3].hex()
+        if "phone" in category:
+            return f"138{n1 % 100_000_000:08d}"
+        if "email" in category:
+            return f"contact{h6}@example-partner.invalid"
+        if any(tok in category for tok in ("bank_card", "credit_card", "bank_account")):
+            return f"62220200{n1 % 100_000_000:08d}"
+        if "ipv6" in category:
+            p1, p2, p3, p4 = dig[0:2].hex(), dig[2:4].hex(), dig[4:6].hex(), dig[6:8].hex()
+            return f"2001:db8:0:0:{p1}:{p2}:{p3}:{p4}"
+        if "id_cn" in category:
+            yy = 70 + (dig[0] % 30)
+            mm = 1 + (dig[1] % 12)
+            dd = 1 + (dig[2] % 28)
+            return f"11010119{yy:02d}{mm:02d}{dd:02d}{n2 % 10000:04d}"
+        if "passport" in category:
+            return f"E{n1 % 100_000_000:08d}"
+        if "license_plate" in category:
+            letter = _PLATE_LETTERS[dig[0] % len(_PLATE_LETTERS)]
+            return f"京A{letter}{n2 % 100000:05d}"
+        if "address" in category:
+            return f"示例市示例区示例路{1 + (n1 % 999999)}号"
+        if "ssn" in category:
+            return f"900-{10 + (dig[0] % 89):02d}-{1000 + (n2 % 8999):04d}"
+        if "sensitive_id" in category:
+            return f"REF-MASK-{h6.upper()}"
+        return f"联系人{h6.upper()}"
 
     def _generate_pii_alias(self, original: str, category: str) -> str:
+        """Allocate a session-keyed deterministic PII alias so concurrent workers never collide on sequential counters."""
         self._pii_idx += 1
-        if "phone" in category:
-            alias = f"1380000{secrets.randbelow(9000) + 1000:04d}"
-            while alias in self.alias_to_entity or alias == original:
-                alias = f"1380000{secrets.randbelow(9000) + 1000:04d}"
-            return alias
         if "internal_ip" in category or "ip_address" in category or category == "pii_ip":
             return self._next_cgnat_ip(original)
-        for tokens, template in _PII_TEMPLATE_RULES:
-            if any(tok in category for tok in tokens):
-                return self._next_indexed_pii_alias(original, template)
-        return self._next_indexed_pii_alias(original, _PII_DEFAULT_TEMPLATE)
+        for attempt in range(256):
+            dig = self._derive_alias_digest(category, original, attempt)
+            cand = self._format_pii_candidate(category, dig)
+            if cand != original and cand not in self.alias_to_entity:
+                return cand
+        return f"联系人{secrets.token_hex(4).upper()}"
 
     def get_or_create_alias(self, original: str, category: str) -> str:
         with self._lock:
@@ -249,8 +331,9 @@ class SessionVault:
             if original in self.entity_to_alias:
                 return self.entity_to_alias[original]
 
+            skey = self._resolve_fpe_session_key()
             if category == "project_code":
-                alias = _generate_project_pseudonym(self.alias_to_entity, original)
+                alias = _generate_project_pseudonym(self.alias_to_entity, original, seed_key=skey)
                 self._proj_idx += 1
             elif category == "finance_trigger":
                 base_alias = _FINANCE_TRIGGER_NEUTRAL_MAP.get(original.strip(), "业务测算口径")
@@ -262,7 +345,7 @@ class SessionVault:
             elif category.startswith("pii_"):
                 alias = self._generate_pii_alias(original, category)
             else:
-                alias = _generate_customer_pseudonym(self.alias_to_entity, original)
+                alias = _generate_customer_pseudonym(self.alias_to_entity, original, seed_key=skey)
                 self._cust_idx += 1
 
             while alias in self.alias_to_entity:
@@ -270,6 +353,7 @@ class SessionVault:
 
             self.entity_to_alias[original] = alias
             self.alias_to_entity[alias] = original
+            self.entity_categories[original] = category
             self._dirty = True
             return alias
 

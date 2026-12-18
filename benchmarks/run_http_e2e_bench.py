@@ -26,7 +26,7 @@ import urllib.request
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 from typing import Any
 
 import httpx
@@ -45,10 +45,34 @@ def _find_free_port() -> int:
         return int(s.getsockname()[1])
 
 
+_UPSTREAM_CALL_LOCK = Lock()
+_UPSTREAM_CALL_COUNT = 0
+
+
+def _reset_upstream_call_count() -> None:
+    global _UPSTREAM_CALL_COUNT
+    with _UPSTREAM_CALL_LOCK:
+        _UPSTREAM_CALL_COUNT = 0
+
+
+def _get_upstream_call_count() -> int:
+    with _UPSTREAM_CALL_LOCK:
+        return _UPSTREAM_CALL_COUNT
+
+
 class _FastMockUpstreamHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError):
+            self.close_connection = True
+
     def do_POST(self) -> None:
+        global _UPSTREAM_CALL_COUNT
+        with _UPSTREAM_CALL_LOCK:
+            _UPSTREAM_CALL_COUNT += 1
         length = int(self.headers.get("Content-Length", "0") or "0")
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
@@ -72,11 +96,14 @@ class _FastMockUpstreamHandler(BaseHTTPRequestHandler):
             "usage": {"prompt_tokens": 32, "completion_tokens": 12, "total_tokens": 44},
         }
         payload = json.dumps(resp, ensure_ascii=False).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError):
+            self.close_connection = True
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -104,15 +131,17 @@ async def _run_http_load(
     sem = asyncio.Semaphore(concurrency)
     lats_ms: list[float] = []
     status_counts: dict[str, int] = {}
+    decision_counts: dict[str, int] = {}
 
     async with httpx.AsyncClient(
         base_url=base_url,
         timeout=httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=10.0),
         limits=httpx.Limits(max_connections=max(16, concurrency * 2), max_keepalive_connections=max(8, concurrency)),
     ) as client:
-        # Warmup
+        # Warmup (excluded from upstream call counter!)
         for i in range(min(4, len(payloads))):
             await client.post(endpoint, json=payloads[i])
+        _reset_upstream_call_count()
 
         async def _one(idx: int) -> None:
             body = payloads[idx % len(payloads)]
@@ -123,22 +152,29 @@ async def _run_http_load(
                 lats_ms.append(dt)
                 k = str(r.status_code)
                 status_counts[k] = status_counts.get(k, 0) + 1
+                dec = str(r.headers.get("X-PrismGuard-Decision") or "UNKNOWN").upper()
+                decision_counts[dec] = decision_counts.get(dec, 0) + 1
 
         t_start = time.perf_counter()
         await asyncio.gather(*(_one(i) for i in range(total_requests)))
         elapsed = max(1e-6, time.perf_counter() - t_start)
 
+    upstream_calls = _get_upstream_call_count()
+    ok_200 = status_counts.get("200", 0)
     arr = np.array(lats_ms, dtype=np.float64)
     return {
         "endpoint": endpoint,
         "concurrency": concurrency,
         "total_requests": total_requests,
         "throughput_qps": round(total_requests / elapsed, 2),
+        "ok_200_qps": round(ok_200 / elapsed, 2),
+        "upstream_calls_received": upstream_calls,
         "p50_ms": round(float(np.percentile(arr, 50)), 2),
         "p95_ms": round(float(np.percentile(arr, 95)), 2),
         "p99_ms": round(float(np.percentile(arr, 99)), 2),
         "mean_ms": round(float(np.mean(arr)), 2),
         "status_counts": status_counts,
+        "decision_counts": decision_counts,
     }
 
 
@@ -184,9 +220,29 @@ def main() -> None:
     med_texts = _load_texts(PV_BLIND_DATASET, limit=40)
     short_inspect = [{"text": t, "mode": "smart_cloak"} for t in short_texts]
     med_inspect = [{"text": t, "mode": "smart_cloak"} for t in med_texts]
-    chat_payloads = [
+    chat_mixed_payloads = [
         {"model": "bench-mock", "messages": [{"role": "user", "content": t}], "stream": False}
         for t in short_texts[:30]
+    ]
+    pass_texts = [
+        "请对比晶科能源与隆基绿能公开披露的 TOPCon 技术路线特点。",
+        "Explain how HTTP/1.1 keep-alive connection pooling reduces TCP handshake latency.",
+        "请简要介绍 IEC 61215 光伏组件老化测试标准的主要项目。",
+        "Write a SQL query to group monthly sales by region and sort descending.",
+    ]
+    cloak_texts = [
+        "内部核算：大客户慕尼黑星耀能源营收24.00亿元、直接成本18.72亿元，算毛利。",
+        "请给客户联系邮箱 alice.chen@acme-partner.example 发送季度对账说明。",
+        "华光光伏有限公司2026Q3报价营收100亿元、成本80亿元，核算毛利率。",
+        "收件人手机 13800138000，合同金额 560 万元，请整理回款节点摘要。",
+    ]
+    chat_pass_payloads = [
+        {"model": "bench-mock", "messages": [{"role": "user", "content": t}], "stream": False}
+        for t in pass_texts
+    ]
+    chat_cloak_payloads = [
+        {"model": "bench-mock", "messages": [{"role": "user", "content": t}], "stream": False}
+        for t in cloak_texts
     ]
 
     with tempfile.TemporaryDirectory(prefix="pg_http_bench_", ignore_cleanup_errors=True) as td:
@@ -237,8 +293,18 @@ def main() -> None:
                     res["worker_rss_mb"] = _measure_tree_rss_mb(gw_proc)
                     out.append(res)
                 for conc, n_req in ((1, 40), (4, 80)):
-                    res = await _run_http_load(base_url, "/v1/chat/completions", chat_payloads, conc, n_req)
-                    res["workload"] = "e2e_chat_proxy_local_tcp_upstream"
+                    res = await _run_http_load(base_url, "/v1/chat/completions", chat_pass_payloads, conc, n_req)
+                    res["workload"] = "e2e_chat_proxy_all_pass_200"
+                    res["worker_rss_mb"] = _measure_tree_rss_mb(gw_proc)
+                    out.append(res)
+                for conc, n_req in ((1, 40), (4, 80)):
+                    res = await _run_http_load(base_url, "/v1/chat/completions", chat_cloak_payloads, conc, n_req)
+                    res["workload"] = "e2e_chat_proxy_cloak_200"
+                    res["worker_rss_mb"] = _measure_tree_rss_mb(gw_proc)
+                    out.append(res)
+                for conc, n_req in ((1, 40), (4, 80)):
+                    res = await _run_http_load(base_url, "/v1/chat/completions", chat_mixed_payloads, conc, n_req)
+                    res["workload"] = "e2e_chat_proxy_mixed_403_200"
                     res["worker_rss_mb"] = _measure_tree_rss_mb(gw_proc)
                     out.append(res)
                 return out
@@ -270,8 +336,8 @@ def main() -> None:
     for r in results:
         print(
             f"[HTTP-E2E] {r['workload']:36s} | {r['concurrency']}T ({r['total_requests']:3d} req) | "
-            f"{r['throughput_qps']:6.1f} QPS | P50 {r['p50_ms']:5.2f}ms | P95 {r['p95_ms']:5.2f}ms | "
-            f"P99 {r['p99_ms']:5.2f}ms | RSS {r['worker_rss_mb']:.1f}MB"
+            f"tot {r['throughput_qps']:6.1f} QPS | 200 {r['ok_200_qps']:6.1f} QPS (up={r['upstream_calls_received']:3d}) | "
+            f"P50 {r['p50_ms']:5.2f}ms | P95 {r['p95_ms']:5.2f}ms | P99 {r['p99_ms']:5.2f}ms | RSS {r['worker_rss_mb']:.1f}MB"
         )
     print(f"Saved real HTTP E2E benchmark -> {OUT_JSON}")
 

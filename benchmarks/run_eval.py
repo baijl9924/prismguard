@@ -40,15 +40,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-import psutil
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "backend"))
-
 sys.path.insert(0, str(REPO_ROOT))
 
-from app.engine.decision import PolicyDecisionEngine
+# Import `app` BEFORE `numpy` so BLAS/OpenMP thread pools initialize at 1 thread (zero ORT contention).
+import app as _prismguard_app_init  # noqa: E402, F401
+import numpy as np  # noqa: E402
+import psutil  # noqa: E402
+
+from app.engine.decision import PolicyDecisionEngine  # noqa: E402
 from app.engine.kb_store import KnowledgeBaseStore
 from app.engine.l1_scanner import L1Scanner
 from app.engine.l2_semantic import L2SemanticEngine

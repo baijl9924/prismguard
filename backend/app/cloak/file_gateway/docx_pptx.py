@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import io
 import zipfile
 from dataclasses import dataclass, field
@@ -106,6 +107,55 @@ class _DocxPptxRebuildState:
             self.any_rep = True
 
 
+def _apply_cloaked_text_preserving_runs(t_nodes: list[Any], orig: str, cloaked: str) -> None:
+    """Write cloaked paragraph text back across original OOXML `<w:t>`/`<a:t>` runs via offset mapping.
+
+    Preserves bold/italic/color/hyperlink run formatting on all untouched segments before and after
+    any replaced entity/number/PII span, while guaranteeing `"".join(t.text) == cloaked`.
+    """
+    if len(t_nodes) == 1:
+        t_nodes[0].text = cloaked
+        t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
+        return
+
+    bounds: list[tuple[int, int]] = []
+    pos = 0
+    for node in t_nodes:
+        txt = node.text or ""
+        bounds.append((pos, pos + len(txt)))
+        pos += len(txt)
+
+    parts: list[list[str]] = [[] for _ in t_nodes]
+
+    def _owner_node_for_offset(offset: int) -> int:
+        for idx, (s, e) in enumerate(bounds):
+            if s <= offset < e:
+                return idx
+        # Clamp insertion at paragraph end to the last non-empty run (or last run)
+        for idx in range(len(bounds) - 1, -1, -1):
+            if bounds[idx][1] > bounds[idx][0]:
+                return idx
+        return 0
+
+    matcher = difflib.SequenceMatcher(None, orig, cloaked, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for idx, (s, e) in enumerate(bounds):
+                ov_s = max(i1, s)
+                ov_e = min(i2, e)
+                if ov_s < ov_e:
+                    parts[idx].append(orig[ov_s:ov_e])
+        elif tag in {"replace", "insert"}:
+            target_idx = _owner_node_for_offset(i1)
+            parts[target_idx].append(cloaked[j1:j2])
+
+    for node, chunks in zip(t_nodes, parts):
+        new_txt = "".join(chunks)
+        node.text = new_txt
+        if new_txt and (new_txt[0].isspace() or new_txt[-1].isspace()):
+            node.set(_XML_SPACE_ATTR, "preserve")
+
+
 def _cloak_paragraph_root(
     root: Any,
     ctx: _DocxPptxCloakContext,
@@ -115,7 +165,7 @@ def _cloak_paragraph_root(
     target_locals: tuple[str, ...],
     require_namespaced_p: bool,
 ) -> bool:
-    """Cloak paragraph text runs in-place without disturbing untouched paragraphs' run formatting."""
+    """Cloak paragraph text runs in-place while preserving run-level formatting on untouched segments."""
     part_changed = False
     for p_el in root.iter():
         is_para = p_el.tag.endswith("}p") if require_namespaced_p else (p_el.tag.rsplit("}", 1)[-1] == "p")
@@ -135,12 +185,9 @@ def _cloak_paragraph_root(
                 append_delegation_brief=False,
                 policy=ctx.policy,
             )
-            # Formatting preservation: NEVER collapse/touch runs when paragraph did NOT change!
+            # Formatting preservation: NEVER touch untouched paragraphs; map diffs onto original runs when changed!
             if cr.cloaked_text != orig:
-                t_nodes[0].text = cr.cloaked_text
-                t_nodes[0].set(_XML_SPACE_ATTR, "preserve")
-                for extra in t_nodes[1:]:
-                    extra.text = ""
+                _apply_cloaked_text_preserving_runs(t_nodes, orig, cr.cloaked_text)
                 part_changed = True
             state.record_cloak_result(cr)
     return part_changed

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import APP_VERSION, DATA_DIR, settings
 from app.infra.sqlite_wal import SqliteWalStore, prune_expiring_rows
+from app.mcp_catalog import MCP_SUPPORTED_VERSIONS
 from app.mcp_server import MCP_PROTOCOL_VERSION, MCP_RESOURCES, MCP_TOOLS, _jsonrpc_error
 from app.routes.proxy_helpers import resolve_scoped_tenant_ns
 from app.routes.security import (
@@ -37,7 +38,8 @@ _MCP_DDL = (
         session_id TEXT PRIMARY KEY,
         tenant_ns TEXT NOT NULL,
         expires_at REAL NOT NULL,
-        created_at REAL NOT NULL
+        created_at REAL NOT NULL,
+        protocol_version TEXT NOT NULL DEFAULT '2025-03-26'
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_mcp_sessions_expires ON mcp_sessions(expires_at)",
@@ -65,11 +67,23 @@ class MCPSessionStore:
         self._max_sessions = max(16, int(max_sessions))
         self._wal = SqliteWalStore(self.db_path, timeout_sec=5.0, max_retries=6)
         self._wal.init_schema(_MCP_DDL, secure_perms=True)
+        self._ensure_protocol_version_column()
 
-    def mint(self, tenant_ns: str) -> str:
+    def _ensure_protocol_version_column(self) -> None:
+        def _migrate(conn: sqlite3.Connection) -> None:
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(mcp_sessions)").fetchall()}
+            if "protocol_version" not in cols:
+                conn.execute(
+                    f"ALTER TABLE mcp_sessions ADD COLUMN protocol_version TEXT NOT NULL DEFAULT '{MCP_PROTOCOL_VERSION}'"
+                )
+
+        self._wal.write_tx(_migrate)
+
+    def mint(self, tenant_ns: str, *, protocol_version: str = MCP_PROTOCOL_VERSION) -> str:
         sid = f"mcps_{uuid.uuid4().hex[:16]}"
         now = time.time()
         exp = now + self._ttl
+        chosen_ver = protocol_version if protocol_version in MCP_SUPPORTED_VERSIONS else MCP_PROTOCOL_VERSION
 
         def _tx(conn: sqlite3.Connection) -> str:
             prune_expiring_rows(
@@ -81,37 +95,49 @@ class MCPSessionStore:
                 max_rows=self._max_sessions,
             )
             conn.execute(
-                "INSERT INTO mcp_sessions (session_id, tenant_ns, expires_at, created_at) VALUES (?, ?, ?, ?)",
-                (sid, tenant_ns, exp, now),
+                "INSERT INTO mcp_sessions (session_id, tenant_ns, expires_at, created_at, protocol_version) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (sid, tenant_ns, exp, now, chosen_ver),
             )
             return sid
 
         return self._wal.write_tx(_tx)
 
-    def validate_and_touch(self, sid: str, tenant_ns: str, *, allow_any_tenant: bool = False) -> bool:
+    def validate_and_touch_with_version(
+        self,
+        sid: str,
+        tenant_ns: str,
+        *,
+        allow_any_tenant: bool = False,
+    ) -> tuple[bool, str]:
         now = time.time()
         new_exp = now + self._ttl
 
-        def _tx(conn: sqlite3.Connection) -> bool:
+        def _tx(conn: sqlite3.Connection) -> tuple[bool, str]:
             row = conn.execute(
-                "SELECT tenant_ns, expires_at FROM mcp_sessions WHERE session_id = ?",
+                "SELECT tenant_ns, expires_at, protocol_version FROM mcp_sessions WHERE session_id = ?",
                 (sid,),
             ).fetchone()
             if row is None:
-                return False
+                return False, MCP_PROTOCOL_VERSION
             row_tenant, row_exp = str(row[0]), float(row[1])
+            row_ver = str(row[2] or MCP_PROTOCOL_VERSION) if len(row) > 2 else MCP_PROTOCOL_VERSION
             if row_exp <= now:
                 conn.execute("DELETE FROM mcp_sessions WHERE session_id = ?", (sid,))
-                return False
+                return False, MCP_PROTOCOL_VERSION
             if not allow_any_tenant and row_tenant != tenant_ns:
-                return False
+                return False, MCP_PROTOCOL_VERSION
             conn.execute(
                 "UPDATE mcp_sessions SET expires_at = ? WHERE session_id = ?",
                 (new_exp, sid),
             )
-            return True
+            return True, row_ver
 
         return self._wal.write_tx(_tx)
+
+    def validate_and_touch(self, sid: str, tenant_ns: str, *, allow_any_tenant: bool = False) -> bool:
+        ok, _ = self.validate_and_touch_with_version(sid, tenant_ns, allow_any_tenant=allow_any_tenant)
+        return ok
 
     def delete(self, sid: str, tenant_ns: str, *, allow_any_tenant: bool = False) -> bool:
         def _tx(conn: sqlite3.Connection) -> bool:
@@ -130,8 +156,8 @@ class MCPSessionStore:
 _mcp_session_store = MCPSessionStore()
 
 
-def _mint_session_id(request: Request | None = None) -> str:
-    return _mcp_session_store.mint(_resolve_mcp_tenant_ns(request))
+def _mint_session_id(request: Request | None = None, *, protocol_version: str = MCP_PROTOCOL_VERSION) -> str:
+    return _mcp_session_store.mint(_resolve_mcp_tenant_ns(request), protocol_version=protocol_version)
 
 
 def _validate_and_touch_session(sid: str, request: Request | None = None) -> bool:
@@ -140,6 +166,25 @@ def _validate_and_touch_session(sid: str, request: Request | None = None) -> boo
         _resolve_mcp_tenant_ns(request),
         allow_any_tenant=is_valid_admin_token(request),
     )
+
+
+def _validate_and_touch_session_with_version(sid: str, request: Request | None = None) -> tuple[bool, str]:
+    return _mcp_session_store.validate_and_touch_with_version(
+        sid,
+        _resolve_mcp_tenant_ns(request),
+        allow_any_tenant=is_valid_admin_token(request),
+    )
+
+
+def _extract_negotiated_protocol_version(payload: Any) -> str:
+    items = payload if isinstance(payload, list) else [payload]
+    for item in items:
+        if isinstance(item, dict) and item.get("method") == "initialize":
+            params = item.get("params")
+            if isinstance(params, dict):
+                client_ver = str(params.get("protocolVersion", MCP_PROTOCOL_VERSION))
+                return client_ver if client_ver in MCP_SUPPORTED_VERSIONS else MCP_PROTOCOL_VERSION
+    return MCP_PROTOCOL_VERSION
 
 
 def _delete_session(sid: str, request: Request | None = None) -> bool:
@@ -225,12 +270,14 @@ async def mcp_http_endpoint(
     incoming_sid = (request.headers.get("mcp-session-id") or "").strip()
     is_init = _contains_initialize(payload)
     resp_sid: str | None = None
+    negotiated_ver = MCP_PROTOCOL_VERSION
 
-    # Strict MCP 2025-03-26 multi-worker session lifecycle (SQLite WAL + tenant binding):
+    # Strict MCP multi-worker session lifecycle (SQLite WAL + tenant binding + negotiated protocol_version):
     if is_init:
-        resp_sid = await asyncio.to_thread(_mint_session_id, request)
+        negotiated_ver = _extract_negotiated_protocol_version(payload)
+        resp_sid = await asyncio.to_thread(_mint_session_id, request, protocol_version=negotiated_ver)
     elif incoming_sid:
-        valid = await asyncio.to_thread(_validate_and_touch_session, incoming_sid, request)
+        valid, session_ver = await asyncio.to_thread(_validate_and_touch_session_with_version, incoming_sid, request)
         if not valid:
             req_id = payload.get("id") if isinstance(payload, dict) else None
             return JSONResponse(
@@ -246,8 +293,9 @@ async def mcp_http_endpoint(
                 },
             )
         resp_sid = incoming_sid
+        negotiated_ver = session_ver
 
-    headers: dict[str, str] = {"MCP-Protocol-Version": MCP_PROTOCOL_VERSION}
+    headers: dict[str, str] = {"MCP-Protocol-Version": negotiated_ver}
     if resp_sid:
         headers["Mcp-Session-Id"] = resp_sid
 
