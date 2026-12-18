@@ -516,10 +516,10 @@ def _lock_numeric_scale_factor(
         target_prof = eff_profile
 
     if not vault.factor_locked:
+        proposed = vault.scale_factor
         if target_prof == "same_magnitude" and all_family_values:
-            vault.scale_factor = generate_same_magnitude_scale_factor(all_family_values)
-        vault.numeric_profile = target_prof
-        vault.factor_locked = True
+            proposed = generate_same_magnitude_scale_factor(all_family_values)
+        vault.claim_factor(proposed, target_prof)
 
     if all_family_values and not vault.magnitude_tier:
         macro_vals = [(f, abs(v)) for f, v in all_family_values if f not in UNIT_PRICE_FAMILIES]
