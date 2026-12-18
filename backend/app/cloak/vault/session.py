@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from app.cloak.fpe import derive_session_fpe_key, fpe_encrypt_token, is_fpe_eligible
 from app.cloak.vault.scales import (
@@ -142,7 +142,22 @@ class SessionVault:
     _derived_cache: dict[str, tuple[tuple[int, int, int], list[float], list[tuple[float, str]]]] = field(
         default_factory=dict, repr=False, compare=False
     )
+    _factor_claim: Callable[[SessionVault, float, str], tuple[float, str]] | None = field(
+        default=None, repr=False, compare=False
+    )
     _anchor_epoch: int = field(default=0, repr=False, compare=False)
+
+    def claim_factor(self, proposed: float, profile: str) -> None:
+        """Choose a single scaling domain before rendering any financial span."""
+        with self._lock:
+            if self.factor_locked:
+                return
+            if self._factor_claim is not None:
+                proposed, profile = self._factor_claim(self, proposed, profile)
+            self.scale_factor = proposed
+            self.numeric_profile = profile
+            self.factor_locked = True
+            self._dirty = True
 
     def touch(self) -> None:
         self.last_used_at = time.time()

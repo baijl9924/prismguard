@@ -237,15 +237,25 @@ async def api_v1_cloak(
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    cloak_res = await asyncio.to_thread(
-        _cloak_text_compat,
-        rt,
-        req.text,
-        l1_out,
-        vault,
-        numeric_profile=eff_num_profile,
-        policy=pol,
-    )
+    async def render(vault: Any) -> Any:
+        cloak_res = await asyncio.to_thread(
+            _cloak_text_compat,
+            rt,
+            req.text,
+            l1_out,
+            vault,
+            numeric_profile=eff_num_profile,
+            policy=pol,
+        )
+        if not cloak_res.mappings:
+            return cloak_res
+        remaps = await asyncio.to_thread(rt.vaults.persist, vault)
+        if remaps:
+            cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
+            apply_alias_remaps_to_mappings(cloak_res.mappings, remaps)
+        return cloak_res
+
+    vault, cloak_res = await rt.vaults.render_with_retry(vault, render)
     if len(cloak_res.mappings) == 0:
         return JSONResponse(
             status_code=403,
@@ -269,10 +279,6 @@ async def api_v1_cloak(
                 ),
             },
         )
-    remaps = await asyncio.to_thread(rt.vaults.persist, vault)
-    if remaps:
-        cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
-        apply_alias_remaps_to_mappings(cloak_res.mappings, remaps)
     residual_hits = [
         m.original
         for m in cloak_res.mappings
@@ -796,14 +802,7 @@ async def _stream_console_sse(
     rt: GatewayRuntime,
     request: Request,
     req: ConsoleStreamRequest,
-    pol: Any,
     inspect_res: Any,
-    per_seg: list[tuple[Any, Any]],
-    sys_raw: str,
-    sys_seg_idx: int | None,
-    clean_history: list[dict[str, str]],
-    hist_start_idx: int,
-    prompt_seg_idx: int,
     session_id: str,
     eff_mode: str,
     eff_upstream: str,
@@ -812,7 +811,7 @@ async def _stream_console_sse(
     conformal_set: list[str],
     conformal_abstained: bool,
     conformal_alpha: float,
-    preacquired_vault: Any,
+    bundle: _ConsoleCloakBundle,
 ) -> AsyncIterator[str]:
     def _inspect_payload() -> dict[str, Any]:
         return _build_console_inspect_payload(
@@ -836,25 +835,6 @@ async def _stream_console_sse(
             yield ev
         return
 
-    bundle = await _prepare_console_cloak_bundle(
-        rt=rt,
-        req=req,
-        pol=pol,
-        inspect_res=inspect_res,
-        per_seg=per_seg,
-        sys_raw=sys_raw,
-        sys_seg_idx=sys_seg_idx,
-        clean_history=clean_history,
-        hist_start_idx=hist_start_idx,
-        prompt_seg_idx=prompt_seg_idx,
-        session_id=session_id,
-        eff_mode=eff_mode,
-        eff_upstream=eff_upstream,
-        shadow_would_action=shadow_would_action,
-        conformal_set=conformal_set,
-        conformal_abstained=conformal_abstained,
-        preacquired_vault=preacquired_vault,
-    )
     if bundle.fail_closed_zero:
         inspect_res.action = "BLOCK"
         inspect_res.reason = "检出无明确替换锚点的改写商密，按 Fail-Closed 升级阻断（0 字节外发）"
@@ -1077,10 +1057,9 @@ async def console_stream(
                 },
             )
 
-    return StreamingResponse(
-        _stream_console_sse(
+    async def render(vault: Any) -> _ConsoleCloakBundle:
+        return await _prepare_console_cloak_bundle(
             rt=rt,
-            request=request,
             req=req,
             pol=pol,
             inspect_res=inspect_res,
@@ -1093,12 +1072,32 @@ async def console_stream(
             session_id=session_id,
             eff_mode=eff_mode,
             eff_upstream=eff_upstream,
+            shadow_would_action=shadow_would_action,
+            conformal_set=conformal_set,
+            conformal_abstained=conformal_abstained,
+            preacquired_vault=vault,
+        )
+
+    # A failed commit must still be able to change the HTTP status.
+    if preacquired_vault is None:
+        bundle = await render(None)
+    else:
+        _, bundle = await rt.vaults.render_with_retry(preacquired_vault, render)
+    return StreamingResponse(
+        _stream_console_sse(
+            rt=rt,
+            request=request,
+            req=req,
+            inspect_res=inspect_res,
+            session_id=session_id,
+            eff_mode=eff_mode,
+            eff_upstream=eff_upstream,
             safe_upstream_override=safe_upstream_override,
             shadow_would_action=shadow_would_action,
             conformal_set=conformal_set,
             conformal_abstained=conformal_abstained,
             conformal_alpha=conformal_alpha,
-            preacquired_vault=preacquired_vault,
+            bundle=bundle,
         ),
         media_type="text/event-stream",
     )

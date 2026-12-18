@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.cloak.vault.manager import VaultConflict
 from app.config import APP_VERSION, FRONTEND_DIST_DIR, PolicyUnavailableError, settings
 from app.routes import (
     admin_api,
@@ -279,6 +280,10 @@ def create_app(
 
     for router in _MODULAR_ROUTERS:
         fastapi_app.include_router(router)
+
+    @fastapi_app.exception_handler(VaultConflict)
+    async def vault_conflict_handler(_request: Request, _exc: VaultConflict):
+        return JSONResponse(status_code=503, content={"detail": "Vault changed during rendering, retry request"})
 
     @fastapi_app.exception_handler(PolicyUnavailableError)
     async def policy_unavailable_handler(_request: Request, exc: PolicyUnavailableError):

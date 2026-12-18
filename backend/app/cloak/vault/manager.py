@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -13,7 +14,7 @@ from collections import OrderedDict
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable, TypeVar
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -32,6 +33,14 @@ from app.cloak.vault.scales import (
     generate_secure_scale_factor,
 )
 from app.cloak.vault.session import NumericAnchor, SessionVault, _infer_category_from_alias
+
+
+class VaultConflict(RuntimeError):
+    """A rendering based on a stale scaling domain must never be released."""
+
+
+_T = TypeVar("_T")
+MAX_RENDER_ATTEMPTS = 3
 
 
 class VaultManager:
@@ -102,12 +111,73 @@ class VaultManager:
         )
 
     def _attach_runtime_refs(self, vault: SessionVault) -> SessionVault:
+        if self._shared_db is not None:
+            vault._factor_claim = self._claim_shared_factor
         vault.configure_runtime(
             fpe_master_key=self._fpe_master_key,
             budget_accountant=self._budget_accountant,
             privacy_budget_active=self._privacy_budget_active,
         )
         return vault
+
+    def _check_identity(self, local: SessionVault, remote: SessionVault) -> None:
+        if (
+            local.channel != remote.channel
+            or local.restore_token != remote.restore_token
+            or local._fpe_master_key != self._fpe_master_key
+        ):
+            raise VaultConflict("Vault identity changed")
+
+    def _claim_shared_factor(self, local: SessionVault, proposed: float, profile: str) -> tuple[float, str]:
+        # Called with the local vault lock held. Never acquire the manager lock here.
+        # Persist just the claim, not this request's uncommitted aliases/anchors.
+        with closing(sqlite3.connect(str(self._shared_db), isolation_level=None, timeout=10)) as conn:
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT payload_json, version FROM shared_vaults WHERE session_id=? AND expires_at>=?",
+                (local.session_id, time.time()),
+            ).fetchone()
+            if not row:
+                raise VaultConflict("Expired vault")
+            remote = self._deserialize_vault(row[0], db_version=row[1], expected_session_id=local.session_id)
+            self._check_identity(local, remote)
+            if not remote.factor_locked:
+                remote.scale_factor = proposed
+                remote.factor_locked = True
+                remote.numeric_profile = profile
+                payload = self._encrypt_payload(self._serialize_vault(remote), local.session_id)
+                conn.execute(
+                    "UPDATE shared_vaults SET payload_json=?,version=version+1 WHERE session_id=?",
+                    (payload, local.session_id),
+                )
+            if remote.numeric_profile == "tier_symbolic":
+                raise VaultConflict("Scaling profile changed")
+            conn.commit()
+            return remote.scale_factor, remote.numeric_profile
+
+    def reload_committed(self, previous: SessionVault) -> SessionVault:
+        """Discard a failed render. A recycled session requires fresh authorization."""
+        with self._lock:
+            saved = self._load_shared(previous.session_id)
+            if saved is None or saved.channel != previous.channel or saved.restore_token != previous.restore_token:
+                self._vaults.pop(previous.session_id, None)
+                raise VaultConflict("Session expired or was replaced")
+            self._vaults[previous.session_id] = saved
+            return saved
+
+    async def render_with_retry(
+        self, vault: SessionVault, render: Callable[[SessionVault], Awaitable[_T]],
+    ) -> tuple[SessionVault, _T]:
+        """Repeat only pre-egress transformation, never upstream I/O or token issuance."""
+        for attempt in range(MAX_RENDER_ATTEMPTS):
+            try:
+                return vault, await render(vault)
+            except VaultConflict:
+                vault = await asyncio.to_thread(self.reload_committed, vault)
+                if attempt + 1 == MAX_RENDER_ATTEMPTS:
+                    raise
+        raise AssertionError("No render attempt")
 
     def get_privacy_budget_status(self) -> dict[str, Any]:
         """Return live zero-plaintext RootGuard privacy budget telemetry for `/api/privacy-budget/status`."""
@@ -389,8 +459,6 @@ class VaultManager:
         self,
         base: SessionVault,
         incoming: SessionVault,
-        *,
-        adopt_incoming_winner: bool = False,
     ) -> dict[str, str]:
         """Merge mappings/anchors from committed `incoming` into `base`, returning any alias remaps.
 
@@ -404,24 +472,11 @@ class VaultManager:
             base._ip_idx = max(base._ip_idx, incoming._ip_idx)
             base._sym_idx = max(base._sym_idx, incoming._sym_idx)
 
-            if adopt_incoming_winner and abs(base.scale_factor - incoming.scale_factor) > 1e-6:
-                base.scale_factor = incoming.scale_factor
-                base.restore_token = incoming.restore_token
-                base.created_at = incoming.created_at
-                base.numeric_profile = incoming.numeric_profile
-                base.factor_locked = incoming.factor_locked
-                if incoming.magnitude_tier:
-                    base.magnitude_tier = incoming.magnitude_tier
-                base.active_families = set(incoming.active_families)
-                base.numeric_anchors = list(incoming.numeric_anchors)
-                base._derived_cache.clear()
-                remaps = self._merge_entity_tables_committed_wins(base, incoming)
-                for p in incoming.user_pct_hints:
-                    base.record_pct_hint(p)
-                return remaps
-
-            if abs(base.scale_factor - incoming.scale_factor) > 1e-6:
-                return {}
+            self._check_identity(base, incoming)
+            if base.scale_factor != incoming.scale_factor:
+                raise VaultConflict("Concurrent scaling domain change")
+            if incoming.numeric_profile == "tier_symbolic" and base.numeric_profile != "tier_symbolic":
+                raise VaultConflict("Session requires symbolic rerender")
 
             remaps = self._merge_entity_tables_committed_wins(base, incoming)
             base.active_families.update(incoming.active_families)
@@ -502,20 +557,21 @@ class VaultManager:
                             ).fetchone()
                             if row is not None:
                                 db_ver = int(row[1])
-                                if db_ver > vault._db_version:
-                                    remote = self._deserialize_vault(
-                                        row[0],
-                                        db_version=db_ver,
-                                        expected_session_id=vault.session_id,
-                                    )
-                                    # First-winner guarantee on concurrent creation (vault._db_version == 0)
-                                    adopt_winner = vault._db_version == 0
-                                    remaps = self._merge_vault_state(
-                                        vault, remote, adopt_incoming_winner=adopt_winner
-                                    )
-                                next_ver = max(db_ver, vault._db_version) + 1
+                                remote = self._deserialize_vault(
+                                    row[0], db_version=db_ver, expected_session_id=vault.session_id
+                                )
+                                self._check_identity(vault, remote)
+                                if db_ver < vault._db_version:
+                                    raise VaultConflict("Vault generation moved backwards")
+                                if remote.factor_locked and remote.scale_factor != vault.scale_factor:
+                                    raise VaultConflict("Committed scaling factor differs")
+                                if db_ver > vault._db_version or remote.factor_locked:
+                                    remaps = self._merge_vault_state(vault, remote)
+                                next_ver = db_ver + 1
                             else:
-                                next_ver = vault._db_version + 1
+                                if vault._db_version:
+                                    raise VaultConflict("Expired vault")
+                                next_ver = 1
 
                             encrypted_payload = self._encrypt_payload(
                                 self._serialize_vault(vault), vault.session_id
@@ -528,6 +584,7 @@ class VaultManager:
                             conn.execute("COMMIT")
                             vault._db_version = next_ver
                             vault._dirty = False
+                            self._vaults[vault.session_id] = vault
                             return remaps
                         except Exception:
                             if conn.in_transaction:
@@ -693,9 +750,10 @@ class VaultManager:
     def _reconcile_cached_with_newer(self, cached: SessionVault, newer: SessionVault) -> SessionVault:
         """Reconcile a newly fetched DB version with an in-memory cached vault WITHOUT discarding dirty local edits."""
         if cached._dirty:
-            self._merge_vault_state(cached, newer, adopt_incoming_winner=False)
-            cached._db_version = max(cached._db_version, newer._db_version)
-            return cached
+            self._vaults[newer.session_id] = newer
+            # Do not consume a remap on a read, or advance the dirty render's base
+            # version. Its writer must reconcile against the committed row in persist.
+            return newer
         self._vaults[cached.session_id] = newer
         return newer
 

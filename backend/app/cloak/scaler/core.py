@@ -458,16 +458,15 @@ def _apply_linear_scaling(
 ) -> tuple[list[_ReplacementSpan], float, bool]:
     """Apply linear conformal scaling (`wide_anonymous` or tier-guarded `same_magnitude`)."""
     if fin_candidates and not vault.factor_locked:
+        proposed = vault.scale_factor
         if effective_profile == "same_magnitude":
             all_fv: list[tuple[str, float]] = []
             for c in fin_candidates:
                 all_fv.append((c.family, c.base_val))
                 if c.range_lo_val is not None:
                     all_fv.append((c.family, c.range_lo_val * c.range_lo_mult))
-            vault.scale_factor = generate_same_magnitude_scale_factor(all_fv)
-        vault.numeric_profile = effective_profile
-        vault.factor_locked = True
-        vault._dirty = True
+            proposed = generate_same_magnitude_scale_factor(all_fv)
+        vault.claim_factor(proposed, effective_profile)
 
     k = vault.scale_factor
     numeric_spans: list[_ReplacementSpan] = []

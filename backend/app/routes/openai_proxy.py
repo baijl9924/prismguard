@@ -564,93 +564,101 @@ async def openai_embeddings(
                 headers=base_headers,
                 content={"error": {"type": "prismguard_session_conflict", "message": str(exc)}},
             )
-        cloaked_items: list[str] = []
-        total_maps = 0
-        for idx, txt in enumerate(input_list):
-            seg_res, seg_l1 = per_seg[idx]
-            if seg_res.action == "PASS":
-                cloaked_items.append(txt)
-                continue
-            c_res = await asyncio.to_thread(
-                rt.scaler.cloak_text,
-                txt,
-                seg_l1,
-                vault,
-                numeric_profile=eff_num_profile,
-                append_delegation_brief=False,
-                policy=pol,
-            )
-            if len(c_res.mappings) == 0:
-                base_headers["X-PrismGuard-Decision"] = "BLOCK"
-                await asyncio.to_thread(
-                    audit_record_safe,
-                    rt.audit,
-                    req_id=inspect_res.request_id,
-                    session_id=session_id,
-                    mode=inspect_res.mode,
-                    action="BLOCK",
-                    risk_category=seg_res.risk_category,
-                    l1_ms=inspect_res.latency.l1_ms,
-                    l2_ms=inspect_res.latency.l2_ms,
-                    cloak_ms=round(cloak_ms, 3),
-                    total_detect_ms=inspect_res.latency.total_detect_ms,
-                    upstream_mode="none (embeddings fail-closed)",
-                    prompt_preview=preview_in,
-                    cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
-                    hits_summary=[h.model_dump() for h in inspect_res.hits],
-                )
-                return JSONResponse(
-                    status_code=403,
-                    headers=base_headers,
-                    content={
-                        "error": {
-                            "type": "prismguard_blocked",
-                            "message": "向量化输入含无明确替换锚点的敏感机密，按 Fail-Closed 阻断外发（0 字节）",
-                            "request_id": inspect_res.request_id,
-                            "risk_category": seg_res.risk_category,
-                        }
-                    },
-                )
-            cloak_ms += c_res.cloak_ms
-            total_maps += len(c_res.mappings)
-            cloaked_items.append(c_res.cloaked_text)
-
-        if has_user_seg and isinstance(raw_user, str):
-            u_res, u_l1 = per_seg[len(input_list)]
-            if u_res.action != "PASS":
-                cu = await asyncio.to_thread(
+        async def render(vault: Any) -> JSONResponse | tuple[list[str], str | None, float]:
+            forward_user = raw_user if isinstance(raw_user, str) else None
+            cloak_ms = 0.0
+            cloaked_items: list[str] = []
+            total_maps = 0
+            for idx, txt in enumerate(input_list):
+                seg_res, seg_l1 = per_seg[idx]
+                if seg_res.action == "PASS":
+                    cloaked_items.append(txt)
+                    continue
+                c_res = await asyncio.to_thread(
                     rt.scaler.cloak_text,
-                    raw_user,
-                    u_l1,
+                    txt,
+                    seg_l1,
                     vault,
                     numeric_profile=eff_num_profile,
                     append_delegation_brief=False,
                     policy=pol,
                 )
-                if len(cu.mappings) == 0:
+                if len(c_res.mappings) == 0:
                     base_headers["X-PrismGuard-Decision"] = "BLOCK"
+                    await asyncio.to_thread(
+                        audit_record_safe,
+                        rt.audit,
+                        req_id=inspect_res.request_id,
+                        session_id=session_id,
+                        mode=inspect_res.mode,
+                        action="BLOCK",
+                        risk_category=seg_res.risk_category,
+                        l1_ms=inspect_res.latency.l1_ms,
+                        l2_ms=inspect_res.latency.l2_ms,
+                        cloak_ms=round(cloak_ms, 3),
+                        total_detect_ms=inspect_res.latency.total_detect_ms,
+                        upstream_mode="none (embeddings fail-closed)",
+                        prompt_preview=preview_in,
+                        cloaked_preview="[BLOCKED FAIL-CLOSED - 0 MAPPINGS]",
+                        hits_summary=[h.model_dump() for h in inspect_res.hits],
+                    )
                     return JSONResponse(
                         status_code=403,
                         headers=base_headers,
                         content={
                             "error": {
                                 "type": "prismguard_blocked",
-                                "message": "向量化 user 字段含敏感机密，按 Fail-Closed 阻断外发（0 字节）",
+                                "message": "向量化输入含无明确替换锚点的敏感机密，按 Fail-Closed 阻断外发（0 字节）",
                                 "request_id": inspect_res.request_id,
-                                "risk_category": u_res.risk_category,
+                                "risk_category": seg_res.risk_category,
                             }
                         },
                     )
-                cloak_ms += cu.cloak_ms
-                total_maps += len(cu.mappings)
-                forward_user = cu.cloaked_text
+                cloak_ms += c_res.cloak_ms
+                total_maps += len(c_res.mappings)
+                cloaked_items.append(c_res.cloaked_text)
 
-        remaps = await asyncio.to_thread(rt.vaults.persist, vault)
-        if remaps:
-            cloaked_items = [apply_alias_remaps_to_text(x, remaps) for x in cloaked_items]
-            if forward_user is not None:
-                forward_user = apply_alias_remaps_to_text(forward_user, remaps)
-        forward_inputs = cloaked_items
+            if has_user_seg and isinstance(raw_user, str):
+                u_res, u_l1 = per_seg[len(input_list)]
+                if u_res.action != "PASS":
+                    cu = await asyncio.to_thread(
+                        rt.scaler.cloak_text,
+                        raw_user,
+                        u_l1,
+                        vault,
+                        numeric_profile=eff_num_profile,
+                        append_delegation_brief=False,
+                        policy=pol,
+                    )
+                    if len(cu.mappings) == 0:
+                        base_headers["X-PrismGuard-Decision"] = "BLOCK"
+                        return JSONResponse(
+                            status_code=403,
+                            headers=base_headers,
+                            content={
+                                "error": {
+                                    "type": "prismguard_blocked",
+                                    "message": "向量化 user 字段含敏感机密，按 Fail-Closed 阻断外发（0 字节）",
+                                    "request_id": inspect_res.request_id,
+                                    "risk_category": u_res.risk_category,
+                                }
+                            },
+                        )
+                    cloak_ms += cu.cloak_ms
+                    total_maps += len(cu.mappings)
+                    forward_user = cu.cloaked_text
+
+            remaps = await asyncio.to_thread(rt.vaults.persist, vault)
+            if remaps:
+                cloaked_items = [apply_alias_remaps_to_text(x, remaps) for x in cloaked_items]
+                if forward_user is not None:
+                    forward_user = apply_alias_remaps_to_text(forward_user, remaps)
+            return cloaked_items, forward_user, cloak_ms
+
+        vault, result = await rt.vaults.render_with_retry(vault, render)
+        if isinstance(result, JSONResponse):
+            return result
+        forward_inputs, forward_user, cloak_ms = result
         inspect_res.latency.cloak_ms = round(cloak_ms, 3)
         inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms, 3)
         base_headers["X-PrismGuard-Detect-Ms"] = str(inspect_res.latency.total_detect_ms)

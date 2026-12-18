@@ -589,7 +589,10 @@ class GovernanceGateway:
                     headers=base_headers,
                 )
 
-            try:
+            async def render(vault: SessionVault) -> tuple[list[dict[str, Any]], dict[str, Any], float, bool]:
+                forward_messages = [dict(m) for m in unified_messages if isinstance(m, dict)]
+                schema_overrides: dict[str, Any] = {}
+                privacy_budget_escalated = False
                 msg_cloak_ms = 0.0
                 msg_mappings = 0
                 if forward_messages and msg_per_seg:
@@ -620,6 +623,14 @@ class GovernanceGateway:
                 cloak_ms = round(msg_cloak_ms + schema_cloak_ms, 3)
                 if (msg_mappings + schema_mappings) == 0:
                     raise _FailClosedZeroMappingError(inspect_res.risk_category)
+                forward_messages, schema_overrides = await self._persist_and_remap_vault(
+                    vault, forward_messages, schema_overrides
+                )
+                return forward_messages, schema_overrides, cloak_ms, privacy_budget_escalated
+
+            try:
+                vault, rendered = await rt.vaults.render_with_retry(vault, render)
+                forward_messages, schema_overrides, cloak_ms, privacy_budget_escalated = rendered
             except _FailClosedZeroMappingError as fc_err:
                 inspect_res.action = "BLOCK"
                 inspect_res.risk_category = fc_err.risk_category
@@ -652,9 +663,6 @@ class GovernanceGateway:
                     headers=base_headers,
                 )
 
-            forward_messages, schema_overrides = await self._persist_and_remap_vault(
-                vault, forward_messages, schema_overrides
-            )
             inspect_res.latency.cloak_ms = cloak_ms
             inspect_res.latency.total_detect_ms = round(inspect_res.latency.total_detect_ms + cloak_ms, 3)
             base_headers["X-PrismGuard-Detect-Ms"] = str(inspect_res.latency.total_detect_ms)

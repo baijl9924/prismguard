@@ -374,9 +374,20 @@ class PrismMCPDispatcher:
         if err_resp is not None or vault is None:
             return err_resp or _jsonrpc_error(req_id, -32603, "Failed to acquire session vault")
 
-        cloak_res = await asyncio.to_thread(
-            self.rt.scaler.cloak_text, text, l1_out, vault, numeric_profile=eff_np, policy=pol
-        )
+        async def render(vault: SessionVault) -> Any:
+            cloak_res = await asyncio.to_thread(
+                self.rt.scaler.cloak_text, text, l1_out, vault, numeric_profile=eff_np, policy=pol
+            )
+            if not cloak_res.mappings:
+                return cloak_res
+            remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
+            if remaps:
+                from app.cloak.vault import apply_alias_remaps_to_text
+
+                cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
+            return cloak_res
+
+        vault, cloak_res = await self.rt.vaults.render_with_retry(vault, render)
         # Fail-Closed invariant: NEVER claim CLOAK while sending unmasked plaintext (0 mappings)!
         if len(cloak_res.mappings) == 0:
             res.action = "BLOCK"
@@ -396,11 +407,6 @@ class PrismMCPDispatcher:
                 is_error=True,
             )
 
-        remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
-        if remaps:
-            from app.cloak.vault import apply_alias_remaps_to_text
-
-            cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
         res.latency.cloak_ms = cloak_res.cloak_ms
         res.latency.total_detect_ms = round(res.latency.total_detect_ms + cloak_res.cloak_ms, 3)
         await asyncio.to_thread(
@@ -528,9 +534,20 @@ class PrismMCPDispatcher:
             vault, is_new, err_resp = await self._acquire_mcp_vault_or_error(req_id, session_id, supplied_tok)
             if err_resp is not None or vault is None:
                 return err_resp or _jsonrpc_error(req_id, -32603, "Failed to acquire session vault")
-            cloak_res = await asyncio.to_thread(
-                self.rt.scaler.cloak_text, content, l1_out, vault, numeric_profile=eff_np, policy=pol
-            )
+            async def render(vault: SessionVault) -> Any:
+                cloak_res = await asyncio.to_thread(
+                    self.rt.scaler.cloak_text, content, l1_out, vault, numeric_profile=eff_np, policy=pol
+                )
+                if not cloak_res.mappings:
+                    return cloak_res
+                remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
+                if remaps:
+                    from app.cloak.vault import apply_alias_remaps_to_text
+
+                    cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
+                return cloak_res
+
+            vault, cloak_res = await self.rt.vaults.render_with_retry(vault, render)
             if len(cloak_res.mappings) == 0:
                 res.action = "BLOCK"
                 await asyncio.to_thread(
@@ -547,11 +564,6 @@ class PrismMCPDispatcher:
                     },
                     is_error=True,
                 )
-            remaps = await asyncio.to_thread(self.rt.vaults.persist, vault)
-            if remaps:
-                from app.cloak.vault import apply_alias_remaps_to_text
-
-                cloak_res.cloaked_text = apply_alias_remaps_to_text(cloak_res.cloaked_text, remaps)
             res.latency.cloak_ms = cloak_res.cloak_ms
             res.latency.total_detect_ms = round(res.latency.total_detect_ms + cloak_res.cloak_ms, 3)
             await asyncio.to_thread(
@@ -724,17 +736,21 @@ class PrismMCPDispatcher:
                 return err_resp or _jsonrpc_error(req_id, -32603, "Failed to acquire session vault")
             if is_new:
                 vault_restore_token = vault.restore_token
-            send_sys, send_text, blk_resp = await self._cloak_safe_ask_segments(
-                req_id=req_id,
-                res=res,
-                per_seg=per_seg,
-                session_id=session_id,
-                sys_prompt=sys_prompt,
-                prompt=prompt,
-                vault=vault,
-                eff_np=eff_np,
-                pol=pol,
-            )
+            async def render(vault: SessionVault) -> tuple[str, str, Any]:
+                return await self._cloak_safe_ask_segments(
+                    req_id=req_id,
+                    res=res,
+                    per_seg=per_seg,
+                    session_id=session_id,
+                    sys_prompt=sys_prompt,
+                    prompt=prompt,
+                    vault=vault,
+                    eff_np=eff_np,
+                    pol=pol,
+                )
+
+            vault, rendered = await self.rt.vaults.render_with_retry(vault, render)
+            send_sys, send_text, blk_resp = rendered
             if blk_resp is not None:
                 return blk_resp
             vault_for_restore = vault
