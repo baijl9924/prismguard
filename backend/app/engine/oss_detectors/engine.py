@@ -460,6 +460,16 @@ class OpenSourceNEREngine:
         ctx: dict[str, bool],
     ) -> tuple[bool, dict[str, Any] | None]:
         """Return `(should_skip, extra_meta)` for a spaCy or Presidio EN NER candidate."""
+        # Output-language directives name a language, not a person's nationality.
+        # Limit suppression to the language span, never the rest of the instruction.
+        if ent_type in {"NRP", "PERSON", "LOCATION"} and snippet.casefold() in {
+            "english", "french", "spanish", "german", "italian", "chinese", "mandarin", "japanese",
+            "korean", "russian", "arabic", "portuguese", "hindi", "dutch", "turkish",
+        } and re.search(
+            r"\b(?:answer|respond|reply|write|explain|summarize|translate|output)\s+(?:in|into|to)\s+$",
+            scan_text[max(0, s_pos - 48):s_pos], re.IGNORECASE,
+        ):
+            return True, None
         if _is_code_or_tech_ner_noise(ent_type, snippet, full_text=scan_text, start_pos=s_pos):
             return True, None
         if ctx["is_dev_code_ctx"] and ent_type in {"PERSON", "LOCATION", "ORGANIZATION", "NRP"}:

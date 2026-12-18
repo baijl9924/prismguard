@@ -22,6 +22,7 @@ import logging
 import os
 import sqlite3
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -111,48 +112,81 @@ def _strip_ephemeral_instructions(
     ]
 
 
+def _history_turns(messages: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Keep an assistant's calls, tool results and follow-up together with the user turn."""
+    turns: list[list[dict[str, Any]]] = []
+    for message in messages:
+        if not turns or message.get("role") in {"user", "system", "developer"}:
+            turns.append([])
+        turns[-1].append(message)
+    return turns
+
+
+def _recent_turns(messages: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
+    selected: list[dict[str, Any]] = []
+    for turn in reversed(_history_turns(messages)):
+        if len(turn) > budget:
+            break
+        if turn[0].get("role") in {"assistant", "tool"} and not turn[0].get("tool_calls"):
+            break  # ignore orphaned prefixes in older, tail-sliced rows
+        selected[:0] = turn
+        budget -= len(turn)
+    return selected
+
+
 def _merge_prior_chat_history(
     prior: list[dict[str, Any]],
     current: list[dict[str, Any]],
     *,
     current_has_instructions: bool = False,
 ) -> list[dict[str, Any]]:
-    """Prepend decrypted prior cloaked turns before the current turn without inheriting Turn 1 `instructions`."""
-    if not prior:
-        return list(current)
-    merged: list[dict[str, Any]] = []
-    if current_has_instructions and current:
-        merged.append(current[0])
-        merged.extend(prior)
-        merged.extend(current[1:])
-    else:
-        merged.extend(prior)
-        merged.extend(current)
-    return merged[-_RESP_HISTORY_MAX_MSGS:]
+    if len(current) > _RESP_HISTORY_MAX_MSGS:
+        raise ValueError("Current input and instructions exceed the message limit")
+    history = _recent_turns(prior, _RESP_HISTORY_MAX_MSGS - len(current))
+    split = 1 if current_has_instructions else 0
+    # An unfinished call must not precede an unrelated new question.
+    if history and history[-1].get("tool_calls") and current[split:] and current[split].get("role") != "tool":
+        history = history[:-len(_history_turns(history)[-1])]
+    return current[:split] + history + current[split:]
+
+
+def _history_bytes(messages: list[dict[str, Any]]) -> bytes:
+    return json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _compact_history_message(message: dict[str, Any], budget: int) -> dict[str, Any]:
+    # Never slice serialized function arguments or tool result JSON.
+    entry = dict(message)
+    marker = '{"_prismguard_truncated":true}'
+    if len(_history_bytes([entry])) <= budget:
+        return entry
+    content = entry.get("content")
+    if isinstance(content, str):
+        if entry.get("role") == "tool":
+            entry["content"] = marker
+        else:
+            # JSON escaping costs up to six bytes per character.
+            entry["content"] = content[:budget // 8] + "\n...[truncated for history budget]"
+    elif isinstance(content, list):
+        entry["content"] = "[multimodal content truncated for history budget]"
+    if entry.get("tool_calls"):
+        entry["tool_calls"] = [
+            {**call, "function": {**call["function"], "arguments": marker}}
+            for call in entry["tool_calls"]
+        ]
+    return entry
 
 
 def _truncate_oversized_history(trimmed: list[dict[str, Any]], max_bytes: int) -> list[dict[str, Any]]:
-    """Preserve recent turn context when serialized history exceeds `max_bytes` instead of wiping history to empty."""
-    msgs = [dict(m) for m in trimmed]
-    raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    while len(raw_bytes) > max_bytes and len(msgs) > 2:
-        msgs = msgs[1:]
-        raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(raw_bytes) <= max_bytes:
-        return msgs
-    # Still oversized (e.g. single 300KB assistant reply): truncate longest string content deterministically
-    suffix = "\n...[truncated for history budget]"
-    per_msg_budget = max(2048, (max_bytes // max(1, len(msgs))) - 512)
-    for m in msgs:
-        c = m.get("content")
-        if isinstance(c, str) and len(c.encode("utf-8")) > per_msg_budget:
-            enc = c.encode("utf-8")[:per_msg_budget]
-            m["content"] = enc.decode("utf-8", errors="ignore") + suffix
-    raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    while len(raw_bytes) > max_bytes and len(msgs) > 1:
-        msgs = msgs[1:]
-        raw_bytes = json.dumps(msgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    return msgs
+    if not trimmed:
+        return []
+    turns = _history_turns(trimmed)
+    while len(turns) > 1 and len(_history_bytes(trimmed)) > max_bytes:
+        trimmed = trimmed[len(turns.pop(0)):]
+    if len(_history_bytes(trimmed)) <= max_bytes:
+        return trimmed
+    budget = max_bytes // len(trimmed)
+    return [_compact_history_message(message, budget) for message in trimmed]
 
 
 def _append_assistant_turn(
@@ -166,7 +200,7 @@ def _append_assistant_turn(
         if raw_tool_calls:
             asst["tool_calls"] = raw_tool_calls
         history.append(asst)
-    return history[-_RESP_HISTORY_MAX_MSGS:]
+    return _recent_turns(history, _RESP_HISTORY_MAX_MSGS)
 
 
 class _ResponseSessionLinkStore:
@@ -194,10 +228,20 @@ class _ResponseSessionLinkStore:
     def _encrypt_history(self, response_id: str, tenant_ns: str, history: list[dict[str, Any]] | None) -> str:
         if not history:
             return ""
-        trimmed = _truncate_oversized_history(history[-_RESP_HISTORY_MAX_MSGS:], _RESP_HISTORY_MAX_BYTES)
-        raw_bytes = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        if len(raw_bytes) > _RESP_HISTORY_MAX_BYTES:
+        recent = _recent_turns(history, _RESP_HISTORY_MAX_MSGS)
+        if not recent:
             return ""
+        raw_bytes = _history_bytes(recent)
+        # Compress whole tool turns losslessly inside the authenticated envelope.
+        # Bound both the on-disk payload and the decoded working set.
+        if _RESP_HISTORY_MAX_BYTES < len(raw_bytes) <= 4 * _RESP_HISTORY_MAX_BYTES and any(
+            m.get("tool_calls") or m.get("role") == "tool" for m in recent
+        ):
+            raw_bytes = b"z1:" + zlib.compress(raw_bytes)
+        if len(raw_bytes) > _RESP_HISTORY_MAX_BYTES:
+            raw_bytes = _history_bytes(_truncate_oversized_history(recent, _RESP_HISTORY_MAX_BYTES))
+            if len(raw_bytes) > _RESP_HISTORY_MAX_BYTES:
+                raise ValueError("History metadata exceeds storage budget")
         nonce = os.urandom(12)
         aad = f"resp-hist:{tenant_ns}:{response_id}".encode("utf-8")
         ct = self._cipher.encrypt(nonce, raw_bytes, aad)
@@ -219,6 +263,11 @@ class _ResponseSessionLinkStore:
                 return [], "decrypt_failed"
             aad = f"resp-hist:{tenant_ns}:{response_id}".encode("utf-8")
             plain = self._cipher.decrypt(raw[:12], raw[12:], aad)
+            if plain.startswith(b"z1:"):
+                decoder = zlib.decompressobj()
+                plain = decoder.decompress(plain[3:], 4 * _RESP_HISTORY_MAX_BYTES)
+                if not decoder.eof or decoder.unused_data:
+                    return [], "decrypt_failed"
             parsed = json.loads(plain.decode("utf-8"))
             if isinstance(parsed, list):
                 items = [m for m in parsed if isinstance(m, dict)]
@@ -522,6 +571,12 @@ async def openai_responses_proxy(
 
     unified_messages, provenance = _normalize_responses_input_to_messages(raw_input, instructions)
 
+    if len(unified_messages) > _RESP_HISTORY_MAX_MSGS:
+        return JSONResponse(status_code=400, content={"error": {
+            "type": "invalid_request_error", "code": "current_turn_too_large",
+            "message": f"Input and instructions may contain at most {_RESP_HISTORY_MAX_MSGS} messages",
+        }})
+
     # Link `previous_response_id` to its tenant-scoped Vault session_id AND encrypted cloaked multi-turn history!
     tenant_ns = _response_tenant_ns(request)
     if prev_resp_id:
@@ -619,6 +674,15 @@ async def openai_responses_proxy(
     chat_messages = _merge_prior_chat_history(
         prior_history, current_chat_messages, current_has_instructions=current_has_instructions
     )
+    if prev_resp_id and persistable_current_msgs and persistable_current_msgs[0].get("role") == "tool":
+        history_end = len(chat_messages) - len(persistable_current_msgs)
+        pending = chat_messages[history_end - 1].get("tool_calls", []) if history_end else []
+        ids = {call.get("id") for call in pending}
+        if not ids or persistable_current_msgs[0].get("tool_call_id") not in ids:
+            return JSONResponse(status_code=400, headers=outcome.headers, content={"error": {
+                "type": "invalid_request_error", "code": "incomplete_tool_turn",
+                "message": "Cannot fit the requested tool result and its call in one history window",
+            }})
     try:
         chat_extra = build_responses_chat_extra(body, outcome.schema_overrides)
     except ValueError as exc:

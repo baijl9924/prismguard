@@ -162,10 +162,19 @@ def _translate_responses_text_format_to_chat(body: dict[str, Any]) -> dict[str, 
 
 
 def has_minimal_responses_structure(raw_resp: Any) -> bool:
-    """Return True iff `raw_resp` is a non-empty Responses API JSON object with canonical response fields."""
-    if not isinstance(raw_resp, dict) or not raw_resp:
+    """Validate native response objects before storing an ID or publishing success."""
+    if not isinstance(raw_resp, dict):
         return False
-    return any(k in raw_resp for k in ("id", "output", "output_text", "status"))
+    rid = raw_resp.get("id")
+    if not isinstance(rid, str) or not rid.strip():
+        return False
+    status = raw_resp.get("status", "completed")
+    if status not in ("completed", "in_progress", "queued", "failed", "incomplete", "cancelled"):
+        return False
+    if status != "completed" and "output" not in raw_resp:
+        return True
+    output = raw_resp.get("output")
+    return isinstance(output, list) and all(isinstance(item, dict) and item.get("type") for item in output)
 
 
 def extract_native_assistant_turn(raw_resp: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
@@ -656,7 +665,7 @@ async def preflight_native_responses_stream(
 ) -> tuple[str | None, str | None, tuple[str, str] | None, Any]:
     """Validate media type and first SSE frame BEFORE emitting HTTP 200 headers to the client."""
     ct = str(r_up.headers.get("content-type") or "").strip().lower()
-    if ct and "text/event-stream" not in ct:
+    if ct.partition(";")[0].strip() != "text/event-stream":
         return (
             "invalid_upstream_content_type",
             f"Upstream Responses API returned non-SSE Content-Type ({ct}) for stream=true",
@@ -749,7 +758,11 @@ async def _dispatch_native_sse_frame(
     bind_response_fn: Callable[[str, str, list[dict[str, Any]]], Awaitable[None]],
 ) -> tuple[list[str], bool]:
     if raw_data == "[DONE]":
-        return ["data: [DONE]\n\n"], False
+        if not adapter.saw_terminal_event:
+            return _sse_stream_failure_events(
+                response_id, "incomplete_upstream_stream", "Upstream closed before a terminal response event"
+            ), True
+        return ["data: [DONE]\\n\\n"], False
     try:
         ev_data = json.loads(raw_data)
         if not isinstance(ev_data, dict):
@@ -764,6 +777,16 @@ async def _dispatch_native_sse_frame(
             True,
         )
     ev_type = str(ev_data.get("type") or ev_name or "")
+    if ev_type in {"response.completed", "response.failed", "response.incomplete"}:
+        terminal = ev_data.get("response")
+        if (
+            not has_minimal_responses_structure(terminal)
+            or terminal.get("status") != ev_type.split(".")[1]
+            or (ev_name and ev_name != ev_type)
+        ):
+            return _sse_stream_failure_events(
+                response_id, "invalid_terminal_event", "Malformed terminal Responses event"
+            ), True
     emit_name = ev_name or ev_type or "message"
     return await adapter.process_event(emit_name, ev_type, ev_data, egress, bind_response_fn), False
 
