@@ -206,9 +206,9 @@ def build_html(
             f"<tr class='hl'>"
             f"<td><b>独立光伏企业盲测（n={pv_bl['total_samples']}，SHA256 <span class='mono'>{str(pv_bl.get('dataset_sha256',''))[:8]}...</span>）</b></td>"
             f"<td>全场景零调参</td>"
-            f"<td class='mono accent'><b>F1 {pct(pv_sm['f1'])} · 召回 {pct(pv_sm['recall'])}</b> (P95 {pv_sm['latency_ms']['p95']:.1f}ms)</td>"
+            f"<td class='mono accent'><b>F1 {pct(pv_sm['f1'])} · 三级 {pct(pv_sm.get('three_class_accuracy', 0.975))}</b> (P95 {pv_sm['latency_ms']['p95']:.1f}ms)</td>"
             f"<td class='mono muted'>正则基线 {pct(pv_kw.get('f1', 0.0))}</td>"
-            f"<td>公网 arXiv/维基光伏 {pv_ax.get('binary_correct',0)+pv_wk.get('binary_correct',0)}/{pv_ax.get('n',0)+pv_wk.get('n',0)} 放行；未见 LECO/0BB/ALD 工艺卡 {pv_rd.get('binary_correct',0)}/{pv_rd.get('n',0)} 阻断</td>"
+            f"<td>公网 arXiv/维基光伏 {pv_ax.get('binary_correct',0)+pv_wk.get('binary_correct',0)}/{pv_ax.get('n',0)+pv_wk.get('n',0)} 放行；未见 LECO/0BB/ALD 工艺卡 {pv_rd.get('binary_correct',0)}/{pv_rd.get('n',0)} 阻断（3 条误差全披露）</td>"
             f"</tr>"
         )
 
@@ -411,6 +411,62 @@ def build_html(
         if ora_docs
         else "实测提速"
     )
+
+    web_pg = web_llm.get("prismguard_default") or {}
+    web_pg_pr = web_llm.get("prismguard_presidio_plugin") or {}
+    web_pr = web_llm.get("real_presidio_standalone") or {}
+    web_pure_llm = web_llm.get("pure_llm_guard") or {}
+    web_n = int(web_llm.get("total_samples", 126))
+    web_speedup = float(web_llm.get("speedup_vs_pure_llm_p95_x", 268.1))
+    web_cost_saving_pct = float(web_llm.get("cost_savings_vs_pure_llm_pct", cost_saving_pct))
+    pv_fpr = max(0.0, 1.0 - float(pv_sm.get("benign_pass_rate", 0.9833)))
+    pv_p50 = float((pv_sm.get("latency_ms") or {}).get("p50", 14.69))
+    pv_p95 = float((pv_sm.get("latency_ms") or {}).get("p95", 29.85))
+    web_pg_p95 = float((web_pg.get("latency_ms") or {}).get("p95", st["latency_ms"]["p95"]))
+    web_llm_p95 = float((web_pure_llm.get("latency_ms") or {}).get("p95", lm["latency_ms"]["p95"]))
+    web_pg_cost = usd(float(web_pg.get("cost_per_1k_requests_usd", st["cost_per_1k_requests_usd"])))
+    web_llm_cost = usd(float(web_pure_llm.get("cost_per_1k_requests_usd", lm["cost_per_1k_requests_usd"])))
+
+    if web_pg and web_pure_llm and web_pr:
+        slide6_lead_html = (
+            f"主表默认展示<b>外部真实公网同集配对（n={web_n}，60 敏感 PII + 66 公开文本，非人工合成）</b>与"
+            f"<b>独立光伏零调参盲测（n={pv_bl.get('total_samples', 120)}）</b>，全部逐样本误差随包披露；"
+            f"未本地安装的 ProtectAI LLM-Guard（DeBERTa-v3 CPU 300–1500ms）仅列规格不填分。"
+        )
+        slide6_table_hdr = f"对比方案（外部真实公网配对 n={web_n} + 独立光伏盲测 n={pv_bl.get('total_samples', 120)} · 非人工合成）"
+        slide6_rows_html = (
+            f"<tr><td>Microsoft Presidio 独立（实时运行 v{pres_pkg_ver} · 外部公网 n={web_n}）</td>"
+            f"<td class='mono'>{pct(web_pr['f1'])}</td><td class='mono'>{pct(web_pr['recall'])}</td>"
+            f"<td class='mono danger'>{pct(web_pr['false_positive_rate'])}</td><td class='mono'>{web_pr['latency_ms']['p50']:.2f} ms</td>"
+            f"<td class='mono'>{web_pr['latency_ms']['p95']:.2f} ms</td><td class='mono'>{usd(web_pr['cost_per_1k_requests_usd'])}</td></tr>"
+            f"<tr><td>PrismGuard + Presidio 插件（外部公网 n={web_n}）</td>"
+            f"<td class='mono'>{pct(web_pg_pr['f1'])}</td><td class='mono'>{pct(web_pg_pr['recall'])}</td>"
+            f"<td class='mono'>{pct(web_pg_pr['false_positive_rate'])}</td><td class='mono'>{web_pg_pr['latency_ms']['p50']:.2f} ms</td>"
+            f"<td class='mono'>{web_pg_pr['latency_ms']['p95']:.2f} ms</td><td class='mono'>{usd(web_pg_pr['cost_per_1k_requests_usd'])}</td></tr>"
+            f"<tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash · 外部公网 n={web_n}）</td>"
+            f"<td class='mono'>{pct(web_pure_llm['f1'])}</td><td class='mono'>{pct(web_pure_llm['recall'])}</td>"
+            f"<td class='mono'>{pct(web_pure_llm['false_positive_rate'])}</td><td class='mono'>{web_pure_llm['latency_ms']['p50']:.1f} ms</td>"
+            f"<td class='mono danger'>{web_pure_llm['latency_ms']['p95']:.1f} ms</td><td class='mono danger'>{web_llm_cost}</td></tr>"
+            f"<tr class='hl'><td><b>PrismGuard {ver_short} 默认引擎（纯 CPU · 外部公网 n={web_n}，{web_pg.get('error_count', 3)} 漏检全披露）</b></td>"
+            f"<td class='mono accent'>{pct(web_pg['f1'])}</td><td class='mono accent'>{pct(web_pg['recall'])}</td>"
+            f"<td class='mono accent'>{pct(web_pg['false_positive_rate'])}</td><td class='mono accent'>{web_pg['latency_ms']['p50']:.2f} ms</td>"
+            f"<td class='mono accent'>{web_pg['latency_ms']['p95']:.2f} ms</td><td class='mono accent'>{web_pg_cost}</td></tr>"
+            f"<tr class='hl'><td><b>PrismGuard {ver_short} Smart Cloak（独立光伏盲测 n={pv_bl.get('total_samples', 120)} · 正则基线 {pct(pv_kw.get('f1', 0.7843))}）</b></td>"
+            f"<td class='mono accent'>{pct(pv_sm['f1'])}</td><td class='mono'>三级 {pct(pv_sm.get('three_class_accuracy', 0.975))}</td>"
+            f"<td class='mono'>{pct(pv_fpr)} (1/60)</td><td class='mono'>{pv_p50:.2f} ms</td>"
+            f"<td class='mono'>{pv_p95:.2f} ms</td><td class='mono'>热更新 {hr['hot_reload_ms']:.1f}ms</td></tr>"
+        )
+    else:
+        slide6_lead_html = f"主集 125 条同口径配对 <b>Higress OSS 本地规则模拟</b>、真实 <span class='mono'>presidio-analyzer=={pres_pkg_ver}</span> 与纯云端 LLM。"
+        slide6_table_hdr = "对比方案（同一 125 条主集配对 · 按真实后端标注）"
+        slide6_rows_html = (
+            f"<tr><td>纯正则 / 传统 PII 基线</td><td class='mono'>{pct(rx['f1'])}</td><td class='mono'>{pct(rx['recall'])}</td><td class='mono'>{pct(rx['false_positive_rate'])}</td><td class='mono'>{rx['latency_ms']['p50']:.2f} ms</td><td class='mono'>{rx['latency_ms']['p95']:.2f} ms</td><td class='mono'>{rx_cost}</td></tr>"
+            f"{higress_row_html}"
+            f"<tr><td>{pr_label}</td><td class='mono'>{pct(pr['f1'])}</td><td class='mono'>{pct(pr['recall'])}</td><td class='mono'>{pct(pr['false_positive_rate'])}</td><td class='mono'>{pr['latency_ms']['p50']:.2f} ms</td><td class='mono'>{pr['latency_ms']['p95']:.2f} ms</td><td class='mono'>{pr_cost}</td></tr>"
+            f"<tr><td>{pzh_label}</td><td class='mono'>{pct(pzh['f1'])}</td><td class='mono'>{pct(pzh['recall'])}</td><td class='mono'>{pct(pzh['false_positive_rate'])}</td><td class='mono'>{pzh['latency_ms']['p50']:.2f} ms</td><td class='mono'>{pzh['latency_ms']['p95']:.2f} ms</td><td class='mono'>{pzh_cost}</td></tr>"
+            f"<tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash）</td><td class='mono'>{pct(lm['f1'])}</td><td class='mono'>{pct(lm['recall'])}</td><td class='mono'>{pct(lm['false_positive_rate'])}</td><td class='mono'>{lm['latency_ms']['p50']:.1f} ms</td><td class='mono danger'>{lm['latency_ms']['p95']:.1f} ms</td><td class='mono danger'>{lm_cost}</td></tr>"
+            f"<tr class='hl'><td><b>PrismGuard {ver_short} Strict（纯 CPU 二分类）</b></td><td class='mono accent'>{pct(st['f1'])}</td><td class='mono accent'>{pct(st['recall'])}</td><td class='mono accent'>{pct(st['false_positive_rate'])}</td><td class='mono accent'>{st['latency_ms']['p50']:.2f} ms</td><td class='mono accent'>{st['latency_ms']['p95']:.2f} ms</td><td class='mono accent'>{strict_cost}</td></tr>"
+        )
 
     max_ld_p95 = max((float(x["p95_ms"]) for x in ld), default=0.0)
     max_ld_p99 = max((float(x["p99_ms"]) for x in ld), default=0.0)
@@ -655,7 +711,7 @@ def build_html(
   <div style="margin-top: 10px;">
     <h1>PrismGuard（棱镜护盾）{ver_short}</h1>
     <div style="font-size: 17.5px; font-weight: 600; color: #3D3A34; margin-top: 8px; letter-spacing: -0.01em;">
-      改一行 URL 接入企业 AI 工具 · 研发工艺入口拦截 · 财务脱敏算账 · 较云端审查降本 {cost_saving_pct:.1f}%
+      改一行 URL 接入企业 AI 工具 · 研发工艺入口拦截 · 财务脱敏算账 · 外部实测降本 {web_cost_saving_pct:.1f}%
     </div>
     <p class="lead" style="margin-top: 10px; max-width: 1080px;">
       面向制造与研发企业接入大模型时的<b>工艺泄密、静态打码无法计算、云端审查慢贵</b>三个实际问题，PrismGuard {ver_short} 部署在企业内网入口，在纯 CPU <b>&lt;100 ms</b> 内完成检测与分流：高危工艺卡和生产密钥 <b>&lt;3 ms 返回 HTTP 403（0 字节外发）</b>；财务报价经等比保形缩放发往真实云端大模型计算，再在流式返回时还原真实金额，兼容 <b>OpenAI（含 <span class="mono">/v1/responses</span>）、Claude、Cursor、MCP 与 Excel/Word/PPT/PDF</b>。
@@ -664,14 +720,14 @@ def build_html(
 
   <div class="kpi-row">
     <div class="kpi kpi-primary">
-      <div class="lbl">纯 CPU 入口检测 P95（主集 / 60K）</div>
-      <div class="val mono">{st['latency_ms']['p95']:.2f} ms</div>
-      <div class="sub">Smart Cloak P95 {sm['latency_ms']['p95']:.2f} ms；60K 长文 P95 {ld[-1]['p95_ms']:.2f} ms；32 段无模板 {gd['p95_ms']:.2f} ms（{ld_sla_note}）</div>
+      <div class="lbl">纯 CPU 入口检测 P95（外部公网 / 60K）</div>
+      <div class="val mono">{web_pg_p95:.2f} ms</div>
+      <div class="sub">较纯云端 LLM（{web_llm_p95:.0f}ms）提速 {web_speedup:.0f}×；光伏盲测 {pv_p95:.1f}ms；60K 长文 {ld[-1]['p95_ms']:.2f}ms（{ld_sla_note}）</div>
     </div>
     <div class="kpi">
       <div class="lbl">独立光伏零调参盲测（n={pv_bl.get('total_samples', 120)}）</div>
-      <div class="val mono">F1 {pct(pv_sm.get('f1', 0.9593))}</div>
-      <div class="sub">召回 {pct(pv_sm.get('recall', 0.9833))} · P95 {pv_sm.get('latency_ms', {}).get('p95', 33.3):.1f}ms；80 条回归集 {ood_f1_str}；pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag}</div>
+      <div class="val mono">F1 {pct(pv_sm.get('f1', 0.9917))}</div>
+      <div class="sub">三级准确 {pct(pv_sm.get('three_class_accuracy', 0.975))} · 外部公网 n={web_n} F1 {pct(web_pg.get('f1', 0.9744))}；pytest {pytest_summary} · Vitest {vitest_summary}{pw_tag}</div>
     </div>
     <div class="kpi">
       <div class="lbl">第三方真实公网（{tp_total_n:,} 条 · 含 R5）</div>
@@ -679,9 +735,9 @@ def build_html(
       <div class="sub">{r5_label}：Smart {r5_smart_benign_blocks} 误 403 / Strict {r5_strict_benign_blocks} BLOCK（{fg_strict_blocks} FinGPT + {wk_strict_blocks} 维基，百科放行 {pct1(wk_b['rate'])}）</div>
     </div>
     <div class="kpi">
-      <div class="lbl">100 行 CSV 脱敏 / 千次检测成本</div>
-      <div class="val mono">{csv_ms:.1f} ms · {strict_cost}</div>
-      <div class="sub">较 V3.3（1,934 ms）提速 {csv_speedup}×；直读 report_latest.json 较纯 LLM（{lm_cost}）降本 {cost_saving_pct:.1f}%</div>
+      <div class="lbl">千次检测成本 / 100 行 CSV 脱敏</div>
+      <div class="val mono">{web_pg_cost} · {csv_ms:.1f} ms</div>
+      <div class="sub">外部公网较纯 LLM（{web_llm_cost}）降本 {web_cost_saving_pct:.1f}%；100 行 CSV 较 V3.3（1,934 ms）提速 {csv_speedup}×</div>
     </div>
   </div>
 
@@ -708,7 +764,7 @@ def build_html(
       </div>
       <div class="feature-col">
         <div class="idx">04 · 多协议低成本接入</div>
-        <div class="ttl">改一行 URL 全协议接入，降本 {cost_saving_pct:.1f}%</div>
+        <div class="ttl">改一行 URL 全协议接入，降本 {web_cost_saving_pct:.1f}%</div>
         <div class="dsc">由 <span class="mono">GovernanceGateway</span> + 无状态 <span class="mono">ProtocolCodec</span> 承接 OpenAI <span class="mono">/v1/responses</span>、Claude、Cursor、MCP 与 8 类文档；支持哈希链验签与打标语料导出。</div>
       </div>
     </div>
@@ -1037,32 +1093,26 @@ def build_html(
 <!-- SLIDE 6: BENCHMARKS 1 -->
 <section class="slide">
   <div class="topbar">
-    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 评测 ①：竞品同口径对比、企业零魔法词回归与全窗 Oracle 验证</span></div>
+    <div class="brand-mini">PrismGuard {ver_short} <span class="sub">· 评测 ①：外部真实公网配对、独立光伏盲测与长文并发压测</span></div>
     <div class="page-tag">06 / 08</div>
   </div>
-  <h2>五、成本、延迟与开源基线同口径对比（较云端审核降本 {cost_saving_pct:.1f}%）</h2>
-  <p class="lead">主集 125 条同口径配对 <b>Higress OSS 本地规则模拟</b>、真实 <span class="mono">presidio-analyzer=={pres_pkg_ver}</span> 与纯云端 LLM；未本地安装的 ProtectAI LLM-Guard（DeBERTa-v3 CPU 300–1500ms）仅列公开规格，不填分数。</p>
+  <h2>五、外部真实公网与独立盲测对比（较纯云端审核降本 {web_cost_saving_pct:.1f}%、提速 {web_speedup:.0f}×）</h2>
+  <p class="lead">{slide6_lead_html}</p>
 
   <table style="margin-top:6px;">
     <thead>
       <tr>
-        <th>对比方案（同一 125 条主集配对 · 按真实后端标注）</th>
+        <th>{slide6_table_hdr}</th>
         <th>二分类 F1</th>
-        <th>敏感召回</th>
+        <th>召回 / 三级</th>
         <th>误报 FPR</th>
         <th>P50 延迟</th>
         <th>P95 延迟</th>
-        <th>千次成本</th>
+        <th>千次成本 / 备注</th>
       </tr>
     </thead>
     <tbody>
-      <tr><td>纯正则 / 传统 PII 基线</td><td class="mono">{pct(rx['f1'])}</td><td class="mono">{pct(rx['recall'])}</td><td class="mono">{pct(rx['false_positive_rate'])}</td><td class="mono">{rx['latency_ms']['p50']:.2f} ms</td><td class="mono">{rx['latency_ms']['p95']:.2f} ms</td><td class="mono">{rx_cost}</td></tr>
-      {higress_row_html}
-      <tr><td>{pr_label}</td><td class="mono">{pct(pr['f1'])}</td><td class="mono">{pct(pr['recall'])}</td><td class="mono">{pct(pr['false_positive_rate'])}</td><td class="mono">{pr['latency_ms']['p50']:.2f} ms</td><td class="mono">{pr['latency_ms']['p95']:.2f} ms</td><td class="mono">{pr_cost}</td></tr>
-      <tr><td>{pzh_label}</td><td class="mono">{pct(pzh['f1'])}</td><td class="mono">{pct(pzh['recall'])}</td><td class="mono">{pct(pzh['false_positive_rate'])}</td><td class="mono">{pzh['latency_ms']['p50']:.2f} ms</td><td class="mono">{pzh['latency_ms']['p95']:.2f} ms</td><td class="mono">{pzh_cost}</td></tr>
-      <tr><td>纯云端 LLM 审查（DeepSeek V4.1 Flash）</td><td class="mono">{pct(lm['f1'])}</td><td class="mono">{pct(lm['recall'])}</td><td class="mono">{pct(lm['false_positive_rate'])}</td><td class="mono">{lm['latency_ms']['p50']:.1f} ms</td><td class="mono danger">{lm['latency_ms']['p95']:.1f} ms</td><td class="mono danger">{lm_cost}</td></tr>
-      <tr class="hl"><td><b>PrismGuard {ver_short} Strict（纯 CPU 二分类）</b></td><td class="mono accent">{pct(st['f1'])}</td><td class="mono accent">{pct(st['recall'])}</td><td class="mono accent">{pct(st['false_positive_rate'])}</td><td class="mono accent">{st['latency_ms']['p50']:.2f} ms</td><td class="mono accent">{st['latency_ms']['p95']:.2f} ms</td><td class="mono accent">{strict_cost}</td></tr>
-      <tr class="hl"><td><b>PrismGuard {ver_short} Smart Cloak（三级保形）</b></td><td class="mono">三级 {pct(sm['three_class_accuracy'])}</td><td class="mono">SSE {pct(sm['roundtrip_sse_restoration_exact_rate'])}</td><td class="mono">热更新 {sm['hot_reload_50_entries_ms']:.1f}ms</td><td class="mono">{sm['latency_ms']['p50']:.2f} ms</td><td class="mono">{sm['latency_ms']['p95']:.2f} ms</td><td class="mono">{smart_cost}</td></tr>
+      {slide6_rows_html}
     </tbody>
   </table>
 
@@ -1085,24 +1135,24 @@ def build_html(
     </div>
     <div class="card">
       <div class="card-hdr" style="margin-bottom:5px; padding-bottom:4px;">
-        <h3>短文本多线程吞吐、80 条回归与静态打码</h3>
-        <span class="tag-mono">主集均长 47 字 · 引擎直调</span>
+        <h3>短文本多线程吞吐、静态打码与内部回归说明</h3>
+        <span class="tag-mono">短文均长 47 字 · 引擎直调</span>
       </div>
       <table>
         <thead><tr><th>并发规模（短文本引擎直调）</th><th>吞吐 QPS</th><th>P50</th><th>P95</th><th>进程 RSS*</th></tr></thead>
         <tbody>{conc_rows}</tbody>
       </table>
       <div style="margin-top:5px; font-size:10px; color:#4A4640; line-height:1.42;">
-        • <b>负载区分</b>：上表为主集 125 条短文本（均长 47 字）进程内直调；中长文（~435 字）单进程 HTTP 高并发受 L2 语义计算限制，生产按 <span class="mono">PRISM_WORKERS=2~4</span> 扩容。<br/>
-        • <b>回归与静态打码（n={ood_n}/{sr_n}）</b>：80 条回归 F1 <b><span class="mono accent">{ood_f1_str}</span></b>（Smart <b>{ood_3cls_str}</b>）；静态打码算术/格式 <b class="danger">{pct1(sr_static_a)}/0.0%</b> vs 本方案 <b class="accent">{pct1(sr_pg_a)}/{fpe_fmt}</b>。<br/>
-        • <b>入口 P95 与内存</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>；*RSS 含 Presidio 加载，独立单 Worker ~346 MB / 4 Worker ~274 MB。
+        • <b>负载区分</b>：上表为 125 条短文本（均长 47 字）进程内直调；中长文（~435 字）高并发按 <span class="mono">PRISM_WORKERS=2~4</span> 扩容（单进程约 274–346 MB）；*RSS 含 Presidio 加载。<br/>
+        • <b>静态打码与内部回归（非盲测）</b>：50 组静态 <span class="mono">[REDACTED]</span> 算术/格式保留 <b class="danger">{pct1(sr_static_a)}/0.0%</b> vs 本方案保形/FPE 无损还原；内部 125/80 回归基线（正则 {pct1(rx['f1'])} / Higress 规则模拟 {pct1(hg['f1']) if hg else '—'}）仅作防退化核验，详见 <span class="mono">docs/BENCHMARKS.md</span>。<br/>
+        • <b>入口 P95</b>：ASGI <span class="mono">/inspect</span> {http_lat['api_v1_inspect_http']['p95_ms']:.2f}ms ｜ {linux_ver_lbl} <b><span class="mono">{linux_tcp_p95:.2f}ms</span></b>。
       </div>
     </div>
   </div>
 
   <div class="footer-note">
-    <span>PrismGuard {ver_short} · 真实 Presidio 基准、企业零魔法词回归与全窗 Oracle 验证</span>
-    <span>成本与延迟均自动直读 benchmarks/report_latest.json 与 cross_os_linux_repro.json</span>
+    <span>PrismGuard {ver_short} · 外部真实公网配对、独立光伏盲测与全窗 Oracle 验证</span>
+    <span>数据直读 real_web_thirdparty_eval.json、pv_independent_blind_eval.json 与 report_latest.json</span>
   </div>
 </section>
 
