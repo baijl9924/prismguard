@@ -1,7 +1,7 @@
 {
   "video_file": "demo/PrismGuard_V40_Demo.mp4",
   "version": "4.0.0",
-  "duration_sec": 85.59,
+  "duration_sec": 110.46,
   "competition_alignment": {
     "event": "2026 浙商灵珠杯高校 AI 应用创新挑战赛",
     "topic": "命题 07（晶科能源）《敏感信息网关拦截》",
@@ -11,15 +11,15 @@
     ]
   },
   "v40_sync_statement": {
-    "status": "100% freshly rendered in Remotion (Dual-Domain Optical Prism UI + V4.2 Adaptive ONNX Edition) from live PrismGuard UI textures, benchmarks/live_llm_conformal_proof.json, and benchmarks/release_manifest.json",
+    "status": "100% freshly rendered in Remotion (110.4s Plain-Language Enterprise Use-Case + Edge TTS WordBoundary Verbatim Subtitle Sync + Dual-Domain Optical Prism UI + V4.2 Adaptive ONNX Edition) from live PrismGuard UI textures, benchmarks/live_llm_conformal_proof.json, and benchmarks/release_manifest.json",
     "highlights_captured": [
-      "S1 open: 企业用大模型三大痛点（工艺外泄/底价曝光/云端审查太贵）-> 棱镜护盾 V4.0",
-      "S2 liveDeepSeek (20.0s, 非 Mock 真实联调): 真实直连 deepseek-v4.1-flash（并附 kimi-k3.1-pro 跨厂商对照共 5 组实录），展示财务内部报价等比缩放算毛利（24.00/18.72/0.48亿 -> 云端 40.2864/31.4234/0.8057亿 -> 还原 23.5200/4.8000亿 20.00%）+ 隆基绿能 1294.98亿公开年报锚点防反推自动切 0 精确金额隔离（14/14 锚点无损回填 5.00亿/50,000万元）",
-      "S3-S5 cardGuard + blockPress + redteamLab: 中试线炉温/膜厚工艺卡入口 <3ms 硬拦断 (0 B 外发) + 6 类红队攻防一键连测 6/6 全拦",
-      "S6-S8 cardDeploy + filesSmuggling + mcpIntegrations: 改一行网址 5 分钟接管全公司 AI 工具 + 8 类办公文档自动保形脱敏 + 伪造附件 403 拦截 + 本地一键无损还原",
-      "S9 policyForensics: 影子试跑零中断评估影响 + 防篡改哈希链印章 + 命题 07 打标语料导出 + 33.79ms 敏感词热更新 (+80.0pp)",
-      "S10 benchmarkTour: 降本 99.8% ($0.0001/1K vs $0.0652) + 独立光伏企业零调参盲测 n=120 (Smart F1 99.17%, Recall 100.00%, P95 29.85ms) + 1,897 条真实公网(含 R5 盲测 n=427) + V4.2 ONNX 自适应微批混合长度 P95 降延 54.1% + 4T 长文 68.39ms 全线 <100ms（16 线程仅作单进程极限突发探测，生产按 PRISM_WORKERS=2~4 水平扩容且 4 Worker 单进程仅 274MB）",
-      "S11 outro: 8 份真实新界面切片合影 + 251/251 pytest / 37/37 Vitest / 24/24 Playwright 全绿收尾"
+      "S1 open: 白话讲透企业用大模型三大痛点（图纸发出去收不回、财务底价曝光、云端审查慢且贵）-> 棱镜护盾卡在内网出口",
+      "S2 liveDeepSeek (23.4s, 非 Mock 真实联调): 真实直连 deepseek-v4.1-flash（并附 kimi-k3.1-pro 跨厂商对照共 5 组实录），展示财务内部报价等比缩放算毛利（24.00/18.72/0.48亿 -> 云端 40.2864/31.4234/0.8057亿 -> 还原 23.5200/4.8000亿 20.00%）+ 隆基绿能 1294.98亿公开年报锚点防反推自动切 0 精确金额隔离（14/14 锚点无损回填 5.00亿/50,000万元）",
+      "S3-S5 cardGuard + blockPress + redteamLab: 研发炉温/膜厚工艺配方入口 3ms 硬拦死 (0 B 外发) + 6 种伪装偷渡与幻觉越权红队测试一键连测全拦",
+      "S6-S8 cardDeploy + filesSmuggling + mcpIntegrations: 改一行网址 5 分钟接管全公司 AI 工具 + 8 类办公文档（Word/Excel/PDF 等）自动保形脱敏 + 伪造附件 403 拦截 + 本地无损还原",
+      "S9 policyForensics: 影子试跑零中断先测再上线 + 防篡改哈希链审计与命题 07 打标语料导出 + 新机密词 33.79ms 热更新 (+80.0pp)",
+      "S10 benchmarkTour: 纯 CPU 零显卡降本 99.8% ($0.0001/1K vs $0.0652) + 外部真实公网分层评测默认主图 (n=126) + 独立光伏企业零调参盲测 n=120 (Smart F1 99.17%, Recall 100.00%, P95 29.85ms) + 1,897 条公网样本(含 R5 盲测 n=427) + V4.2 ONNX 自适应拆批混合长度 P95 降延 54% + 4T 长文 68.39ms 全线 <100ms",
+      "S11 outro: 8 份真实新界面切片合影 + 251/251 pytest / 37/37 Vitest / 24/24 Playwright 全绿收尾 + 底部逐字对齐收尾字幕"
     ]
   },
   "v40_verified_metrics": {
@@ -150,10 +150,10 @@
   },
   "media_metadata": {
     "filename": "PrismGuard_V40_Demo.mp4",
-    "size_mb": 20.0,
-    "sha256": "1aaa063ab113a1b56bbb5071568b05ae3fb42719955d9aaa21af1af62e62fd99",
-    "duration_sec": 85.59,
-    "frames": 2566,
+    "size_mb": 21.97,
+    "sha256": "3302dbfa1b22ceb6b03a036f6a734bde7be60085921a7f93ea14700e2a64a86d",
+    "duration_sec": 110.46,
+    "frames": 3312,
     "width": 1920,
     "height": 1080,
     "fps": 30,
@@ -168,206 +168,398 @@
     {
       "id": "vo-01",
       "shot": "open",
-      "label": "旁白 S1 企业痛点与棱镜护盾 V4.0 开场",
+      "label": "旁白 S1 白话引入真实痛点与内网本地安全网关定位",
       "src": "audio/vo/vo-01.mp3",
       "from": 8,
-      "durationInFrames": 139,
-      "endFrame": 147,
-      "maxEnd": 154,
-      "marginFrames": 7,
-      "durationSec": 4.616,
-      "windowSec": 4.867,
-      "ratePct": 3,
-      "rmsDb": -19.35,
+      "durationInFrames": 221,
+      "endFrame": 229,
+      "maxEnd": 258,
+      "marginFrames": 29,
+      "durationSec": 7.346,
+      "windowSec": 8.333,
+      "ratePct": 6,
+      "rmsDb": -19.21,
       "peakDb": -1.2,
-      "text": "工艺外泄、底价曝光、审查太贵。棱镜护盾四点零。"
+      "text": "企业用大模型，最怕工艺外泄、客户底价曝光。棱镜护盾装在内网出口，本地先审再发。",
+      "clauses": [
+        {
+          "spoken": "企业用大模型，最怕工艺外泄、客户底价曝光。",
+          "subtitle": "企业用大模型，最怕工艺外泄、客户底价曝光。",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 3.77
+        },
+        {
+          "spoken": "棱镜护盾装在内网出口，本地先审再发。",
+          "subtitle": "棱镜护盾装在内网出口，本地先审再发。",
+          "accent": "#1B4FD8",
+          "start_sec": 3.77,
+          "end_sec": 7.346
+        }
+      ]
     },
     {
       "id": "vo-02",
       "shot": "liveDeepSeek",
-      "label": "旁白 S2a 真实云端大模型联调实录（财务报价脱敏算毛利与流式还原）",
+      "label": "旁白 S2a 真实云端大模型联调：财务保形算毛利与毫秒无损还原",
       "src": "audio/vo/vo-02.mp3",
-      "from": 170,
-      "durationInFrames": 321,
-      "endFrame": 491,
-      "maxEnd": 494,
-      "marginFrames": 3,
-      "durationSec": 10.685,
-      "windowSec": 10.8,
-      "ratePct": 4,
-      "rmsDb": -19.41,
+      "from": 272,
+      "durationInFrames": 395,
+      "endFrame": 667,
+      "maxEnd": 674,
+      "marginFrames": 7,
+      "durationSec": 13.14,
+      "windowSec": 13.4,
+      "ratePct": 6,
+      "rmsDb": -19.26,
       "peakDb": -1.2,
-      "text": "先看真实云端联调，绝非模拟。财务把客户报价发给大模型算毛利；网关自动换成假名假数上云，返回时毫秒无损还原。"
+      "text": "先看真实云端联调，财务把报价发给大模型算毛利。网关本地换假名、等比缩放再上云，云端不见原值。等比缩放不改毛利率，返回内网毫秒级无损还原。",
+      "clauses": [
+        {
+          "spoken": "先看真实云端联调，财务把报价发给大模型算毛利。",
+          "subtitle": "先看真实云端联调，财务把报价发给大模型算毛利。",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 4.303
+        },
+        {
+          "spoken": "网关本地换假名、等比缩放再上云，云端不见原值。",
+          "subtitle": "网关本地换假名、等比缩放再上云，云端不见原值。",
+          "accent": "#1B4FD8",
+          "start_sec": 4.303,
+          "end_sec": 9.042
+        },
+        {
+          "spoken": "等比缩放不改毛利率，返回内网毫秒级无损还原。",
+          "subtitle": "等比缩放不改毛利率，返回内网毫秒级无损还原。",
+          "accent": "#0F766E",
+          "start_sec": 9.042,
+          "end_sec": 13.14
+        }
+      ]
     },
     {
       "id": "vo-03",
       "shot": "liveDeepSeek",
-      "label": "旁白 S2b 上市公司公开年报防反推自动升档零精确金额模式",
+      "label": "旁白 S2b 上市公司公开年报防反推：自动切换零精确金额隔离",
       "src": "audio/vo/vo-03.mp3",
-      "from": 504,
-      "durationInFrames": 241,
-      "endFrame": 745,
-      "maxEnd": 754,
-      "marginFrames": 9,
-      "durationSec": 8.028,
-      "windowSec": 8.333,
-      "ratePct": 4,
-      "rmsDb": -18.9,
+      "from": 686,
+      "durationInFrames": 255,
+      "endFrame": 941,
+      "maxEnd": 960,
+      "marginFrames": 19,
+      "durationSec": 8.469,
+      "windowSec": 9.133,
+      "ratePct": 6,
+      "rmsDb": -19.06,
       "peakDb": -1.2,
-      "text": "若提问带了上市公司年报，网关自动防反推，切入零精确金额模式；云端写完分析，本地精准回填。"
+      "text": "若混入上市公司公开年报，普通缩放会被反推倍数。网关自动切零精确金额模式，云端分析，本地回填。",
+      "clauses": [
+        {
+          "spoken": "若混入上市公司公开年报，普通缩放会被反推倍数。",
+          "subtitle": "若混入上市公司公开年报，普通缩放会被反推倍数。",
+          "accent": "#D97706",
+          "start_sec": 0.0,
+          "end_sec": 4.09
+        },
+        {
+          "spoken": "网关自动切零精确金额模式，云端分析，本地回填。",
+          "subtitle": "网关自动切零精确金额模式，云端分析，本地回填。",
+          "accent": "#0F766E",
+          "start_sec": 4.09,
+          "end_sec": 8.469
+        }
+      ]
     },
     {
       "id": "vo-04",
       "shot": "cardGuard",
-      "label": "旁白 字卡① 研发工艺卡入口秒拦",
+      "label": "旁白 字卡① 研发防泄密：核心工艺卡入口拦死",
       "src": "audio/vo/vo-04.mp3",
-      "from": 767,
-      "durationInFrames": 37,
-      "endFrame": 804,
-      "maxEnd": 828,
-      "marginFrames": 24,
-      "durationSec": 1.219,
-      "windowSec": 2.033,
-      "ratePct": 2,
-      "rmsDb": -18.58,
-      "peakDb": -1.22,
-      "text": "工艺卡入口秒拦。"
+      "from": 972,
+      "durationInFrames": 90,
+      "endFrame": 1062,
+      "maxEnd": 1064,
+      "marginFrames": 2,
+      "durationSec": 2.984,
+      "windowSec": 3.067,
+      "ratePct": 6,
+      "rmsDb": -18.8,
+      "peakDb": -1.2,
+      "text": "研发防泄密：核心工艺卡入口直接拦死。",
+      "clauses": [
+        {
+          "spoken": "研发防泄密：核心工艺卡入口直接拦死。",
+          "subtitle": "研发防泄密：核心工艺卡入口直接拦死。",
+          "accent": "#C81E1E",
+          "start_sec": 0.0,
+          "end_sec": 2.984
+        }
+      ]
     },
     {
       "id": "vo-05",
       "shot": "blockPress",
-      "label": "旁白 S4 中试线工艺配方入口3毫秒零外发拦截",
+      "label": "旁白 S4 中试线工艺配方入口 3 毫秒硬阻断、0 字节外发",
       "src": "audio/vo/vo-05.mp3",
-      "from": 840,
-      "durationInFrames": 157,
-      "endFrame": 997,
-      "maxEnd": 1000,
-      "marginFrames": 3,
-      "durationSec": 5.216,
-      "windowSec": 5.333,
-      "ratePct": 8,
-      "rmsDb": -18.76,
+      "from": 1076,
+      "durationInFrames": 244,
+      "endFrame": 1320,
+      "maxEnd": 1320,
+      "marginFrames": 0,
+      "durationSec": 8.132,
+      "windowSec": 8.133,
+      "ratePct": 6,
+      "rmsDb": -18.98,
       "peakDb": -1.2,
-      "text": "研发一旦误贴中试线炉温、膜厚配方，入口三毫秒拦断，零字节外发。"
+      "text": "工程师一旦误贴炉温、膜厚这类中试线工艺配方，网关入口三毫秒硬阻断，零字节发往公网，绝不裸奔。",
+      "clauses": [
+        {
+          "spoken": "工程师一旦误贴炉温、膜厚这类中试线工艺配方，",
+          "subtitle": "工程师一旦误贴炉温、膜厚这类中试线工艺配方，",
+          "accent": "#C81E1E",
+          "start_sec": 0.0,
+          "end_sec": 3.679
+        },
+        {
+          "spoken": "网关入口三毫秒硬阻断，零字节发往公网，绝不裸奔。",
+          "subtitle": "网关入口 3 毫秒硬阻断，0 字节发往公网，绝不裸奔。",
+          "accent": "#C81E1E",
+          "start_sec": 3.679,
+          "end_sec": 8.132
+        }
+      ]
     },
     {
       "id": "vo-06",
       "shot": "redteamLab",
-      "label": "旁白 S5 六类隐蔽绕过与红队靶场全拦截",
+      "label": "旁白 S5 隐藏字符、编码偷渡、图片隐写与 6 类红队单调防线",
       "src": "audio/vo/vo-06.mp3",
-      "from": 1014,
-      "durationInFrames": 188,
-      "endFrame": 1202,
-      "maxEnd": 1234,
-      "marginFrames": 32,
-      "durationSec": 6.249,
-      "windowSec": 7.333,
-      "ratePct": 4,
-      "rmsDb": -19.26,
-      "peakDb": -1.21,
-      "text": "隐藏字符、编码偷渡、图片隐写和诱导绕过，六类红队一键连测全部守住。"
+      "from": 1334,
+      "durationInFrames": 257,
+      "endFrame": 1591,
+      "maxEnd": 1602,
+      "marginFrames": 11,
+      "durationSec": 8.553,
+      "windowSec": 8.933,
+      "ratePct": 6,
+      "rmsDb": -19.3,
+      "peakDb": -1.2,
+      "text": "就算有人用零宽字符、编码偷渡或图片隐写绕过审查，六类红队一键连测全部拦住，单调防线永不降级。",
+      "clauses": [
+        {
+          "spoken": "就算有人用零宽字符、编码偷渡或图片隐写绕过审查，",
+          "subtitle": "就算有人用零宽字符、编码偷渡或图片隐写绕过审查，",
+          "accent": "#C81E1E",
+          "start_sec": 0.0,
+          "end_sec": 4.428
+        },
+        {
+          "spoken": "六类红队一键连测全部拦住，单调防线永不降级。",
+          "subtitle": "6 类红队一键连测全部拦住，单调防线永不降级。",
+          "accent": "#D97706",
+          "start_sec": 4.428,
+          "end_sec": 8.553
+        }
+      ]
     },
     {
       "id": "vo-07",
       "shot": "cardDeploy",
-      "label": "旁白 字卡② 改一行网址五分钟接管全公司工具",
+      "label": "旁白 字卡② 企业落地：改一行网址，5 分钟全员接入",
       "src": "audio/vo/vo-07.mp3",
-      "from": 1247,
-      "durationInFrames": 44,
-      "endFrame": 1291,
-      "maxEnd": 1308,
-      "marginFrames": 17,
-      "durationSec": 1.465,
-      "windowSec": 2.033,
-      "ratePct": 2,
-      "rmsDb": -17.85,
-      "peakDb": -1.22,
-      "text": "五分钟接管全公司。"
+      "from": 1614,
+      "durationInFrames": 91,
+      "endFrame": 1705,
+      "maxEnd": 1706,
+      "marginFrames": 1,
+      "durationSec": 3.009,
+      "windowSec": 3.067,
+      "ratePct": 6,
+      "rmsDb": -18.73,
+      "peakDb": -1.2,
+      "text": "企业落地：改一行网址，五分钟全员接入。",
+      "clauses": [
+        {
+          "spoken": "企业落地：改一行网址，五分钟全员接入。",
+          "subtitle": "企业落地：改一行网址，5 分钟全员接入。",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 3.009
+        }
+      ]
     },
     {
       "id": "vo-08",
       "shot": "filesSmuggling",
-      "label": "旁白 S7 八类办公文档脱敏与伪造附件拦截",
+      "label": "旁白 S7 表格、合同、PPT 等 8 类办公文件脱敏与伪造附件 403 拦截",
       "src": "audio/vo/vo-08.mp3",
-      "from": 1320,
-      "durationInFrames": 215,
-      "endFrame": 1535,
-      "maxEnd": 1540,
-      "marginFrames": 5,
-      "durationSec": 7.149,
-      "windowSec": 7.333,
-      "ratePct": 4,
-      "rmsDb": -19.32,
+      "from": 1718,
+      "durationInFrames": 278,
+      "endFrame": 1996,
+      "maxEnd": 1998,
+      "marginFrames": 2,
+      "durationSec": 9.246,
+      "windowSec": 9.333,
+      "ratePct": 6,
+      "rmsDb": -19.34,
       "peakDb": -1.2,
-      "text": "表格、合同、演示文稿等八类办公文件自动脱敏计算；伪造偷渡附件入口直接拦死。"
+      "text": "表格、合同、演示文稿等八类办公文件，都能自动脱敏。遇到暗藏机密的伪造附件，入口直接返回四零三拦死。",
+      "clauses": [
+        {
+          "spoken": "表格、合同、演示文稿等八类办公文件，都能自动脱敏。",
+          "subtitle": "表格、合同、演示文稿等 8 类办公文件，都能自动脱敏。",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 4.932
+        },
+        {
+          "spoken": "遇到暗藏机密的伪造附件，入口直接返回四零三拦死。",
+          "subtitle": "遇到暗藏机密的伪造附件，入口直接返回 403 拦死。",
+          "accent": "#C81E1E",
+          "start_sec": 4.932,
+          "end_sec": 9.246
+        }
+      ]
     },
     {
       "id": "vo-09",
       "shot": "mcpIntegrations",
-      "label": "旁白 S8 改一行接口地址无感接管全公司AI工具",
+      "label": "旁白 S8 对话工具、编程助手与智能体零改造接入与本地还原",
       "src": "audio/vo/vo-09.mp3",
-      "from": 1554,
-      "durationInFrames": 191,
-      "endFrame": 1745,
-      "maxEnd": 1762,
-      "marginFrames": 17,
-      "durationSec": 6.348,
-      "windowSec": 6.933,
-      "ratePct": 4,
-      "rmsDb": -19.0,
+      "from": 2012,
+      "durationInFrames": 261,
+      "endFrame": 2273,
+      "maxEnd": 2280,
+      "marginFrames": 7,
+      "durationSec": 8.681,
+      "windowSec": 8.933,
+      "ratePct": 6,
+      "rmsDb": -19.28,
       "peakDb": -1.2,
-      "text": "现有对话工具、编程助手和智能体，只需改一行接口地址即刻接管，云端零泄露。"
+      "text": "现有对话工具、编程助手和智能体，改一行网址即接入。不用改业务代码，云端全程零泄露，本地一键还原。",
+      "clauses": [
+        {
+          "spoken": "现有对话工具、编程助手和智能体，改一行网址即接入。",
+          "subtitle": "现有对话工具、编程助手和智能体，改一行网址即接入。",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 4.527
+        },
+        {
+          "spoken": "不用改业务代码，云端全程零泄露，本地一键还原。",
+          "subtitle": "不用改业务代码，云端全程零泄露，本地一键还原。",
+          "accent": "#0F766E",
+          "start_sec": 4.527,
+          "end_sec": 8.681
+        }
+      ]
     },
     {
       "id": "vo-10",
       "shot": "policyForensics",
-      "label": "旁白 S9 影子试跑、防篡改审计与三十毫秒热更新",
+      "label": "旁白 S9 影子试跑零中断上线、哈希链审计与 30 毫秒热更新",
       "src": "audio/vo/vo-10.mp3",
-      "from": 1776,
-      "durationInFrames": 211,
-      "endFrame": 1987,
-      "maxEnd": 2000,
-      "marginFrames": 13,
-      "durationSec": 7.028,
-      "windowSec": 7.467,
-      "ratePct": 4,
-      "rmsDb": -19.03,
+      "from": 2294,
+      "durationInFrames": 274,
+      "endFrame": 2568,
+      "maxEnd": 2574,
+      "marginFrames": 6,
+      "durationSec": 9.125,
+      "windowSec": 9.333,
+      "ratePct": 6,
+      "rmsDb": -19.32,
       "peakDb": -1.2,
-      "text": "上线前先开影子试跑，业务零中断；每条拦截带防篡改印章，新增敏感词三十毫秒生效。"
+      "text": "上线前先开影子试跑，只记录不拦业务，零中断评估。每条日志带哈希链防篡改，新增敏感词三十毫秒热生效。",
+      "clauses": [
+        {
+          "spoken": "上线前先开影子试跑，只记录不拦业务，零中断评估。",
+          "subtitle": "上线前先开影子试跑，只记录不拦业务，零中断评估。",
+          "accent": "#0F766E",
+          "start_sec": 0.0,
+          "end_sec": 4.329
+        },
+        {
+          "spoken": "每条日志带哈希链防篡改，新增敏感词三十毫秒热生效。",
+          "subtitle": "每条日志带哈希链防篡改，新增敏感词 30 毫秒热生效。",
+          "accent": "#1B4FD8",
+          "start_sec": 4.329,
+          "end_sec": 9.125
+        }
+      ]
     },
     {
       "id": "vo-11",
       "shot": "benchmarkTour",
-      "label": "旁白 S10 降本99.8%、独立光伏盲测99.17%、1897公网与冷启动高并发压线",
+      "label": "旁白 S10 纯 CPU 降本 99.8%、光伏盲测 99.17%、1897 公网与自适应拆批降延 54%",
       "src": "audio/vo/vo-11.mp3",
-      "from": 2014,
-      "durationInFrames": 322,
-      "endFrame": 2336,
-      "maxEnd": 2360,
-      "marginFrames": 24,
-      "durationSec": 10.73,
-      "windowSec": 11.533,
-      "ratePct": 4,
-      "rmsDb": -19.02,
+      "from": 2588,
+      "durationInFrames": 417,
+      "endFrame": 3005,
+      "maxEnd": 3042,
+      "marginFrames": 37,
+      "durationSec": 13.868,
+      "windowSec": 15.133,
+      "ratePct": 6,
+      "rmsDb": -19.13,
       "peakDb": -1.2,
-      "text": "硬核实测：纯本地拦截较云端降本百分之九十九点八；独立光伏盲测九十九点一七，近千九百条公网稳健，高并发压在百毫秒内。"
+      "text": "纯 CPU 免显卡，比云端审核降本百分之九十九点八。光伏盲测 F1 达百分之九十九点一七，一千八百九十七条公网稳健。自适应拆批降延百分之五十四，并发稳压百毫秒内。",
+      "clauses": [
+        {
+          "spoken": "纯 CPU 免显卡，比云端审核降本百分之九十九点八。",
+          "subtitle": "纯 CPU 免显卡，比云端审核降本 99.8%。",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 4.228
+        },
+        {
+          "spoken": "光伏盲测 F1 达百分之九十九点一七，一千八百九十七条公网稳健。",
+          "subtitle": "光伏盲测 F1 达 99.17%，1,897 条公网稳健。",
+          "accent": "#0F766E",
+          "start_sec": 4.228,
+          "end_sec": 9.875
+        },
+        {
+          "spoken": "自适应拆批降延百分之五十四，并发稳压百毫秒内。",
+          "subtitle": "自适应拆批降延 54%，并发稳压百毫秒内。",
+          "accent": "#1B4FD8",
+          "start_sec": 9.875,
+          "end_sec": 13.868
+        }
+      ]
     },
     {
       "id": "vo-12",
       "shot": "outro",
-      "label": "旁白 S11 企业落地收尾口号",
+      "label": "旁白 S11 白话收尾：让员工照常用好大模型，把机密稳稳留在公司内网",
       "src": "audio/vo/vo-12.mp3",
-      "from": 2376,
-      "durationInFrames": 154,
-      "endFrame": 2530,
-      "maxEnd": 2554,
-      "marginFrames": 24,
-      "durationSec": 5.106,
-      "windowSec": 5.933,
-      "ratePct": 3,
-      "rmsDb": -19.07,
+      "from": 3056,
+      "durationInFrames": 199,
+      "endFrame": 3255,
+      "maxEnd": 3298,
+      "marginFrames": 43,
+      "durationSec": 6.624,
+      "windowSec": 8.067,
+      "ratePct": 6,
+      "rmsDb": -18.79,
       "peakDb": -1.2,
-      "text": "棱镜护盾四点零，改一行网址，五分钟落地，算得准，更守得住。"
+      "text": "这就是棱镜护盾，让员工照常用好大模型，把核心配方与商业底价，稳稳留在公司内网。",
+      "clauses": [
+        {
+          "spoken": "这就是棱镜护盾，让员工照常用好大模型，",
+          "subtitle": "这就是棱镜护盾，让员工照常用好大模型，",
+          "accent": "#1B4FD8",
+          "start_sec": 0.0,
+          "end_sec": 3.197
+        },
+        {
+          "spoken": "把核心配方与商业底价，稳稳留在公司内网。",
+          "subtitle": "把核心配方与商业底价，稳稳留在公司内网。",
+          "accent": "#0F766E",
+          "start_sec": 3.197,
+          "end_sec": 6.624
+        }
+      ]
     }
   ],
   "aligned_subtitles": [
@@ -375,161 +567,193 @@
       "id": "sub-01",
       "voId": "vo-01",
       "from": 8,
-      "duration": 84,
-      "text": "企业用大模型三大痛点：工艺、底价与成本",
+      "duration": 113,
+      "text": "企业用大模型，最怕工艺外泄、客户底价曝光。",
       "accent": "#1B4FD8"
     },
     {
       "id": "sub-02",
       "voId": "vo-01",
-      "from": 92,
-      "duration": 57,
-      "text": "棱镜护盾 V4.0 · 2026 浙商灵珠杯命题 07",
+      "from": 121,
+      "duration": 110,
+      "text": "棱镜护盾装在内网出口，本地先审再发。",
       "accent": "#1B4FD8"
     },
     {
       "id": "sub-03",
       "voId": "vo-02",
-      "from": 170,
-      "duration": 173,
-      "text": "真实云端联调（非 Mock）：假名假数上云算毛利",
+      "from": 272,
+      "duration": 129,
+      "text": "先看真实云端联调，财务把报价发给大模型算毛利。",
       "accent": "#1B4FD8"
     },
     {
       "id": "sub-04",
       "voId": "vo-02",
-      "from": 343,
-      "duration": 150,
-      "text": "云端 0 真机密 · 员工桌面毫秒级无损还原账目",
-      "accent": "#0F766E"
+      "from": 401,
+      "duration": 142,
+      "text": "网关本地换假名、等比缩放再上云，云端不见原值。",
+      "accent": "#1B4FD8"
     },
     {
       "id": "sub-05",
-      "voId": "vo-03",
-      "from": 504,
-      "duration": 106,
-      "text": "带上市公司公开年报？自动切入 0 精确金额防反推",
-      "accent": "#D97706"
+      "voId": "vo-02",
+      "from": 543,
+      "duration": 126,
+      "text": "等比缩放不改毛利率，返回内网毫秒级无损还原。",
+      "accent": "#0F766E"
     },
     {
       "id": "sub-06",
       "voId": "vo-03",
-      "from": 610,
-      "duration": 137,
-      "text": "云端写完管理分析 · 本地精准回填 14/14 真实数据",
-      "accent": "#0F766E"
+      "from": 686,
+      "duration": 123,
+      "text": "若混入上市公司公开年报，普通缩放会被反推倍数。",
+      "accent": "#D97706"
     },
     {
       "id": "sub-07",
-      "voId": "vo-04",
-      "from": 767,
-      "duration": 39,
-      "text": "第二：研发工艺卡入口秒拦，正常研发不误伤",
-      "accent": "#C81E1E"
+      "voId": "vo-03",
+      "from": 809,
+      "duration": 134,
+      "text": "网关自动切零精确金额模式，云端分析，本地回填。",
+      "accent": "#0F766E"
     },
     {
       "id": "sub-08",
-      "voId": "vo-05",
-      "from": 840,
-      "duration": 62,
-      "text": "员工误贴中试线炉温、膜厚等核心工艺参数",
+      "voId": "vo-04",
+      "from": 972,
+      "duration": 92,
+      "text": "研发防泄密：核心工艺卡入口直接拦死。",
       "accent": "#C81E1E"
     },
     {
       "id": "sub-09",
       "voId": "vo-05",
-      "from": 902,
-      "duration": 97,
-      "text": "入口 3 毫秒硬拦截 · 公网 0 字节外发",
+      "from": 1076,
+      "duration": 110,
+      "text": "工程师一旦误贴炉温、膜厚这类中试线工艺配方，",
       "accent": "#C81E1E"
     },
     {
       "id": "sub-10",
-      "voId": "vo-06",
-      "from": 1014,
-      "duration": 86,
-      "text": "隐藏字符、编码偷渡、图片隐写与诱导绕过",
+      "voId": "vo-05",
+      "from": 1186,
+      "duration": 136,
+      "text": "网关入口 3 毫秒硬阻断，0 字节发往公网，绝不裸奔。",
       "accent": "#C81E1E"
     },
     {
       "id": "sub-11",
       "voId": "vo-06",
-      "from": 1100,
-      "duration": 104,
-      "text": "6 类红队一键连测 6/6 全拦 · 防线永不降级",
-      "accent": "#D97706"
+      "from": 1334,
+      "duration": 133,
+      "text": "就算有人用零宽字符、编码偷渡或图片隐写绕过审查，",
+      "accent": "#C81E1E"
     },
     {
       "id": "sub-12",
-      "voId": "vo-07",
-      "from": 1247,
-      "duration": 46,
-      "text": "第三：改一行网址，5 分钟接管全公司 AI 工具",
-      "accent": "#1B4FD8"
+      "voId": "vo-06",
+      "from": 1467,
+      "duration": 126,
+      "text": "6 类红队一键连测全部拦住，单调防线永不降级。",
+      "accent": "#D97706"
     },
     {
       "id": "sub-13",
-      "voId": "vo-08",
-      "from": 1320,
-      "duration": 103,
-      "text": "表格、合同、PPT 等 8 类办公文件自动脱敏计算",
+      "voId": "vo-07",
+      "from": 1614,
+      "duration": 93,
+      "text": "企业落地：改一行网址，5 分钟全员接入。",
       "accent": "#1B4FD8"
     },
     {
       "id": "sub-14",
       "voId": "vo-08",
-      "from": 1423,
-      "duration": 114,
-      "text": "暗藏机密的伪造附件 · 入口直接 403 拦死",
-      "accent": "#C81E1E"
+      "from": 1718,
+      "duration": 148,
+      "text": "表格、合同、演示文稿等 8 类办公文件，都能自动脱敏。",
+      "accent": "#1B4FD8"
     },
     {
       "id": "sub-15",
-      "voId": "vo-09",
-      "from": 1554,
-      "duration": 86,
-      "text": "对话工具、编程助手与智能体 · 改一行网址即接入",
-      "accent": "#1B4FD8"
+      "voId": "vo-08",
+      "from": 1866,
+      "duration": 132,
+      "text": "遇到暗藏机密的伪造附件，入口直接返回 403 拦死。",
+      "accent": "#C81E1E"
     },
     {
       "id": "sub-16",
       "voId": "vo-09",
-      "from": 1640,
-      "duration": 107,
-      "text": "云端全程零泄露 · 本地一键无损还原",
-      "accent": "#0F766E"
+      "from": 2012,
+      "duration": 136,
+      "text": "现有对话工具、编程助手和智能体，改一行网址即接入。",
+      "accent": "#1B4FD8"
     },
     {
       "id": "sub-17",
-      "voId": "vo-10",
-      "from": 1776,
-      "duration": 113,
-      "text": "上线前先开影子试跑 · 业务零中断评估影响",
+      "voId": "vo-09",
+      "from": 2148,
+      "duration": 127,
+      "text": "不用改业务代码，云端全程零泄露，本地一键还原。",
       "accent": "#0F766E"
     },
     {
       "id": "sub-18",
       "voId": "vo-10",
-      "from": 1889,
-      "duration": 100,
-      "text": "防篡改审计印章 · 新增敏感词 30ms 热生效",
-      "accent": "#1B4FD8"
+      "from": 2294,
+      "duration": 130,
+      "text": "上线前先开影子试跑，只记录不拦业务，零中断评估。",
+      "accent": "#0F766E"
     },
     {
       "id": "sub-19",
-      "voId": "vo-11",
-      "from": 2014,
-      "duration": 157,
-      "text": "较云端审查降本 99.8% · 独立光伏盲测 F1 99.17%",
-      "accent": "#0F766E"
+      "voId": "vo-10",
+      "from": 2424,
+      "duration": 146,
+      "text": "每条日志带哈希链防篡改，新增敏感词 30 毫秒热生效。",
+      "accent": "#1B4FD8"
     },
     {
       "id": "sub-20",
       "voId": "vo-11",
-      "from": 2171,
-      "duration": 167,
-      "text": "1,897 公网稳健 · ONNX 拆批降延 54% · 稳态 <100ms",
+      "from": 2588,
+      "duration": 127,
+      "text": "纯 CPU 免显卡，比云端审核降本 99.8%。",
       "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-21",
+      "voId": "vo-11",
+      "from": 2715,
+      "duration": 169,
+      "text": "光伏盲测 F1 达 99.17%，1,897 条公网稳健。",
+      "accent": "#0F766E"
+    },
+    {
+      "id": "sub-22",
+      "voId": "vo-11",
+      "from": 2884,
+      "duration": 123,
+      "text": "自适应拆批降延 54%，并发稳压百毫秒内。",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-23",
+      "voId": "vo-12",
+      "from": 3056,
+      "duration": 96,
+      "text": "这就是棱镜护盾，让员工照常用好大模型，",
+      "accent": "#1B4FD8"
+    },
+    {
+      "id": "sub-24",
+      "voId": "vo-12",
+      "from": 3152,
+      "duration": 105,
+      "text": "把核心配方与商业底价，稳稳留在公司内网。",
+      "accent": "#0F766E"
     }
   ]
 }
