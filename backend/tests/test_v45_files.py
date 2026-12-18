@@ -52,7 +52,7 @@ def test_file_commit_remaps_all_surfaces(tmp_path: Path, monkeypatch: pytest.Mon
     path = tmp_path / "file.db"
     worker, other = VaultManager(shared_db_path=path), VaultManager(shared_db_path=path)
     original = worker.persist
-    collisions = []
+    collisions: list[str] = []
 
     def race(v: SessionVault) -> dict[str, str]:
         if not collisions:

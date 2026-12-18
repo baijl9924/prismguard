@@ -703,6 +703,11 @@ class Settings:
             try:
                 with closing(self._connect_policy_db()) as conn:
                     policy, version, digest, raw_hash, _ = self._read_policy_row(conn)
+                if not force and self._policy_db_healthy and (
+                    version, digest, raw_hash
+                ) == (self._policy_version, self._policy_digest, self._raw_policy_hash):
+                    self._last_policy_sync_ok = time.monotonic()
+                    return
                 self._activate_loaded_policy(policy, version, digest, raw_hash)
             except Exception as exc:
                 self._policy_fault(exc, writable_fault=False)
