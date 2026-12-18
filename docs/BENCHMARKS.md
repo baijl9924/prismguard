@@ -173,6 +173,10 @@
 
 ### 8. V4.5 全新零重叠公网 Round 6 盲测与阿里云 DeepSeek 1:1 Token/成本配对（n=681，原始集 `benchmarks/dataset_round6_fresh_web_blind.jsonl` · 逐条配对 `benchmarks/paired_predictions_round6_681.jsonl` · 汇总 `benchmarks/round6_fresh_web_vs_ds_eval.json`）
 
+![PrismGuard V4.5 vs 阿里云 DeepSeek Round 6 全新公网盲测 1:1 实测对比](assets/round6-vs-deepseek-benchmark.png)
+
+![PrismGuard 工程演进、三轮对抗审计清零与长文亚线性延迟曲线](assets/evolution-and-curves.png)
+
 > **构建与防泄露口径**：2026-12-18 在未修改 V4.5（`e5a7598`）任何规则、阈值与代码的前提下，实时从 HuggingFace Datasets、`zh.wikipedia.org`、`en.wikipedia.org` 与 `arXiv.org` 拉取 **681 条全新样本**，与历史全部 2,277 条样本（R1–R5 缓存 + 所有冻结集）逐条比对 SHA-256 确认 **0 重合**（数据集 `SHA-256 = b472505eef5c7b4f...`）。云端对照组采用阿里云百炼 **`deepseek-v4.1-flash-1214`** 并显式关闭深度思考（`enable_thinking: False`，`temperature=0`，`max_tokens=16`），以消除推理 token 膨胀、给出对云端最公平的最低延迟与最低费用基线。
 
 #### 8A. 总体与分组 1:1 配对汇总（681/681 零报错）
