@@ -136,7 +136,7 @@
       "all_restored_checks_verified": true
     },
     "automated_verification": {
-      "backend_pytest": "273/273 passed (0 failures)",
+      "backend_pytest": "304/304 passed (0 failures)",
       "frontend_vitest": "37/37 passed (5 suites, zero ECharts)",
       "playwright_e2e": "24/24 passed (0 console/page errors, canvas_count=0)",
       "clean_zip_repro_audit_ref": ".judge_runs/gen16/clean_zip_repro_audit.json",

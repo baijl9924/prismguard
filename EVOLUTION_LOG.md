@@ -285,3 +285,17 @@
    - `app/__init__.py` 新增运行时 `ctypes` OpenBLAS 线程限制，即使 `numpy` 先于 `app` 导入仍可压至 `1` 线程（同时尊重显式外部设定）；`L2SemanticEngine.get_pool_telemetry()` 输出真实 `dropped_requests` 计数；
    - 补齐 `+86` 全跨度手机、显式标注中文姓名/座机/生日/工号/微信号/邮编、双语工号与显式卡号 Luhn 识别，排除 `Email`/`Phone` 等英文表单标签 `PERSON` 误报与纯地理问答误改写（40 条中英定向样本 12/12 + 12/12 全命中且 0/16 对照误报，光伏独立盲测 `n=120` 维持 Smart F1 **`99.17%`** 零漂移）；
    - `benchmarks/run_http_e2e_bench.py` 分离全放行 `200`（4T **`78.4 QPS`** / P95 `83.81 ms`）、全脱敏 `200`（4T **`31.1 QPS`** / 1T P95 `78.15 ms`）与混合 `403/200` 负载并统计真实上游调用数；新增 13 项回归测试（`backend/tests/test_v44_multiworker_and_protocol.py`），全量回归达到 **Ruff 0 违规 + Mypy 0 错误 + 后端 pytest `273/273` + 4T 14K 独立进程 5/5 全绿 + 前端 Vitest `37/37`**。
+
+---
+
+## V4.4 → V4.5（策略单调读写门控、原子缩放认领、文件冲突重渲染与全仓零静态告警，304/304 pytest）
+1. `[控制面策略哨兵与严格单调激活（H3 / H-N1）]`：
+   - 在 `config.py` 中将 `policy_meta` 首次初始化与不可变 `policy_initialized` 哨兵表（附 `BEFORE UPDATE/DELETE` 保护触发器）纳入同一 `BEGIN IMMEDIATE` 事务，旧库缺唯一行、版本 `<=0`、JSON 损坏、非空摘要不符或写触发器故障在冷/热启动的 `/readyz` 与业务路由一律 Fail-Closed 返回 `HTTP 503`，故障恢复后自动自愈；
+   - 区分读/写健康状态与 `write_epoch`，普通读同步不再清除写探测故障；锁内强制策略发布单调递增并核验同版本摘要一致性，杜绝延迟 `/readyz` 探针将已确认高版本策略回退为旧快照。
+2. `[密库首次缩放原子认领、冲突重算与文件全格式重渲染（H-N2 / H-N3）]`：
+   - 在 `vault/manager.py` 与 `scaler/core.py` / `file_gateway/common.py` 中实现 `BEGIN IMMEDIATE` 原子首次缩放系数认领（含 `busy_timeout` 与锁冲突重试）及 `VaultConflict` 有界预出域重渲染（`render_with_retry`），彻底消除同会话多进程并发首次缩放导致的金额失真与邮箱映射丢失；
+   - `/api/v1/files/cloak` 与 `/api/v1/files/cloak-inline` 在发生别名冲突或缩放域变更时基于最终已提交密库从原始字节重渲染 TXT/CSV/JSON/DOCX/PPTX/XLSX、预览文本与映射表，失败绝不返回 `200`。
+3. `[Responses 整轮预算/工具保真、金额精确表面还原与全仓静态清零（M-N1~M-N4 / L5–L6 / M11）]`：
+   - `/v1/responses` 32 条窗口优先为本轮 `instructions` 与当前输入预留配额并按完整轮次及成对 `(assistant tool_calls, tool)` 裁剪；对 `>256 KB` 超大工具调用在加密信封内采用 `zlib` 无损压缩与合法 JSON 结构化压缩（严禁切割 JSON 产生语法错误）；严格精确匹配 `text/event-stream`、缓冲 `[DONE]` 直至校验合法终态事件（并修复字面量换行转义缺陷）且校验非流式响应最小 `id/status/output` 结构；
+   - `scaler` 与 `sse_restorer` 补齐 `USD/EUR/CNY/RMB/GBP/HKD/£` ISO 币种前缀支持与唯一缩放表面锚点（`scaled_text`）及原单位/全角字形精确往返（覆盖 `１２３．４５万元`、`12.30`/`12.300亿元`、`1.20亿元`/`12000.00万元`、`USD 2.50 million to USD 3.75 million` 14/14 精确还原）；
+   - `L2SemanticEngine` 补齐 `submitted / completed / rejected / cancelled / queue_timeout / failed / in_flight / dropped` 守恒计数并优化 `enc.ids` 复用与非 ASCII 窗口剥离热路径（严格 98ms 门限 `PRISM_STRICT_PERF_GATE=1` 独立连测 **5/5 通过**）；新增 31 项回归测试（`test_v45_*.py`），全量回归达到 **全仓根目录 `ruff check .` 0 违规 + `mypy .`（145 文件）0 错误 + 后端 pytest `304/304` + 前端 Vitest `37/37` + 独立验收矩阵 `113/113` 0 失败 + 光伏独立盲测 `Smart F1 = 99.17%`**。
