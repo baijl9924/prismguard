@@ -821,7 +821,7 @@ def _eval_round5_mondrian_conformal(
         raw_fn_arr = np.array(raw_conf_fn_list, dtype=np.float64)
         post_fn_arr = np.array(post_arb_fn_list, dtype=np.float64)
 
-        row = {
+        row: dict[str, Any] = {
             "alpha": round(float(a), 4),
             "theoretical_exchangeable_coverage": round(1.0 - float(a), 4),
             "overall_coverage": round(float(cov_safe_arr.mean()), 4),

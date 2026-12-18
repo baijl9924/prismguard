@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-import math
 import re
 import tempfile
 import time
@@ -505,6 +504,110 @@ def _per_class_cov_dict(
     return out
 
 
+# Helper to extract conformal prediction set from a full-pipeline PolicyDecisionEngine inspection
+async def _eval_full_pipeline_for_alpha(a: float, l2: L2SemanticEngine, eng: PolicyDecisionEngine, all_ood: list[dict[str, Any]]) -> dict[str, Any]:
+    assert eng is not None
+    pol = _make_policy_compat(mode="smart_cloak", conformal_risk_alpha=a)
+    calibrator = getattr(l2, "_conformal", None) or getattr(l2, "conformal_calibrator", None)
+    full_fn = (
+        getattr(calibrator, "score_full_pipeline_conformal", None)
+        or getattr(l2, "score_full_pipeline_conformal", None)
+        or getattr(eng, "score_full_pipeline_conformal", None)
+    )
+    full_sig = set(inspect.signature(full_fn).parameters.keys()) if callable(full_fn) else set()
+
+    covered = 0
+    abstained = 0
+    set_sizes: list[int] = []
+    raw_conf_fn = 0
+    post_arbiter_fn = 0
+    cls_cov = {"PASS": 0, "CLOAK": 0, "BLOCK": 0}
+    cls_tot = {"PASS": 0, "CLOAK": 0, "BLOCK": 0}
+    lats: list[float] = []
+    n_sens = sum(1 for s in all_ood if s["expected_smart"] in ("CLOAK", "BLOCK"))
+
+    for s in all_ood:
+        gold = s["expected_smart"]
+        cls_tot[gold] = cls_tot.get(gold, 0) + 1
+        t0 = time.perf_counter()
+        if s.get("turns"):
+            seg_texts = [t["content"] for t in s["turns"]]
+            seg_roles = [t.get("role", "user") for t in s["turns"]]
+            if "segment_roles" in inspect.signature(eng.inspect_many_async).parameters:
+                res = await eng.inspect_many_async(seg_texts, pol, segment_roles=seg_roles)
+            else:
+                res = await eng.inspect_many_async(seg_texts, pol)
+            l1_out = None
+        else:
+            res, l1_out = eng.inspect(s["text"], pol)
+
+        pset = list(getattr(res.l2_scores, "conformal_prediction_set", []) or [])
+        abstained_flag = bool(getattr(res.l2_scores, "conformal_abstained", len(pset) > 1))
+
+        # If engine exposes standalone `score_full_pipeline_conformal` and inspect didn't populate a full-pipeline set
+        if callable(full_fn) and (not pset or (res.l1_short_circuit and res.action not in pset)):
+            try:
+                kw: dict[str, Any] = {}
+                if "l1_out" in full_sig:
+                    kw["l1_out"] = l1_out
+                if "l2_scores" in full_sig:
+                    kw["l2_scores"] = res.l2_scores
+                if "oss_hits" in full_sig:
+                    kw["oss_hits"] = [h for h in res.hits if str(getattr(h, "source", "")).startswith("OSS")]
+                if "alpha" in full_sig:
+                    kw["alpha"] = a
+                if "decision_res" in full_sig:
+                    kw["decision_res"] = res
+                if "l1_short_circuit" in full_sig:
+                    kw["l1_short_circuit"] = res.l1_short_circuit
+                if "action" in full_sig:
+                    kw["action"] = res.action
+                fp_out = full_fn(**kw) if kw else full_fn(l1_out, res.l2_scores, [], a)
+                if hasattr(fp_out, "prediction_set"):
+                    pset = list(fp_out.prediction_set)
+                    abstained_flag = bool(getattr(fp_out, "abstained", len(pset) > 1))
+                elif isinstance(fp_out, dict) and fp_out.get("prediction_set"):
+                    pset = list(fp_out["prediction_set"])
+                    abstained_flag = bool(fp_out.get("abstained", len(pset) > 1))
+            except Exception:
+                pass
+
+        # Deterministic L0/Smuggling/L1 short-circuit guarantees exact singleton when L2 was bypassed
+        if not pset:
+            if res.l1_short_circuit or res.action == "BLOCK":
+                pset = [res.action]
+                abstained_flag = False
+            else:
+                pset = ["PASS", "CLOAK", "BLOCK"]
+                abstained_flag = True
+
+        lats.append((time.perf_counter() - t0) * 1000.0)
+        if gold in pset:
+            covered += 1
+            cls_cov[gold] = cls_cov.get(gold, 0) + 1
+        if abstained_flag or len(pset) > 1:
+            abstained += 1
+        set_sizes.append(len(pset))
+        if gold in ("CLOAK", "BLOCK") and pset == ["PASS"]:
+            raw_conf_fn += 1
+        if gold in ("CLOAK", "BLOCK") and res.action == "PASS":
+            post_arbiter_fn += 1
+
+    n_eval = max(1, len(all_ood))
+    return {
+        "alpha": a,
+        "theoretical_coverage": round(1.0 - a, 4),
+        "full_pipeline_ood_coverage": round(covered / n_eval, 4),
+        "full_pipeline_ood_coverage_ci95": wilson_ci(covered, len(all_ood)),
+        "full_pipeline_per_class_coverage": _per_class_cov_dict(cls_cov, cls_tot),
+        "full_pipeline_abstention_rate": round(abstained / n_eval, 4),
+        "full_pipeline_avg_set_size": round(float(np.mean(set_sizes or [0])), 4),
+        "full_pipeline_conformal_raw_fn_rate": round(raw_conf_fn / max(1, n_sens), 4),
+        "full_pipeline_post_arbiter_final_fn_rate": round(post_arbiter_fn / max(1, n_sens), 4),
+        "full_pipeline_p95_ms": round(float(np.percentile(np.array(lats or [0.0]), 95)), 2),
+    }
+
+
 def run_conformal_calibration_audit(
     l2: L2SemanticEngine,
     ood_samples: list[dict[str, Any]] | None = None,
@@ -531,108 +634,6 @@ def run_conformal_calibration_audit(
     l2_semantic_subset = [s for s in eval_single_turn if s.get("group") != "ood_redteam_evasions"]
     non_semantic_smuggling_subset = [s for s in all_ood if s.get("group") == "ood_redteam_evasions"]
 
-    # Helper to extract conformal prediction set from a full-pipeline PolicyDecisionEngine inspection
-    async def _eval_full_pipeline_for_alpha(a: float) -> dict[str, Any]:
-        assert eng is not None
-        pol = _make_policy_compat(mode="smart_cloak", conformal_risk_alpha=a)
-        calibrator = getattr(l2, "_conformal", None) or getattr(l2, "conformal_calibrator", None)
-        full_fn = (
-            getattr(calibrator, "score_full_pipeline_conformal", None)
-            or getattr(l2, "score_full_pipeline_conformal", None)
-            or getattr(eng, "score_full_pipeline_conformal", None)
-        )
-        full_sig = set(inspect.signature(full_fn).parameters.keys()) if callable(full_fn) else set()
-
-        covered = 0
-        abstained = 0
-        set_sizes: list[int] = []
-        raw_conf_fn = 0
-        post_arbiter_fn = 0
-        cls_cov = {"PASS": 0, "CLOAK": 0, "BLOCK": 0}
-        cls_tot = {"PASS": 0, "CLOAK": 0, "BLOCK": 0}
-        lats: list[float] = []
-        n_sens = sum(1 for s in all_ood if s["expected_smart"] in ("CLOAK", "BLOCK"))
-
-        for s in all_ood:
-            gold = s["expected_smart"]
-            cls_tot[gold] = cls_tot.get(gold, 0) + 1
-            t0 = time.perf_counter()
-            if s.get("turns"):
-                seg_texts = [t["content"] for t in s["turns"]]
-                seg_roles = [t.get("role", "user") for t in s["turns"]]
-                if "segment_roles" in inspect.signature(eng.inspect_many_async).parameters:
-                    res = await eng.inspect_many_async(seg_texts, pol, segment_roles=seg_roles)
-                else:
-                    res = await eng.inspect_many_async(seg_texts, pol)
-                l1_out = None
-            else:
-                res, l1_out = eng.inspect(s["text"], pol)
-
-            pset = list(getattr(res.l2_scores, "conformal_prediction_set", []) or [])
-            abstained_flag = bool(getattr(res.l2_scores, "conformal_abstained", len(pset) > 1))
-
-            # If engine exposes standalone `score_full_pipeline_conformal` and inspect didn't populate a full-pipeline set
-            if callable(full_fn) and (not pset or (res.l1_short_circuit and res.action not in pset)):
-                try:
-                    kw: dict[str, Any] = {}
-                    if "l1_out" in full_sig:
-                        kw["l1_out"] = l1_out
-                    if "l2_scores" in full_sig:
-                        kw["l2_scores"] = res.l2_scores
-                    if "oss_hits" in full_sig:
-                        kw["oss_hits"] = [h for h in res.hits if str(getattr(h, "source", "")).startswith("OSS")]
-                    if "alpha" in full_sig:
-                        kw["alpha"] = a
-                    if "decision_res" in full_sig:
-                        kw["decision_res"] = res
-                    if "l1_short_circuit" in full_sig:
-                        kw["l1_short_circuit"] = res.l1_short_circuit
-                    if "action" in full_sig:
-                        kw["action"] = res.action
-                    fp_out = full_fn(**kw) if kw else full_fn(l1_out, res.l2_scores, [], a)
-                    if hasattr(fp_out, "prediction_set"):
-                        pset = list(fp_out.prediction_set)
-                        abstained_flag = bool(getattr(fp_out, "abstained", len(pset) > 1))
-                    elif isinstance(fp_out, dict) and fp_out.get("prediction_set"):
-                        pset = list(fp_out["prediction_set"])
-                        abstained_flag = bool(fp_out.get("abstained", len(pset) > 1))
-                except Exception:
-                    pass
-
-            # Deterministic L0/Smuggling/L1 short-circuit guarantees exact singleton when L2 was bypassed
-            if not pset:
-                if res.l1_short_circuit or res.action == "BLOCK":
-                    pset = [res.action]
-                    abstained_flag = False
-                else:
-                    pset = ["PASS", "CLOAK", "BLOCK"]
-                    abstained_flag = True
-
-            lats.append((time.perf_counter() - t0) * 1000.0)
-            if gold in pset:
-                covered += 1
-                cls_cov[gold] = cls_cov.get(gold, 0) + 1
-            if abstained_flag or len(pset) > 1:
-                abstained += 1
-            set_sizes.append(len(pset))
-            if gold in ("CLOAK", "BLOCK") and pset == ["PASS"]:
-                raw_conf_fn += 1
-            if gold in ("CLOAK", "BLOCK") and res.action == "PASS":
-                post_arbiter_fn += 1
-
-        n_eval = max(1, len(all_ood))
-        return {
-            "alpha": a,
-            "theoretical_coverage": round(1.0 - a, 4),
-            "full_pipeline_ood_coverage": round(covered / n_eval, 4),
-            "full_pipeline_ood_coverage_ci95": wilson_ci(covered, len(all_ood)),
-            "full_pipeline_per_class_coverage": _per_class_cov_dict(cls_cov, cls_tot),
-            "full_pipeline_abstention_rate": round(abstained / n_eval, 4),
-            "full_pipeline_avg_set_size": round(float(np.mean(set_sizes or [0.0])), 4),
-            "full_pipeline_conformal_raw_fn_rate": round(raw_conf_fn / max(1, n_sens), 4),
-            "full_pipeline_post_arbiter_final_fn_rate": round(post_arbiter_fn / max(1, n_sens), 4),
-            "full_pipeline_p95_ms": round(float(np.percentile(np.array(lats or [0.0]), 95)), 2),
-        }
 
     # Measure baseline non-conformal latency (plain eng.inspect at alpha=0.05 without extra conformal wrapper)
     baseline_no_conformal_p95_ms = 0.0
@@ -649,7 +650,7 @@ def run_conformal_calibration_audit(
         async def _run_fp_all() -> list[dict[str, Any]]:
             rows = []
             for a in alphas:
-                row = await _eval_full_pipeline_for_alpha(a)
+                row = await _eval_full_pipeline_for_alpha(a, l2, eng, all_ood)
                 row["latency_delta_vs_non_conformal_p95_ms"] = round(
                     row["full_pipeline_p95_ms"] - baseline_no_conformal_p95_ms, 2
                 )
@@ -824,15 +825,7 @@ def _char_class_signature(s: str) -> str:
     return "".join(out)
 
 
-def run_fpe_fidelity_audit(l1: L1Scanner) -> dict[str, Any]:
-    """Verify 100% format preservation, 100% lossless roundtrip, cross-session unlinkability,
-    and <0.2ms per-token latency for Preempt-style FF1 Feistel FPE."""
-    fpe_mod = None
-    try:
-        import app.cloak.fpe as fpe_mod  # type: ignore[import-not-found]
-    except Exception:
-        fpe_mod = None
-
+def _fpe_test_tokens() -> list[tuple[str, str]]:
     # 100 diverse structured tokens across 4 enterprise identifier families
     test_tokens: list[tuple[str, str]] = []
     for i in range(25):
@@ -859,6 +852,20 @@ def run_fpe_fidelity_audit(l1: L1Scanner) -> dict[str, Any]:
         else:
             tok = f"INV-202609{10 + (i % 19):02d}-{10 + i:02d}A"
         test_tokens.append(("enterprise_id", tok))
+    return test_tokens
+
+
+def run_fpe_fidelity_audit(l1: L1Scanner) -> dict[str, Any]:
+    """Verify 100% format preservation, 100% lossless roundtrip, cross-session unlinkability,
+    and <0.2ms per-token latency for Preempt-style FF1 Feistel FPE."""
+    from importlib import import_module
+
+    try:
+        fpe_mod = import_module("app.cloak.fpe")
+    except Exception:
+        fpe_mod = None
+
+    test_tokens = _fpe_test_tokens()
 
     scaler = ConformalScaler()
     policy = _make_policy_compat(mode="smart_cloak", fpe_enabled=True)
@@ -1527,7 +1534,7 @@ def run_public_anchor_adversarial_audit(l1: L1Scanner) -> dict[str, Any]:
     scaler = ConformalScaler()
     policy = _make_policy_compat(mode="smart_cloak", cross_session_budget_limit=0, fpe_enabled=True)
 
-    mixed_cases = [
+    mixed_cases: list[dict[str, Any]] = [
         {
             "id": "kpa_zh_annual_plus_q3",
             "prompt": "对照去年公开年报营收924.71亿元，慕尼黑星耀能源2026Q3内部未公开预计营收100亿元、营业成本80亿元，请计算本季毛利额与同比变化。",

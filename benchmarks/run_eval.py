@@ -17,25 +17,8 @@ METHODOLOGICAL DISCLOSURE:
 from __future__ import annotations
 
 import argparse
-import base64
-import concurrent.futures
-import gzip
-import hashlib
-import io
 import json
-import math
-import os
-import platform
-import random
-import re
-import sqlite3
-import subprocess
 import sys
-import tempfile
-import time
-import urllib.request
-import zipfile
-import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -46,8 +29,6 @@ sys.path.insert(0, str(REPO_ROOT))
 
 # Import `app` BEFORE `numpy` so BLAS/OpenMP thread pools initialize at 1 thread (zero ORT contention).
 import app as _prismguard_app_init  # noqa: E402, F401
-import numpy as np  # noqa: E402
-import psutil  # noqa: E402
 
 from app.engine.decision import PolicyDecisionEngine  # noqa: E402
 from app.engine.kb_store import KnowledgeBaseStore
@@ -55,8 +36,6 @@ from app.engine.l1_scanner import L1Scanner
 from app.engine.l2_semantic import L2SemanticEngine
 from benchmarks.suites.baselines import (
     BLIND_PATH,
-    CROSS_INDUSTRY_PATH,
-    CROSS_OS_LINUX_PATH,
     DATASET_PATH,
     NAIVE_REGEX_PATTERNS,
     PAIRED_LOG_PATH,

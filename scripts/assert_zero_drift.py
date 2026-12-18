@@ -20,7 +20,6 @@ import hashlib
 import json
 import re
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -80,72 +79,7 @@ def _check_zero_bugs_in_dict(obj: Any, path: str, allowed_zero_keys: set[str], e
                 _check_zero_bugs_in_dict(v, sub, allowed_zero_keys, errors)
 
 
-def run_zero_drift_gate(
-    *,
-    candidate_zip: Path,
-    clean_zip_audit: Path,
-    check_zip: bool = True,
-) -> list[str]:
-    errors: list[str] = []
-
-    if not MANIFEST_PATH.is_file():
-        return [f"Missing {MANIFEST_PATH}"]
-    man = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-
-    pt_s = str(man["pytest_summary"])
-    vt_s = str(man["vitest_summary"])
-    pw_s = str(man["playwright_summary"])
-    pt_n = int(man["pytest_passed"])
-    vt_n = int(man["vitest_passed"])
-    pw_n = int(man["playwright_passed"])
-    tp_tot = int(man["thirdparty_total_samples"])
-    tp_tot_comma = f"{tp_tot:,}"
-    r5_tot = int(man["round5_blind_total"])
-
-    # 1. Verify release_manifest.json has 0 `0.0` metric bugs & passes hard SLA redlines
-    must_be_positive_manifest_keys = [
-        "pytest_passed",
-        "vitest_passed",
-        "playwright_passed",
-        "ood80_strict_f1",
-        "ood80_strict_recall",
-        "ood80_smart_accuracy",
-        "ood80_p95_ms",
-        "p95_ms",
-        "smart_p95_ms",
-        "long_doc_60k_p95_ms",
-        "long_doc_60k_p99_ms",
-        "long_doc_4t_50inj_p50_ms",
-        "long_doc_4t_50inj_p95_ms",
-        "long_doc_4t_50inj_p99_ms",
-        "long_doc_4t_50inj_recall",
-        "concurrency_16w_soak1000_qps",
-        "thirdparty_total_samples",
-        "round5_blind_total",
-        "round5_builtin_smart_f1",
-        "round5_builtin_strict_f1",
-        "round5_mondrian_alpha005_coverage",
-        "stratified_web_126_prismguard_f1",
-        "stratified_web_126_presidio_f1",
-        "stratified_web_126_pure_llm_f1",
-        "demo_duration_sec",
-    ]
-    for k in must_be_positive_manifest_keys:
-        val = man.get(k)
-        if not isinstance(val, (int, float)) or float(val) <= 0.0:
-            errors.append(f"release_manifest.json: {k} must be > 0, got {val!r}")
-
-    if float(man.get("long_doc_4t_50inj_p95_ms", 999.0)) >= 100.0:
-        errors.append(f"REDLINE 2: long_doc_4t_50inj_p95_ms={man.get('long_doc_4t_50inj_p95_ms')} >= 100ms")
-    if float(man.get("long_doc_4t_50inj_p99_ms", 999.0)) >= 100.0:
-        errors.append(f"REDLINE 2: long_doc_4t_50inj_p99_ms={man.get('long_doc_4t_50inj_p99_ms')} >= 100ms")
-    if not man.get("public_anchor_escalation_verified"):
-        errors.append("release_manifest.json: public_anchor_escalation_verified is False")
-    if tp_tot < 1800:
-        errors.append(f"release_manifest.json: thirdparty_total_samples={tp_tot} expected >= 1800 (R1-R5)")
-    if r5_tot < 400 or len(str(man.get("round5_blind_sha256", ""))) != 64:
-        errors.append(f"release_manifest.json: invalid round5_blind_total={r5_tot} or sha256")
-
+def _check_demo(man: dict[str, Any], errors: list[str], pt_s: str, vt_s: str, pw_s: str) -> None:
     # 2. Verify Demo Transcript JSON & MP4 alignment + ZERO 0.0 bugs + ZERO stale numbers
     if not TRANSCRIPT_PATH.is_file():
         errors.append(f"Missing {TRANSCRIPT_PATH}")
@@ -204,6 +138,8 @@ def run_zero_drift_gate(
             if re.search(pat, tr_raw):
                 errors.append(f"Transcript contains {desc} (matched /{pat}/)")
 
+
+def _check_docs(errors: list[str], tp_tot: int, tp_tot_comma: str, pt_s: str, vt_s: str, pw_s: str, pt_n: int, vt_n: int) -> None:
     # 3. Verify README.md, HANDOFF.md, NOTICE.md, EVOLUTION_LOG.md
     for doc_name, doc_path in (
         ("README.md", README_PATH),
@@ -260,6 +196,8 @@ def run_zero_drift_gate(
     else:
         errors.append("Missing EVOLUTION_LOG.md")
 
+
+def _check_pdf(errors: list[str], tp_tot: int, tp_tot_comma: str, pt_s: str, vt_s: str, pw_s: str, pt_n: int, vt_n: int) -> None:
     # 4. Verify docs/PrismGuard_V40_作品说明书.pdf extracted text via pypdf
     if not PDF_PATH.is_file():
         errors.append(f"Missing {PDF_PATH}")
@@ -292,6 +230,8 @@ def run_zero_drift_gate(
         if vt_n != 28 and "28/28" in pdf_txt:
             errors.append(f"PDF contains stale 28/28 Vitest (current={vt_s})")
 
+
+def _check_candidate(candidate_zip: Path, clean_zip_audit: Path, check_zip: bool, man: dict[str, Any], pt_n: int, errors: list[str]) -> None:
     # 5. Exact Single-Candidate ZIP SHA256 Matching Gate
     if check_zip:
         cand = candidate_zip.resolve()
@@ -355,6 +295,80 @@ def run_zero_drift_gate(
             # Verify no stale copy remains in benchmarks/
             if (ROOT / "benchmarks" / "clean_zip_repro_audit.json").exists():
                 errors.append("Stale benchmarks/clean_zip_repro_audit.json still exists on disk; remove it!")
+
+
+def run_zero_drift_gate(
+    *,
+    candidate_zip: Path,
+    clean_zip_audit: Path,
+    check_zip: bool = True,
+) -> list[str]:
+    errors: list[str] = []
+
+    if not MANIFEST_PATH.is_file():
+        return [f"Missing {MANIFEST_PATH}"]
+    man = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+    pt_s = str(man["pytest_summary"])
+    vt_s = str(man["vitest_summary"])
+    pw_s = str(man["playwright_summary"])
+    pt_n = int(man["pytest_passed"])
+    vt_n = int(man["vitest_passed"])
+    tp_tot = int(man["thirdparty_total_samples"])
+    tp_tot_comma = f"{tp_tot:,}"
+    r5_tot = int(man["round5_blind_total"])
+
+    # 1. Verify release_manifest.json has 0 `0.0` metric bugs & passes hard SLA redlines
+    must_be_positive_manifest_keys = [
+        "pytest_passed",
+        "vitest_passed",
+        "playwright_passed",
+        "ood80_strict_f1",
+        "ood80_strict_recall",
+        "ood80_smart_accuracy",
+        "ood80_p95_ms",
+        "p95_ms",
+        "smart_p95_ms",
+        "long_doc_60k_p95_ms",
+        "long_doc_60k_p99_ms",
+        "long_doc_4t_50inj_p50_ms",
+        "long_doc_4t_50inj_p95_ms",
+        "long_doc_4t_50inj_p99_ms",
+        "long_doc_4t_50inj_recall",
+        "concurrency_16w_soak1000_qps",
+        "thirdparty_total_samples",
+        "round5_blind_total",
+        "round5_builtin_smart_f1",
+        "round5_builtin_strict_f1",
+        "round5_mondrian_alpha005_coverage",
+        "stratified_web_126_prismguard_f1",
+        "stratified_web_126_presidio_f1",
+        "stratified_web_126_pure_llm_f1",
+        "demo_duration_sec",
+    ]
+    for k in must_be_positive_manifest_keys:
+        val = man.get(k)
+        if not isinstance(val, (int, float)) or float(val) <= 0.0:
+            errors.append(f"release_manifest.json: {k} must be > 0, got {val!r}")
+
+    if float(man.get("long_doc_4t_50inj_p95_ms", 999.0)) >= 100.0:
+        errors.append(f"REDLINE 2: long_doc_4t_50inj_p95_ms={man.get('long_doc_4t_50inj_p95_ms')} >= 100ms")
+    if float(man.get("long_doc_4t_50inj_p99_ms", 999.0)) >= 100.0:
+        errors.append(f"REDLINE 2: long_doc_4t_50inj_p99_ms={man.get('long_doc_4t_50inj_p99_ms')} >= 100ms")
+    if not man.get("public_anchor_escalation_verified"):
+        errors.append("release_manifest.json: public_anchor_escalation_verified is False")
+    if tp_tot < 1800:
+        errors.append(f"release_manifest.json: thirdparty_total_samples={tp_tot} expected >= 1800 (R1-R5)")
+    if r5_tot < 400 or len(str(man.get("round5_blind_sha256", ""))) != 64:
+        errors.append(f"release_manifest.json: invalid round5_blind_total={r5_tot} or sha256")
+
+    _check_demo(man, errors, pt_s, vt_s, pw_s)
+
+    _check_docs(errors, tp_tot, tp_tot_comma, pt_s, vt_s, pw_s, pt_n, vt_n)
+
+    _check_pdf(errors, tp_tot, tp_tot_comma, pt_s, vt_s, pw_s, pt_n, vt_n)
+
+    _check_candidate(candidate_zip, clean_zip_audit, check_zip, man, pt_n, errors)
 
     # 6. Verify immutable scripts/judge_prompt.txt is 100% untouched
     git_proc = subprocess.run(

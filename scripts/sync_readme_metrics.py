@@ -81,27 +81,15 @@ def _build_alignment_table(report: dict[str, Any], thirdparty: dict[str, Any] | 
     ld60 = ld[-1] if ld else {"p99_ms": 0.0}
     conc = report.get("concurrency_stress") or []
     c16 = conc[-1] if conc else {"throughput_qps": 0.0, "p95_ms": 0.0, "p99_ms": 0.0}
-    ora = report.get("long_doc_oracle_vs_prefilter") or {}
-    ora_docs = ora.get("documents") or []
-    ora_sp = f"{ora_docs[0]['p95_speedup_x']:.2f}×" if ora_docs else "15×"
-    ora_ret = f"{ora.get('overall_recall_retention_vs_oracle', 1.0) * 100:.0f}%"
     sr = report.get("static_redactor_utility_audit") or {}
     sr_st = (sr.get("static_redactor") or {}).get("arithmetic_preservation_rate", 0.0) * 100.0
     sr_pg = (sr.get("prismguard_conformal") or {}).get("arithmetic_preservation_rate", 1.0) * 100.0
     cost_save = (1.0 - (st["cost_per_1k_requests_usd"] / max(1e-9, lm["cost_per_1k_requests_usd"]))) * 100.0
 
-    r3_bi = (thirdparty or {}).get("round3_strictly_heldout_unseen_split", {}).get("builtin", {})
     r4_blk = (thirdparty or {}).get("round4_regression_split") or (thirdparty or {}).get("round4_truly_unseen_blind_split") or {}
     r5_blk = (thirdparty or {}).get("round5_truly_unseen_blind_split") or {}
-    r5_bi = r5_blk.get("builtin", {})
     r5_agg = r5_blk.get("aggregate_builtin", {})
-    r4_bi = r4_blk.get("builtin", {})
     r4_agg = r4_blk.get("aggregate_builtin", {})
-    src_bi = r5_bi if r5_bi else (r4_bi if r4_bi else r3_bi)
-    wan_r = src_bi.get("1_wan9yu_pii_zh_sensitive", {}).get("rate", 1.0) * 100.0
-    ax_r = src_bi.get("7_arxiv_topcon_euv_papers_benign", {}).get("rate", 1.0) * 100.0
-    wq_r = src_bi.get("4_suolyer_webqa_zh_benign", {}).get("rate", 1.0) * 100.0
-    fg_r = src_bi.get("5_fingpt_fiqa_en_benign", {}).get("rate", 1.0) * 100.0
     tp_tot = (thirdparty or {}).get("total_samples_across_all_rounds", 1897)
     ld_c4 = report.get("long_doc_concurrency_4t_audit") or {}
     ld_c4_part = (
@@ -120,11 +108,6 @@ def _build_alignment_table(report: dict[str, Any], thirdparty: dict[str, Any] | 
     pv_bl = json.loads(PV_BLIND_PATH.read_text(encoding="utf-8")) if PV_BLIND_PATH.exists() else {}
     pv_sm = pv_bl.get("prismguard_smart_cloak") or {}
     pv_kw = pv_bl.get("keyword_regex_baseline") or {}
-    pv_part = (
-        f"；**独立光伏企业盲测（n={pv_bl['total_samples']}，SHA256 冻结零调参）** F1 **`{_pct(pv_sm['f1'])}`**（召回 `{_pct(pv_sm['recall'])}`，正则基线 `{_pct(pv_kw['f1'])}`，P95 `{pv_sm['latency_ms']['p95']:.2f} ms`）"
-        if "f1" in pv_sm
-        else ""
-    )
     return "\n".join(
         [
             "<!-- ALIGN_START -->",
@@ -145,7 +128,7 @@ def _build_hero_kpi_block(report: dict[str, Any], thirdparty: dict[str, Any] | N
     st = b["prismguard_strict"]
     lm = b["pure_llm_guard"]
     conc = report.get("concurrency_stress") or []
-    c4 = next((x for x in conc if int(x.get("concurrency", 0)) == 4), {})
+    c4: dict[str, Any] = next((x for x in conc if int(x.get("concurrency", 0)) == 4), {})
     cost_save = (1.0 - (st["cost_per_1k_requests_usd"] / max(1e-9, lm["cost_per_1k_requests_usd"]))) * 100.0
     pv_bl = json.loads(PV_BLIND_PATH.read_text(encoding="utf-8")) if PV_BLIND_PATH.exists() else {}
     pv_sm = pv_bl.get("prismguard_smart_cloak") or {}
@@ -266,8 +249,6 @@ def _build_pitch_block(report: dict[str, Any], thirdparty: dict[str, Any] | None
     lm = b["pure_llm_guard"]
     ld = report.get("long_doc_position_sweep") or []
     ld60 = ld[-1] if ld else {"p99_ms": 44.0}
-    conc = report.get("concurrency_stress") or []
-    c16 = conc[-1] if conc else {"throughput_qps": 457.1}
     tp_tot = (thirdparty or {}).get("total_samples_across_all_rounds", 1897)
     cost_save = (1.0 - (st["cost_per_1k_requests_usd"] / max(1e-9, lm["cost_per_1k_requests_usd"]))) * 100.0
     pv_bl = json.loads(PV_BLIND_PATH.read_text(encoding="utf-8")) if PV_BLIND_PATH.exists() else {}
@@ -286,55 +267,6 @@ def _build_pitch_block(report: dict[str, Any], thirdparty: dict[str, Any] | None
 
 
 def _build_thirdparty_section(tp: dict[str, Any]) -> list[str]:
-    r1 = tp.get("round1_zero_tuning_dev_baseline", {})
-    r2_bi = tp.get("round2_dev_after_generalizable_fixes", {}).get("builtin", {})
-    r3_bi = tp.get("round3_strictly_heldout_unseen_split", {}).get("builtin", {})
-    r3_pr = tp.get("round3_strictly_heldout_unseen_split", {}).get("presidio_plugin", {})
-    wan_post = tp.get("wan9yu_post_plate_fix_verification", {})
-
-    wan_r1 = f"{r1['wan9yu_pii_zh_builtin']['recall']*100:.1f}%" if "wan9yu_pii_zh_builtin" in r1 else "—"
-    wan_r2 = (
-        f"{wan_post['dev_0_199']['recall']*100:.1f}%"
-        if "dev_0_199" in wan_post
-        else f"{r2_bi.get('1_wan9yu_pii_zh_sensitive', {}).get('rate', 0)*100:.1f}%"
-    )
-    wan_r3_pre = r3_bi.get("1_wan9yu_pii_zh_sensitive", {})
-    wan_r3_post = wan_post.get("heldout_200_399", {})
-    if wan_r3_post and wan_r3_post.get("caught", 0) > wan_r3_pre.get("correct", 0):
-        wan_r3_txt = (
-            f"**{wan_r3_post['recall']*100:.1f}%** ({wan_r3_post['caught']}/{wan_r3_post['total']}，车牌修复前 {wan_r3_pre.get('rate', 0)*100:.1f}%)"
-        )
-    else:
-        wan_r3_txt = f"**{wan_r3_pre.get('rate', 0)*100:.1f}%** ({wan_r3_pre.get('correct', 0)}/{wan_r3_pre.get('n', 0)})"
-
-    ai4_bi = r3_bi.get("2_ai4privacy_200k_en_pii", {})
-    ai4_pr = r3_pr.get("2_ai4privacy_200k_en_pii", {})
-    nem_bi = r3_bi.get("3_nvidia_nemotron_pii", {})
-    nem_pr = r3_pr.get("3_nvidia_nemotron_pii", {})
-    wq_bi = r3_bi.get("4_suolyer_webqa_zh_benign", {})
-    fg_bi = r3_bi.get("5_fingpt_fiqa_en_benign", {})
-    fg_pr = r3_pr.get("5_fingpt_fiqa_en_benign", {})
-    wk_bi = r3_bi.get("6_zh_wikipedia_corp_tech_benign", {})
-    ax_bi = r3_bi.get("7_arxiv_topcon_euv_papers_benign", {})
-    ax_pr = r3_pr.get("7_arxiv_topcon_euv_papers_benign", {})
-    wan_pr = r3_pr.get("1_wan9yu_pii_zh_sensitive", {})
-
-    wk_fpr_pct = (1.0 - wk_bi.get("rate", 0.0)) * 100.0
-    wk_cloaks = wk_bi.get("actions", {}).get("CLOAK", 0)
-    wk_blocks = wk_bi.get("actions", {}).get("BLOCK", 0)
-    wk_n = wk_bi.get("n", 0)
-    fg_pr_cloaks = fg_pr.get("actions", {}).get("CLOAK", 0)
-    fg_pr_n = fg_pr.get("n", 0)
-    fg_pr_fpr = (1.0 - fg_pr.get("rate", 0.0)) * 100.0
-    ax_pr_cloaks = ax_pr.get("actions", {}).get("CLOAK", 0)
-    ax_pr_n = ax_pr.get("n", 0)
-    ax_pr_fpr = (1.0 - ax_pr.get("rate", 0.0)) * 100.0
-    wq_cloaks = wq_bi.get("actions", {}).get("CLOAK", 0)
-    wq_n = wq_bi.get("n", 0)
-
-    align = tp.get("v40_alignment_note") or tp.get("v35_alignment_note") or {}
-    tp_ver = str(align.get("evaluated_release_version") or align.get("current_release_version") or "4.0.0")
-    ver_tag = f"V{tp_ver.rsplit('.', 1)[0]}" if tp_ver.count(".") >= 2 else f"V{tp_ver}"
     total_tp = int(tp.get("total_samples_across_all_rounds", 1897))
     r4_blk = tp.get("round4_regression_split") or tp.get("round4_truly_unseen_blind_split") or {}
     r4_bi = r4_blk.get("builtin") or {}
@@ -641,6 +573,80 @@ def _build_v40_ood_and_algo_section(report: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _append_runtime_evidence(lines: list[str], http_lat: dict[str, Any] | None, mp_wal: dict[str, Any] | None, env: dict[str, Any] | None) -> None:
+    if http_lat:
+        tcp_ref = http_lat.get("live_tcp_http_linux_ref")
+        linux_ver_tag = "V3.5.0 留存基线"
+        if CROSS_OS_PATH.exists():
+            try:
+                lx = json.loads(CROSS_OS_PATH.read_text(encoding="utf-8"))
+                lx_note = lx.get("v40_local_note") or {}
+                if lx_note.get("remote_redeploy_performed") is False:
+                    linux_ver_tag = f"V{lx_note.get('preserved_linux_baseline_version', '3.5.0')} 留存基线·离线本地冲刺未做远程复部署"
+                else:
+                    linux_ver_tag = f"V{lx.get('live_health', {}).get('version', '4.0.0')} 实测"
+            except Exception:
+                pass
+        tcp_txt = (
+            f"；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **{tcp_ref['p95_ms']:.2f} ms**（{linux_ver_tag}，详见 `benchmarks/cross_os_linux_repro.json`）"
+            if tcp_ref and "p95_ms" in tcp_ref
+            else f"（独立 4-vCPU Linux 真实 TCP 参考见 `benchmarks/cross_os_linux_repro.json`，{linux_ver_tag}）"
+        )
+        lines.append(
+            f"\n- **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）："
+            f"`POST /api/v1/inspect` P95 = **{http_lat['api_v1_inspect_http']['p95_ms']:.2f} ms**；"
+            f"`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **{http_lat['openai_v1_block_403_http']['p95_ms']:.2f} ms**；"
+            f"`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **{http_lat.get('api_v1_cloak_http', {}).get('p95_ms', 0):.2f} ms**{tcp_txt}。"
+        )
+    if mp_wal:
+        lines.append(
+            f"- **双 OS 进程并发加密 SQLite WAL 保险库验收**：**{mp_wal['consistent_roundtrips']}/{mp_wal['total_cross_process_roundtrips']} 一致**（锁冲突 = **{mp_wal['lock_errors']}**，耗时 `{mp_wal['wall_ms']:.1f} ms`）。"
+        )
+    man_for_cz: dict[str, Any] = {}
+    if MANIFEST_PATH.exists():
+        try:
+            man_for_cz = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            man_for_cz = {}
+    if CLEAN_ZIP_PATH.exists():
+        try:
+            cz = json.loads(CLEAN_ZIP_PATH.read_text(encoding="utf-8"))
+            zm = cz.get("zip_metadata") or {}
+            pr_repro = cz.get("pytest_repro") or {}
+            bm_repro = (cz.get("core_benchmark_repro") or {}).get("metrics") or {}
+            cur_pt = int(man_for_cz.get("pytest_passed", 0) or 0)
+            cz_pt = int(pr_repro.get("passed", 0) or 0)
+            if cur_pt > 0 and cz_pt != cur_pt:
+                lines.append(
+                    f"- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）："
+                    f"每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`{man_for_cz.get('pytest_summary', '')}`）、Main125 与 OOD80，"
+                    f"当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。"
+                )
+            else:
+                lines.append(
+                    f"- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 外部校验，无 `.env` / 独立临时 `PRISM_ROOT`）："
+                    f"ZIP `{zm.get('filename', '')}`（`{zm.get('file_count', 0)}` 个文件 / `{zm.get('size_mb', 0)} MB`）解压启动 `/healthz=200`、`/readyz=200`、"
+                    f"`pytest` **`{pr_repro.get('passed', 0)}` passed**（`0` failed，{pr_repro.get('duration_sec', 0)}s）、"
+                    f"Main125 F1 **`{float(bm_repro.get('main125_strict_f1', 0))*100:.2f}%`**、OOD80 F1 **`{float(bm_repro.get('ood80_strict_f1', 0))*100:.2f}%`**（P95 `{bm_repro.get('ood80_strict_p95_ms', 0)} ms`），精确 SHA256 见随包 `.sha256` 校验文件。"
+                )
+        except Exception:
+            pass
+    if MANIFEST_PATH.exists():
+        try:
+            man = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+            lines.append(
+                f"- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`{man['pytest_summary']}`** · 前端 `Vitest` **`{man['vitest_summary']}`** · `Playwright E2E` **`{man['playwright_summary']}`** · OOD80 F1 **`{man['ood80_strict_f1']*100:.2f}%`** · 零跨文档口径漂移。"
+            )
+        except Exception:
+            pass
+    if env:
+        pkgs = env.get("packages", {})
+        lines.append(
+            f"- **本次复测硬件与依赖元数据**：`{env['os']}` · `{env['cpu_physical_cores']}C/{env['cpu_logical_cores']}T` · `{env['total_ram_gb']} GB RAM` · "
+            f"`Python {env['python_version']}` · `onnxruntime {pkgs.get('onnxruntime')}`（`intra_op={env['onnx_intra_op_threads']}`）· `presidio-analyzer {pkgs.get('presidio-analyzer')}`。"
+        )
+
+
 def build_table(report: dict[str, Any], thirdparty: dict[str, Any] | None = None) -> str:
     b = report["baselines"]
     rx = b["regex_pii"]
@@ -826,77 +832,7 @@ def build_table(report: dict[str, Any], thirdparty: dict[str, Any] | None = None
     lines.append(
         f"\n> **并发口径与扩容建议**：短文本（均长 47 字）进程内 1–4 线程 P95 保持 `<40 ms`，`16 线程` 属于单进程超核突发压测（P95 `{c16_p95_val:.2f} ms`）；**中长文本（~435 字）若在单进程 Uvicorn 下进行 8 并发等 HTTP 压测，L2 ONNX 语义计算会成为主要瓶颈（P95 可超过 100 ms）**，因此中长文本高并发场景请将短文本吞吐与长文本并发分开评估，并按 CPU 核数水平扩容多进程（`PRISM_WORKERS=2~4` + 容器多副本，SQLite WAL 跨进程同步）。启动默认仅预热轻量英文 `spaCy tok2vec+ner` 并按 Worker 数切换 `1 ONNX Session/Worker`，单 Worker RSS 从 `675.8 MB` 降到 **`345.8 MB`**，`PRISM_WORKERS=4` 时单进程约 **`274.2 MB`**，4 副本合计约 1.10 GB，可在 `2 GB` 容器限额内运行。"
     )
-    if http_lat:
-        tcp_ref = http_lat.get("live_tcp_http_linux_ref")
-        linux_ver_tag = "V3.5.0 留存基线"
-        if CROSS_OS_PATH.exists():
-            try:
-                lx = json.loads(CROSS_OS_PATH.read_text(encoding="utf-8"))
-                lx_note = lx.get("v40_local_note") or {}
-                if lx_note.get("remote_redeploy_performed") is False:
-                    linux_ver_tag = f"V{lx_note.get('preserved_linux_baseline_version', '3.5.0')} 留存基线·离线本地冲刺未做远程复部署"
-                else:
-                    linux_ver_tag = f"V{lx.get('live_health', {}).get('version', '4.0.0')} 实测"
-            except Exception:
-                pass
-        tcp_txt = (
-            f"；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **{tcp_ref['p95_ms']:.2f} ms**（{linux_ver_tag}，详见 `benchmarks/cross_os_linux_repro.json`）"
-            if tcp_ref and "p95_ms" in tcp_ref
-            else f"（独立 4-vCPU Linux 真实 TCP 参考见 `benchmarks/cross_os_linux_repro.json`，{linux_ver_tag}）"
-        )
-        lines.append(
-            f"\n- **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）："
-            f"`POST /api/v1/inspect` P95 = **{http_lat['api_v1_inspect_http']['p95_ms']:.2f} ms**；"
-            f"`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **{http_lat['openai_v1_block_403_http']['p95_ms']:.2f} ms**；"
-            f"`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **{http_lat.get('api_v1_cloak_http', {}).get('p95_ms', 0):.2f} ms**{tcp_txt}。"
-        )
-    if mp_wal:
-        lines.append(
-            f"- **双 OS 进程并发加密 SQLite WAL 保险库验收**：**{mp_wal['consistent_roundtrips']}/{mp_wal['total_cross_process_roundtrips']} 一致**（锁冲突 = **{mp_wal['lock_errors']}**，耗时 `{mp_wal['wall_ms']:.1f} ms`）。"
-        )
-    man_for_cz: dict[str, Any] = {}
-    if MANIFEST_PATH.exists():
-        try:
-            man_for_cz = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            man_for_cz = {}
-    if CLEAN_ZIP_PATH.exists():
-        try:
-            cz = json.loads(CLEAN_ZIP_PATH.read_text(encoding="utf-8"))
-            zm = cz.get("zip_metadata") or {}
-            pr_repro = cz.get("pytest_repro") or {}
-            bm_repro = (cz.get("core_benchmark_repro") or {}).get("metrics") or {}
-            cur_pt = int(man_for_cz.get("pytest_passed", 0) or 0)
-            cz_pt = int(pr_repro.get("passed", 0) or 0)
-            if cur_pt > 0 and cz_pt != cur_pt:
-                lines.append(
-                    f"- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 封包后包外独立隔离解包复跑，无 `.env` / 独立临时 `PRISM_ROOT`）："
-                    f"每代封包均在隔离临时目录复验 `/healthz=200`、`/readyz=200`、全量 `pytest`（`{man_for_cz.get('pytest_summary', '')}`）、Main125 与 OOD80，"
-                    f"当前冻结候选包精确 SHA256 与文件数见随包 `.sha256` 校验文件及包外复跑审计报告（非循环加密自洽）。"
-                )
-            else:
-                lines.append(
-                    f"- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 外部校验，无 `.env` / 独立临时 `PRISM_ROOT`）："
-                    f"ZIP `{zm.get('filename', '')}`（`{zm.get('file_count', 0)}` 个文件 / `{zm.get('size_mb', 0)} MB`）解压启动 `/healthz=200`、`/readyz=200`、"
-                    f"`pytest` **`{pr_repro.get('passed', 0)}` passed**（`0` failed，{pr_repro.get('duration_sec', 0)}s）、"
-                    f"Main125 F1 **`{float(bm_repro.get('main125_strict_f1', 0))*100:.2f}%`**、OOD80 F1 **`{float(bm_repro.get('ood80_strict_f1', 0))*100:.2f}%`**（P95 `{bm_repro.get('ood80_strict_p95_ms', 0)} ms`），精确 SHA256 见随包 `.sha256` 校验文件。"
-                )
-        except Exception:
-            pass
-    if MANIFEST_PATH.exists():
-        try:
-            man = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-            lines.append(
-                f"- **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`{man['pytest_summary']}`** · 前端 `Vitest` **`{man['vitest_summary']}`** · `Playwright E2E` **`{man['playwright_summary']}`** · OOD80 F1 **`{man['ood80_strict_f1']*100:.2f}%`** · 零跨文档口径漂移。"
-            )
-        except Exception:
-            pass
-    if env:
-        pkgs = env.get("packages", {})
-        lines.append(
-            f"- **本次复测硬件与依赖元数据**：`{env['os']}` · `{env['cpu_physical_cores']}C/{env['cpu_logical_cores']}T` · `{env['total_ram_gb']} GB RAM` · "
-            f"`Python {env['python_version']}` · `onnxruntime {pkgs.get('onnxruntime')}`（`intra_op={env['onnx_intra_op_threads']}`）· `presidio-analyzer {pkgs.get('presidio-analyzer')}`。"
-        )
+    _append_runtime_evidence(lines, http_lat, mp_wal, env)
     lines.append("")
     lines.append("- **透明成本核算公式**：")
     lines.append(f"  - PrismGuard：{st['cost_formula']}")
@@ -924,8 +860,8 @@ def _build_workload_scope_rows(report: dict[str, Any], thirdparty: dict[str, Any
     pv_n, pv_avg, pv_min, pv_max = _dataset_length_stats("benchmarks/dataset_pv_independent_blind.jsonl")
     ood_n, ood_avg, ood_min, ood_max = _dataset_length_stats("benchmarks/dataset_ood_v40_zero_tuning.jsonl")
     conc = report.get("concurrency_stress") or []
-    c1 = next((x for x in conc if int(x.get("concurrency", 0)) == 1), {})
-    c4 = next((x for x in conc if int(x.get("concurrency", 0)) == 4), {})
+    c1: dict[str, Any] = next((x for x in conc if int(x.get("concurrency", 0)) == 1), {})
+    c4: dict[str, Any] = next((x for x in conc if int(x.get("concurrency", 0)) == 4), {})
     c16 = conc[-1] if conc else {}
     ld_c4 = report.get("long_doc_concurrency_4t_audit") or {}
     ld = report.get("long_doc_position_sweep") or []
@@ -959,9 +895,6 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
     b = report["baselines"]
     st = b["prismguard_strict"]
     lm = b["pure_llm_guard"]
-    sr = report.get("static_redactor_utility_audit") or {}
-    sr_st = (sr.get("static_redactor") or {}).get("arithmetic_preservation_rate", 0.0) * 100.0
-    sr_pg = (sr.get("prismguard_conformal") or {}).get("arithmetic_preservation_rate", 1.0) * 100.0
     rg = (report.get("rootguard_cross_session_defense") or {}).get("with_rootguard_v40") or {}
     fpe = report.get("fpe_bijective_fidelity_audit") or {}
     mp_wal = report.get("multiprocess_wal_audit") or {}

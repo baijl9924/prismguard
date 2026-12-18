@@ -55,7 +55,7 @@ def _sanitize_paths(text: str, extra_roots: list[str] | None = None) -> str:
     return out
 
 
-def _compute_env_hash(unpacked_root: Path) -> tuple[str, dict[str, str]]:
+def _compute_env_hash(unpacked_root: Path) -> tuple[str, dict[str, str | dict[str, str]]]:
     import importlib.metadata
 
     pkgs: dict[str, str] = {}
@@ -81,7 +81,7 @@ def _compute_env_hash(unpacked_root: Path) -> tuple[str, dict[str, str]]:
 
     lock_p = unpacked_root / "backend" / "requirements.lock"
     lock_sha = hashlib.sha256(lock_p.read_bytes()).hexdigest() if lock_p.is_file() else "missing"
-    payload = {
+    payload: dict[str, str | dict[str, str]] = {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
         "requirements_lock_sha256": lock_sha,

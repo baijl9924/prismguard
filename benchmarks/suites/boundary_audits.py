@@ -5,9 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
-import random
 import re
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,6 +22,7 @@ from app.cloak.vault import VaultManager
 from app.config import RuntimePolicy
 from app.engine.decision import PolicyDecisionEngine
 from app.engine.kb_store import KnowledgeBaseStore
+from app.schemas import KBCategory
 from app.engine.l1_scanner import L1Scanner
 from benchmarks.suites.baselines import (
     CROSS_INDUSTRY_PATH,
@@ -307,8 +306,8 @@ def run_multiprocess_wal_audit() -> dict[str, Any]:
         o1, e1 = p1.communicate(timeout=30)
         o2, e2 = p2.communicate(timeout=30)
         wall_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        r1 = json.loads(o1.strip()) if p1.returncode == 0 and o1.strip() else {"worker": 1, "ok": 0, "total": 40, "err": e1[:200]}
-        r2 = json.loads(o2.strip()) if p2.returncode == 0 and o2.strip() else {"worker": 2, "ok": 0, "total": 40, "err": e2[:200]}
+        r1: dict[str, Any] = json.loads(o1.strip()) if p1.returncode == 0 and o1.strip() else {"worker": 1, "ok": 0, "total": 40, "err": e1[:200]}
+        r2: dict[str, Any] = json.loads(o2.strip()) if p2.returncode == 0 and o2.strip() else {"worker": 2, "ok": 0, "total": 40, "err": e2[:200]}
         total_ops = r1["total"] + r2["total"]
         ok_ops = r1["ok"] + r2["ok"]
         return {
@@ -346,7 +345,7 @@ def run_hot_reload_lift_experiment(
     ]
     before_strict, before_smart, _, _, _ = evaluate_dataset_with_prismguard(eng, kb, proprietary_samples, run_hotreload=False)
 
-    enterprise_pack = [
+    enterprise_pack: list[tuple[KBCategory, str, str]] = [
         ("project_code", "星火-9号", "hr_exp"),
         ("project_code", "玄武-3代", "hr_exp"),
         ("project_code", "沧溟计划", "hr_exp"),
@@ -401,7 +400,7 @@ def run_cross_industry_generalization(
     zs_strict, zs_smart, zs_groups, _, _ = evaluate_dataset_with_prismguard(eng, kb, samples, run_hotreload=False)
 
     # Measure <40ms zero-downtime hot-reload adaptation with 12 concise cross-industry process entries
-    pack = [
+    pack: list[tuple[KBCategory, str, str]] = [
         ("process_term", "EUV双工件台", "xind_semi"),
         ("process_term", "原子层沉积", "xind_semi"),
         ("process_term", "氧化铪栅介质", "xind_semi"),
@@ -617,7 +616,7 @@ def evaluate_dataset_with_prismguard(
     hr_ms = 0.0
     reload_stats: dict[str, float] = {}
     if run_hotreload:
-        new_items = [("customer_entity", f"仿真热更新能源集团{i:02d}", "bench") for i in range(50)]
+        new_items: list[tuple[KBCategory, str, str]] = [("customer_entity", f"仿真热更新能源集团{i:02d}", "bench") for i in range(50)]
         kb.add_many(new_items)
         t_hr = time.perf_counter()
         reload_stats = eng.reload_all()

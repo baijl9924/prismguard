@@ -16,7 +16,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -627,6 +626,47 @@ def call_judge(
     return parsed, reasoning
 
 
+def _thirdparty_section() -> str:
+    thirdparty_section = ""
+    thirdparty_path = ROOT / "benchmarks" / "real_web_thirdparty_eval.json"
+    if thirdparty_path.exists():
+        try:
+            tp_obj = json.loads(thirdparty_path.read_text(encoding="utf-8", errors="replace"))
+            # Compact failure_cases to top 4 per split in prompt so Round 1-5 + R5 Mondrian Conformal + Stratified LLM Web 126 + CIs are 100% UNTRUNCATED (full file in ZIP)
+            tp_compact = json.loads(json.dumps(tp_obj))
+            for rkey in (
+                "round2_dev_after_generalizable_fixes",
+                "round3_strictly_heldout_unseen_split",
+                "round4_regression_split",
+                "round4_truly_unseen_blind_split",
+                "round5_truly_unseen_blind_split",
+            ):
+                rblk = tp_compact.get(rkey)
+                if isinstance(rblk, dict):
+                    for bkey in ("builtin", "builtin_strict", "presidio_plugin", "presidio_strict"):
+                        bdict = rblk.get(bkey)
+                        if isinstance(bdict, dict):
+                            for sk, sdata in bdict.items():
+                                if isinstance(sdata, dict) and isinstance(sdata.get("failure_cases"), list) and len(sdata["failure_cases"]) > 4:
+                                    sdata["failure_cases_truncated_note"] = f"showing 4 of {len(sdata['failure_cases'])}; full list in benchmarks/real_web_thirdparty_eval.json & thirdparty_predictions_r3_r4_r5.jsonl"
+                                    sdata["failure_cases"] = sdata["failure_cases"][:4]
+            sllm = tp_compact.get("stratified_real_web_llm_comparison")
+            if isinstance(sllm, dict):
+                for mkey, mval in sllm.items():
+                    if isinstance(mval, dict) and isinstance(mval.get("all_errors"), list) and len(mval["all_errors"]) > 4:
+                        mval["all_errors"] = mval["all_errors"][:4]
+            tp_text = json.dumps(tp_compact, ensure_ascii=False, separators=(",", ":"))
+            tp_tot = tp_obj.get("total_samples_across_all_rounds", 1897)
+        except Exception:
+            tp_text = thirdparty_path.read_text(encoding="utf-8", errors="replace")
+            tp_tot = 1897
+        thirdparty_section = (
+            f"\n\n=== [证据4D：{tp_tot:,} 条独立第三方真实公网语料评测全量实录（含降级后的 Round 4 回归集 + 全新未触碰 Round 5 盲测集 n=427 Strict/Smart 分列 + R5 Mondrian 全链路共形 1,000 次 Bootstrap 95% CI + Stratified Real Web 纯LLM 对比，零截断）] ===\n"
+            + tp_text[:120000]
+        )
+    return thirdparty_section
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--gen", type=int, required=True)
@@ -726,43 +766,7 @@ def main() -> None:
     else:
         docs_bundle["demo/PrismGuard_V40_Demo_Transcript.json"] = "[MISSING: demo transcript]"
 
-    thirdparty_section = ""
-    thirdparty_path = ROOT / "benchmarks" / "real_web_thirdparty_eval.json"
-    if thirdparty_path.exists():
-        try:
-            tp_obj = json.loads(thirdparty_path.read_text(encoding="utf-8", errors="replace"))
-            # Compact failure_cases to top 4 per split in prompt so Round 1-5 + R5 Mondrian Conformal + Stratified LLM Web 126 + CIs are 100% UNTRUNCATED (full file in ZIP)
-            tp_compact = json.loads(json.dumps(tp_obj))
-            for rkey in (
-                "round2_dev_after_generalizable_fixes",
-                "round3_strictly_heldout_unseen_split",
-                "round4_regression_split",
-                "round4_truly_unseen_blind_split",
-                "round5_truly_unseen_blind_split",
-            ):
-                rblk = tp_compact.get(rkey)
-                if isinstance(rblk, dict):
-                    for bkey in ("builtin", "builtin_strict", "presidio_plugin", "presidio_strict"):
-                        bdict = rblk.get(bkey)
-                        if isinstance(bdict, dict):
-                            for sk, sdata in bdict.items():
-                                if isinstance(sdata, dict) and isinstance(sdata.get("failure_cases"), list) and len(sdata["failure_cases"]) > 4:
-                                    sdata["failure_cases_truncated_note"] = f"showing 4 of {len(sdata['failure_cases'])}; full list in benchmarks/real_web_thirdparty_eval.json & thirdparty_predictions_r3_r4_r5.jsonl"
-                                    sdata["failure_cases"] = sdata["failure_cases"][:4]
-            sllm = tp_compact.get("stratified_real_web_llm_comparison")
-            if isinstance(sllm, dict):
-                for mkey, mval in sllm.items():
-                    if isinstance(mval, dict) and isinstance(mval.get("all_errors"), list) and len(mval["all_errors"]) > 4:
-                        mval["all_errors"] = mval["all_errors"][:4]
-            tp_text = json.dumps(tp_compact, ensure_ascii=False, separators=(",", ":"))
-            tp_tot = tp_obj.get("total_samples_across_all_rounds", 1897)
-        except Exception:
-            tp_text = thirdparty_path.read_text(encoding="utf-8", errors="replace")
-            tp_tot = 1897
-        thirdparty_section = (
-            f"\n\n=== [证据4D：{tp_tot:,} 条独立第三方真实公网语料评测全量实录（含降级后的 Round 4 回归集 + 全新未触碰 Round 5 盲测集 n=427 Strict/Smart 分列 + R5 Mondrian 全链路共形 1,000 次 Bootstrap 95% CI + Stratified Real Web 纯LLM 对比，零截断）] ===\n"
-            + tp_text[:120000]
-        )
+    thirdparty_section = _thirdparty_section()
 
     clean_zip_section = ""
     clean_zip_path = (

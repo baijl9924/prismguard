@@ -353,6 +353,8 @@ def _run_standalone_presidio_on_web(rows: list[dict[str, Any]]) -> tuple[dict[st
         zh_ok = spacy.util.is_package("zh_core_web_sm")
 
         class _MultiLangSpacyEngine(SpacyNlpEngine):
+            nlp: Any
+
             def __init__(self) -> None:
                 super().__init__(models=[])
                 self.nlp = {}

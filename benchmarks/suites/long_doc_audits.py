@@ -10,7 +10,6 @@ import os
 import random
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,7 +18,6 @@ import psutil
 from app.cloak.scaler import ConformalScaler
 from app.cloak.sse_restorer import StreamRestorer
 from app.cloak.vault import (
-    FORBIDDEN_SIMPLE_FACTORS,
     VaultManager,
     _WIDE_SCALE_POOL,
     generate_same_magnitude_scale_factor,
@@ -1018,8 +1016,8 @@ def run_long_doc_concurrency_audit(
         "onnx_pool_telemetry": pool_tel,
         "admission_control": f"Multi-session ONNX pool ({pool_tel.get('dropped_requests', 'unknown')} dropped requests)",
         "note": (
-            f"4-thread concurrent stress test executing 50 non-repetitive ~14K-char long-doc zero-cue injections "
-            f"+ 5 benign controls simultaneously to verify recall stability, latency tail, and RSS under concurrent long-doc load."
+            "4-thread concurrent stress test executing 50 non-repetitive ~14K-char long-doc zero-cue injections "
+            "+ 5 benign controls simultaneously to verify recall stability, latency tail, and RSS under concurrent long-doc load."
         ),
     }
 

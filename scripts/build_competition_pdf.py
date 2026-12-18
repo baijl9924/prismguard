@@ -115,7 +115,6 @@ def build_html(
     pzh = b.get("zh_context_proxy") or b["presidio_zh_tuned"]
     lm = b["pure_llm_guard"]
     st = b["prismguard_strict"]
-    sm = b["prismguard_smart_cloak"]
     hr = r["hot_reload_lift_experiment"]
     ld = r["long_doc_position_sweep"]
     nr = r["non_repetitive_long_doc_audit"]
@@ -136,7 +135,6 @@ def build_html(
     ora = r.get("long_doc_oracle_vs_prefilter") or {}
     sr_util = r.get("static_redactor_utility_audit") or {}
 
-    r2_b = tp["round2_dev_after_generalizable_fixes"]["builtin"]
     r3_b = tp["round3_strictly_heldout_unseen_split"]["builtin"]
     r3_p = tp["round3_strictly_heldout_unseen_split"]["presidio_plugin"]
     r4_blk = tp.get("round4_regression_split") or tp.get("round4_truly_unseen_blind_split") or {}
@@ -147,19 +145,16 @@ def build_html(
     r5_p = active_blk.get("presidio_plugin") or r3_p
     r5_man = active_blk.get("manifest") or {}
     r5_agg = active_blk.get("aggregate_builtin") or {}
-    r5_agg_st = active_blk.get("aggregate_builtin_strict") or {}
     r5_mond = tp.get("round5_mondrian_conformal_eval") or active_blk.get("mondrian_conformal_eval") or {}
     r5_m05 = r5_mond.get("production_default_summary") or {}
     tp_total_n = int(tp.get("total_samples_across_all_rounds", 1897))
     r5_label = f"Round 5 未触碰盲测 n={r5_man.get('total_samples', 427)}" if r5_blk.get("builtin") else "Round 4 回归集"
-    wk_r2_rate = float(r2_b["6_zh_wikipedia_corp_tech_benign"]["rate"])
     wan_r5_b = r5_b["1_wan9yu_pii_zh_sensitive"]
     wan_r5_p = r5_p.get("1_wan9yu_pii_zh_sensitive", r3_p["1_wan9yu_pii_zh_sensitive"])
     wan_fix = {"recall": wan_r5_b["rate"], "caught": wan_r5_b["correct"], "total": wan_r5_b["n"]}
     wan_p95_ms = float(wan_r5_b["p95_ms"])
     ld_c4 = r.get("long_doc_concurrency_4t_audit") or {}
     pub_anc = r.get("public_anchor_auto_papillon_audit") or {}
-    ood_llm = ood.get("pure_llm_guard") or {}
     web_llm = tp.get("stratified_real_web_llm_comparison") or {}
 
     # Dynamic Slide 6 Linux TCP P95 from cross_os_linux_repro.json (NEVER hardcoded 23.42!)
@@ -182,16 +177,7 @@ def build_html(
             f"<td class='mono'>{pct(hg['false_positive_rate'])}</td><td class='mono'>{hg['latency_ms']['p50']:.2f} ms</td>"
             f"<td class='mono'>{hg['latency_ms']['p95']:.2f} ms</td><td class='mono'>{usd(hg['cost_per_1k_requests_usd'])}</td></tr>"
         )
-    ood_hg = ood.get("higress_oss_pattern_baseline") or {}
-    ood_hg_str = f" / Higress模拟 {pct(ood_hg['f1'])}" if "f1" in ood_hg else ""
-    ood_llm_str = (
-        f" / 纯LLM {pct(ood_llm['f1'])} ({ood_llm['latency_ms']['p95']:.0f}ms)"
-        if "f1" in ood_llm
-        else ""
-    )
     sr_static_a = (sr_util.get("static_redactor") or {}).get("arithmetic_preservation_rate", 0.0)
-    sr_pg_a = (sr_util.get("prismguard_conformal") or {}).get("arithmetic_preservation_rate", 1.0)
-    sr_n = sr_util.get("financial_cases_tested", 50)
 
     pv_bl = json.loads(PV_BLIND_PATH.read_text(encoding="utf-8")) if PV_BLIND_PATH.exists() else {}
     pv_sm = pv_bl.get("prismguard_smart_cloak") or {}
@@ -244,7 +230,6 @@ def build_html(
     ax_p = r5_p.get("7_arxiv_topcon_euv_papers_benign", r3_p["7_arxiv_topcon_euv_papers_benign"])
     ax_b_blocks = ax_b.get("actions", {}).get("BLOCK", 0)
     ax_bs_blocks = r5_bs.get("7_arxiv_topcon_euv_papers_benign", {}).get("actions", {}).get("BLOCK", 0)
-    ax_p_fpr = max(0.0, 100.0 - ax_p["rate"] * 100.0)
 
     wq_b = r5_b["4_suolyer_webqa_zh_benign"]
     fg_b = r5_b["5_fingpt_fiqa_en_benign"]
@@ -324,7 +309,6 @@ def build_html(
     csv_speedup = int(round(1934.0 / max(csv_ms, 0.1)))
     n200_ms = float(ve_s.get("stream_restorer_n200_ms", 0.5))
     strict_cost = usd(st["cost_per_1k_requests_usd"])
-    smart_cost = usd(sm["cost_per_1k_requests_usd"])
     rx_cost = usd(rx["cost_per_1k_requests_usd"])
     pr_cost = usd(pr["cost_per_1k_requests_usd"])
     pzh_cost = usd(pzh["cost_per_1k_requests_usd"])
@@ -335,18 +319,12 @@ def build_html(
     intra_threads = env.get("onnx_intra_op_threads", 2)
 
     # Dynamic V4.0 OOD, RootGuard, Conformal, FPE, Oracle summary strings
-    ood_st = ood.get("prismguard_strict", {})
     ood_sm = ood.get("prismguard_smart_cloak", {})
-    ood_n = ood.get("total_samples", 80)
-    ood_f1_str = pct(ood_st["f1"]) if "f1" in ood_st else "—"
-    ood_fpr_str = pct(ood_st["false_positive_rate"]) if "false_positive_rate" in ood_st else "—"
-    ood_3cls_str = pct(ood_sm["three_class_accuracy"]) if "three_class_accuracy" in ood_sm else "—"
     ood_f403 = ood_sm.get("benign_false_403_count", 0)
 
     rg_no = rg.get("without_rootguard_v35", {})
     rg_w = rg.get("with_rootguard_v40", {})
     rg_no_mean = pct(rg_no.get("cross_session_200_mean_rel_error", diff.get("cross_session_200_mean_rel_error", 0.0)))
-    rg_no_mm = pct(rg_no.get("cross_session_200_minmax_rel_error", diff.get("cross_session_200_minmax_rel_error", 0.0)))
     rg_lim = rg_w.get("budget_limit", 3)
     rg_esc = rg_w.get("auto_papillon_escalated_sessions", 198)
     rg_tot = rg_w.get("sessions_run", 200)
@@ -358,8 +336,7 @@ def build_html(
     fpe_n = fpe.get("total_tokens_tested", 100) if fpe else 100
 
     conf_curve = conf.get("calibration_curve", [])
-    conf_005 = next((c for c in conf_curve if abs(float(c.get("alpha", 0)) - 0.05) < 1e-4), {})
-    conf_001 = next((c for c in conf_curve if abs(float(c.get("alpha", 0)) - 0.01) < 1e-4), {})
+    conf_005: dict[str, Any] = next((c for c in conf_curve if abs(float(c.get("alpha", 0)) - 0.05) < 1e-4), {})
     conf_cov_005 = pct(conf_005["loo_empirical_coverage"]) if isinstance(conf_005.get("loo_empirical_coverage"), (int, float)) else "≥95%"
     conf_ood_cov_005 = pct(conf_005["ood_empirical_coverage"]) if isinstance(conf_005.get("ood_empirical_coverage"), (int, float)) else "—"
     conf_ood_fn_005 = (
@@ -367,10 +344,6 @@ def build_html(
         if isinstance(conf_005.get("ood_post_arbiter_final_fn_rate"), (int, float))
         else (pct(conf_005["ood_empirical_fn_rate"]) if isinstance(conf_005.get("ood_empirical_fn_rate"), (int, float)) else "—")
     )
-    conf_fn_005 = pct(conf_005["loo_empirical_fn_rate"]) if isinstance(conf_005.get("loo_empirical_fn_rate"), (int, float)) else "—"
-    conf_abs_005 = pct(conf_005["ood_abstention_rate"]) if isinstance(conf_005.get("ood_abstention_rate"), (int, float)) else "—"
-    conf_cov_001 = pct(conf_001["ood_empirical_coverage"]) if isinstance(conf_001.get("ood_empirical_coverage"), (int, float)) else "≥99%"
-    conf_fn_001 = pct(conf_001["ood_post_arbiter_final_fn_rate"]) if isinstance(conf_001.get("ood_post_arbiter_final_fn_rate"), (int, float)) else "0.00%"
     conf_cal_n = conf.get("calibration_corpus_n", 210)
     pw_tag = f" + Playwright {playwright_summary}" if playwright_summary else ""
     ld_c4_txt = (
@@ -392,13 +365,6 @@ def build_html(
         f"公开年报混输 {pub_anc['auto_escalated_to_tier_symbolic']}/{pub_anc['mixed_anchor_cases_tested']} 自动升档 PAPILLON（0 B 精确外泄）"
         if pub_anc.get("mixed_anchor_cases_tested")
         else "公开年报锚点混输自动升档 PAPILLON（0 B 精确外泄）"
-    )
-    web_llm_note = (
-        f"分层 126 条公网纯 LLM 对比：PrismGuard P95 {web_llm['prismguard_default']['latency_ms']['p95']:.1f}ms "
-        f"(F1 {pct1(web_llm['prismguard_default']['f1'])}) vs PureLLM P95 {web_llm['pure_llm_guard']['latency_ms']['p95']:.0f}ms "
-        f"(F1 {pct1(web_llm['pure_llm_guard']['f1'])}，贵 ~{int(round(web_llm['pure_llm_guard']['cost_per_1k_requests_usd']/max(1e-4, web_llm['prismguard_default']['cost_per_1k_requests_usd'])))}×)。"
-        if web_llm.get("available")
-        else ""
     )
 
     prec_bound_rate = pct(prec.get("within_total_error_bound_rate", prec.get("within_propagated_error_bound_rate", 1.0)))

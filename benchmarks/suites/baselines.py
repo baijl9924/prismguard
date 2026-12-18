@@ -9,7 +9,6 @@ import math
 import os
 import platform
 import re
-import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -615,6 +614,8 @@ def _build_presidio_zh_nlp_engine():
         return nlp_engine, "zh_core_web_sm Neural ZH NER", True
 
     class _BlankZhNlpEngine(SpacyNlpEngine):
+        nlp: Any
+
         def __init__(self) -> None:
             super().__init__(models=[{"lang_code": "zh", "model_name": "blank_zh"}])
             self.nlp = {"zh": spacy.blank("zh")}
