@@ -1030,7 +1030,7 @@ export const ConsoleLeftStreamPane = React.memo(function ConsoleLeftStreamPane({
               )}
             </div>
             <span className="hidden sm:inline text-[11px] text-[#94A3B8] shrink-0">
-              敏感原值 0 字节外发
+              本地检测与脱敏 · 映射密库不离境
             </span>
           </div>
         </div>

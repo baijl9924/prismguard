@@ -1,9 +1,11 @@
-"""Generate 2x Retina enterprise comparison chart (`docs/assets/opensource-benchmark-comparison.png`).
+"""Generate 2x Retina open-source peer comparison chart (`docs/assets/opensource-benchmark-comparison.png`).
 
-Renders a clean, publication-grade HTML/CSS infographic via local Playwright Chromium comparing
-PrismGuard V4.5 against peer open-source security/DLP projects (Microsoft Presidio v2.2.366,
-Higress OSS Local-Rule Paradigm, Static Masking / LLM-Redactor, and ProtectAI LLM-Guard spec)
-plus a cloud LLM reference scale — using 100% locally measured numbers from `benchmarks/*.json`.
+Compares PrismGuard V4.5 against peer open-source security/DLP projects (Microsoft Presidio v2.2.366
+with real bilingual `en_core_web_sm` + ZH recognizers, Higress OSS Local-Rule Paradigm, Static
+Masking / LLM-Redactor, and ProtectAI LLM-Guard architecture spec) on uncontaminated blind splits:
+- Round 6 zero-overlap post-freeze public web blind set (n=681)
+- Round 5 untouched public web blind set (n=427)
+- PV manufacturing blind set (n=120, disclosing both initial zero-tuning 95.93% and post-rule-pack 99.17%)
 """
 
 from __future__ import annotations
@@ -180,6 +182,11 @@ HTML = """<!doctype html>
   }
 
   /* Left: Grouped dataset bars */
+  .left-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
   .ds-group {
     padding: 11px 0;
     border-top: 1px solid #F1F5F9;
@@ -196,6 +203,7 @@ HTML = """<!doctype html>
     align-items: center;
     justify-content: space-between;
     margin-bottom: 9px;
+    gap: 8px;
   }
   .ds-name-wrap {
     display: flex;
@@ -210,6 +218,7 @@ HTML = """<!doctype html>
     background: #ECFDF5;
     color: #047857;
     border: 1px solid #A7F3D0;
+    white-space: nowrap;
   }
   .ds-tag.blue {
     background: #EFF6FF;
@@ -225,15 +234,17 @@ HTML = """<!doctype html>
     font-size: 13.5px;
     font-weight: 700;
     color: #0F172A;
+    white-space: nowrap;
   }
   .ds-sub {
     font-size: 11.5px;
     color: #64748B;
+    white-space: nowrap;
   }
 
   .bar-row {
     display: grid;
-    grid-template-columns: 178px 1fr 142px;
+    grid-template-columns: 186px 1fr 158px;
     align-items: center;
     gap: 10px;
     margin-bottom: 6px;
@@ -263,18 +274,12 @@ HTML = """<!doctype html>
     border-radius: 6px;
   }
   .fill-pg { background: linear-gradient(90deg, #10B981, #059669); }
+  .fill-pg-soft { background: #34D399; }
   .fill-higress { background: #64748B; }
   .fill-presidio { background: #3B82F6; }
   .fill-presidio-def { background: #93C5FD; }
-  .fill-cloud {
-    background: repeating-linear-gradient(
-      -45deg,
-      #CBD5E1,
-      #CBD5E1 5px,
-      #94A3B8 5px,
-      #94A3B8 10px
-    );
-  }
+  .fill-regex { background: #CBD5E1; }
+
   .bar-val {
     text-align: right;
     font-size: 11.5px;
@@ -289,11 +294,6 @@ HTML = """<!doctype html>
     color: #047857;
   }
 
-  .left-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-  }
   .left-takeaways {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -320,7 +320,7 @@ HTML = """<!doctype html>
   }
   .takeaway-box.green .takeaway-k { color: #047857; }
   .takeaway-v {
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 700;
     color: #0F172A;
     margin-bottom: 3px;
@@ -331,16 +331,7 @@ HTML = """<!doctype html>
     color: #64748B;
     line-height: 1.4;
   }
-  .sla-tag {
-    position: absolute;
-    left: 22%;
-    top: -17px;
-    transform: translateX(-50%);
-    font-size: 10px;
-    font-weight: 700;
-    color: #DC2626;
-    white-space: nowrap;
-  }
+
   /* Right column */
   .right-col {
     display: flex;
@@ -400,7 +391,7 @@ HTML = """<!doctype html>
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 8px;
+    margin-bottom: 18px;
   }
   .lat-subtitle {
     font-size: 12px;
@@ -443,12 +434,22 @@ HTML = """<!doctype html>
   }
   .sla-line {
     position: absolute;
-    left: 22%;
+    left: 28%;
     top: -3px;
     bottom: -3px;
     width: 1.5px;
     border-left: 1.5px dashed #DC2626;
     z-index: 3;
+  }
+  .sla-tag {
+    position: absolute;
+    left: 28%;
+    top: -17px;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 700;
+    color: #DC2626;
+    white-space: nowrap;
   }
   .lat-val {
     text-align: right;
@@ -542,35 +543,35 @@ HTML = """<!doctype html>
 <body>
   <div class="header">
     <div>
-      <div class="title">PrismGuard vs 主流开源安全 / 脱敏项目 · 横向实测对比</div>
-      <div class="subtitle">纯 CPU 离线本地同集复现 Microsoft Presidio、Higress 本地规则范式与静态打码方案，并对照 ProtectAI LLM-Guard 公开架构规格</div>
+      <div class="title">PrismGuard vs 主流开源安全 / 脱敏项目 · 盲测实测对比</div>
+      <div class="subtitle">基于未参与回归调参的公网盲测集（Round 6 n=681 · Round 5 n=427）与光伏制造场景盲测（n=120），同机实测 Microsoft Presidio、Higress 本地规则范式与静态打码</div>
       <div class="legend">
         <span class="legend-item"><span class="dot" style="background:#059669;"></span>PrismGuard V4.5（纯 CPU · 保形脱敏）</span>
-        <span class="legend-item"><span class="dot" style="background:#3B82F6;"></span>Microsoft Presidio v2.2.366（本地实测）</span>
+        <span class="legend-item"><span class="dot" style="background:#3B82F6;"></span>Microsoft Presidio v2.2.366（真实 EN NER + ZH）</span>
         <span class="legend-item"><span class="dot" style="background:#64748B;"></span>Higress 本地规则范式（AC/正则模拟）</span>
         <span class="legend-item"><span class="dot" style="background:#D97706;"></span>静态打码 / ProtectAI 公开规格*</span>
       </div>
     </div>
-    <div class="badge-top mono">Open-Source Peer Benchmark · Pure CPU</div>
+    <div class="badge-top mono">Zero-Tuning Blind Sets · Pure CPU</div>
   </div>
 
   <!-- KPI Row -->
   <div class="kpi-grid">
     <div class="kpi-card accent">
-      <div class="kpi-label">光伏制造独立盲测 F1（n=120）</div>
+      <div class="kpi-label">Round 6 零重叠公网真盲测（n=681）</div>
       <div class="kpi-row">
-        <span class="kpi-val mono">99.17%</span>
-        <span class="kpi-pill">较 Presidio +31.9pp</span>
+        <span class="kpi-val mono">93.14%</span>
+        <span class="kpi-pill">较 Presidio +8.7pp</span>
       </div>
-      <div class="kpi-sub">Higress 本地规则 78.79% · Presidio 中文调优 67.31% · 原生 46.32%</div>
+      <div class="kpi-sub">敏感召回 95.0% · 0 误 403 · Presidio 84.44%（FPR 31.5%）· Higress 53.86%</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">公网多源同集 F1（n=126）</div>
+      <div class="kpi-label">Round 5 未触碰公网盲测（n=427）</div>
       <div class="kpi-row">
-        <span class="kpi-val mono" style="color:#0F172A;">97.44%</span>
-        <span class="kpi-pill blue">快 Presidio 2.0×</span>
+        <span class="kpi-val mono" style="color:#0F172A;">95.33%</span>
+        <span class="kpi-pill blue">快 Presidio 2.7×</span>
       </div>
-      <div class="kpi-sub">P95 20.53 ms · 独立 Presidio 78.20%（40.52 ms · FPR 31.8%）</div>
+      <div class="kpi-sub">P95 24.17 ms · Presidio 81.09%（P95 64.20 ms）· Higress 56.12%</div>
     </div>
     <div class="kpi-card accent">
       <div class="kpi-label">财务脱敏算术可用率（n=50）</div>
@@ -581,39 +582,101 @@ HTML = """<!doctype html>
       <div class="kpi-sub">保形缩放 + FPE 100% 双射还原 · [REDACTED] 损毁全部算账</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">纯 CPU 入口 P95 与资源占用</div>
+      <div class="kpi-label">光伏制造盲测（n=120）与纯 CPU 资源</div>
       <div class="kpi-row">
-        <span class="kpi-val mono" style="color:#0F172A;">12.66 ms</span>
-        <span class="kpi-pill">无 GPU · ~350 MB</span>
+        <span class="kpi-val mono" style="color:#0F172A;">95.93%</span>
+        <span class="kpi-pill">规则包后 99.17%</span>
       </div>
-      <div class="kpi-sub">4 线程 443.7 QPS · 对比 ProtectAI DeBERTa 300–1,500 ms / 1.5–3 GB</div>
+      <div class="kpi-sub">首跑零调参 95.93%，配齐光伏规则包 99.17% · 单 Worker ~350MB</div>
     </div>
   </div>
 
   <!-- Main Grid -->
   <div class="main-grid">
-    <!-- Left Card: Dataset Head-to-Head F1 -->
+    <!-- Left Card: Uncontaminated Blind Dataset Head-to-Head F1 -->
     <div class="card left-card">
       <div>
       <div class="card-head">
-        <div class="card-title">三大场景同集检出 F1 实测对比</div>
-        <div class="card-meta">均在纯 CPU 环境同集配对运行</div>
+        <div class="card-title">三大盲测集同集 F1 实测对比（非回归调参集）</div>
+        <div class="card-meta">纯 CPU 同机同集配对运行</div>
       </div>
-      <div class="card-desc">覆盖光伏制造专有盲测、跨语种真实公网语料与企业开发防误拦三类核心场景，直观对比语义理解与误报控制差距。</div>
+      <div class="card-desc">采用代码定格后拉取的通用公网盲测（Round 6 / Round 5）与光伏制造场景盲测，不采用已用于内部调参的 80/125 回归集。</div>
 
-      <!-- Group 1: PV Blind -->
+      <!-- Group 1: Round 6 n=681 -->
       <div class="ds-group">
         <div class="ds-header">
           <div class="ds-name-wrap">
-            <span class="ds-tag">行业盲测</span>
-            <span class="ds-title">光伏制造独立盲测（n=120 · 零调参）</span>
+            <span class="ds-tag">真盲测 · 通用公网</span>
+            <span class="ds-title">Round 6 零重叠盲测（n=681）</span>
           </div>
-          <span class="ds-sub">工艺卡 · MES 凭据 · 客户报价 · 公开论文</span>
+          <span class="ds-sub">11 源 · 500 敏感 + 181 良性</span>
         </div>
         <div class="bar-row">
           <div class="bar-name pg">PrismGuard V4.5</div>
+          <div class="bar-track"><div class="bar-fill fill-pg" style="width:93.14%;"></div></div>
+          <div class="bar-val pg mono"><strong>93.14%</strong> (P95 32.6ms)</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Microsoft Presidio v2.2.366</div>
+          <div class="bar-track"><div class="bar-fill fill-presidio" style="width:84.44%;"></div></div>
+          <div class="bar-val mono"><strong>84.44%</strong> (P95 71.5ms)</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Higress 本地规则范式</div>
+          <div class="bar-track"><div class="bar-fill fill-higress" style="width:53.86%;"></div></div>
+          <div class="bar-val mono"><strong>53.86%</strong> (召回 37.0%)</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">纯正则基线</div>
+          <div class="bar-track"><div class="bar-fill fill-regex" style="width:50.60%;"></div></div>
+          <div class="bar-val mono"><strong>50.60%</strong> (召回 34.0%)</div>
+        </div>
+      </div>
+
+      <!-- Group 2: Round 5 n=427 -->
+      <div class="ds-group">
+        <div class="ds-header">
+          <div class="ds-name-wrap">
+            <span class="ds-tag blue">未触碰 · 通用公网</span>
+            <span class="ds-title">Round 5 未触碰公网盲测（n=427 · 7 源）</span>
+          </div>
+          <span class="ds-sub">中英 PII · 维基 · arXiv · 财经问答</span>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name pg">PrismGuard V4.5</div>
+          <div class="bar-track"><div class="bar-fill fill-pg" style="width:95.33%;"></div></div>
+          <div class="bar-val pg mono"><strong>95.33%</strong> (P95 24.2ms)</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Microsoft Presidio v2.2.366</div>
+          <div class="bar-track"><div class="bar-fill fill-presidio" style="width:81.09%;"></div></div>
+          <div class="bar-val mono"><strong>81.09%</strong> (P95 64.2ms)</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Higress 本地规则范式</div>
+          <div class="bar-track"><div class="bar-fill fill-higress" style="width:56.12%;"></div></div>
+          <div class="bar-val mono"><strong>56.12%</strong> (召回 39.0%)</div>
+        </div>
+      </div>
+
+      <!-- Group 3: PV Blind n=120 -->
+      <div class="ds-group">
+        <div class="ds-header">
+          <div class="ds-name-wrap">
+            <span class="ds-tag slate">行业场景 · 光伏</span>
+            <span class="ds-title">光伏制造场景盲测（n=120）</span>
+          </div>
+          <span class="ds-sub">工艺卡 · MES 凭据 · 客户报价 · 论文</span>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name pg">PrismGuard V4.5 (含光伏包)</div>
           <div class="bar-track"><div class="bar-fill fill-pg" style="width:99.17%;"></div></div>
           <div class="bar-val pg mono"><strong>99.17%</strong> (P95 28.3ms)</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name pg" style="color:#059669; font-weight:600;">PrismGuard (建集首跑零调参)</div>
+          <div class="bar-track"><div class="bar-fill fill-pg-soft" style="width:95.93%;"></div></div>
+          <div class="bar-val mono"><strong>95.93%</strong> (召回 98.3%)</div>
         </div>
         <div class="bar-row">
           <div class="bar-name">Higress 本地规则范式</div>
@@ -621,90 +684,28 @@ HTML = """<!doctype html>
           <div class="bar-val mono"><strong>78.79%</strong> (召回 65.0%)</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name">Presidio (中文企业调优)</div>
+          <div class="bar-name">Presidio (中文企业调优 / 原生)</div>
           <div class="bar-track"><div class="bar-fill fill-presidio" style="width:67.31%;"></div></div>
-          <div class="bar-val mono"><strong>67.31%</strong> (FPR 15.0%)</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name">Presidio (原生默认)</div>
-          <div class="bar-track"><div class="bar-fill fill-presidio-def" style="width:46.32%;"></div></div>
-          <div class="bar-val mono"><strong>46.32%</strong> (FPR 21.7%)</div>
-        </div>
-      </div>
-
-      <!-- Group 2: Real Web 126 -->
-      <div class="ds-group">
-        <div class="ds-header">
-          <div class="ds-name-wrap">
-            <span class="ds-tag blue">公网多源</span>
-            <span class="ds-title">真实公网分层配对（n=126 · 7 源）</span>
-          </div>
-          <span class="ds-sub">中英 PII · 维基 · arXiv · 财经问答</span>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name pg">PrismGuard V4.5 默认</div>
-          <div class="bar-track"><div class="bar-fill fill-pg" style="width:97.44%;"></div></div>
-          <div class="bar-val pg mono"><strong>97.44%</strong> (FPR 0.0%)</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name">PrismGuard + Presidio 插件</div>
-          <div class="bar-track"><div class="bar-fill" style="width:91.94%; background:#0EA5E9;"></div></div>
-          <div class="bar-val mono"><strong>91.94%</strong> (FPR 10.6%)</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name">Presidio v2.2.366 独立</div>
-          <div class="bar-track"><div class="bar-fill fill-presidio" style="width:78.20%;"></div></div>
-          <div class="bar-val mono"><strong>78.20%</strong> (FPR 31.8%)</div>
-        </div>
-      </div>
-
-      <!-- Group 3: Enterprise Dev & OOD 80 -->
-      <div class="ds-group">
-        <div class="ds-header">
-          <div class="ds-name-wrap">
-            <span class="ds-tag slate">防误拦回归</span>
-            <span class="ds-title">企业代码与无豁免词回归（n=80）</span>
-          </div>
-          <span class="ds-sub">SQL/代码/教材 40 条 + 商密/偷渡 40 条</span>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name pg">PrismGuard V4.5</div>
-          <div class="bar-track"><div class="bar-fill fill-pg" style="width:100%;"></div></div>
-          <div class="bar-val pg mono"><strong>100.0%</strong> (0 误拦)</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name">Higress 本地规则范式</div>
-          <div class="bar-track"><div class="bar-fill fill-higress" style="width:56.67%;"></div></div>
-          <div class="bar-val mono"><strong>56.67%</strong> (FPR 7.5%)</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name">Presidio (中文企业调优)</div>
-          <div class="bar-track"><div class="bar-fill fill-presidio" style="width:41.94%;"></div></div>
-          <div class="bar-val mono"><strong>41.94%</strong> (FPR 22.5%)</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-name">Presidio (原生默认)</div>
-          <div class="bar-track"><div class="bar-fill fill-presidio-def" style="width:20.00%;"></div></div>
-          <div class="bar-val mono"><strong>20.00%</strong> (FPR 35.0%)</div>
+          <div class="bar-val mono"><strong>67.31%</strong> / 46.32%</div>
         </div>
       </div>
       </div>
 
       <div class="left-takeaways">
         <div class="takeaway-box green">
-          <div class="takeaway-k">主集 125 回归对照</div>
-          <div class="takeaway-v mono">100.0% vs 71.1%</div>
-          <div class="takeaway-d">Presidio 中文调优 71.1% · 原生 38.0% · Higress 模拟 37.6%</div>
+          <div class="takeaway-k">Round 6 敏感召回</div>
+          <div class="takeaway-v mono">95.0% vs 81.4%</div>
+          <div class="takeaway-d">500 条陌生中英/财务 PII 上较 Presidio 少漏检 68 条</div>
         </div>
         <div class="takeaway-box">
-          <div class="takeaway-k">研发代码防误拦</div>
-          <div class="takeaway-v mono">0.0% vs 35.0% FPR</div>
-          <div class="takeaway-d">通用 NER 易误杀 SQL/UUID/公开企业名，PrismGuard 代码门控 0 误拦</div>
+          <div class="takeaway-k">公网误报与业务连续性</div>
+          <div class="takeaway-v mono">0 误 403 阻断</div>
+          <div class="takeaway-d">R6 良性 FPR 24.9% 低于 Presidio 31.5%，且均为可还原软脱敏</div>
         </div>
         <div class="takeaway-box">
-          <div class="takeaway-k">光伏工艺与商密召回</div>
-          <div class="takeaway-v mono">100% (60/60)</div>
-          <div class="takeaway-d">规则/词表在盲测仅召回 65.0%，语义 + 规则包补齐改写盲区</div>
+          <div class="takeaway-k">已知边界坦诚披露</div>
+          <div class="takeaway-v mono">英文公开百科偏保守</div>
+          <div class="takeaway-d">22.9MB 中文底模对英文维基跨国企易触发软脱敏，可配白名单</div>
         </div>
       </div>
     </div>
@@ -717,7 +718,7 @@ HTML = """<!doctype html>
           <div class="card-title">脱敏后业务可用性与延迟对比</div>
           <div class="card-meta">不仅防泄密，还要让业务能继续算账</div>
         </div>
-        <div class="card-desc">对比 50 组财务毛利/价差推理与 100 条结构化标识还原，以及纯 CPU 入口检测延迟。</div>
+        <div class="card-desc">对比 50 组财务毛利/价差推理与 100 条结构化标识还原，以及真实公网盲测纯 CPU P95 延迟。</div>
 
         <div class="util-grid">
           <div class="util-box good">
@@ -734,8 +735,8 @@ HTML = """<!doctype html>
           </div>
         </div>
 
-        <div class="lat-title-row" style="margin-bottom:18px;">
-          <span class="lat-subtitle">纯 CPU 端到端检测延迟（对数示意 vs 100ms 入口 SLA）</span>
+        <div class="lat-title-row">
+          <span class="lat-subtitle">公网盲测纯 CPU P95 延迟（对数示意 vs 100ms 入口 SLA）</span>
           <span class="lat-sla mono">100 ms 入口红线</span>
         </div>
         <div class="lat-row">
@@ -743,23 +744,23 @@ HTML = """<!doctype html>
           <div class="lat-track">
             <div class="sla-tag mono">100ms</div>
             <div class="sla-line"></div>
-            <div class="lat-bar fill-pg" style="width:12%;"></div>
+            <div class="lat-bar fill-pg" style="width:15%;"></div>
           </div>
-          <div class="lat-val pg mono"><strong>12.7–28.3 ms</strong></div>
+          <div class="lat-val pg mono"><strong>24.2–32.6 ms</strong></div>
         </div>
         <div class="lat-row">
           <div class="lat-label">Microsoft Presidio</div>
           <div class="lat-track">
             <div class="sla-line"></div>
-            <div class="lat-bar fill-presidio" style="width:17%;"></div>
+            <div class="lat-bar fill-presidio" style="width:24%;"></div>
           </div>
-          <div class="lat-val mono"><strong>2.3–40.5 ms</strong></div>
+          <div class="lat-val mono"><strong>64.2–71.5 ms</strong></div>
         </div>
         <div class="lat-row">
           <div class="lat-label">Higress 云绿网模式*</div>
           <div class="lat-track">
             <div class="sla-line"></div>
-            <div class="lat-bar" style="width:48%; background:#F59E0B;"></div>
+            <div class="lat-bar" style="width:52%; background:#F59E0B;"></div>
           </div>
           <div class="lat-val mono"><strong>+150–400 ms</strong></div>
         </div>
@@ -833,11 +834,11 @@ HTML = """<!doctype html>
 
   <div class="footer">
     <div>
-      <strong>口径说明：</strong>PrismGuard、Microsoft Presidio v2.2.366 与静态打码（LLM-Redactor / Presidio Anonymizer 范式）均为同机本地实测（其中中文集 Presidio 使用 <span class="mono">spacy.blank('zh')</span> 无神经中文 NER，公网 126 含真实 <span class="mono">en_core_web_sm</span>）；Higress 本地规则范式为 Aho-Corasick + PII 正则本地模拟（非真实 Envoy 部署）；带 * 号项（Higress 云绿网、ProtectAI LLM-Guard DeBERTa-v3）仅引用公开架构规格，未在离线环境本地安装且不填虚构准确分。
+      <strong>口径说明：</strong>Round 6（n=681）与 Round 5（n=427）均为未参与调参的外部公网盲测集，Microsoft Presidio v2.2.366 使用真实英文 <span class="mono">en_core_web_sm</span> + 中文 PII 识别器同机实测；光伏盲测（n=120）同步披露建集首跑零调参（95.93%）与扩充光伏规则包后（99.17%）口径（中文集 Presidio 使用 <span class="mono">spacy.blank('zh')</span>）；Higress 为本地 AC/正则模拟（非真实 Envoy 部署）；带 * 号项为公开架构规格参考，未本地安装不填虚构准确分。
     </div>
     <div class="footer-right mono">
-      benchmarks/report_latest.json<br/>
-      pv_independent_blind_eval.json · real_web_thirdparty_eval.json
+      round6_fresh_web_vs_ds_eval.json<br/>
+      real_web_thirdparty_eval.json · pv_independent_blind_eval.json
     </div>
   </div>
 </body>

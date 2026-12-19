@@ -154,7 +154,7 @@
 
 - **FastAPI 进程内 ASGI `TestClient` 端到端延迟**（非 TCP 网络套接字；不含云端模型往返）：`POST /api/v1/inspect` P95 = **10.40 ms**；`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **18.07 ms**；`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **47.06 ms**；独立 4-vCPU Linux 真实 TCP 网络套接字 `POST /api/v1/inspect` P95 = **21.26 ms**（V3.5.0 留存基线·离线本地冲刺未做远程复部署，详见 `benchmarks/cross_os_linux_repro.json`）。
 - **双 OS 进程并发加密 SQLite WAL 保险库验收**：**80/80 一致**（锁冲突 = **0**，耗时 `1594.9 ms`）。
-- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 外部校验，无 `.env` / 独立临时 `PRISM_ROOT`）：ZIP `PrismGuard_LingzhuCup2026_Final.zip`（`298` 个文件 / `44.69 MB`）解压启动 `/healthz=200`、`/readyz=200`、`pytest` **`304` passed**（`0` failed，198.68s）、Main125 F1 **`100.00%`**、OOD80 F1 **`100.00%`**（P95 `26.45 ms`），精确 SHA256 见随包 `.sha256` 校验文件。
+- **清洁隔离目录从单一冻结交付 ZIP 解压一键复跑验收**（通过 `scripts/verify_clean_zip_repro.py` 外部校验，无 `.env` / 独立临时 `PRISM_ROOT`）：ZIP `PrismGuard_LingzhuCup2026_Final.zip`（`302` 个文件 / `45.44 MB`）解压启动 `/healthz=200`、`/readyz=200`、`pytest` **`304` passed**（`0` failed，228.49s）、Main125 F1 **`100.00%`**、OOD80 F1 **`100.00%`**（P95 `33.26 ms`），精确 SHA256 见随包 `.sha256` 校验文件。
 - **唯一版本化验收清单（`benchmarks/release_manifest.json`）**：后端 `pytest` **`304/304`** · 前端 `Vitest` **`37/37`** · `Playwright E2E` **`24/24`** · OOD80 F1 **`100.00%`** · 零跨文档口径漂移。
 - **本次复测硬件与依赖元数据**：`Windows 11 (AMD64)` · `8C/16T` · `15.9 GB RAM` · `Python 3.12.6` · `onnxruntime 1.32.0`（`intra_op=4`）· `presidio-analyzer 2.2.366`。
 

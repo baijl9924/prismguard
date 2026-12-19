@@ -151,16 +151,16 @@ flowchart LR
 
 ## 实测对比与工程验证
 
-企业在选型大模型安全网关时，通常关注四个现实问题：**检出准不准、会不会误拦研发代码、拖不拖慢响应、脱敏后财务和业务还能不能用**。我们同机本地复现了 **Microsoft Presidio v2.2.366**、**Higress 本地规则范式**与**静态打码（LLM-Redactor / Presidio Anonymizer 范式）**，并对照 **ProtectAI LLM-Guard** 公开架构规格：
+企业在选型大模型安全网关时，通常关注四个现实问题：**检出准不准、陌生语料稳不稳、拖不拖慢响应、脱敏后财务和业务还能不能用**。为避免拿内部回归集夸大效果，下方横向对比优先采用**未参与调参的外部公网盲测（Round 6 n=681 · Round 5 n=427）**与**光伏制造场景盲测（n=120）**，同机复现 **Microsoft Presidio v2.2.366**、**Higress 本地规则范式**与**静态打码（LLM-Redactor / Presidio Anonymizer 范式）**，并对照 **ProtectAI LLM-Guard** 公开架构规格：
 
-<img src="docs/assets/opensource-benchmark-comparison.png" alt="PrismGuard V4.5 vs 主流开源安全与脱敏项目横向实测对比：Microsoft Presidio、Higress 本地规则范式、静态打码与 ProtectAI LLM-Guard 能力矩阵" width="100%" />
+<img src="docs/assets/opensource-benchmark-comparison.png" alt="PrismGuard V4.5 vs 主流开源安全与脱敏项目盲测对比：Round 6 (n=681)、Round 5 (n=427) 与光伏盲测 (n=120) 同集实测 Microsoft Presidio、Higress 本地规则范式与静态打码" width="100%" />
 
-- **光伏与制造业务盲测（n=120，零调参）**：PrismGuard 检出 F1 **`99.17%`**（敏感召回 `100.0%`、P95 `28.28 ms`），同集 Higress 本地规则范式为 `78.79%`（召回 `65.0%`）、Microsoft Presidio 中文调优为 `67.31%`（误报 `15.0%`）、原生 Presidio 为 `46.32%`（误报 `21.7%`）。
-- **公网多源与研发代码防误拦**：真实公网分层配对（`n=126`）中，PrismGuard 默认 F1 **`97.44%`** / P95 **`20.53 ms`**（`0` 误报），较独立 Presidio v2.2.366（F1 `78.20%`、FPR `31.8%`、P95 `40.52 ms`）高 `+19.2pp` 且延迟快 `2.0×`；80 条企业开发代码与无豁免词回归中，PrismGuard 实现 `100.0%`（0 误拦）vs Higress 本地规则 `56.67%` / Presidio 中文调优 `41.94%`。
-- **脱敏后可用性与资源占用**：50 组财务毛利/价差算账对照中，静态 `[REDACTED]` 打码（Presidio Anonymizer / LLM-Redactor 范式）算术与格式保留率均为 **`0%`**，PrismGuard 保形缩放与 FPE 为 **`100%` / `100%`**；纯 CPU 单 Worker 常驻内存约 `~350 MB`、短文本入口 P95 `12.66 ms`，显著低于重型 DeBERTa-v3 CPU 分类器（如 ProtectAI LLM-Guard 公开规格单扫描器 `300–1,500 ms` / `1.5–3 GB` RAM）。
-- **云端审核成本标尺与适用边界**：若以云端大模型逐条审核（阿里云 `deepseek-v4.1-flash-1214`）作为精度与成本标尺，在 681 条未重叠公网盲测中 PrismGuard 敏感召回 **`95.00%`**（DeepSeek `94.60%`）、延迟快 **`23.7×`**（P95 `32.55 ms` vs `770.19 ms`）、按 10 万条/天折算审核成本低 **`99.56%`**（`¥84/年` vs `¥1.17 万–1.91 万/年` 且原文不出内网）；受限于 22.9 MB 中文底模，英文维基跨国企业词条与部分跨领域英文 arXiv 摘要会触发可还原软脱敏 `CLOAK`（0 误 403），详见 [完整评测报告](docs/BENCHMARKS.md) 与 [云端 1:1 账本图](docs/assets/round6-vs-deepseek-benchmark.png)。
+- **Round 6 零重叠公网真盲测（n=681，代码定格后抓取）**：PrismGuard 综合 F1 **`93.14%`**（敏感召回 **`95.00%`**、良性 `0` 误 `403`、P95 **`32.55 ms`**），同集独立 Microsoft Presidio v2.2.366（含真实英文 `en_core_web_sm` + 中文 PII）为 F1 **`84.44%`**（召回 `81.40%`、FPR `31.49%`、P95 `71.51 ms`），Higress 本地规则范式为 **`53.86%`**、纯正则为 **`50.60%`**。PrismGuard 领先 Presidio `+8.7pp` F1、延迟快 `2.2×` 且误报更低（`24.86%` vs `31.49%`）。
+- **Round 5 未触碰公网盲测（n=427，7 源）**：PrismGuard F1 **`95.33%`**（P95 **`24.17 ms`**，`0` 误 `403`）vs Microsoft Presidio v2.2.366 **`81.09%`**（P95 `64.20 ms`、FPR `21.26%`）vs Higress 本地规则范式 **`56.12%`**（召回 `39.0%`），领先 Presidio `+14.2pp` 且快 `2.7×`。
+- **光伏制造场景盲测（n=120，工艺卡 / MES 凭据 / 客户报价 / 光伏论文）**：建集首次零调参盲跑 F1 为 **`95.93%`**（召回 `98.33%`），补齐 `pv_semiconductor.yaml` 光伏行业规则包后升至 **`99.17%`**（召回 `100.0%`、P95 `28.28 ms`）；同集 Higress 本地规则范式为 `78.79%`（召回 `65.0%`）、Presidio 中文企业调优为 `67.31%`、原生 Presidio 为 `46.32%`。
+- **脱敏后可用性与云端成本标尺**：50 组财务毛利/价差对照中，静态 `[REDACTED]` 打码（Presidio Anonymizer / LLM-Redactor 范式）算术与格式保留率均为 **`0%`**，PrismGuard 保形缩放与 FPE 为 **`100%` / `100%`**；纯 CPU 单 Worker 约 `~350 MB`（对比 ProtectAI DeBERTa-v3 公开规格 `300–1,500 ms` / `1.5–3 GB` RAM）。若以云端大模型逐条审核（阿里云 `deepseek-v4.1-flash-1214`）作成本标尺，同一 Round 6（681 条）上 PrismGuard 敏感召回持平略优（`95.00%` vs `94.60%`）、延迟快 **`23.7×`**、按 10 万条/天折算审核成本低 **`99.56%`**（`¥84/年` vs `¥1.17 万–1.91 万/年` 且原文不出内网）；受限于 22.9 MB 中文底模，英文维基跨国企业词条与部分跨领域英文论文摘要会触发可还原软脱敏 `CLOAK`（可通过白名单放行），详见 [完整评测报告](docs/BENCHMARKS.md) 与 [云端 1:1 账本图](docs/assets/round6-vs-deepseek-benchmark.png)。
 
-> **口径说明**：PrismGuard、Microsoft Presidio v2.2.366、静态打码与云端 DeepSeek 均为同机本地实测（中文集 Presidio 使用 `spacy.blank('zh')` 无神经中文 NER，公网 126 使用真实 `en_core_web_sm`）；Higress 为本地 AC/正则规则范式模拟（非真实 Envoy 部署，云端绿网模式另增 `150–400 ms`）；ProtectAI LLM-Guard 为公开架构规格参考，未本地安装且不填虚构准确分。
+> **口径说明**：Round 6（n=681）与 Round 5（n=427）中 Presidio 使用真实英文 `en_core_web_sm` + 中文 PII 识别器同机实测；光伏中文集 Presidio 使用 `spacy.blank('zh')`（无神经中文 NER）；Higress 为本地 AC/正则规则范式模拟（非真实 Envoy 部署，云端绿网模式另增 `150–400 ms`）；ProtectAI LLM-Guard 仅引用公开架构规格，未本地安装且不填虚构准确分。
 
 ### 工程稳定性与长文性能验证
 
