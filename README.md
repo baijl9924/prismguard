@@ -32,7 +32,7 @@
 <!-- HERO_KPI_START -->
 | 短文本入口检测 P95 | 单机纯 CPU 吞吐（4T） | 较云端审核降本 | 财务脱敏算术保留 | 场景盲测 F1（光伏 / 公网） |
 | :---: | :---: | :---: | :---: | :---: |
-| **`12.66 ms`**<br><sub>无需 GPU</sub> | **`443.7 QPS`**<br><sub>P95 `24.07 ms`</sub> | **`99.8%`**<br><sub>`$0.0001` vs `$0.0652` / 1K</sub> | **`100%`**<br><sub>50 组对照（静态打码 `0%`）</sub> | **`99.17%` / `95.33%`**<br><sub>光伏 n=120 · 公网 `1,897` 条</sub> |
+| **`12.66 ms`**<br><sub>引擎直调 · TCP 4T `36.87 ms`</sub> | **`443.7 QPS`**<br><sub>引擎直调 · P95 `24.07 ms`</sub> | **`99.8%`**<br><sub>`$0.0001` vs `$0.0652` / 1K</sub> | **`100%`**<br><sub>50 组对照（静态打码 `0%`）</sub> | **`99.17%` / `95.33%`**<br><sub>光伏 n=120 · 公网 `1,897` 条</sub> |
 <!-- HERO_KPI_END -->
 
 ---
@@ -155,17 +155,19 @@ flowchart LR
 
 <img src="docs/assets/opensource-benchmark-comparison.png" alt="PrismGuard V4.5 vs 主流开源安全与脱敏项目盲测对比：Round 6 (n=681)、Round 5 (n=427) 与光伏盲测 (n=120) 同集实测 Microsoft Presidio、Higress 本地规则范式与静态打码" width="100%" />
 
-- **Round 6 零重叠公网真盲测（n=681，代码定格后抓取）**：PrismGuard 综合 F1 **`93.14%`**（敏感召回 **`95.00%`**、良性 `0` 误 `403`、P95 **`32.55 ms`**），同集独立 Microsoft Presidio v2.2.366（含真实英文 `en_core_web_sm` + 中文 PII）为 F1 **`84.44%`**（召回 `81.40%`、FPR `31.49%`、P95 `71.51 ms`），Higress 本地规则范式为 **`53.86%`**、纯正则为 **`50.60%`**。PrismGuard 领先 Presidio `+8.7pp` F1、延迟快 `2.2×` 且误报更低（`24.86%` vs `31.49%`）。
-- **Round 5 未触碰公网盲测（n=427，7 源）**：PrismGuard F1 **`95.33%`**（P95 **`24.17 ms`**，`0` 误 `403`）vs Microsoft Presidio v2.2.366 **`81.09%`**（P95 `64.20 ms`、FPR `21.26%`）vs Higress 本地规则范式 **`56.12%`**（召回 `39.0%`），领先 Presidio `+14.2pp` 且快 `2.7×`。
+- **Round 6 零重叠公网真盲测（n=681，代码定格后抓取）**：PrismGuard 综合 F1 **`93.14%`**（敏感召回 **`95.00%`**、良性 `0` 误 `403`、P95 **`32.55 ms`**），同集独立 Microsoft Presidio v2.2.366（含真实英文 `en_core_web_sm` + 中文 PII）为 F1 **`84.44%`**（召回 `81.40%`、FPR `31.49%`、P95 `69.94 ms`），Higress 本地规则范式为 **`53.86%`**、纯正则为 **`50.60%`**。PrismGuard 领先 Presidio `+8.7pp` F1、延迟快 `2.1×` 且误报更低（`24.86%` vs `31.49%`）。
+- **Round 5 未触碰公网盲测（n=427，7 源）**：PrismGuard F1 **`95.33%`**（P95 **`24.17 ms`**，`0` 误 `403`）vs Microsoft Presidio v2.2.366 **`81.09%`**（P95 `49.43 ms`、FPR `21.26%`）vs Higress 本地规则范式 **`56.12%`**（召回 `39.0%`），领先 Presidio `+14.2pp` 且快 `2.0×`。
 - **光伏制造场景盲测（n=120，工艺卡 / MES 凭据 / 客户报价 / 光伏论文）**：建集首次零调参盲跑 F1 为 **`95.93%`**（召回 `98.33%`），补齐 `pv_semiconductor.yaml` 光伏行业规则包后升至 **`99.17%`**（召回 `100.0%`、P95 `28.28 ms`）；同集 Higress 本地规则范式为 `78.79%`（召回 `65.0%`）、Presidio 中文企业调优为 `67.31%`、原生 Presidio 为 `46.32%`。
+- **开源竞品逐条预测存证（零硬编码复现）**：上图全部指标由 [`scripts/build_opensource_chart.py`](scripts/build_opensource_chart.py) 自动直读 [`benchmarks/opensource_peer_blind_eval.json`](benchmarks/opensource_peer_blind_eval.json) 与 [`benchmarks/http_e2e_bench_latest.json`](benchmarks/http_e2e_bench_latest.json) 生成；三大盲测集（`681 + 427 + 120 = 1,228` 条）的 Presidio / Higress / PrismGuard 逐条配对预测已完整随包落盘于 [`paired_predictions_round6_peers_681.jsonl`](benchmarks/paired_predictions_round6_peers_681.jsonl)、[`paired_predictions_round5_peers_427.jsonl`](benchmarks/paired_predictions_round5_peers_427.jsonl) 与 [`paired_predictions_pv_peers_120.jsonl`](benchmarks/paired_predictions_pv_peers_120.jsonl)，可通过 [`benchmarks/run_opensource_peer_blind.py`](benchmarks/run_opensource_peer_blind.py) 离线一键复跑核验。
 - **脱敏后可用性与云端成本标尺**：50 组财务毛利/价差对照中，静态 `[REDACTED]` 打码（Presidio Anonymizer / LLM-Redactor 范式）算术与格式保留率均为 **`0%`**，PrismGuard 保形缩放与 FPE 为 **`100%` / `100%`**；纯 CPU 单 Worker 约 `~350 MB`（对比 ProtectAI DeBERTa-v3 公开规格 `300–1,500 ms` / `1.5–3 GB` RAM）。若以云端大模型逐条审核（阿里云 `deepseek-v4.1-flash-1214`）作成本标尺，同一 Round 6（681 条）上 PrismGuard 敏感召回持平略优（`95.00%` vs `94.60%`）、延迟快 **`23.7×`**、按 10 万条/天折算审核成本低 **`99.56%`**（`¥84/年` vs `¥1.17 万–1.91 万/年` 且原文不出内网）；受限于 22.9 MB 中文底模，英文维基跨国企业词条与部分跨领域英文论文摘要会触发可还原软脱敏 `CLOAK`（可通过白名单放行），详见 [完整评测报告](docs/BENCHMARKS.md) 与 [云端 1:1 账本图](docs/assets/round6-vs-deepseek-benchmark.png)。
 
-> **口径说明**：Round 6（n=681）与 Round 5（n=427）中 Presidio 使用真实英文 `en_core_web_sm` + 中文 PII 识别器同机实测；光伏中文集 Presidio 使用 `spacy.blank('zh')`（无神经中文 NER）；Higress 为本地 AC/正则规则范式模拟（非真实 Envoy 部署，云端绿网模式另增 `150–400 ms`）；ProtectAI LLM-Guard 仅引用公开架构规格，未本地安装且不填虚构准确分。
+> **口径与 `<100 ms` 延迟边界说明**：Round 6（n=681）与 Round 5（n=427）中 Presidio 使用真实英文 `en_core_web_sm` + 中文 PII 识别器同机实测；光伏中文集 Presidio 使用 `spacy.blank('zh')`（无神经中文 NER）；Higress 为本地 AC/正则规则范式模拟（非真实 Envoy 部署，云端绿网模式另增 `150–400 ms`）；ProtectAI LLM-Guard 仅引用公开架构规格，未本地安装且不填虚构准确分。此外，**`<100 ms` 延迟目标限定于入口检测、全放行代理与单并发脱敏场景**——详见下方单 Worker 真实回环 TCP HTTP/1.1 分离压测记录（[`benchmarks/http_e2e_bench_latest.json`](benchmarks/http_e2e_bench_latest.json)）。
 
 ### 工程稳定性与长文性能验证
 
 <img src="docs/assets/evolution-and-curves.png" alt="PrismGuard 工程演进、三轮对抗审计闭环与 2K-60K 长文延迟曲线" width="100%" />
 
+- **真实 TCP HTTP/1.1 分场景延迟边界（单 Uvicorn Worker，[`benchmarks/http_e2e_bench_latest.json`](benchmarks/http_e2e_bench_latest.json)）**：**4 并发短文本入口检测 `/api/v1/inspect` P95 为 `36.87 ms`**（`130.8 QPS`），中长光伏 `/api/v1/inspect` P95 **`63.43 ms`**（`95.6 QPS`），`/v1/chat/completions` 全放行代理 P95 **`83.81 ms`**（`78.4 QPS`），单并发完整脱敏+还原代理 P95 **`78.15 ms`**；**单 Worker 4 并发完整脱敏+加密密库落盘+流式还原聊天代理 P95 为 `167.45 ms`**（`31.1 QPS`，混合 403/200 为 `158.75 ms`）。百毫秒以内表现适用于入口检测、放行代理与单并发脱敏，高并发完整脱敏代理生产环境按宿主机核数设置 `PRISM_WORKERS=2~4` 水平扩容。
 - **长文档扫描不掉队**：2K–60K 字符长文位置扫描 P99 保持 **`48.65 ms`**；14K 均长文档 4 线程并发 P95 **`68.39 ms`**（`74.50 QPS`，50/50 注入全检出）；多 Worker 共享 SQLite WAL 策略 CAS、密库冲突重映射与 1,000/1,000 FPE 往返均已验证。
 - **自动化验收**：完成 3 轮安全对抗审计闭环（已记录待修项 `21 → 10 → 0`），全仓 **Ruff 0 · Mypy 0（145 文件）**，后端 `pytest` **`304/304`**、前端 `Vitest` **`37/37`**、`Playwright E2E` **`24/24`** 与独立验收 **`113/113`**（迭代细节见 [EVOLUTION_LOG.md](EVOLUTION_LOG.md)）。
 
@@ -173,7 +175,7 @@ flowchart LR
 <summary>展开全量基准与负载口径明细（自动同步自 <code>benchmarks/*.json</code>）</summary>
 
 <!-- METRICS_START -->
-*以下数据自动同步自 `benchmarks/report_latest.json`（V4.0.0）、`benchmarks/pv_independent_blind_eval.json`、`benchmarks/real_web_thirdparty_eval.json` 与 `benchmarks/release_manifest.json`。请结合负载长度与调用方式分别解读短文本吞吐与中长文本并发表现。*
+*以下数据自动同步自 `benchmarks/report_latest.json`（V4.0.0）、`benchmarks/http_e2e_bench_latest.json`、`benchmarks/pv_independent_blind_eval.json`、`benchmarks/real_web_thirdparty_eval.json`、`benchmarks/opensource_peer_blind_eval.json` 与 `benchmarks/release_manifest.json`。请区分短文本引擎吞吐、真实 TCP 入口检测与高并发全脱敏聊天代理口径。*
 
 | 评测/压测项 | 数据集与样本数 | 文本长度（均长 / 范围） | 调用方式与并发 | 核心结果与边界说明 |
 | :--- | :--- | :---: | :--- | :--- |
@@ -181,7 +183,8 @@ flowchart LR
 | **中长文本盲测**<br>(`pv_independent_blind`) | 光伏独立盲测 (n=120，SHA-256 冻结零调参) | 均长 **434.9 字**<br>(48–1,499 字，为主集 9.2×) | 进程内 Python 引擎单线程顺序评估 | Smart F1 **`99.17%`**（召回 `100.00%`，正则 `78.43%`，单并发 P95 `28.28ms`）。**中长文单进程高并发 HTTP 压测下 L2 语义计算为主要瓶颈（如 8 并发 P95 可超 100ms），生产按多进程水平扩容** |
 | **超长文 4 线程并发**<br>(`long_doc_concurrency_4t`) | 5 篇独立主题长文 × 10 注点 + 5 对照 (55 req) | 均长 **13,867 字** | 进程内 Python 引擎 4 线程直调 + Top-5 窗 BM25/Self-IDF 预筛 | 召回 `50/50 (100%)`，P95 **`68.39ms`** / P99 **`80.15ms`**，`74.50 QPS`，峰值 RSS `355.3 MB` |
 | **超长文位置扫描**<br>(`long_doc_position_sweep`) | 2K / 8K / 32K / 60K 长文 + 32 段无模板散文 | 2,000–60,000 字 | 进程内 Python 引擎单线程直调 | 60K P95 `48.27ms` / P99 **`48.65ms`**；无线索召回 `100%` |
-| **HTTP 入口延迟**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `10.40ms`、BLOCK 403 `18.07ms`、`/cloak` `47.06ms`；Linux TCP `/inspect` P95 `21.26ms` |
+| **真实 TCP HTTP/1.1 压测**<br>(`http_e2e_bench_latest`) | 入口检测与全链路代理（40–160 req/组） | 短文本 **51.2 字** / 光伏 **871.8 字** | 单 Uvicorn Worker + 真实回环 TCP HTTP/1.1（本地零延迟模拟上游） | 4 并发短文本 `/inspect` P95 **`36.87ms`**（`130.8 QPS`）、中长光伏 `/inspect` **`63.43ms`**、全放行聊天代理 **`83.81ms`**、单并发全脱敏代理 **`78.15ms`**；**单 Worker 4 并发完整脱敏+密库+还原代理 P95 为 `167.45ms`**（混合 403/200 `158.75ms`）。**`<100ms` 仅限入口检测/放行/单并发脱敏，高并发完整代理配 `PRISM_WORKERS=2~4`** |
+| **HTTP 入口延迟基线**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `10.40ms`、BLOCK 403 `18.07ms`、`/cloak` `47.06ms`；Linux TCP `/inspect` P95 `21.26ms` |
 | **第三方真实公网**<br>(`real_web_thirdparty_eval`) | 7 个公网源共 **1,897 条**（含未触碰 Round 5 n=427） | 中英短问答至 arXiv/维基长段 | 进程内 Python 引擎单线程直调 | Round 5 Smart/Strict F1 **`95.33%`**，P95 `24.17ms`（Smart 0 误 403；Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基） |
 | **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n=80) | 均长 **139.1 字**<br>(39–353 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`100.00%`**（0 误报），P95 `17.29ms` |
 

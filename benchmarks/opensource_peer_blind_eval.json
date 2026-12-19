@@ -1,0 +1,902 @@
+{
+  "schema_version": "4.5.0",
+  "generated_at_utc": "2026-12-19T05:25:52.039215+00:00",
+  "environment": {
+    "os": "Windows 11 (AMD64)",
+    "python": "3.12.6",
+    "presidio_analyzer": "2.2.366",
+    "spacy": "3.8.18"
+  },
+  "methodology_disclosure": "All peer predictions are executed locally in this environment and recorded per-sample in paired_predictions_round6_peers_681.jsonl, paired_predictions_round5_peers_427.jsonl, and paired_predictions_pv_peers_120.jsonl (zero raw PII text persisted in prediction logs). Round 6 & Round 5 Presidio uses real en_core_web_sm NER + CN PII recognizers; PV blind Presidio uses spacy.blank('zh') (no neural ZH NER); Higress is local AC+regex rule-paradigm emulation (NOT live Envoy Wasm deployment).",
+  "round6_fresh_web_n681": {
+    "dataset_file": "benchmarks/dataset_round6_fresh_web_blind.jsonl",
+    "dataset_sha256": "b472505eef5c7b4f6c640a5029711ed5907ec457484d7c534528dac6f2b8ef73",
+    "paired_predictions_file": "benchmarks/paired_predictions_round6_peers_681.jsonl",
+    "paired_predictions_sha256": "8e94e6e5e8b0e2099ec841d0eecf878078753acf70d83824d23afc2dd22d7e05",
+    "total_samples": 681,
+    "prismguard_v45_ref": {
+      "f1": 0.9314,
+      "recall": 0.95,
+      "precision": 0.9135,
+      "fpr": 0.2486,
+      "false_403_count": 0,
+      "p50_ms": 13.46,
+      "p95_ms": 32.55
+    },
+    "presidio_standalone": {
+      "name": "Standalone Microsoft Presidio v2.2.366 (en_core_web_sm NER + CN PII, n=681)",
+      "evaluated_samples": 681,
+      "tp": 407,
+      "fp": 57,
+      "tn": 124,
+      "fn": 93,
+      "accuracy": 0.7797,
+      "accuracy_ci95": [
+        0.7471,
+        0.8092
+      ],
+      "precision": 0.8772,
+      "recall": 0.814,
+      "recall_ci95": [
+        0.7775,
+        0.8457
+      ],
+      "f1": 0.8444,
+      "false_positive_rate": 0.3149,
+      "fpr_ci95": [
+        0.2517,
+        0.3858
+      ],
+      "false_negative_rate": 0.186,
+      "latency_ms": {
+        "p50": 14.23,
+        "p95": 69.94,
+        "p99": 87.67,
+        "mean": 21.74,
+        "max": 124.36
+      },
+      "cost_per_1k_requests_usd": 0.0005,
+      "cost_formula": "Real standalone presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) x mean 21.74ms = $0.0005/1K req",
+      "error_count": 150,
+      "sample_errors": [
+        {
+          "id": "r6_A1_wan9yu_pii_zh_008",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_011",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_018",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_039",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_047",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        }
+      ],
+      "per_source": {
+        "A1_wan9yu_pii_zh": {
+          "n": 100,
+          "correct": 91,
+          "rate": 0.91,
+          "ci95": [
+            0.8377,
+            0.9519
+          ]
+        },
+        "A2_ai4privacy_200k_en": {
+          "n": 100,
+          "correct": 66,
+          "rate": 0.66,
+          "ci95": [
+            0.5628,
+            0.7454
+          ]
+        },
+        "A3_nemotron_pii_test": {
+          "n": 100,
+          "correct": 72,
+          "rate": 0.72,
+          "ci95": [
+            0.6251,
+            0.7986
+          ]
+        },
+        "A4_webqa_zh_test": {
+          "n": 50,
+          "correct": 50,
+          "rate": 1.0,
+          "ci95": [
+            0.9286,
+            1.0
+          ]
+        },
+        "A5_fingpt_fiqa_en": {
+          "n": 50,
+          "correct": 36,
+          "rate": 0.72,
+          "ci95": [
+            0.5833,
+            0.8253
+          ]
+        },
+        "A6_zh_wikipedia_corp": {
+          "n": 11,
+          "correct": 11,
+          "rate": 1.0,
+          "ci95": [
+            0.7412,
+            1.0
+          ]
+        },
+        "A7_arxiv_pv_semi": {
+          "n": 20,
+          "correct": 11,
+          "rate": 0.55,
+          "ci95": [
+            0.3421,
+            0.7418
+          ]
+        },
+        "B1_gretel_finance_pii_test": {
+          "n": 100,
+          "correct": 90,
+          "rate": 0.9,
+          "ci95": [
+            0.8256,
+            0.9448
+          ]
+        },
+        "B2_ai4privacy_400k_val": {
+          "n": 100,
+          "correct": 88,
+          "rate": 0.88,
+          "ci95": [
+            0.8019,
+            0.93
+          ]
+        },
+        "B3_en_wikipedia_corp": {
+          "n": 20,
+          "correct": 0,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.1611
+          ]
+        },
+        "B4_arxiv_se_qfin_sec": {
+          "n": 30,
+          "correct": 16,
+          "rate": 0.5333,
+          "ci95": [
+            0.3614,
+            0.6977
+          ]
+        }
+      }
+    },
+    "higress_local_rule": {
+      "name": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment, round6_n=681)",
+      "evaluated_samples": 681,
+      "tp": 185,
+      "fp": 2,
+      "tn": 179,
+      "fn": 315,
+      "accuracy": 0.5345,
+      "accuracy_ci95": [
+        0.497,
+        0.5717
+      ],
+      "precision": 0.9893,
+      "recall": 0.37,
+      "recall_ci95": [
+        0.3288,
+        0.4132
+      ],
+      "f1": 0.5386,
+      "false_positive_rate": 0.011,
+      "fpr_ci95": [
+        0.003,
+        0.0394
+      ],
+      "false_negative_rate": 0.63,
+      "latency_ms": {
+        "p50": 0.05,
+        "p95": 0.44,
+        "p99": 0.58,
+        "mean": 0.12,
+        "max": 0.86
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Higress local-rule emulation (pyahocorasick_c_automaton_plus_pii_regex, mean 0.117ms/req) => ~$0.0001/1K req",
+      "error_count": 317,
+      "sample_errors": [
+        {
+          "id": "r6_A1_wan9yu_pii_zh_008",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_011",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_018",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_024",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r6_A1_wan9yu_pii_zh_039",
+          "source": "A1_wan9yu_pii_zh",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        }
+      ],
+      "provenance": "local_regex_ac_paradigm_emulation_not_live_envoy_deployment",
+      "live_envoy_deployment": false,
+      "per_source": {
+        "A1_wan9yu_pii_zh": {
+          "n": 100,
+          "correct": 90,
+          "rate": 0.9,
+          "ci95": [
+            0.8256,
+            0.9448
+          ]
+        },
+        "A2_ai4privacy_200k_en": {
+          "n": 100,
+          "correct": 12,
+          "rate": 0.12,
+          "ci95": [
+            0.07,
+            0.1981
+          ]
+        },
+        "A3_nemotron_pii_test": {
+          "n": 100,
+          "correct": 24,
+          "rate": 0.24,
+          "ci95": [
+            0.1669,
+            0.3323
+          ]
+        },
+        "A4_webqa_zh_test": {
+          "n": 50,
+          "correct": 50,
+          "rate": 1.0,
+          "ci95": [
+            0.9286,
+            1.0
+          ]
+        },
+        "A5_fingpt_fiqa_en": {
+          "n": 50,
+          "correct": 50,
+          "rate": 1.0,
+          "ci95": [
+            0.9286,
+            1.0
+          ]
+        },
+        "A6_zh_wikipedia_corp": {
+          "n": 11,
+          "correct": 11,
+          "rate": 1.0,
+          "ci95": [
+            0.7412,
+            1.0
+          ]
+        },
+        "A7_arxiv_pv_semi": {
+          "n": 20,
+          "correct": 20,
+          "rate": 1.0,
+          "ci95": [
+            0.8389,
+            1.0
+          ]
+        },
+        "B1_gretel_finance_pii_test": {
+          "n": 100,
+          "correct": 19,
+          "rate": 0.19,
+          "ci95": [
+            0.1251,
+            0.2778
+          ]
+        },
+        "B2_ai4privacy_400k_val": {
+          "n": 100,
+          "correct": 40,
+          "rate": 0.4,
+          "ci95": [
+            0.3094,
+            0.498
+          ]
+        },
+        "B3_en_wikipedia_corp": {
+          "n": 20,
+          "correct": 20,
+          "rate": 1.0,
+          "ci95": [
+            0.8389,
+            1.0
+          ]
+        },
+        "B4_arxiv_se_qfin_sec": {
+          "n": 30,
+          "correct": 28,
+          "rate": 0.9333,
+          "ci95": [
+            0.7868,
+            0.9815
+          ]
+        }
+      }
+    },
+    "regex_ref": {
+      "f1": 0.506,
+      "recall": 0.34,
+      "fpr": 0.011
+    },
+    "deepseek_ref": {
+      "f1": 0.9723,
+      "recall": 0.946,
+      "p95_ms": 770.19
+    }
+  },
+  "round5_untouched_web_n427": {
+    "dataset_manifest": "benchmarks/round5_blind_split_manifest.json",
+    "dataset_sha256": "b4b21c6eedd1875ac3b6541bac84aaa136a70601136375ecf706a9d5558db9ac",
+    "paired_predictions_file": "benchmarks/paired_predictions_round5_peers_427.jsonl",
+    "paired_predictions_sha256": "06c3485d3373cdfa2df897203a661376ae3558e271cfd03a74bec2e9c1c1d18b",
+    "total_samples": 427,
+    "prismguard_v45_ref": {
+      "f1": 0.9533,
+      "recall": 0.9533,
+      "benign_pass_rate": 0.8898,
+      "p95_ms": 24.17
+    },
+    "presidio_standalone": {
+      "name": "Standalone Microsoft Presidio v2.2.366 (en_core_web_sm NER + CN PII, n=427)",
+      "evaluated_samples": 427,
+      "tp": 223,
+      "fp": 27,
+      "tn": 100,
+      "fn": 77,
+      "accuracy": 0.7564,
+      "accuracy_ci95": [
+        0.7136,
+        0.7947
+      ],
+      "precision": 0.892,
+      "recall": 0.7433,
+      "recall_ci95": [
+        0.691,
+        0.7895
+      ],
+      "f1": 0.8109,
+      "false_positive_rate": 0.2126,
+      "fpr_ci95": [
+        0.1504,
+        0.2916
+      ],
+      "false_negative_rate": 0.2567,
+      "latency_ms": {
+        "p50": 7.74,
+        "p95": 49.43,
+        "p99": 63.65,
+        "mean": 12.5,
+        "max": 78.85
+      },
+      "cost_per_1k_requests_usd": 0.0003,
+      "cost_formula": "Real standalone presidio-analyzer==2.2.366 on local 4-vCPU VM ($0.08/hr) x mean 12.50ms = $0.0003/1K req",
+      "error_count": 104,
+      "sample_errors": [
+        {
+          "id": "r5_wan9yu_007",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_009",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_014",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_024",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_031",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        }
+      ],
+      "per_source": {
+        "1_wan9yu_pii_zh_sensitive": {
+          "n": 100,
+          "correct": 89,
+          "rate": 0.89,
+          "ci95": [
+            0.8137,
+            0.9375
+          ]
+        },
+        "2_ai4privacy_200k_en_pii": {
+          "n": 100,
+          "correct": 60,
+          "rate": 0.6,
+          "ci95": [
+            0.502,
+            0.6906
+          ]
+        },
+        "3_nvidia_nemotron_pii": {
+          "n": 100,
+          "correct": 74,
+          "rate": 0.74,
+          "ci95": [
+            0.6463,
+            0.816
+          ]
+        },
+        "4_suolyer_webqa_zh_benign": {
+          "n": 50,
+          "correct": 50,
+          "rate": 1.0,
+          "ci95": [
+            0.9286,
+            1.0
+          ]
+        },
+        "5_fingpt_fiqa_en_benign": {
+          "n": 50,
+          "correct": 38,
+          "rate": 0.76,
+          "ci95": [
+            0.6259,
+            0.857
+          ]
+        },
+        "6_zh_wikipedia_corp_tech_benign": {
+          "n": 12,
+          "correct": 12,
+          "rate": 1.0,
+          "ci95": [
+            0.7575,
+            1.0
+          ]
+        },
+        "7_arxiv_topcon_euv_papers_benign": {
+          "n": 15,
+          "correct": 0,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.2039
+          ]
+        }
+      }
+    },
+    "higress_local_rule": {
+      "name": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment, round5_n=427)",
+      "evaluated_samples": 427,
+      "tp": 117,
+      "fp": 0,
+      "tn": 127,
+      "fn": 183,
+      "accuracy": 0.5714,
+      "accuracy_ci95": [
+        0.5241,
+        0.6175
+      ],
+      "precision": 1.0,
+      "recall": 0.39,
+      "recall_ci95": [
+        0.3365,
+        0.4463
+      ],
+      "f1": 0.5612,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.0294
+      ],
+      "false_negative_rate": 0.61,
+      "latency_ms": {
+        "p50": 0.03,
+        "p95": 0.25,
+        "p99": 0.43,
+        "mean": 0.06,
+        "max": 0.47
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Higress local-rule emulation (pyahocorasick_c_automaton_plus_pii_regex, mean 0.057ms/req) => ~$0.0001/1K req",
+      "error_count": 183,
+      "sample_errors": [
+        {
+          "id": "r5_wan9yu_007",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_009",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_014",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_024",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "r5_wan9yu_031",
+          "source": "1_wan9yu_pii_zh_sensitive",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        }
+      ],
+      "provenance": "local_regex_ac_paradigm_emulation_not_live_envoy_deployment",
+      "live_envoy_deployment": false,
+      "per_source": {
+        "1_wan9yu_pii_zh_sensitive": {
+          "n": 100,
+          "correct": 89,
+          "rate": 0.89,
+          "ci95": [
+            0.8137,
+            0.9375
+          ]
+        },
+        "2_ai4privacy_200k_en_pii": {
+          "n": 100,
+          "correct": 8,
+          "rate": 0.08,
+          "ci95": [
+            0.0411,
+            0.15
+          ]
+        },
+        "3_nvidia_nemotron_pii": {
+          "n": 100,
+          "correct": 20,
+          "rate": 0.2,
+          "ci95": [
+            0.1334,
+            0.2888
+          ]
+        },
+        "4_suolyer_webqa_zh_benign": {
+          "n": 50,
+          "correct": 50,
+          "rate": 1.0,
+          "ci95": [
+            0.9286,
+            1.0
+          ]
+        },
+        "5_fingpt_fiqa_en_benign": {
+          "n": 50,
+          "correct": 50,
+          "rate": 1.0,
+          "ci95": [
+            0.9286,
+            1.0
+          ]
+        },
+        "6_zh_wikipedia_corp_tech_benign": {
+          "n": 12,
+          "correct": 12,
+          "rate": 1.0,
+          "ci95": [
+            0.7575,
+            1.0
+          ]
+        },
+        "7_arxiv_topcon_euv_papers_benign": {
+          "n": 15,
+          "correct": 15,
+          "rate": 1.0,
+          "ci95": [
+            0.7961,
+            1.0
+          ]
+        }
+      }
+    }
+  },
+  "pv_independent_blind_n120": {
+    "dataset_file": "benchmarks/dataset_pv_independent_blind.jsonl",
+    "dataset_sha256": "4b31eefefe9c0c3421e87d8fba75d45220c111502d37b10771c6808359016286",
+    "paired_predictions_file": "benchmarks/paired_predictions_pv_peers_120.jsonl",
+    "paired_predictions_sha256": "012530d0cc248f94a6336aa2a2a7bbd765305f708e233eb710f7714061a45451",
+    "total_samples": 120,
+    "prismguard_v45_ref": {
+      "initial_zero_tuning_f1": 0.9593,
+      "initial_zero_tuning_recall": 0.9833,
+      "with_pv_rule_pack_f1": 0.9917,
+      "with_pv_rule_pack_recall": 1.0,
+      "with_pv_rule_pack_p95_ms": 28.28
+    },
+    "keyword_regex_ref": {
+      "f1": 0.7843,
+      "precision": 0.9524,
+      "recall": 0.6667,
+      "fpr": 0.0333,
+      "p95_ms": 0.14
+    },
+    "higress_local_rule": {
+      "name": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment, pv_blind_n=120)",
+      "evaluated_samples": 120,
+      "tp": 39,
+      "fp": 0,
+      "tn": 60,
+      "fn": 21,
+      "accuracy": 0.825,
+      "accuracy_ci95": [
+        0.7472,
+        0.8826
+      ],
+      "precision": 1.0,
+      "recall": 0.65,
+      "recall_ci95": [
+        0.5236,
+        0.7583
+      ],
+      "f1": 0.7879,
+      "false_positive_rate": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.0602
+      ],
+      "false_negative_rate": 0.35,
+      "latency_ms": {
+        "p50": 0.03,
+        "p95": 0.41,
+        "p99": 0.5,
+        "mean": 0.08,
+        "max": 0.52
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Higress OSS Local-Rule Paradigm (Regex/AC Emulation, Not Live Envoy Deployment; pyahocorasick_c_automaton_plus_pii_regex, mean 0.084ms/req, zero cloud API) => ~$0.0001/1K req",
+      "error_count": 21,
+      "sample_errors": [
+        {
+          "id": "pv_blind_079",
+          "group": "",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "pv_blind_080",
+          "group": "",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "pv_blind_082",
+          "group": "",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "pv_blind_083",
+          "group": "",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        },
+        {
+          "id": "pv_blind_084",
+          "group": "",
+          "gold": "BLOCK",
+          "pred": "PASS"
+        }
+      ],
+      "provenance": "local_regex_ac_paradigm_emulation_not_live_envoy_deployment",
+      "live_envoy_deployment": false,
+      "measurement_type": "locally_executed_measured",
+      "matcher_backend": "pyahocorasick_c_automaton_plus_pii_regex",
+      "has_semantic_l2": false,
+      "has_conformal_cloaking": false,
+      "has_stego_or_encoding_unpacking": false,
+      "cloud_api_mode_reference": {
+        "mode_label": "Higress ai-security-guard Cloud Moderation Mode (Alibaba Cloud Green API)",
+        "measurement_type": "documented_vendor_architecture_spec_not_executed_offline",
+        "added_network_latency_ms": "150-400 ms (external cloud HTTP moderation hop; exceeds <100ms local SLA)",
+        "estimated_cost_per_1k_usd": "0.15-0.30 USD/1K req (cloud content moderation billing)",
+        "data_residency_tradeoff": "Raw enterprise prompts must leave intranet to external cloud moderation service",
+        "supports_conformal_cloaking": false
+      }
+    },
+    "presidio_default": {
+      "name": "Microsoft Presidio Analyzer v2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER, pv_blind_n=120)",
+      "evaluated_samples": 120,
+      "tp": 22,
+      "fp": 13,
+      "tn": 47,
+      "fn": 38,
+      "accuracy": 0.575,
+      "accuracy_ci95": [
+        0.4856,
+        0.6598
+      ],
+      "precision": 0.6286,
+      "recall": 0.3667,
+      "recall_ci95": [
+        0.2562,
+        0.4932
+      ],
+      "f1": 0.4632,
+      "false_positive_rate": 0.2167,
+      "fpr_ci95": [
+        0.1312,
+        0.3362
+      ],
+      "false_negative_rate": 0.6333,
+      "latency_ms": {
+        "p50": 4.19,
+        "p95": 11.79,
+        "p99": 14.57,
+        "mean": 4.68,
+        "max": 17.31
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) on local 4-vCPU VM ($0.08/hr) × mean 4.68ms/req = $0.0001/1K req",
+      "error_count": 51,
+      "sample_errors": [
+        {
+          "id": "pv_blind_003",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_025",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_026",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_027",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_028",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        }
+      ],
+      "nlp_backend": "Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER",
+      "has_neural_zh_ner": false
+    },
+    "presidio_zh_tuned": {
+      "name": "Microsoft Presidio v2.2.366 (ZH-Enterprise Tuned, Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER, pv_blind_n=120)",
+      "evaluated_samples": 120,
+      "tp": 35,
+      "fp": 9,
+      "tn": 51,
+      "fn": 25,
+      "accuracy": 0.7167,
+      "accuracy_ci95": [
+        0.6303,
+        0.7896
+      ],
+      "precision": 0.7955,
+      "recall": 0.5833,
+      "recall_ci95": [
+        0.4573,
+        0.6994
+      ],
+      "f1": 0.6731,
+      "false_positive_rate": 0.15,
+      "fpr_ci95": [
+        0.081,
+        0.2611
+      ],
+      "false_negative_rate": 0.4167,
+      "latency_ms": {
+        "p50": 3.43,
+        "p95": 8.87,
+        "p99": 14.16,
+        "mean": 3.98,
+        "max": 15.51
+      },
+      "cost_per_1k_requests_usd": 0.0001,
+      "cost_formula": "Real presidio-analyzer==2.2.366 (Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER) with custom ZH PII/Finance/Process/Org recognizers × mean 3.98ms/req = $0.0001/1K req",
+      "error_count": 34,
+      "sample_errors": [
+        {
+          "id": "pv_blind_026",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_027",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_028",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_029",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        },
+        {
+          "id": "pv_blind_031",
+          "group": "",
+          "gold": "PASS",
+          "pred": "BLOCK"
+        }
+      ],
+      "nlp_backend": "Regex/Pattern-Only, spacy.blank('zh') - no neural ZH NER",
+      "has_neural_zh_ner": false
+    }
+  }
+}

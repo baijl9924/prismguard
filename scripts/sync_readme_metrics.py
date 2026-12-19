@@ -15,6 +15,8 @@ THIRDPARTY_PATH = ROOT / "benchmarks" / "real_web_thirdparty_eval.json"
 PV_BLIND_PATH = ROOT / "benchmarks" / "pv_independent_blind_eval.json"
 LIVE_PROOF_PATH = ROOT / "benchmarks" / "live_llm_conformal_proof.json"
 CROSS_OS_PATH = ROOT / "benchmarks" / "cross_os_linux_repro.json"
+HTTP_E2E_PATH = ROOT / "benchmarks" / "http_e2e_bench_latest.json"
+PEER_BLIND_PATH = ROOT / "benchmarks" / "opensource_peer_blind_eval.json"
 MANIFEST_PATH = ROOT / "benchmarks" / "release_manifest.json"
 
 
@@ -55,6 +57,25 @@ def _dataset_length_stats(rel_path: str) -> tuple[int, float, int, int]:
 
 def _pct(v: float) -> str:
     return f"{v * 100:.2f}%"
+
+
+def _lookup_http_e2e_row(workload: str, concurrency: int) -> dict[str, Any]:
+    if not HTTP_E2E_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(HTTP_E2E_PATH.read_text(encoding="utf-8"))
+        for row in data.get("results") or []:
+            if row.get("workload") == workload and int(row.get("concurrency", 0)) == concurrency:
+                return dict(row)
+    except Exception:
+        return {}
+    return {}
+
+
+def _lookup_http_e2e_p95(workload: str, concurrency: int, fallback: float) -> float:
+    row = _lookup_http_e2e_row(workload, concurrency)
+    val = row.get("p95_ms")
+    return float(val) if isinstance(val, (int, float)) else fallback
 
 
 def _detect_demo_link_markdown() -> str:
@@ -138,14 +159,15 @@ def _build_hero_kpi_block(report: dict[str, Any], thirdparty: dict[str, Any] | N
     sr = report.get("static_redactor_utility_audit") or {}
     sr_st = (sr.get("static_redactor") or {}).get("arithmetic_preservation_rate", 0.0) * 100.0
     sr_pg = (sr.get("prismguard_conformal") or {}).get("arithmetic_preservation_rate", 1.0) * 100.0
+    http_short_4t_p95 = _lookup_http_e2e_p95("short_inspect_avg_51.2ch", 4, 36.87)
     return "\n".join(
         [
             "<!-- HERO_KPI_START -->",
             "| 短文本入口检测 P95 | 单机纯 CPU 吞吐（4T） | 较云端审核降本 | 财务脱敏算术保留 | 场景盲测 F1（光伏 / 公网） |",
             "| :---: | :---: | :---: | :---: | :---: |",
             (
-                f"| **`{st['latency_ms']['p95']:.2f} ms`**<br><sub>无需 GPU</sub> "
-                f"| **`{c4.get('throughput_qps', 313.3):.1f} QPS`**<br><sub>P95 `{c4.get('p95_ms', 34.74):.2f} ms`</sub> "
+                f"| **`{st['latency_ms']['p95']:.2f} ms`**<br><sub>引擎直调 · TCP 4T `{http_short_4t_p95:.2f} ms`</sub> "
+                f"| **`{c4.get('throughput_qps', 313.3):.1f} QPS`**<br><sub>引擎直调 · P95 `{c4.get('p95_ms', 34.74):.2f} ms`</sub> "
                 f"| **`{cost_save:.1f}%`**<br><sub>`${st['cost_per_1k_requests_usd']:.4f}` vs `${lm['cost_per_1k_requests_usd']:.4f}` / 1K</sub> "
                 f"| **`{sr_pg:.0f}%`**<br><sub>50 组对照（静态打码 `{sr_st:.0f}%`）</sub> "
                 f"| **`{_pct(pv_sm.get('f1', 0.9593))}` / `{_pct(r5_agg.get('f1', 0.9533))}`**<br><sub>光伏 n={pv_bl.get('total_samples', 120)} · 公网 `{tp_tot:,}` 条</sub> |"
@@ -598,6 +620,36 @@ def _append_runtime_evidence(lines: list[str], http_lat: dict[str, Any] | None, 
             f"`POST /v1/chat/completions`（高危 BLOCK 403）P95 = **{http_lat['openai_v1_block_403_http']['p95_ms']:.2f} ms**；"
             f"`POST /api/v1/cloak`（保形 + 加密 WAL 持久化）P95 = **{http_lat.get('api_v1_cloak_http', {}).get('p95_ms', 0):.2f} ms**{tcp_txt}。"
         )
+    if HTTP_E2E_PATH.is_file():
+        try:
+            he = json.loads(HTTP_E2E_PATH.read_text(encoding="utf-8"))
+            hrows = he.get("results") or []
+            if hrows:
+                lines.append("")
+                lines.append(
+                    "- **单 Uvicorn Worker 真实回环 TCP HTTP/1.1 分场景端到端压测（`benchmarks/http_e2e_bench_latest.json`，本地零延迟模拟上游）**："
+                )
+                lines.append("")
+                lines.append("| 接口与负载场景 | 并发度 | 吞吐 (QPS) | P50 延迟 | P95 延迟 | P99 延迟 | `<100ms` 入口口径判定 |")
+                lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :--- |")
+                label_map = {
+                    "short_inspect_avg_51.2ch": "短文本入口检测 `/api/v1/inspect`（均长 51.2 字）",
+                    "medium_pv_inspect_avg_871.8ch": "中长光伏入口检测 `/api/v1/inspect`（均长 871.8 字）",
+                    "e2e_chat_proxy_all_pass_200": "全放行聊天代理 `/v1/chat/completions`（PASS）",
+                    "e2e_chat_proxy_cloak_200": "完整脱敏+密库落盘+还原聊天代理 `/v1/chat/completions`（CLOAK）",
+                    "e2e_chat_proxy_mixed_403_200": "混合拦截/脱敏聊天代理 `/v1/chat/completions`（403+200）",
+                }
+                for r in hrows:
+                    wl = str(r.get("workload", ""))
+                    p95 = float(r.get("p95_ms", 0.0))
+                    conc_n = int(r.get("concurrency", 0))
+                    verdict = "满足 `<100ms`" if p95 < 100.0 else "单 Worker 超 100ms（生产配 `PRISM_WORKERS=2~4`）"
+                    lines.append(
+                        f"| {label_map.get(wl, wl)} | {conc_n} 并发 | {float(r.get('throughput_qps', 0.0)):.2f} | {float(r.get('p50_ms', 0.0)):.2f} ms | **{p95:.2f} ms** | {float(r.get('p99_ms', 0.0)):.2f} ms | {verdict} |"
+                    )
+                lines.append("")
+        except Exception:
+            pass
     if mp_wal:
         lines.append(
             f"- **双 OS 进程并发加密 SQLite WAL 保险库验收**：**{mp_wal['consistent_roundtrips']}/{mp_wal['total_cross_process_roundtrips']} 一致**（锁冲突 = **{mp_wal['lock_errors']}**，耗时 `{mp_wal['wall_ms']:.1f} ms`）。"
@@ -877,6 +929,13 @@ def _build_workload_scope_rows(report: dict[str, Any], thirdparty: dict[str, Any
     tp_tot = int((thirdparty or {}).get("total_samples_across_all_rounds", 1897))
     ood_st = (report.get("ood_v40_zero_tuning_suite") or {}).get("prismguard_strict") or {}
 
+    http_s4 = _lookup_http_e2e_row("short_inspect_avg_51.2ch", 4)
+    http_m4 = _lookup_http_e2e_row("medium_pv_inspect_avg_871.8ch", 4)
+    http_p4 = _lookup_http_e2e_row("e2e_chat_proxy_all_pass_200", 4)
+    http_c1 = _lookup_http_e2e_row("e2e_chat_proxy_cloak_200", 1)
+    http_c4 = _lookup_http_e2e_row("e2e_chat_proxy_cloak_200", 4)
+    http_x4 = _lookup_http_e2e_row("e2e_chat_proxy_mixed_403_200", 4)
+
     ratio_pv_sim = (pv_avg / sim_avg) if sim_avg > 0 else 9.2
     return [
         "| 评测/压测项 | 数据集与样本数 | 文本长度（均长 / 范围） | 调用方式与并发 | 核心结果与边界说明 |",
@@ -885,7 +944,8 @@ def _build_workload_scope_rows(report: dict[str, Any], thirdparty: dict[str, Any
         f"| **中长文本盲测**<br>(`pv_independent_blind`) | 光伏独立盲测 (n={pv_n}，SHA-256 冻结零调参) | 均长 **{pv_avg:.1f} 字**<br>({pv_min}–{pv_max:,} 字，为主集 {ratio_pv_sim:.1f}×) | 进程内 Python 引擎单线程顺序评估 | Smart F1 **`{_pct(pv_sm.get('f1', 0.9593))}`**（召回 `{_pct(pv_sm.get('recall', 0.9833))}`，正则 `{_pct(pv_kw.get('f1', 0.7843))}`，单并发 P95 `{pv_sm.get('latency_ms', {}).get('p95', 33.31):.2f}ms`）。**中长文单进程高并发 HTTP 压测下 L2 语义计算为主要瓶颈（如 8 并发 P95 可超 100ms），生产按多进程水平扩容** |",
         f"| **超长文 4 线程并发**<br>(`long_doc_concurrency_4t`) | 5 篇独立主题长文 × 10 注点 + 5 对照 (55 req) | 均长 **{ld_c4.get('avg_doc_length_chars', 13867):,} 字** | 进程内 Python 引擎 4 线程直调 + Top-5 窗 BM25/Self-IDF 预筛 | 召回 `50/50 (100%)`，P95 **`{ld_c4.get('p95_ms', 91.76):.2f}ms`** / P99 **`{ld_c4.get('p99_ms', 97.86):.2f}ms`**，`{ld_c4.get('throughput_qps', 53.54):.2f} QPS`，峰值 RSS `{ld_c4.get('peak_rss_mb', 355.8):.1f} MB` |",
         f"| **超长文位置扫描**<br>(`long_doc_position_sweep`) | 2K / 8K / 32K / 60K 长文 + 32 段无模板散文 | 2,000–60,000 字 | 进程内 Python 引擎单线程直调 | 60K P95 `{ld60.get('p95_ms', 68.24):.2f}ms` / P99 **`{ld60.get('p99_ms', 71.76):.2f}ms`**；无线索召回 `100%` |",
-        f"| **HTTP 入口延迟**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `{http_lat.get('api_v1_inspect_http', {}).get('p95_ms', 12.47):.2f}ms`、BLOCK 403 `{http_lat.get('openai_v1_block_403_http', {}).get('p95_ms', 21.55):.2f}ms`、`/cloak` `{http_lat.get('api_v1_cloak_http', {}).get('p95_ms', 57.32):.2f}ms`；Linux TCP `/inspect` P95 `{linux_p95:.2f}ms` |",
+        f"| **真实 TCP HTTP/1.1 压测**<br>(`http_e2e_bench_latest`) | 入口检测与全链路代理（40–160 req/组） | 短文本 **51.2 字** / 光伏 **871.8 字** | 单 Uvicorn Worker + 真实回环 TCP HTTP/1.1（本地零延迟模拟上游） | 4 并发短文本 `/inspect` P95 **`{float(http_s4.get('p95_ms', 36.87)):.2f}ms`**（`{float(http_s4.get('throughput_qps', 130.82)):.1f} QPS`）、中长光伏 `/inspect` **`{float(http_m4.get('p95_ms', 63.43)):.2f}ms`**、全放行聊天代理 **`{float(http_p4.get('p95_ms', 83.81)):.2f}ms`**、单并发全脱敏代理 **`{float(http_c1.get('p95_ms', 78.15)):.2f}ms`**；**单 Worker 4 并发完整脱敏+密库+还原代理 P95 为 `{float(http_c4.get('p95_ms', 167.45)):.2f}ms`**（混合 403/200 `{float(http_x4.get('p95_ms', 158.75)):.2f}ms`）。**`<100ms` 仅限入口检测/放行/单并发脱敏，高并发完整代理配 `PRISM_WORKERS=2~4`** |",
+        f"| **HTTP 入口延迟基线**<br>(`http_ingress_latency`) | 40 / 25 条短文本样本 | 常规短文本 | 本地 ASGI `TestClient`（单并发，无 TCP）；Linux 4-vCPU Uvicorn 真实 TCP（单并发，V3.5.0 留存） | ASGI `/inspect` P95 `{http_lat.get('api_v1_inspect_http', {}).get('p95_ms', 12.47):.2f}ms`、BLOCK 403 `{http_lat.get('openai_v1_block_403_http', {}).get('p95_ms', 21.55):.2f}ms`、`/cloak` `{http_lat.get('api_v1_cloak_http', {}).get('p95_ms', 57.32):.2f}ms`；Linux TCP `/inspect` P95 `{linux_p95:.2f}ms` |",
         f"| **第三方真实公网**<br>(`real_web_thirdparty_eval`) | 7 个公网源共 **{tp_tot:,} 条**（含未触碰 Round 5 n={r5_n}） | 中英短问答至 arXiv/维基长段 | 进程内 Python 引擎单线程直调 | Round 5 Smart/Strict F1 **`{_pct(r5_agg.get('f1', 0.9533))}`**，P95 `{r5_agg.get('p95_ms', 24.17):.2f}ms`（Smart 0 误 403；Strict 14 BLOCK：10 条 FinGPT + 4 条中文维基） |",
         f"| **企业零魔法词回归**<br>(`ood_v40_zero_tuning`) | `dataset_ood_v40_zero_tuning.jsonl` (n={ood_n}) | 均长 **{ood_avg:.1f} 字**<br>({ood_min}–{ood_max} 字) | 进程内 Python 引擎单线程直调（内部多场景防误杀回归集） | Strict/Smart **`{_pct(ood_st.get('f1', 1.0))}`**（0 误报），P95 `{ood_st.get('latency_ms', {}).get('p95', 25.21):.2f}ms` |",
     ]
@@ -904,7 +964,7 @@ def build_readme_summary(report: dict[str, Any], thirdparty: dict[str, Any] | No
 
     lines = [
         "<!-- METRICS_START -->",
-        f"*以下数据自动同步自 `benchmarks/report_latest.json`（V{report.get('version', '4.0.0')}）、`benchmarks/pv_independent_blind_eval.json`、`benchmarks/real_web_thirdparty_eval.json` 与 `benchmarks/release_manifest.json`。请结合负载长度与调用方式分别解读短文本吞吐与中长文本并发表现。*",
+        f"*以下数据自动同步自 `benchmarks/report_latest.json`（V{report.get('version', '4.0.0')}）、`benchmarks/http_e2e_bench_latest.json`、`benchmarks/pv_independent_blind_eval.json`、`benchmarks/real_web_thirdparty_eval.json`、`benchmarks/opensource_peer_blind_eval.json` 与 `benchmarks/release_manifest.json`。请区分短文本引擎吞吐、真实 TCP 入口检测与高并发全脱敏聊天代理口径。*",
         "",
     ]
     lines.extend(_build_workload_scope_rows(report, thirdparty))

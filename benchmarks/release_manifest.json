@@ -1,6 +1,6 @@
 {
   "version": "4.0.0",
-  "generated_at_utc": "2026-12-19T04:32:50.617857+00:00",
+  "generated_at_utc": "2026-12-19T05:35:43.479747+00:00",
   "pytest_passed": 304,
   "pytest_total": 304,
   "pytest_summary": "304/304",
@@ -78,10 +78,10 @@
   "demo_size_mb": 22.72,
   "demo_sha256": "90f0b342b7db5c373ce5c9b8dbc5372885b6f1d898ab349f9e3ecf263276d900",
   "zip_file": "PrismGuard_LingzhuCup2026_Final.zip",
-  "zip_size_bytes": 47642102,
-  "zip_size_mb": 45.44,
-  "zip_files_count": 302,
-  "zip_sha256": "2933a19e50a615cb465005d76b5477253d2124e3a86bde15d05c830242b2690f",
+  "zip_size_bytes": 47814026,
+  "zip_size_mb": 45.6,
+  "zip_files_count": 307,
+  "zip_sha256": "71559935b0bb13dacc5b7ca49fe18de96bdb04b72f36a6e9350f3f8858bae878",
   "clean_zip_repro_verified": true,
   "zip_seal_note": "The in-archive release_manifest.json carries identical verified test/benchmark metrics prior to ZIP sealing (cryptographic SHA-256 cannot self-embed inside the archive it hashes); post-pack workspace manifest, sibling .sha256 digest, clean_zip_repro_audit.json, and judge zip_audit all verify the exact same frozen ZIP."
 }

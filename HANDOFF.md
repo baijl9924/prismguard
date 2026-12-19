@@ -42,7 +42,7 @@ curl -fsS http://127.0.0.1:8080/metrics | head -n 20
 
 - **内存预算**：启动默认仅预热轻量英文 `spaCy tok2vec+ner`（首条英文延迟由 `3,772.4 ms` 降至 `17.1 ms`），单 Worker RSS 约 **`345.8 MB`**；开启 `PRISM_WORKERS=4` 时单进程约 **`274.2 MB`**，4 副本合计约 `1.10 GB`，可在 `2 GB` 容器限额内稳定运行。
 - **短文本 vs 中长文本并发差异**：短文本主集（均长 `47.2` 字）单进程引擎直调 4 线程可达 `443.7 QPS`（P95 `24.07 ms`）；中长文本（如光伏盲测集均长 `434.9` 字）经单进程 HTTP 高并发压测时，L2 语义计算会成为主要瓶颈（如 8 并发 P95 可超 100 ms），因此中长文本高并发生产环境按宿主机核数开启 `PRISM_WORKERS=2~4` 或容器多副本扩容。
-- **单 Worker 真实回环 TCP HTTP/1.1 分离压测**（`benchmarks/http_e2e_bench_latest.json`）：短文本 `/inspect` 4T `130.8 QPS`（P95 `36.87 ms`），中长光伏 `/inspect` 4T `95.6 QPS`（P95 `63.43 ms`），`/v1/chat/completions` 全放行 4T `78.4 QPS`（P95 `83.81 ms`），全脱敏+还原 4T `31.1 QPS`（P95 `167.45 ms`）。
+- **单 Worker 真实回环 TCP HTTP/1.1 分离压测与 `<100 ms` 边界**（`benchmarks/http_e2e_bench_latest.json`，本地零延迟模拟上游）：**`<100 ms` 目标限定于入口检测、全放行代理与单并发脱敏场景**——4 并发短文本 `/api/v1/inspect` P95 **`36.87 ms`**（`130.8 QPS`），中长光伏 `/api/v1/inspect` 4 并发 P95 **`63.43 ms`**（`95.6 QPS`），`/v1/chat/completions` 全放行 4 并发 P95 **`83.81 ms`**（`78.4 QPS`），全脱敏+还原单并发 P95 **`78.15 ms`**；**单 Worker 4 并发完整脱敏+加密密库落盘+还原聊天代理 P95 为 `167.45 ms`**（`31.1 QPS`，混合 403/200 为 `158.75 ms`），高并发完整脱敏聊天代理需开启 `PRISM_WORKERS=2~4` 多进程扩容。
 
 ---
 
@@ -157,7 +157,7 @@ curl -fsS http://127.0.0.1:8080/metrics | head -n 20
 
 - **Round 5 汇总**：Smart/Strict 综合 F1 均为 **`95.33%`**（敏感召回 `95.33%`，无害放行 `88.98%`，P95 `24.17 ms` / `24.19 ms`）。Smart 模式 **0 误 403**（14 条软脱敏）；Strict 模式对 `10` 条 FinGPT + `4` 条中文维基给出 `14` 条 BLOCK。R5 置信度校准（Mondrian，1,000 次 Bootstrap，$\alpha=0.05$）：总覆盖 `91.80%`（CLOAK 覆盖 `96.33%`，仲裁后最终 FN `4.67%`）。
 - **分层公网 n=126 同集对比**（`benchmarks/paired_predictions_real_web_126.jsonl`）：PrismGuard 默认 F1 **`97.44%`**（P95 `20.53 ms`，`$0.0002/1K`）vs 纯云端 LLM（`deepseek-v4.1-flash`）`95.65%`（P95 `5,505.1 ms`，`$0.0718/1K`）vs 独立 Presidio v2.2.366 `78.20%`（P95 `40.52 ms`）。
-- **V4.5 Round 6 全新未重叠公网盲测（n=681，11 源）vs 阿里云 `deepseek-v4.1-flash-1214`（关闭思考）**：总召回 **`95.00%`**（475/500 vs DeepSeek `94.60%`；Gretel 财务多语 PII `90.0%` vs `81.0%`）、良性误 403 = **`0/181`**、综合 F1 `93.14%`（DeepSeek `97.23%`，正则 `50.60%`）、P50/P95 **`13.46 / 32.55 ms`**（快 **`23.7×`** vs `538.48 / 770.19 ms`）、云端 Token **`0` vs `172,295`**（降本 **`99.56%`**，`¥0.0023` vs `¥0.5240/1K`，含缓存 `¥0.3194/1K` 仍便宜 `139×`）；存证见 `benchmarks/round6_fresh_web_vs_ds_eval.json`。
+- **V4.5 Round 6 全新未重叠公网盲测（n=681，11 源）vs 阿里云 `deepseek-v4.1-flash-1214`（关闭思考）及开源竞品**：总召回 **`95.00%`**（475/500 vs DeepSeek `94.60%`；Gretel 财务多语 PII `90.0%` vs `81.0%`）、良性误 403 = **`0/181`**、综合 F1 `93.14%`（DeepSeek `97.23%`，Presidio v2.2.366 `84.44%`，Higress 本地规则范式 `53.86%`，正则 `50.60%`）、P50/P95 **`13.46 / 32.55 ms`**（快 **`23.7×`** vs `538.48 / 770.19 ms`，快 Presidio `69.94 ms` `2.1×`）、云端 Token **`0` vs `172,295`**（降本 **`99.56%`**，`¥0.0023` vs `¥0.5240/1K`，含缓存 `¥0.3194/1K` 仍便宜 `139×`）；云端配对存证见 `benchmarks/round6_fresh_web_vs_ds_eval.json`，三大盲测集开源竞品（Presidio / Higress）汇总与逐条预测存证见 `benchmarks/opensource_peer_blind_eval.json`、`benchmarks/paired_predictions_round6_peers_681.jsonl`、`benchmarks/paired_predictions_round5_peers_427.jsonl` 与 `benchmarks/paired_predictions_pv_peers_120.jsonl`。
 
 ### 4.3 内部回归集、长文压测与跨 OS 基线
 - **企业无豁免词回归集（n=80）**（`benchmarks/dataset_ood_v40_zero_tuning.jsonl`）：Strict/Smart **`100.00%`**（0 误报，正则 `53.33%`，Higress 本地规则模拟 `56.67%`，Presidio v2.2.366 `20.00%`；纯云端 LLM `100.00%` 但 P95 `5,937.6 ms`、`$0.0872/1K`）。其余 `dataset_sim_jinko.jsonl` (125)、`dataset_redteam_frozen.jsonl` (30)、`dataset_blind_generalization.jsonl` (40)、`dataset_cross_industry_frozen.jsonl` (48) 均归类为内部迭代回归集。
